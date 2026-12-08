@@ -540,6 +540,17 @@ class Repository:
             (entity_id,),
         )
 
+    def hidden_players(self, entity_ids: Collection[int]) -> set[int]:
+        """Which of those players hid their rank or their profile."""
+        if not entity_ids:
+            return set()
+        rows = self.db.fetch_all(
+            f"SELECT entity_id FROM pulsestats_players WHERE entity_id IN ({_placeholders(entity_ids)}) "
+            "AND (hide_rank = 1 OR hide_profile = 1)",
+            tuple(entity_ids),
+        )
+        return {int(row["entity_id"]) for row in rows}
+
     def upsert_player_profile(self, entity_id: int, name: str, ip: str) -> None:
         now = utcnow()
         self.db.execute(

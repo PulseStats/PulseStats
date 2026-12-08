@@ -21,7 +21,7 @@ from urllib.parse import quote
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
+from pulsestats.Constants import HIDDEN_PLAYER_NAME, SERVER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import IMAGE_FIT_DEFAULT, EntityType
 from pulsestats.entity.combined import combined_aggregate, combined_inputs, combined_stats  # noqa: F401
@@ -1484,6 +1484,15 @@ def period_row(row: Mapping[str, Any], display_name: str | None = None) -> dict[
         "aborted": bool(data.get("aborted")),
         "data": data,
     }
+
+
+def without_hidden_winners(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Award rows as everybody may read them: a player who hid their rank or their profile keeps the placing and the
+    value - the podium stays the one that was given - without the name, the SteamID, the id or the picture.
+    """
+    return [{**row, "entity_id": None, "target_name": None, "current_name": HIDDEN_PLAYER_NAME, "entity_data": None,
+             "data": None} if row.get("hide_rank") or row.get("hide_profile") else row for row in rows]
 
 
 def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = None,

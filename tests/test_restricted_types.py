@@ -140,7 +140,7 @@ class RestrictedTypeTests(WebBase):
 
 SECRET_NAME = "Nobody's business rifle"
 # the routes that need a query to say anything
-QUERIES = {"/players/compare": {"players": f"{A},{B}"}, "/players/search": {"q": "Alice"},
+QUERIES = {"/players/compare": {"players": f"{A},{B}"}, "/players/search": {"q": "Ali"},
            "/awards/periods": {"kind": "map"}, "/stat-change-ranking": {"reason": "player_death"}}
 
 
@@ -209,6 +209,20 @@ class UnseenTypeSweepTests(test_web_api.AwardShowcaseTests):
                 staff = await self.as_role("Moderator" if flag == "restricted" else "Manager", flag)
                 self.assertLessEqual(public, await self.naming_it(staff))
                 await self.hide(**{flag: False})
+
+    async def test_no_public_route_names_a_player_who_hid_their_profile(self):
+        hidden = await (await self.as_admin()).patch(f"{SERVER}/players/{A}/privacy",
+                                                     {"hide_rank": True, "hide_profile": True})
+        self.assertEqual(hidden.status, 200, hidden.text)
+        found = set()
+        for url in dict.fromkeys(self.urls()):
+            if A not in url:                                    # a 404 repeats what was asked for
+                query = next((query for end, query in QUERIES.items() if url.endswith(end)), {})
+                answer = await self.visitor.get(url, **{key: value.replace(A, C) for key, value in query.items()})
+                if "Alice" in answer.text or A in answer.text:
+                    found.add(url)
+        # who is on the server right now is the game's own scoreboard, which the server shows to everybody
+        self.assertEqual(found, {f"{SERVER}/players/online"})
 
     async def test_the_award_pages_count_without_it(self):
         async def totals(client):

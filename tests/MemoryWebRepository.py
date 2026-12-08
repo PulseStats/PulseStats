@@ -351,9 +351,19 @@ class MemoryWebRepository:
             rows[entity_id] = {
                 "id": entity_id, "type_id": int(type_id), "target_name": target_name,
                 "data": self._data_of(entity_id),
-                "current_name": (self.repository.players.get(entity_id) or {}).get("current_name"),
+                **self._profile_of(entity_id),
             }
         return rows
+
+    def _profile_of(self, entity_id: int) -> dict:
+        """The columns a query LEFT JOINs from pulsestats_players: all None for what is not a player."""
+        player = self.repository.players.get(entity_id) or {}
+        return {key: player.get(key) for key in ("current_name", "hide_rank", "hide_profile")}
+
+    def _is_hidden(self, entity_id: int) -> bool:
+        """repository._RANK_VISIBILITY, the other way round."""
+        profile = self._profile_of(entity_id)
+        return bool(profile["hide_rank"] or profile["hide_profile"])
 
     def entity_names_for(self, wanted: Collection[Any]) -> dict[Any, str]:
         names = self._entity_ids()
@@ -1044,11 +1054,13 @@ class MemoryWebRepository:
                 "data": period.get("data") or {}}
 
     def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
-                     type_id: int | None = None) -> list[dict]:
+                     type_id: int | None = None, exclude_hidden_players: bool = False) -> list[dict]:
         names = self._entity_ids()
         rows = []
         for (pid, entity_id, sid), value in self.repository.period_stats.items():
             if pid != int(period_id) or (stat_ids and sid not in {int(i) for i in stat_ids}):
+                continue
+            if exclude_hidden_players and self._is_hidden(entity_id):
                 continue
             row_type_id, target_name = names.get(entity_id, (None, None))
             if type_id is not None and row_type_id != int(type_id):
@@ -1088,8 +1100,7 @@ class MemoryWebRepository:
             period = self.repository.periods.get(period_id) or {}
             type_id, target_name = names.get(entity_id, (None, None))
             rows.append({"award_key": key, "rank_position": rank, "value": value, "entity_id": entity_id,
-                         "target_name": target_name, "type_id": type_id, "data": {},
-                         "current_name": (self.repository.players.get(entity_id) or {}).get("current_name"),
+                         "target_name": target_name, "type_id": type_id, "data": {}, **self._profile_of(entity_id),
                          "period_id": period_id, "kind": period.get("kind"),
                          "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
                          "scope_target_name": names.get(period.get("scope_entity_id"), (None, None))[1],
@@ -1163,15 +1174,15 @@ class MemoryWebRepository:
         names = self._entity_ids()
         return [{"award_key": award[1], "rank_position": award[3], "value": award[4], "entity_id": award[2],
                  "target_name": names.get(award[2], (0, ""))[1], "type_id": names.get(award[2], (0, ""))[0],
-                 "entity_data": self._data_of(award[2]),
-                 "current_name": (self.repository.players.get(award[2]) or {}).get("current_name")}
+                 "entity_data": self._data_of(award[2]), **self._profile_of(award[2])}
                 for award in self.repository.awards if award[0] == int(period_id)]
 
     def _award_rows(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
                     period_kind: str | None = None, scope: str | None = None, winner: str | None = None,
                     rank: int | None = None, since: Any = None, until: Any = None, period_id: int | None = None,
                     type_id: int | None = None, target: str | None = None, award_keys: Any = None,
-                    exclude_hidden_players: bool = False, exclude_types: Any = ()) -> list[dict]:
+                    exclude_hidden_players: bool = False, exclude_types: Any = (),
+                    exclude_hidden_profiles: bool = False) -> list[dict]:
         """WebRepository._award_filter by hand: the rows of the award search, unordered."""
         if award_keys is not None and not award_keys:
             return []
@@ -1210,13 +1221,15 @@ class MemoryWebRepository:
             current_name = player.get("current_name")
             if winner and winner.lower() not in f"{current_name or ''} {target_name or ''}".lower():
                 continue
-            if exclude_hidden_players and (player.get("hide_rank") or player.get("hide_profile")):
+            if exclude_hidden_players and self._is_hidden(awarded_entity):
+                continue
+            if exclude_hidden_profiles and player.get("hide_profile"):
                 continue
             rows.append({"id": len(rows) + 1, "award_key": key, "rank_position": rank_position, "value": value,
                          "entity_id": awarded_entity, "period_id": period_id_of, "kind": period.get("kind"),
                          "started_at": period.get("started_at"), "ended_at": ended,
                          "target_name": target_name, "type_id": row_type_id, "entity_data": {},
-                         "current_name": current_name,
+                         **self._profile_of(awarded_entity),
                          "scope_target_name": scope_name})
         return rows
 
@@ -1225,11 +1238,13 @@ class MemoryWebRepository:
                     scope: str | None = None, winner: str | None = None, rank: int | None = None,
                     since: Any = None, until: Any = None, period_id: int | None = None,
                     type_id: int | None = None, target: str | None = None, award_keys: Any = None,
-                    sort: str = "newest", exclude_types: Any = ()) -> tuple[list[dict], int]:
+                    sort: str = "newest", exclude_types: Any = (), exclude_hidden_players: bool = False,
+                    exclude_hidden_profiles: bool = False) -> tuple[list[dict], int]:
         if sort not in ("newest", "oldest", "value"):
             raise ValueError(f"Unknown award order {sort!r}")
         rows = self._award_rows(server_id, entity_id, award_key, period_kind, scope, winner, rank, since, until,
-                                period_id, type_id, target, award_keys, exclude_types=exclude_types)
+                                period_id, type_id, target, award_keys, exclude_hidden_players, exclude_types,
+                                exclude_hidden_profiles)
         # the SQL's ORDER BY, by hand: the period id stands in for ended_at where a test closed two in one tick
         by_recency = lambda row: (row["ended_at"] is not None, row["ended_at"] or 0, row["period_id"])
         if sort == "oldest":
@@ -1312,7 +1327,7 @@ class MemoryWebRepository:
                          "entity_id": awarded_entity, "period_id": period_id, "kind": period.get("kind"),
                          "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
                          "target_name": target_name, "type_id": type_id, "entity_data": {},
-                         "current_name": (self.repository.players.get(awarded_entity) or {}).get("current_name"),
+                         **self._profile_of(awarded_entity),
                          "scope_target_name": names.get(period.get("scope_entity_id"), (0, None))[1]})
         rows.sort(key=lambda row: (-int(row["period_id"]), row["award_key"], row["rank_position"]))
         return rows
@@ -1338,12 +1353,15 @@ class MemoryWebRepository:
         items.sort(key=lambda row: (row["ended_at"] is None, row["ended_at"] or 0, row["id"]), reverse=True)
         return items[int(offset):int(offset) + int(limit)], len(items)
 
-    def award_holders(self, server_id: int, award_key: str, limit: int = 10, exclude_types: Any = ()) -> list[dict]:
+    def award_holders(self, server_id: int, award_key: str, limit: int = 10, exclude_types: Any = (),
+                      exclude_hidden_players: bool = False) -> list[dict]:
         names = self._entity_ids()
         tally: dict[int, dict] = {}
         for period_id, key, awarded_entity, rank_position, value in self._awards_not_of(exclude_types):
             period = self.repository.periods.get(period_id, {})
             if period.get("server_id") != int(server_id) or key != award_key:
+                continue
+            if exclude_hidden_players and self._is_hidden(awarded_entity):
                 continue
             type_id, target_name = names.get(awarded_entity, (0, ""))
             entry = tally.setdefault(awarded_entity, {

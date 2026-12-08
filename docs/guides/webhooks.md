@@ -29,7 +29,8 @@ A server can have several: the weeks in `#hall-of-fame`, the maps in `#match-res
 | `json` | The announcement as data, for a bot or a script: `{"event": "period_closed", "text", "server": {id, name, short_name}, "period": {id, kind, name, level, scope, scope_type, scope_name, started_at, ended_at, duration, players, offline}, "awards": [{award_key, award_name, rank, entity_type, target_name, winner, value}]}`. A test message has `"event": "test"`. Times are UTC ISO 8601. |
 
 `winner` is the name the entity had when the period closed (a player's last name, a map's display name);
-`target_name` is its key (a SteamID64 for a player).
+`target_name` is its key (a SteamID64 for a player). A player who hid their rank or their profile keeps their place and
+their value, but `winner` is `Hidden player` and `target_name` is `null`.
 
 A period that gave no awards posts nothing, and nor does a period closed at startup (the stale periods a restart
 finds): those fire no events either.

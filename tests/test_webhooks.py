@@ -204,6 +204,35 @@ class WebhookDaemonTests(PeriodBase):
         self.assertEqual([(a["winner"], a["target_name"], a["rank"], a["value"]) for a in body["awards"]],
                          [("Alice", A, 1, 2.0), ("Bob", B, 2, 1.0)])
 
+    async def test_a_player_who_hid_their_profile_is_not_named(self):
+        alice = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        for flags in ((True, False), (False, True)):
+            for fmt in ("json", "discord"):
+                with self.subTest(hide_rank=flags[0], hide_profile=flags[1], format=fmt):
+                    self.repo.webhooks.clear()
+                    self.add(format=fmt)
+                    self.repo.update_player_privacy(alice.id, *flags)
+                    _pid, sent = await self.close_a_map()
+                    body = sent.call_args[0][1]
+                    text = json.dumps(body)
+                    self.assertNotIn("Alice", text)
+                    self.assertNotIn(A, text)
+                    if fmt == "json":
+                        self.assertEqual([(a["winner"], a["target_name"], a["rank"], a["value"]) for a in body["awards"]],
+                                         [("Hidden player", None, 1, 2.0), ("Bob", B, 2, 1.0)])
+                    else:
+                        self.assertEqual(body["embeds"][0]["fields"][0]["value"],
+                                         "1. **Hidden player** — 2\n2. **Bob** — 1")
+
+    async def test_nobody_is_named_when_the_database_cannot_say_who_hid(self):
+        self.add()
+        with (mock.patch.object(self.repo, "hidden_players", side_effect=RuntimeError("database down")),
+              self.assertLogs("PeriodManager", logging.WARNING)):
+            pid, sent = await self.close_a_map()
+        self.assertEqual(sent.call_args[0][1]["embeds"][0]["fields"][0]["value"],
+                         "1. **Hidden player** — 2\n2. **Hidden player** — 1")
+        self.assertIsNotNone(self.repo.periods[pid]["ended_at"])
+
     async def test_only_the_webhooks_that_announce_the_kind_and_are_on(self):
         self.add(name="days only", period_kinds="day")
         self.add(name="off", is_active=0)
