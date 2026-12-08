@@ -52,7 +52,7 @@
 | `flag_picked_up` / `flag_captured` / `flag_defended` / `flag_dropped` | 2 / 5 / 1 / −2 | dropping it by dying does not count |
 | `point_captured` | 5 | each capper; `team_point_captured` gives the team 5 team points |
 | `capture_blocked` | 1 | |
-| `built_sentrygun` / `built_minisentry` / `built_dispenser` / `built_teleporter` | 3 / 3 / 3 / 2 | |
+| `built_sentrygun` / `built_minisentry` / `built_dispenser` / `built_teleporter` | 3 / 3 / 3 / 2 | not one carried somewhere else and put down again |
 | `destroyed_sentrygun` / `destroyed_minisentry` / `destroyed_dispenser` / `destroyed_teleporter` | 4 / 4 / 3 / 2 | not an engineer's own |
 | `sapper_placed` / `sapper_removed` | 2 / 1 | |
 | `kill_assist` / `kill_assist_medic` | 2 / 3 | |
@@ -285,9 +285,8 @@ The teams are `consortium` and `empire`. A kill by the commander's ability is `c
 `pulsestats_source` reads the events the Source engine and almost every game on it share:
 
 - `player_death`, `player_hurt` and `player_team`, and `weapon_fire` where the game has it;
-- the rounds, from whichever of `round_start` / `round_end`, `teamplay_round_start` / `teamplay_round_win` /
-  `teamplay_round_stalemate` or `dod_round_start` / `dod_round_win` the game fires (a round told twice is counted
-  once);
+- the rounds, from whichever of `round_start` / `round_end`, `teamplay_round_start` / `teamplay_round_win` or
+  `dod_round_start` / `dod_round_win` the game fires (a round told twice is counted once);
 - where a player was hit, from the game's `hitgroup` or, when it has none, from the bullet itself, and a headshot
   from the game's `headshot` or from a kill whose last bullet hit the head.
 

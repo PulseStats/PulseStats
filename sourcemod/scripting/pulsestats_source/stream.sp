@@ -100,6 +100,8 @@ public void OnPluginStart()
 /**
  * The round events of every game the module knows: whichever of them the game has are hooked, the others are
  * not there to be. A game that fires two of them for one round counts it once (g_iRoundState).
+ * teamplay_round_stalemate is not one of them: it is the start of a sudden death, and the round still ends with a
+ * teamplay_round_win (of no team when nobody wins it).
  */
 void Stream_HookRounds()
 {
@@ -108,7 +110,6 @@ void Stream_HookRounds()
 	HookEventEx("dod_round_start", Event_RoundStart);           // Day of Defeat: Source
 	HookEventEx("round_end", Event_RoundEnd);
 	HookEventEx("teamplay_round_win", Event_RoundEnd);
-	HookEventEx("teamplay_round_stalemate", Event_RoundEnd);
 	HookEventEx("dod_round_win", Event_RoundEnd);
 	HookEventEx("round_win", Event_RoundEnd);                   // Nuclear Dawn
 }
@@ -537,12 +538,8 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		return;
 	g_iRoundState = 2;
 
-	// round_end says "winner", the team-play games' round wins say "team"; a stalemate has nobody
-	int winner = 0;
-	if (StrEqual(name, "round_end"))
-		winner = event.GetInt("winner");
-	else if (!StrEqual(name, "teamplay_round_stalemate"))
-		winner = event.GetInt("team");
+	// round_end says "winner", the team-play games' round wins say "team" (0 when nobody won)
+	int winner = event.GetInt(StrEqual(name, "round_end") ? "winner" : "team");
 #if defined PS_GAME_ROUND_WINNER
 	winner = Game_RoundWinner(event, name, winner);
 #endif

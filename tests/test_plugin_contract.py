@@ -549,6 +549,16 @@ class GamePluginTests(unittest.TestCase):
         self.assertLess(death.index("Game_IgnoreDeath(event)"), death.index("GetClientOfUserId"))
         self.assertIn('"weapon_logclassname"', plugin.code["Game_DeathWeapon"][1])
         self.assertIn("TF_CUSTOM_HEADSHOT", plugin.code["Game_IsHeadshot"][1])
+        # player_builtobject is fired for a building that was carried and put down again too
+        self.assertIn("IsRedeployed(", plugin.code["Event_BuiltObject"][1])
+        self.assertIn('"m_bCarryDeploy"', plugin.code["IsRedeployed"][1])
+        # player_jarated is an event of the client, the server sends a message - for Mad Milk and the Gas Passer too
+        self.assertNotIn('"player_jarated"', plugin.source)
+        self.assertIn('GetUserMessageId("PlayerJarated")', plugin.code["Game_OnPluginStart"][1])
+        self.assertIn("TFCond_Jarated", plugin.code["Msg_Jarated"][1])
+        # a stalemate is the start of a sudden death: ending the round there left its teamplay_round_win uncounted
+        self.assertNotIn("teamplay_round_stalemate", plugin.code["Stream_HookRounds"][1])
+        self.assertIn('HookEventEx("teamplay_round_win", Event_RoundEnd)', plugin.code["Stream_HookRounds"][1])
         # TF2 has no weapon_fire: its attacks are its shots
         self.assertIn("Stream_AddShot(client)", plugin.code["TF2_CalcIsAttackCritical"][1])
 
