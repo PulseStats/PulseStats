@@ -470,7 +470,8 @@ forward void PulseStats_OnWarmupChanged(bool warmup);
  * A client started or stopped being alive, fired just after the core told the daemon (#181).
  *
  * The core reads it a frame after `player_spawn` (IsPlayerAlive is still false during the event) and on
- * `player_death`, so no game plugin has to hook either one to know. On the daemon's side the same flag is
+ * `player_death`, so no game plugin has to hook either one to know. A `player_death` the player survives (an infection
+ * of Zombie:Reloaded) is not a death here. On the daemon's side the same flag is
  * `player.is_alive` on any player role of a rule, and `<role>.session.is_alive`.
  *
  * @param client     The client.
