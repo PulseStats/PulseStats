@@ -327,6 +327,16 @@ async def main() -> int:
     duel_counts = {int(row["event_type_id"]): int(row["times"]) for row in duels if int(row["attacker_id"]) == alice}
     check("what two players did to each other: Alice killed Bob 3 times and infected him twice",
           duel_counts == {duel_types[0]: 3, duel_types[1]: 2} and not duels_capped, duels)
+    # a page of players in every order: the page is chosen in a derived table, then ordered again with its sessions
+    orders = [(sort, {}) for sort in ("last_seen", "first_joined", "name", "playtime", "active_playtime", "activity")]
+    orders.append(("stat", {"sort_stat_id": kills.id, "sort_column": kills.stat_type.column}))
+    for sort, ranked_by in orders:
+        whole, count = web.list_players(srv, player_type.id, sort=sort, **ranked_by)
+        paged = [web.list_players(srv, player_type.id, sort=sort, limit=1, offset=n, **ranked_by)[0] for n in range(count)]
+        check(f"the players by {sort}: page after page is the whole listing, with each one's sessions",
+              count >= 2 and [row for rows in paged for row in rows] == whole
+              and all(int(row["sessions_count"]) == int(one(db, "SELECT COUNT(*) FROM pulsestats_player_sessions WHERE "
+                                                                "player_id = %s", (row["id"],))) for row in whole), whole)
     # the global player search (GET /api/players/search): a prefix read of idx_players_name (migration 027), the
     # contains fallback with its NOT LIKE, both with the "!" escape, and the SteamID's exact probe
     by_prefix = web.search_players([player_type.id], name="ali")

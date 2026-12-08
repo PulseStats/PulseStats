@@ -914,16 +914,19 @@ class WebRepository:
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
             f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
+        # The page is chosen first, as ids: beside the LIMIT, the sessions of every player of the server were
+        # counted to keep the counts of one page.
         rows = self.db.fetch_all(
             f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.first_joined, "
             f"p.last_seen, p.hide_rank, p.hide_profile, p.current_ip, "
             f"(SELECT COUNT(*) FROM pulsestats_player_sessions s WHERE s.player_id = e.id) AS sessions_count, "
             f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
             f"       AND s2.disconnected_at IS NULL) AS is_online "
-            f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"{join}"
-            f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
-            (*join_params, *params, int(limit), int(offset)),
+            f"FROM (SELECT e.id FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id {join}"
+            f"      WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s) page "
+            f"JOIN pulsestats_entities e ON e.id = page.id JOIN pulsestats_players p ON p.entity_id = e.id {join}"
+            f"ORDER BY {order}, e.id",
+            (*join_params, *params, int(limit), int(offset), *join_params),
         )
         for row in rows:
             # a JSON column is text to mysql.connector: a computed column (a KPD) builds an entity from it
@@ -2387,8 +2390,10 @@ class WebRepository:
         # 463k period_stats rows, kind 'map', 50 players) it scanned the whole table and re-ran the subquery for
         # every candidate session, 95M rows examined and 60 s for one players page. This shape reads 50 sessions,
         # the periods that overlap them and primary-key lookups on period_stats: 11 ms, same result.
+        # STRAIGHT_JOIN makes that the order: left to itself, MySQL still starts from period_stats when the page is
+        # mostly regulars, whose many sessions make the derived table look big.
         rows = self.db.fetch_all(
-            f"SELECT ps.entity_id, ps.stat_id, SUM(ps.value) AS delta "
+            f"SELECT STRAIGHT_JOIN ps.entity_id, ps.stat_id, SUM(ps.value) AS delta "
             # the latest session of each player, by id: the column is an AUTO_INCREMENT, so the newest row wins
             f"FROM (SELECT player_id, MAX(id) AS id FROM pulsestats_player_sessions "
             f"      WHERE server_id = %s AND player_id IN ({_placeholders(player_ids)}) "
