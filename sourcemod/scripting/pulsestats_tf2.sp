@@ -230,8 +230,13 @@ public void Event_CaptureBlocked(Event event, const char[] name, bool dontBroadc
 {
 	int blocker = event.GetInt("blocker");
 	int victim = event.GetInt("victim");
-	if (IsPlayer(blocker) && IsPlayer(victim))
+	if (!IsPlayer(blocker))
+		return;
+	// a block by a kill names the capper who was killed, one by standing on the point names nobody
+	if (IsPlayer(victim))
 		Stream_PushPlayerAction("capture_blocked", blocker, victim);
+	else
+		Stream_PushAction("capture_blocked", blocker);
 }
 
 public void Event_BuiltObject(Event event, const char[] name, bool dontBroadcast)

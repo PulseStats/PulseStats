@@ -809,6 +809,14 @@ class GamePluginTests(unittest.TestCase):
                 self.assertIn("if (g_bLateLoad)", body)
                 self.assertLess(body.index("if (g_bLateLoad)"), body.index("new PulseStatsEvent("))
 
+    def test_a_blocked_capture_counts_without_a_victim(self):
+        """Day of Defeat: Source never says whose capture was blocked, TF2 only when the blocker killed a capper."""
+        for name in ("pulsestats_dods.sp", "pulsestats_tf2.sp"):
+            body = plugin_code(name)["Event_CaptureBlocked"][1]
+            with self.subTest(plugin=name):
+                self.assertIn('Stream_PushAction("capture_blocked", blocker);', body)
+                self.assertNotIn("IsPlayer(blocker) && IsPlayer(victim)", body)
+
     @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
         body = one("pulsestats_zombie.sp").code["Event_PlayerHurt"][1]

@@ -104,7 +104,7 @@ being worth 5 team points as in HLstats):
 | Event | Points | |
 |---|---|---|
 | `point_captured` | 6 | every capper; `team_point_captured` gives their team 1 team point |
-| `capture_blocked` | 6 | the blocker, and the player they stopped |
+| `capture_blocked` | 6 | the blocker |
 | `bomb_planted` / `bomb_defused` | 6 | and 1 team point (`team_bomb_planted` / `team_bomb_defused`) |
 | `killed_planter` / `killed_defuser` | 2 | |
 

@@ -102,7 +102,7 @@
         {
             "event_name": "capture_blocked",
             "event_displayname": "Blocked a capture",
-            "description": "Blocked a capture: attacker is the blocker, victim the player whose capture they stopped.",
+            "description": "Blocked a capture: attacker is the blocker, victim the capper they killed (none when they stood on the point).",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -5477,6 +5477,49 @@
                         "target_name": "$B",
                         "stat": "skill",
                         "equals": 1006
+                    }
+                ]
+            },
+            {
+                "name": "a capture blocked by standing on the point",
+                "players": {
+                    "A": "Alice"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "cp_badlands"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "red",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "capture_blocked",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "cp_badlands"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_capture_blocked",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1001
                     }
                 ]
             }
