@@ -9,8 +9,11 @@ the time - a Christmas event every year, a weekend happy hour, a one-off tournam
   * ManagerTests    the running daemon: rows -> refresh() -> config.* and `server.config_groups`.
   * ApiTests        the panel's CRUD, its checks, and the Configuration page saying where a value comes from.
 """
+import asyncio
+import contextlib
 import unittest
 from datetime import datetime
+from unittest import mock
 
 from pulsestats.server.ConfigGroups import check_group, is_on, layer
 from pulsestats.server.ServerConfig import ServerConfig
@@ -164,6 +167,45 @@ class ManagerTests(IntegrationBase):
         self.add(name="fine", mode="on", config_values={"SkillMode": 7})
         await self.server.config_groups.reload()
         self.assertEqual(self.server.config_groups.names(), ["fine"])
+
+    async def check_until(self, names):
+        """The daemon's own loop, checking every few milliseconds, until these groups are the ones on."""
+        with mock.patch("pulsestats.core.PulseStatsHandler.CONFIG_GROUP_CHECK_SECONDS", 0.005):
+            loop = asyncio.create_task(self.handler._config_group_loop())
+            for _ in range(500):
+                await asyncio.sleep(0.01)
+                if self.server.config_groups.names() == names:
+                    break
+            loop.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await loop
+        self.assertEqual(self.server.config_groups.names(), names)
+
+    async def test_a_row_written_in_sql_is_picked_up_without_a_restart(self):
+        base = self.server.config.get("SkillMode")
+        group_id = self.add(name="by_hand", mode="on", config_values={"SkillMode": 7})
+        await self.check_until(["by_hand"])
+        self.assertEqual(self.server.config.get("SkillMode"), 7)
+        del self.repo.config_groups[group_id]
+        await self.check_until([])
+        self.assertEqual(self.server.config.get("SkillMode"), base)
+
+    async def test_the_groups_already_loaded_follow_their_schedule_while_the_database_is_away(self):
+        self.add(name="evening", daily_from="20:00", daily_until="22:00")
+        await self.server.config_groups.reload(datetime(2026, 12, 9, 21))
+        self.assertEqual(self.server.config_groups.names(), ["evening"])
+        with mock.patch.object(self.repo, "load_config_groups", side_effect=RuntimeError("database down")):
+            with self.assertLogs("ConfigGroupManager", "WARNING"):
+                self.assertFalse(await self.server.config_groups.check(datetime(2026, 12, 9, 21, 30)))
+                self.assertTrue(await self.server.config_groups.check(datetime(2026, 12, 9, 22)))
+        self.assertEqual(self.server.config_groups.names(), [])
+
+    async def test_a_row_that_is_not_valid_is_logged_once(self):
+        self.add(name="broken")
+        with self.assertLogs("ConfigGroupManager", "WARNING") as logs:
+            for _ in range(3):
+                await self.server.config_groups.check()
+        self.assertEqual(len(logs.output), 1, logs.output)
 
 
 class ApiTests(WebBase):
