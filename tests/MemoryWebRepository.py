@@ -34,7 +34,7 @@ class MemoryWebRepository:
         self.server_config_overrides: dict[tuple[int, str], Any] = {}
         self.deleted_entities: list[int] = []
         self._next = {"roles": 0, "users": 0, "sessions": 0, "audit": 0, "schedules": 0, "games": 0, "servers": 0,
-                      "countdowns": 0}
+                      "countdowns": 0, "webhooks": 0}
 
     def _id(self, table: str) -> int:
         self._next[table] = self._next.get(table, 0) + 1
@@ -1501,6 +1501,44 @@ class MemoryWebRepository:
 
     def delete_countdown(self, countdown_id: int) -> int:
         return 1 if self.repository.countdowns.pop(int(countdown_id), None) else 0
+
+    # ---- webhooks (pulsestats_webhooks): the daemon's MemoryRepository reads the same dict -----------------
+    def list_webhooks(self, server_id: int) -> list[dict]:
+        return sorted((dict(row) for row in self.repository.webhooks.values() if row["server_id"] == int(server_id)),
+                      key=lambda row: row["name"])
+
+    def get_webhook(self, webhook_id: int, server_id: int) -> dict | None:
+        row = self.repository.webhooks.get(int(webhook_id))
+        return dict(row) if row is not None and row["server_id"] == int(server_id) else None
+
+    def create_webhook(self, server_id: int, **fields: Any) -> int:
+        self._check_webhook_name(server_id, fields.get("name", ""))
+        webhook_id = self._id("webhooks")
+        self.repository.webhooks[webhook_id] = {
+            "id": webhook_id, "server_id": int(server_id), "format": "discord", "period_kinds": None, "is_active": 1,
+            "last_sent_at": None, "last_ok": None, "last_error": None, "created_at": utcnow(),
+            **{key: int(value) if isinstance(value, bool) else value for key, value in fields.items()}}
+        return webhook_id
+
+    def update_webhook(self, webhook_id: int, **fields: Any) -> None:
+        nulls = [key for key in ("name", "url", "format", "is_active") if key in fields and fields[key] is None]
+        if nulls:
+            raise ValueError(f"Column cannot be null: {nulls}")
+        row = self.repository.webhooks.get(int(webhook_id))
+        if row is not None:
+            self._check_webhook_name(row["server_id"], fields.get("name", row["name"]), int(webhook_id))
+            row.update({key: int(value) if isinstance(value, bool) else value for key, value in fields.items()})
+
+    def _check_webhook_name(self, server_id: int, name: str, webhook_id: int | None = None) -> None:
+        if any(other["server_id"] == int(server_id) and other["name"] == name and other["id"] != webhook_id
+               for other in self.repository.webhooks.values()):
+            raise ValueError(f"Duplicate entry for uq_webhook_name: {name}")
+
+    def delete_webhook(self, webhook_id: int) -> int:
+        return 1 if self.repository.webhooks.pop(int(webhook_id), None) else 0
+
+    def record_webhook_result(self, webhook_id: int, ok: bool, error: str | None) -> None:
+        self.repository.record_webhook_result(webhook_id, ok, error)
 
     # ---- games and servers -------------------------------------------------------------------
     def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None,

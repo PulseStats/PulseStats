@@ -18,6 +18,7 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 | `/servers/<server>/events` | The event log (staff only). |
 | `/servers/<server>/schedules`, `/countdowns` | Maintenance jobs and countdowns. |
 | `/servers/<server>/config` | The server's configuration, each key with what it does, and its token (staff only). |
+| `/servers/<server>/webhooks` | Where its closed periods' awards are posted: a Discord channel, with a test button (staff only). |
 | `/website` | The site's name, logo, theme and dashboard notice. |
 | `/settings`, `/users`, `/roles`, `/audit` | Administration. |
 

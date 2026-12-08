@@ -874,6 +874,21 @@ class Repository:
             row["value_config"] = json_loads_maybe(row["value_config"])
         return rows
 
+    def load_webhooks(self, server_id: int) -> list[dict[str, Any]]:
+        """
+        The server's webhooks (pulsestats_webhooks), read when a period closes rather than kept in memory: a close
+        is minutes apart at the busiest, and a row the panel just changed is then simply the row that is read.
+        """
+        return self.db.fetch_all(
+            "SELECT id, name, url, format, period_kinds, is_active FROM pulsestats_webhooks WHERE server_id = %s "
+            "ORDER BY name", (server_id,))
+
+    def record_webhook_result(self, webhook_id: int, ok: bool, error: str | None) -> None:
+        """What the last post of a webhook did, for the panel: when, whether it worked, why not (never the URL)."""
+        self.db.execute(
+            "UPDATE pulsestats_webhooks SET last_sent_at = %s, last_ok = %s, last_error = %s WHERE id = %s",
+            (utcnow(), int(bool(ok)), (error or None) and str(error)[:255], webhook_id))
+
     def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
             "SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, e.target_name AS scope_target "

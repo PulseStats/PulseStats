@@ -22,6 +22,7 @@ These pages are **detailed and technical**. They are for people who want to:
 | [Periods and awards](../guides/periods-and-awards.md) | Periods and awards in full. |
 | [Player sessions](../guides/player-sessions.md) | Sessions and what rules can read from them. |
 | [Schedules](../guides/schedules.md), [Countdowns](../guides/countdowns.md), [Player signatures](../guides/signatures.md) | |
+| [Webhooks](../guides/webhooks.md) | A closed period's awards posted to Discord (or any URL that takes JSON). |
 | [Games and servers](../guides/games-and-servers.md) | Adding them with SQL, and how the main stat is chosen. |
 
 ## The daemon

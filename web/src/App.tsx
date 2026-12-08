@@ -34,6 +34,7 @@ import PlayerPage from "./pages/PlayerPage";
 import PlayersPage from "./pages/PlayersPage";
 import RolesPage from "./pages/RolesPage";
 import CountdownsPage from "./pages/CountdownsPage";
+import WebhooksPage from "./pages/WebhooksPage";
 import SchedulesPage from "./pages/SchedulesPage";
 import ServerPage from "./pages/ServerPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="servers/:serverRef/events" element={guarded(["definitions.manage", "events.view"], <EventsPage />)} />
         <Route path="servers/:serverRef/schedules" element={guarded(["schedules.view"], <SchedulesPage />)} />
         <Route path="servers/:serverRef/countdowns" element={guarded(["countdowns.view"], <CountdownsPage />)} />
+        <Route path="servers/:serverRef/webhooks" element={guarded(["servers.manage"], <WebhooksPage />)} />
         {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
 

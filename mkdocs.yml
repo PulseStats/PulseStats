@@ -144,6 +144,7 @@ nav:
           - Schedules: guides/schedules.md
           - Config groups: guides/config-groups.md
           - Countdowns: guides/countdowns.md
+          - Webhooks (Discord): guides/webhooks.md
           - Player signatures: guides/signatures.md
       - The daemon:
           - Settings: reference/settings.md

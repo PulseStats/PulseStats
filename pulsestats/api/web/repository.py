@@ -39,6 +39,7 @@ _SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys"
                      "interval_hours", "is_active"}
 _COUNTDOWN_COLUMNS = {"name", "title", "description", "source", "schedule_id", "period_kind", "ends_at",
                       "repeat_hours", "entity_type", "target_name", "show_on_overview", "is_active"}
+_WEBHOOK_COLUMNS = {"name", "url", "format", "period_kinds", "is_active"}
 
 
 _CONFIG_GROUP_COLUMNS = ("name", "description", "config_values", "mode", "starts_at", "ends_at", "yearly", "weekdays",
@@ -1936,6 +1937,44 @@ class WebRepository:
 
     def delete_countdown(self, countdown_id: int) -> int:
         return self.db.execute("DELETE FROM pulsestats_countdowns WHERE id = %s", (countdown_id,))
+
+    # ==================================================================================
+    # Webhooks (pulsestats_webhooks): where a closed period's awards are posted
+    #
+    # The rows carry the URL whole, because the daemon and "Send a test message" need it to post. The routes never
+    # answer it: serializers.webhook_row() masks it, and that is the only way a row leaves the API.
+    # ==================================================================================
+    _WEBHOOK_SELECT = ("SELECT id, server_id, name, url, format, period_kinds, is_active, last_sent_at, last_ok, "
+                       "last_error, created_at FROM pulsestats_webhooks")
+
+    def list_webhooks(self, server_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(f"{self._WEBHOOK_SELECT} WHERE server_id = %s ORDER BY name", (server_id,))
+
+    def get_webhook(self, webhook_id: int, server_id: int) -> dict[str, Any] | None:
+        return self.db.fetch_one(f"{self._WEBHOOK_SELECT} WHERE id = %s AND server_id = %s", (webhook_id, server_id))
+
+    def create_webhook(self, server_id: int, **fields: Any) -> int:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _WEBHOOK_COLUMNS})
+        data["server_id"] = server_id
+        columns = ", ".join(data)
+        with self.db.transaction() as cur:
+            cur.execute(f"INSERT INTO pulsestats_webhooks ({columns}) VALUES ({_placeholders(data)})",
+                        tuple(data.values()))
+            return int(cur.lastrowid)
+
+    def update_webhook(self, webhook_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _WEBHOOK_COLUMNS})
+        if data:
+            self.db.update_table("pulsestats_webhooks", data, "id = %s", (webhook_id,))
+
+    def delete_webhook(self, webhook_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_webhooks WHERE id = %s", (webhook_id,))
+
+    def record_webhook_result(self, webhook_id: int, ok: bool, error: str | None) -> None:
+        """The same write as the daemon's (core/Repository.py), for "Send a test message"."""
+        self.db.execute(
+            "UPDATE pulsestats_webhooks SET last_sent_at = %s, last_ok = %s, last_error = %s WHERE id = %s",
+            (utcnow(), int(bool(ok)), (error or None) and str(error)[:255], webhook_id))
 
     # ==================================================================================
     # Schema editing (what a game pack used to be the only way to change)

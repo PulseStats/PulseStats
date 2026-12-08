@@ -1309,6 +1309,30 @@ export interface Countdown {
 export type CountdownSource = "manual" | "schedule" | "period";
 
 /**
+ * Where a server's closed periods are announced: a Discord channel, or any URL that takes JSON.
+ *
+ * The URL itself never comes back from the API — a Discord webhook URL is the key to post in that channel — so
+ * the panel shows `url_masked` (its host and last four characters) and replaces it by typing a new one.
+ */
+export interface Webhook {
+  id: number;
+  name: string;
+  url_masked: string;
+  format: WebhookFormat;
+  /** The period kinds it announces; empty is every kind. */
+  period_kinds: string[];
+  is_active: boolean;
+  /** The last post, a real announcement or a test. Null when it never sent anything. */
+  last_sent_at: string | null;
+  last_ok: boolean | null;
+  /** Why the last post did not work (Discord's own words when it gave some). */
+  last_error: string | null;
+  created_at: string | null;
+}
+
+export type WebhookFormat = "discord" | "json";
+
+/**
  * counting - there is a future moment: show a clock.
  * due      - the moment passed and the thing still happens (a schedule waiting for the next check).
  * ended    - a one-off date that passed. It stays up until an operator takes it down.
