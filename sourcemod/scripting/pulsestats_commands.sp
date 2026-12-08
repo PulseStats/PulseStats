@@ -1472,6 +1472,10 @@ void ShowPeriodMenu(int client, const char[] title, PulseStatsJson result)
 	PulseStatsJsonArray others = view_as<PulseStatsJsonArray>(result.GetObject("open_kinds"));
 	char current[64];
 	GetJsonString(result, "kind", current, sizeof(current));
+	char target[96];                                          // who this menu is about: nobody for !periods
+	if (result.GetType("target_name") != PulseStatsJson_String || !result.GetString("target_name", target, sizeof(target)))
+		target[0] = '\0';
+	char item[160];
 	int offered = 0;
 	for (int i = 0; others != null && i < others.Length; i++)
 	{
@@ -1484,7 +1488,8 @@ void ShowPeriodMenu(int client, const char[] title, PulseStatsJson result)
 			MenuSection(menu, "Also running");
 		GetJsonString(entry, "display_name", otherName, sizeof(otherName));
 		FormatEx(line, sizeof(line), "%s  »", otherName);
-		menu.AddItem(other, line);
+		FormatEx(item, sizeof(item), "%s\t%s", other, target);
+		menu.AddItem(item, line);
 	}
 	menu.ExitButton = true;
 	DisplayPulseMenu(client, menu);
@@ -2030,7 +2035,7 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 	return 0;
 }
 
-/** Selecting another open period opens the same menu for it; a menu step charges only the menu step cooldown. */
+/** Selecting another open period opens the same menu for it, about the same player; a menu step charges only the menu step cooldown. */
 public int MenuHandler_Period(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
@@ -2041,18 +2046,16 @@ public int MenuHandler_Period(Menu menu, MenuAction action, int client, int item
 	if (action != MenuAction_Select || client < 1)
 		return 0;
 
-	char kind[64];
+	char info[160];
 	char label[PS_MENU_ITEM_LENGTH];
 	int style;
-	menu.GetItem(item, kind, sizeof(kind), style, label, sizeof(label));
-	if (style == ITEMDRAW_DISABLED || kind[0] == '\0')
+	menu.GetItem(item, info, sizeof(info), style, label, sizeof(label));
+	if (style == ITEMDRAW_DISABLED)
 		return 0;
-	char id[32];
-	char name[MAX_NAME_LENGTH];
-	if (!PulseStats_GetClientId(client, id, sizeof(id)))
-		id[0] = '\0';
-	GetClientName(client, name, sizeof(name));
-	RequestPeriod(client, kind, id, name, false);
+	char parts[2][96];                                        // the period's kind, and who the menu is about
+	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) != 2)
+		return 0;
+	RequestPeriod(client, parts[0], parts[1], "", false);
 	return 0;
 }
 
