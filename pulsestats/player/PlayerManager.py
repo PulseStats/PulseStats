@@ -85,8 +85,9 @@ class PlayerSession:
     state: str = "active"                                      # active | afk | spec (the plugin pushes changes)
     state_since: float = 0.0                                   # monotonic time the current state began
     # Whether they are alive in the round right now (the plugin pushes it: `player_spawn` and `player_death`).
-    # False until the first push says otherwise: somebody who just connected is in no round yet, and claiming
-    # they are alive would let a rule reward them for a round they are not in.
+    # False until a push says otherwise: somebody who just connected is in no round yet, and claiming they are
+    # alive would let a rule reward them for a round they are not in. The connect itself says it (`alive`) for
+    # somebody announced in the middle of a round.
     is_alive: bool = False
     seconds: dict = field(default_factory=lambda: {"active": 0.0, "afk": 0.0, "spec": 0.0})
     # which side of the game they are on, and since when - the same accounting as `state` above, one level
@@ -296,6 +297,7 @@ class PlayerManager:
     async def add_player(
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False,
         resumed: bool = False, clan_id: Any = None, clan_tag: Any = None, clan_name: Any = None,
+        alive: bool = False,
     ) -> PlayerSession | None:
         """
         Called when the plugin reports a client as connected+authorized. Returns None if rejected.
@@ -305,6 +307,10 @@ class PlayerManager:
         and a new one opens exactly as for a join - the session row, the open periods, the avatar - but nobody
         connected, so the built-in `player_connect` is not fired: no connection is counted, no greeting is sent to
         the chat again and no rule that resets a player on joining runs in the middle of their visit.
+
+        `alive` is how the session starts. Somebody announced in the middle of a round is alive already, and the
+        plugin only pushes a change: without it they were dead here, in every round, until they died and spawned
+        again. It is not a change, so it does not fire `player_alive`.
         """
         raw_id, unique_id = unique_id, normalize_unique_id(unique_id)
         if unique_id is None:
@@ -367,6 +373,7 @@ class PlayerManager:
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
+        session.is_alive = alive
         if player is not None:                                  # one row per connection (humans only)
             try:
                 session.db_id = await asyncio.to_thread(self.server.repository.open_player_session, self.server.id, player.id, utcnow())

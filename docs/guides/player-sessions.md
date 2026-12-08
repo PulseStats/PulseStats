@@ -80,4 +80,7 @@ session of that server is closed, and after the next handshake the plugin announ
 there with `"resumed": true`. A resumed connect opens a new session row like any other but does not fire the
 built-in `player_connect`, so the `connections` stat, the "connected from" message and any rule that runs on
 joining only react to people who really joined. A player who joined while the link was down was never announced,
-so their push is a normal connect.
+so their push is a normal connect. Every connect also says whether the player is `alive` at that moment, so the
+survivors of a round still win it after a daemon restart in the middle of it. This needs a `pulsestats_core` and a
+daemon of the same version: with an older one of either, a resumed player counts as dead until their next death and
+spawn.

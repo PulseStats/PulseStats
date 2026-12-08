@@ -277,6 +277,22 @@ class AliveAndSessionContextTests(IntegrationBase):
         self.assertEqual([(d["alive"], d["previous"]) for n, d in fired if n == "player_alive"],
                          [(True, False), (False, True)])
 
+    async def test_a_connect_says_how_the_session_starts(self):
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append(name)
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+        for alive, expected in ((True, True), (False, False), (None, False), ("yes", False), (1, False)):
+            with self.subTest(alive=alive):
+                await self.c.request({"method": "push", "push": {"type": "player", "action": "connect", "player": {
+                    "unique_id": B, "name": "Bob", "userid": 12, "resumed": True, "alive": alive}}})
+                self.assertIs(self.server.player_manager.sessions[B].is_alive, expected)
+        self.assertNotIn("player_alive", fired)            # how it starts is not a change
+
     # ---- the context ---------------------------------------------------------------------------
     async def test_a_player_role_carries_the_whole_session(self):
         await self.push_alive(True)
