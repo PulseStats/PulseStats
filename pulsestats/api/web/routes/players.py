@@ -14,6 +14,7 @@ leaderboards. Both are honoured for everyone without `players.view_sensitive`, w
 """
 from __future__ import annotations
 
+import functools
 import time
 
 from dataclasses import dataclass
@@ -195,22 +196,23 @@ async def list_players(
         if position is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not a player of this listing")
         offset = position // paging.limit * paging.limit
-    # a computed stat (a KPD) has no column to order by: the whole listing is read, computed and sorted here
+    # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
     by_formula = ranked is not None and ranked.is_derived
     stored = ranked if ranked is not None and not by_formula else None
-    rows, total = await context.run(repository.list_players, server.id, player_type.id, search,
-                                    "last_seen" if by_formula else sort, order == "desc",
-                                    listings.DERIVED_SORT_MAX if by_formula else paging.limit,
-                                    0 if by_formula else offset, _sensitive(viewer),
-                                    seen_since, seen_before, online, min_sessions,
-                                    stored.id if stored else None,
-                                    stored.stat_type.column if stored else None,
-                                    group_id, group_value,
-                                    {"with": None, "without": False, "only": True}[bots],
-                                    joined_since=joined_since, joined_before=joined_before)
+    listing = functools.partial(repository.list_players, server.id, player_type.id, search,
+                                "last_seen" if by_formula else sort, order == "desc",
+                                include_hidden=_sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
+                                online=online, min_sessions=min_sessions,
+                                sort_stat_id=stored.id if stored else None,
+                                sort_column=stored.stat_type.column if stored else None,
+                                info_id=group_id, info_value=group_value,
+                                bots={"with": None, "without": False, "only": True}[bots],
+                                joined_since=joined_since, joined_before=joined_before)
     if by_formula:
-        rows = await listings.sort_by_derived(context, repository, player_type, ranked, rows, order == "desc",
-                                              offset, paging.limit)
+        rows, total = await listings.page_by_formula(context, repository, player_type, ranked, listing,
+                                                     order == "desc", offset, paging.limit)
+    else:
+        rows, total = await context.run(listing, limit=paging.limit, offset=offset)
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]

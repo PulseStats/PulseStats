@@ -317,6 +317,18 @@ async def main() -> int:
     listed, _ = web.list_entities(map_type.id, holders_info_id=slot_info.id)
     check("a row nobody holds is still listed, at 0", [int(row["holders"]) for row in listed if row["target_name"] == "ze_smoke"] == [0],
           listed)
+    # a ranking by a formula: the ids a listing keeps (many in a row), then the rows of one page of them
+    player_type = server.entity_manager.player_entity_type
+    everyone, _ = web.list_players(srv, player_type.id, include_hidden=True, limit=1000)
+    found, count = web.list_players(srv, player_type.id, include_hidden=True, ids_only=True)
+    check("the ids of a listing are its rows'", count == len(everyone) > 1
+          and {row["id"] for row in found} == {row["id"] for row in everyone}
+          == {row["id"] for row in web.list_entities(player_type.id, ids_only=True)[0]}
+          == {row["id"] for row in web.entities_of_type(player_type.id)}, found)
+    some = [row["id"] for row in everyone[:1]]
+    check("a listing narrowed to a page of ids",
+          [row["id"] for row in web.list_players(srv, player_type.id, include_hidden=True, entity_ids=some)[0]] == some
+          == [row["id"] for row in web.list_entities(player_type.id, entity_ids=some)[0]])
     # a group's charts and days (#385): its members' rows, the periods picked first (EXISTS, STRAIGHT_JOIN)
     bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE target_name = %s", (B,)))
     members = [alice, bob]
