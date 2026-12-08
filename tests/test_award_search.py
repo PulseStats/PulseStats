@@ -75,6 +75,42 @@ class AwardLogSearchTests(AwardSearchBase):
         response = await self.web.get("/api/servers/test1/awards/leaders", entity_type="dragon")
         self.assertEqual(response.status, 400, response.text)
 
+    async def test_what_is_counted_over_every_award_is_kept_a_minute(self):
+        await self.two_maps()
+        calls: list[str] = []
+
+        def count(name: str) -> None:
+            real = getattr(self.web_repo, name)
+            setattr(self.web_repo, name, lambda *args, **kwargs: calls.append(name) or real(*args, **kwargs))
+
+        for name in ("award_scopes", "count_awards", "award_leaders", "latest_award_podiums", "award_counts",
+                     "list_awards"):
+            count(name)
+
+        first = await self.log()
+        self.assertEqual(first["total"], len(first["items"]))
+        self.assertEqual((await self.log())["total"], first["total"])
+        self.assertEqual(sorted(calls), ["award_scopes", "count_awards", "list_awards", "list_awards"])
+        await self.log(period_kind="map")                               # another search has its own total
+        self.assertEqual(calls.count("count_awards"), 2)
+
+        calls.clear()
+        leaders = await self.leaders()
+        self.assertEqual(await self.leaders(), leaders)
+        await self.leaders(limit=1)
+        self.assertEqual(calls, ["award_leaders", "award_leaders"])     # one per page, the scopes were kept
+
+        calls.clear()
+        for _ in range(2):
+            response = await self.web.get("/api/servers/test1/awards/showcase")
+            self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(calls, ["latest_award_podiums", "award_counts", "latest_award_podiums"])
+
+        calls.clear()
+        for _ in range(2):
+            await self.log(winner="alice")                              # a name is looked for anew
+        self.assertEqual(calls.count("count_awards"), 2)
+
     async def test_an_award_is_found_by_its_name(self):
         await self.two_maps()
         killers = await self.log(award_name="KILLER")                  # case does not matter

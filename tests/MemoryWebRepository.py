@@ -1219,7 +1219,7 @@ class MemoryWebRepository:
                     scope: str | None = None, winner: str | None = None, rank: int | None = None,
                     since: Any = None, until: Any = None, period_id: int | None = None,
                     type_id: int | None = None, target: str | None = None, award_keys: Any = None,
-                    sort: str = "newest") -> tuple[list[dict], int]:
+                    sort: str = "newest", with_total: bool = True) -> tuple[list[dict], int]:
         if sort not in ("newest", "oldest", "value"):
             raise ValueError(f"Unknown award order {sort!r}")
         rows = self._award_rows(server_id, entity_id, award_key, period_kind, scope, winner, rank, since, until,
@@ -1233,7 +1233,10 @@ class MemoryWebRepository:
         else:
             rows.sort(key=lambda row: (row["award_key"], row["rank_position"]))
             rows.sort(key=by_recency, reverse=True)
-        return rows[offset:offset + limit], len(rows)
+        return rows[offset:offset + limit], len(rows) if with_total else 0
+
+    def count_awards(self, server_id: int, **search: Any) -> int:
+        return len(self._award_rows(server_id, **search))
 
     def award_leaders(self, server_id: int, limit: int = 50, offset: int = 0, award_key: str | None = None,
                       period_kind: str | None = None, scope: str | None = None, since: Any = None,

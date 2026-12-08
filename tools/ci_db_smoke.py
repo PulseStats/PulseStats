@@ -227,8 +227,8 @@ async def main() -> int:
     # "#1" says nothing without how many there are to be first of, so the pair has to agree
     check("a player's rank and the size of the ranking agree", 1 <= position <= ranked, (position, ranked))
 
-    # the website's own award queries, which no unit test sends to a real server: the per-scope one carries a
-    # correlated subquery, and "the last period of each map" is only right if MySQL agrees it is
+    # the website's own award queries, which no unit test sends to a real server: the per-scope one numbers the
+    # periods of each map in a window, and "the last period of each map" is only right if MySQL agrees it is
     web = WebRepository(db)
     # the new-players chart (#260): its hour buckets must be readable by the route, whatever type the driver
     # answers them as, and add up to what the dashboard's tile counts
@@ -243,6 +243,35 @@ async def main() -> int:
     check("one award period per map, the last one played on it",
           [r["id"] for r in per_scope] == [period["id"]] and per_scope[0]["scope_target_name"] is not None,
           per_scope)
+    # the award log and the medal table choose their page before reading names: against the awards themselves, in every
+    # order, page after page and filter by filter
+    given = db.fetch_all("SELECT a.id, a.award_key, a.rank_position AS place, a.value, a.entity_id, pe.kind, pe.ended_at, "
+                         "e.type_id FROM pulsestats_awards a JOIN pulsestats_periods pe ON pe.id = a.period_id "
+                         "JOIN pulsestats_entities e ON e.id = a.entity_id WHERE pe.server_id = %s", (srv,))
+    ties = lambda row: (row["award_key"], row["place"], row["id"])
+    log_orders = {"newest": lambda row: (-row["ended_at"].timestamp(), *ties(row)),
+                  "oldest": lambda row: (row["ended_at"].timestamp(), *ties(row)),
+                  "value": lambda row: (-row["value"], -row["ended_at"].timestamp(), *ties(row))}
+    searches = [({}, lambda row: True), ({"rank": 1}, lambda row: row["place"] == 1),
+                ({"period_kind": "map"}, lambda row: row["kind"] == "map"),
+                ({"award_key": "best_killer"}, lambda row: row["award_key"] == "best_killer"),
+                ({"type_id": given[0]["type_id"] if given else 0}, lambda row: row["type_id"] == given[0]["type_id"]),
+                ({"winner": "ali"}, lambda row: row["entity_id"] == alice), ({"award_keys": ["none"]}, lambda row: False)]
+    for order_name, sort_key in log_orders.items():
+        for search, matches in searches:
+            expected = [row["id"] for row in sorted(filter(matches, given), key=sort_key)]
+            rows, total = web.list_awards(srv, sort=order_name, **search)
+            paged = [row["id"] for n in range(len(expected)) for row in web.list_awards(srv, sort=order_name, limit=1, offset=n, **search)[0]]
+            check(f"the award log, {order_name} first, {search or 'unfiltered'}: rows, pages and total", bool(given)
+                  and [row["id"] for row in rows] == expected == paged and total == len(expected) == web.count_awards(srv, **search),
+                  (rows, expected, paged, total))
+    medals = {int(row["entity_id"]): (int(row["golds"]), int(row["podiums"])) for row in web.award_leaders(srv)[0]}
+    check("the medal table counts every winner's firsts and placings", medals == {
+        winner: (sum(row["place"] == 1 for row in given if row["entity_id"] == winner),
+                 sum(row["entity_id"] == winner for row in given)) for winner in {row["entity_id"] for row in given}}, medals)
+    podiums = web.latest_award_podiums(srv, 1)
+    check("the trophy wall has each award's last podium, named", {row["award_key"] for row in podiums}
+          == {row["award_key"] for row in given} and all(row["target_name"] and row["recency"] == 1 for row in podiums), podiums)
     # one award's own page, whose two queries no unit test sends to a real server either: the holders one
     # counts firsts with SUM(rank = 1) and reads the best winning value out of a CASE
     history, periods_total = web.award_history_periods(srv, "best_killer", 20)

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
@@ -83,9 +84,16 @@ STAT_CHANGE_DIRECTIONS = ("gained", "lost")
 # How a page of the award log can be ordered. `newest` is the log as it always read; `value` is "the biggest
 # winning scores" - most useful narrowed to one award, where the values are one kind of number.
 AWARD_LOG_ORDERS = {
-    "newest": "pe.ended_at DESC, a.award_key, a.rank_position",
-    "oldest": "pe.ended_at ASC, a.award_key, a.rank_position",
-    "value": "a.value DESC, pe.ended_at DESC, a.award_key, a.rank_position",
+    "newest": "pe.ended_at DESC, a.award_key, a.rank_position, a.id",
+    "oldest": "pe.ended_at ASC, a.award_key, a.rank_position, a.id",
+    "value": "a.value DESC, pe.ended_at DESC, a.award_key, a.rank_position, a.id",
+}
+# What an award search can read besides the award and its period, by alias: the winner, the player they are and the
+# scope of the period. A search joins the ones its conditions name; the page it finds is given all of them.
+_AWARD_JOINS = {
+    "e": "JOIN pulsestats_entities e ON e.id = a.entity_id",
+    "p": "LEFT JOIN pulsestats_players p ON p.entity_id = a.entity_id",
+    "scope": "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id",
 }
 
 
@@ -1388,21 +1396,23 @@ class WebRepository:
         per award; the window numbers all of them in the same pass. `periods=1` gives exactly what the previous
         version did.
         """
+        # numbered by id, then the names and pictures of the podiums that are kept
         return self.db.fetch_all(
-            "SELECT * FROM ("
-            "  SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, e.data, "
-            "  p.current_name, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
-            "  se.target_name AS scope_target_name, "
-            "  DENSE_RANK() OVER (PARTITION BY a.award_key "
-            "                     ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, a.period_id DESC) AS recency "
+            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, e.data, "
+            "p.current_name, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
+            "se.target_name AS scope_target_name, ranked.recency FROM ("
+            "  SELECT a.id, DENSE_RANK() OVER (PARTITION BY a.award_key "
+            "    ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, a.period_id DESC) AS recency "
             "  FROM pulsestats_awards a "
             "  JOIN pulsestats_periods pe ON pe.id = a.period_id "
-            "  JOIN pulsestats_entities e ON e.id = a.entity_id "
-            "  LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            "  LEFT JOIN pulsestats_entities se ON se.id = pe.scope_entity_id "
             "  WHERE pe.server_id = %s"
-            ") ranked WHERE recency <= %s "
-            "ORDER BY award_key, recency, rank_position",
+            ") ranked JOIN pulsestats_awards a ON a.id = ranked.id "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "JOIN pulsestats_entities e ON e.id = a.entity_id "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "LEFT JOIN pulsestats_entities se ON se.id = pe.scope_entity_id "
+            "WHERE ranked.recency <= %s "
+            "ORDER BY a.award_key, ranked.recency, a.rank_position",
             (server_id, int(periods)),
         )
 
@@ -1522,12 +1532,6 @@ class WebRepository:
         """
         if award_keys is not None and not award_keys:
             return None
-        joins = [
-            "JOIN pulsestats_periods pe ON pe.id = a.period_id",
-            "JOIN pulsestats_entities e ON e.id = a.entity_id",
-            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id",
-            "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id",
-        ]
         conditions, params = ["pe.server_id = %s"], [server_id]
         if entity_id is not None:
             conditions.append("a.entity_id = %s")
@@ -1575,17 +1579,48 @@ class WebRepository:
         if exclude_hidden_players:
             # a ranking of people: the players who asked to be left out of rankings are, as on the leaderboard
             conditions.append("(p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0))")
-        return " ".join(joins), " AND ".join(conditions), params
+        where = " AND ".join(conditions)
+        joins = ["JOIN pulsestats_periods pe ON pe.id = a.period_id",
+                 *(join for alias, join in _AWARD_JOINS.items() if re.search(rf"\b{alias}\.", where))]
+        return " ".join(joins), where, params
+
+    def count_awards(self, server_id: int, **search: Any) -> int:
+        """How many awards a search of the log (`list_awards`) finds: its pager's total, by the same filters."""
+        found = self._award_filter(server_id, **search)
+        if found is None:
+            return 0
+        join_sql, where, params = found
+        row = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
+        return int(row["total"]) if row else 0
+
+    def _award_page_edge(self, server_id: int, period_kind: str | None, search: tuple[str, str, list[Any]],
+                         newest: bool, count: int) -> tuple[int, datetime | None]:
+        """
+        The first `count` periods that gave an award of this search, newest or oldest first: how many there are and
+        when the last of them ended. Each gave at least one, so the first `count` awards were all given by then:
+        the log sorts those instead of every award of the server. No date when one of them has no end.
+        """
+        join_sql, where, params = search
+        kind = "AND given.kind = %s " if period_kind else ""
+        row = self.db.fetch_one(
+            f"SELECT {'MIN' if newest else 'MAX'}(ended_at) AS edge, COUNT(*) AS periods, COUNT(ended_at) AS ended "
+            f"FROM (SELECT given.ended_at FROM pulsestats_periods given WHERE given.server_id = %s {kind}"
+            f"      AND EXISTS (SELECT 1 FROM pulsestats_awards a {join_sql} WHERE a.period_id = given.id AND {where}) "
+            f"      ORDER BY given.ended_at {'DESC' if newest else 'ASC'} LIMIT %s) nearest",
+            (server_id, *([period_kind] if period_kind else []), *params, int(count)))
+        return int(row["periods"]), row["edge"] if row["periods"] == row["ended"] else None
 
     def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
                     limit: int = 50, offset: int = 0, period_kind: str | None = None,
                     scope: str | None = None, winner: str | None = None, rank: int | None = None,
                     since: datetime | None = None, until: datetime | None = None,
                     period_id: int | None = None, type_id: int | None = None, target: str | None = None,
-                    award_keys: Collection[str] | None = None, sort: str = "newest",
+                    award_keys: Collection[str] | None = None, sort: str = "newest", with_total: bool = True,
                     ) -> tuple[list[dict[str, Any]], int]:
         """
-        The award log, newest first, narrowed by whatever the caller asked for.
+        The award log, newest first, narrowed by whatever the caller asked for. `with_total=False` skips the
+        COUNT(*) (the total is then 0): the public log keeps `count_awards` a minute.
 
         Every filter is SQL rather than a sieve over one page, so `total` and the pager agree with what is shown.
         `scope` is the period's scope entity — the map an award was won on — and `winner` matches a name or a
@@ -1601,17 +1636,32 @@ class WebRepository:
         if search is None:
             return [], 0
         join_sql, where, params = search
-        total = self.db.fetch_one(
-            f"SELECT COUNT(*) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
+        total = 0
+        if with_total:
+            counted = self.db.fetch_one(
+                f"SELECT COUNT(*) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
+            total = int(counted["total"]) if counted else 0
+        # by date, only the periods near the page are sorted; a search for a winner or in one period is small already
+        if sort != "value" and entity_id is None and period_id is None and not winner and not target:
+            periods, edge = self._award_page_edge(server_id, period_kind, search, sort == "newest",
+                                                  int(limit) + int(offset))
+            if not periods:
+                return [], total
+            if edge is not None:
+                where += f" AND pe.ended_at {'>=' if sort == 'newest' else '<='} %s"
+                params = [*params, edge]
+        # the page is chosen as ids first: names and pictures are read for its rows, not for every award sorted
         rows = self.db.fetch_all(
             f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, pe.started_at, "
             f"pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
             f"scope.target_name AS scope_target_name "
-            f"FROM pulsestats_awards a {join_sql} "
-            f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
+            f"FROM (SELECT a.id FROM pulsestats_awards a {join_sql} "
+            f"      WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s) page "
+            f"JOIN pulsestats_awards a ON a.id = page.id JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            f"{' '.join(_AWARD_JOINS.values())} ORDER BY {order}",
             (*params, int(limit), int(offset)),
         )
-        return rows, int(total["total"]) if total else 0
+        return rows, total
 
     def award_leaders(self, server_id: int, limit: int = 50, offset: int = 0, award_key: str | None = None,
                       period_kind: str | None = None, scope: str | None = None, since: datetime | None = None,
@@ -1638,16 +1688,18 @@ class WebRepository:
         join_sql, where, params = search
         total = self.db.fetch_one(
             f"SELECT COUNT(DISTINCT a.entity_id) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
+        # grouped by id alone, then the names and pictures of the page's winners
+        order = "golds DESC, silvers DESC, bronzes DESC, podiums DESC, last_won DESC, a.entity_id"
         rows = self.db.fetch_all(
             f"SELECT a.entity_id, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
-            f"SUM(CASE WHEN a.rank_position = 1 THEN 1 ELSE 0 END) AS golds, "
-            f"SUM(CASE WHEN a.rank_position = 2 THEN 1 ELSE 0 END) AS silvers, "
-            f"SUM(CASE WHEN a.rank_position = 3 THEN 1 ELSE 0 END) AS bronzes, "
-            f"COUNT(*) AS podiums, MAX(pe.ended_at) AS last_won "
-            f"FROM pulsestats_awards a {join_sql} WHERE {where} "
-            f"GROUP BY a.entity_id, e.target_name, e.data, e.type_id, p.current_name "
-            f"ORDER BY golds DESC, silvers DESC, bronzes DESC, podiums DESC, last_won DESC, a.entity_id "
-            f"LIMIT %s OFFSET %s",
+            f"a.golds, a.silvers, a.bronzes, a.podiums, a.last_won FROM ("
+            f"  SELECT a.entity_id, SUM(CASE WHEN a.rank_position = 1 THEN 1 ELSE 0 END) AS golds, "
+            f"  SUM(CASE WHEN a.rank_position = 2 THEN 1 ELSE 0 END) AS silvers, "
+            f"  SUM(CASE WHEN a.rank_position = 3 THEN 1 ELSE 0 END) AS bronzes, "
+            f"  COUNT(*) AS podiums, MAX(pe.ended_at) AS last_won "
+            f"  FROM pulsestats_awards a {join_sql} WHERE {where} "
+            f"  GROUP BY a.entity_id ORDER BY {order} LIMIT %s OFFSET %s) a "
+            f"{_AWARD_JOINS['e']} {_AWARD_JOINS['p']} ORDER BY {order}",
             (*params, int(limit), int(offset)),
         )
         return rows, int(total["total"]) if total else 0
@@ -1671,27 +1723,28 @@ class WebRepository:
         scope are left out, because "the last period of nothing in particular" is what the other mode already
         answers.
 
-        An open period is excluded by the join: awards are written when a period closes.
+        An open period is excluded by the EXISTS: awards are written when a period closes.
         """
-        scoped = (
-            "AND pe.scope_entity_id IS NOT NULL AND pe.id = ("
-            "  SELECT p2.id FROM pulsestats_periods p2"
-            "  JOIN pulsestats_awards a2 ON a2.period_id = p2.id"
-            "  WHERE p2.server_id = pe.server_id AND p2.kind = pe.kind"
-            "    AND p2.scope_entity_id = pe.scope_entity_id"
-            "  ORDER BY p2.ended_at IS NULL, p2.ended_at DESC, p2.id DESC LIMIT 1) "
-        ) if latest_per_scope else ""
+        # The periods are chosen first and their awards counted after. The last one of each scope is numbered in one
+        # pass: asked per period, it read every period of the same map again (two minutes for a year of 60 maps).
+        order = "pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC"
+        gave = ("FROM pulsestats_periods pe WHERE pe.server_id = %s AND pe.kind = %s "
+                "AND EXISTS (SELECT 1 FROM pulsestats_awards a WHERE a.period_id = pe.id)")
+        chosen = (f"SELECT pe.id FROM (SELECT pe.id, pe.ended_at, "
+                  f"  ROW_NUMBER() OVER (PARTITION BY pe.scope_entity_id ORDER BY {order}) AS recency "
+                  f"  {gave} AND pe.scope_entity_id IS NOT NULL) pe WHERE pe.recency = 1"
+                  ) if latest_per_scope else f"SELECT pe.id {gave}"
         return self.db.fetch_all(
             "SELECT pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
             "scope.target_name AS scope_target_name, scope.data AS scope_data, scope.type_id AS scope_type_id, "
             "COUNT(*) AS awards_count, COUNT(DISTINCT a.award_key) AS awards "
-            "FROM pulsestats_awards a "
-            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            f"FROM ({chosen} ORDER BY {order} LIMIT %s) page "
+            "JOIN pulsestats_periods pe ON pe.id = page.id "
+            "JOIN pulsestats_awards a ON a.period_id = pe.id "
             "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
-            f"WHERE pe.server_id = %s AND pe.kind = %s {scoped}"
             "GROUP BY pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
             "         scope.target_name, scope.data, scope.type_id "
-            "ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC LIMIT %s",
+            f"ORDER BY {order}",
             (server_id, kind, int(limit)),
         )
 
