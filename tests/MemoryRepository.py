@@ -589,29 +589,33 @@ class MemoryRepository:
         with self._lock:
             sid = self._id("sessions")
             self.sessions[sid] = {"id": sid, "server_id": server_id, "player_id": player_id, "connected_at": connected_at,
-                                  "disconnected_at": None, "last_seen": connected_at, "state": "active", "session_seconds": None}
+                                  "disconnected_at": None, "last_seen": connected_at, "state": "active", "session_seconds": None,
+                                  "live_seconds": None}
             return sid
 
-    def update_session_state(self, session_id, state, now):
+    def update_session_state(self, session_id, state, now, seconds):
         with self._lock:
-            self.sessions[session_id].update(state=state, last_seen=now)
+            self.sessions[session_id].update(state=state, last_seen=now, live_seconds=dict(seconds))
 
     def close_player_session(self, session_id, disconnected_at, seconds):
         with self._lock:
-            self.sessions[session_id].update(disconnected_at=disconnected_at, last_seen=disconnected_at, session_seconds=dict(seconds))
+            self.sessions[session_id].update(disconnected_at=disconnected_at, last_seen=disconnected_at,
+                                             session_seconds=dict(seconds), live_seconds=None)
 
-    def touch_sessions(self, server_id, now):
+    def touch_sessions(self, now, seconds):
         with self._lock:
-            for s in self.sessions.values():
-                if s["server_id"] == server_id and s["disconnected_at"] is None:
-                    s["last_seen"] = now
+            for session_id, totals in seconds.items():
+                s = self.sessions.get(session_id)
+                if s is not None and s["disconnected_at"] is None:
+                    s.update(last_seen=now, live_seconds=dict(totals))
 
     def close_stale_sessions(self, server_id):
         with self._lock:
             n = 0
             for s in self.sessions.values():
                 if s["server_id"] == server_id and s["disconnected_at"] is None:
-                    s.update(disconnected_at=s["last_seen"], session_seconds={"total": int((s["last_seen"] - s["connected_at"]).total_seconds()), "aborted": True})
+                    live = s["live_seconds"] or {"total": int((s["last_seen"] - s["connected_at"]).total_seconds())}
+                    s.update(disconnected_at=s["last_seen"], session_seconds={**live, "aborted": True}, live_seconds=None)
                     n += 1
             return n
 

@@ -835,24 +835,31 @@ class Repository:
                 "VALUES (%s, %s, %s, %s, 'active')", (server_id, player_id, connected_at, connected_at))
             return int(cur.lastrowid)
 
-    def update_session_state(self, session_id: int, state: str, now: Any) -> None:
-        self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s WHERE id = %s", (state, now, session_id))
+    def update_session_state(self, session_id: int, state: str, now: Any, seconds: dict) -> None:
+        self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s, live_seconds = %s WHERE id = %s",
+                        (state, now, json.dumps(seconds), session_id))
 
     def close_player_session(self, session_id: int, disconnected_at: Any, seconds: dict) -> None:
         self.db.execute(
-            "UPDATE pulsestats_player_sessions SET disconnected_at = %s, last_seen = %s, session_seconds = %s WHERE id = %s",
+            "UPDATE pulsestats_player_sessions SET disconnected_at = %s, last_seen = %s, session_seconds = %s, "
+            "live_seconds = NULL WHERE id = %s",
             (disconnected_at, disconnected_at, json.dumps(seconds), session_id))
 
-    def touch_sessions(self, server_id: int, now: Any) -> None:
-        """Heartbeat for every open session of a server (one UPDATE)."""
-        self.db.execute("UPDATE pulsestats_player_sessions SET last_seen = %s WHERE server_id = %s AND disconnected_at IS NULL",
-                        (now, server_id))
+    @retry_on_lock_conflict  # one transaction
+    def touch_sessions(self, now: Any, seconds: dict[int, dict]) -> None:
+        """Heartbeat of the open sessions: {session id: its seconds per state so far}."""
+        with self.db.transaction() as cur:
+            cur.executemany(
+                "UPDATE pulsestats_player_sessions SET last_seen = %s, live_seconds = %s "
+                "WHERE id = %s AND disconnected_at IS NULL",
+                [(now, json.dumps(totals), session_id) for session_id, totals in sorted(seconds.items())])
 
     def close_stale_sessions(self, server_id: int) -> int:
-        """After a crash: close open sessions at their last heartbeat."""
+        """After a crash: close open sessions at their last heartbeat, with what it knew of them."""
         return self.db.execute(
-            "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, "
-            "session_seconds = JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen), 'aborted', TRUE) "
+            "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, session_seconds = JSON_MERGE_PATCH("
+            "COALESCE(live_seconds, JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen))), "
+            "JSON_OBJECT('aborted', TRUE)), live_seconds = NULL "
             "WHERE server_id = %s AND disconnected_at IS NULL", (server_id,))
 
     # ======================================================================================
