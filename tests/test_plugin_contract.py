@@ -1231,6 +1231,16 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn('RequestPeriod(client, "", parts[1], "", false)', handler)
         self.assertIn('RequestSession(client, parts[1], "", false)', handler)
 
+    def test_another_open_period_is_about_the_same_player(self):
+        """It was always about the one reading: "today" of somebody else's period menu showed your own gains."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        menu = commands["ShowPeriodMenu"][1]
+        self.assertIn('result.GetString("target_name", target, sizeof(target))', menu)
+        self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", other, target)', menu)
+        handler = commands["MenuHandler_Period"][1]
+        self.assertIn('RequestPeriod(client, parts[0], parts[1], "", false)', handler)
+        self.assertNotIn("PulseStats_GetClientId", handler)
+
     def test_a_menu_step_has_a_cooldown_of_its_own(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")
         self.assertIn('"sm_pulsestats_commands_menu_cooldown"', source)
