@@ -1297,6 +1297,9 @@
             "description": "Points earned from infecting, defending, killing zombies, fighting bosses and topping the round's defenders or infectors. The skill of a boss kill is given by the humans team's rewarded_players loop. Configurable: server_config css_zescape.*",
             "value_config": {
                 "scoreboard": 3,
+                "notification": {
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill))}{default} points!"
+                },
                 "events": {
                     "player_infect": [
                         {
@@ -1446,6 +1449,10 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "notification": {
+                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections)",
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections))}{default} infections!"
+                },
                 "events": {
                     "player_infect": {
                         "role": "attacker",
@@ -1508,6 +1515,10 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "notification": {
+                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills)",
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills))}{default} zombie kills!"
+                },
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -3529,7 +3540,9 @@
         "css_zescape.top_infector_podium_points": 3,
         "css_zescape.boss_human_kill_points": 2,
         "css_zescape.boss_wipe_points": 25,
-        "css_zescape.mother_zombie_win_points": 5
+        "css_zescape.mother_zombie_win_points": 5,
+        "MilestoneSkill": "2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000",
+        "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000"
     },
     "server_config_descriptions": {
         "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human.",
@@ -3547,7 +3560,11 @@
         "css_zescape.boss_kill_skill_points": "Skill of every player of the team that took down a boss.",
         "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
         "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans.",
-        "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end)."
+        "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end).",
+        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections, MilestoneSkill): \"Alice just reached 1,000 zombie kills!\". false turns them all off.",
+        "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
+        "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills.",
+        "MilestoneSkill": "The points announced as milestones, written like MilestoneKills. Points can go down: climbing back over one announces it again."
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
@@ -3883,6 +3900,224 @@
                         "target_name": "ze_test",
                         "stat": "bosses_killed",
                         "equals": 1
+                    }
+                ]
+            },
+            {
+                "name": "a milestone is announced once, on the kill that reaches it",
+                "_comment": "MilestoneKills 2, 5: Bob's 2nd zombie kill says it, the 3rd says nothing. Bob's points: 1005, 1010, 1015 (css_zescape.zombie_kill_skill_points), so 1010 is said once. Alice's 2nd infection reaches MilestoneInfections 2.",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carl"
+                },
+                "config": {
+                    "MilestoneKills": "2, 5",
+                    "MilestoneInfections": "2",
+                    "MilestoneSkill": "1010"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "zombies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$C",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$C",
+                            "mother": false
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "mother": false
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "notified": "Bob just reached 2 zombie kills!",
+                        "equals": 1
+                    },
+                    {
+                        "notified": "reached 5 zombie kills",
+                        "equals": 0
+                    },
+                    {
+                        "notified": "Bob just reached 1,010 points!",
+                        "equals": 1
+                    },
+                    {
+                        "notified": "Alice just reached 2 infections!",
+                        "equals": 1
+                    },
+                    {
+                        "notified": "just reached",
+                        "equals": 3
+                    }
+                ]
+            },
+            {
+                "name": "MilestoneAnnounce false: the same round announces nothing",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carl"
+                },
+                "config": {
+                    "MilestoneAnnounce": false,
+                    "MilestoneKills": "2, 5",
+                    "MilestoneInfections": "2",
+                    "MilestoneSkill": "1010"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "zombies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$C",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$C",
+                            "mother": false
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "mother": false
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "notified": "just reached",
+                        "equals": 0
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "zombie_kills",
+                        "equals": 3
                     }
                 ]
             }

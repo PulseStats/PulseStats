@@ -716,6 +716,10 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "notification": {
+                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills)",
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!"
+                },
                 "scoreboard": 3,
                 "events": {
                     "player_death": [
@@ -796,6 +800,10 @@
             "value_config": {
                 "type": "int",
                 "initial": 1000,
+                "notification": {
+                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill)",
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached a skill of {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill))}{default}!"
+                },
                 "min": 0,
                 "events": {
                     "team_kill": {
@@ -2345,7 +2353,10 @@
         "SkillRatioCap": 0.0,
         "SkillMode": 0,
         "TeamKillPenalty": 10,
-        "ChatTag": "{green}[PulseStats]{default}"
+        "ChatTag": "{green}[PulseStats]{default}",
+        "MilestoneAnnounce": true,
+        "MilestoneKills": "100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000",
+        "MilestoneSkill": "1500, 2000, 2500, 3000, 4000, 5000"
     },
     "server_config_descriptions": {
         "MainPlayerStat": "The stat the game's servers rank players by when nobody names one (the leaderboard, the rank of a connect, !top).",
@@ -2354,7 +2365,10 @@
         "SkillRatioCap": "0: a kill gives 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange. Above 0: that ratio is held between 0.7 and 1.4 instead.",
         "SkillMode": "What the victim loses of what the attacker gains: 0 all of it, 1 three quarters, 2 half, 3 a quarter, 4 nothing.",
         "TeamKillPenalty": "The skill a player loses for killing a teammate (a team_kill). The teammate loses nothing.",
-        "ChatTag": "The tag in front of every chat message the pack's rules send, with colour codes ({green}, {default}...)."
+        "ChatTag": "The tag in front of every chat message the pack's rules send, with colour codes ({green}, {default}...).",
+        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneSkill...): \"Alice just reached 1,000 kills!\". false turns them all off.",
+        "MilestoneKills": "The kill counts announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
+        "MilestoneSkill": "The skill values announced as milestones, written like MilestoneKills. Skill also goes down: climbing back over one announces it again."
     },
     "entities": [
         {
@@ -2638,6 +2652,123 @@
                         "target_name": "test1",
                         "info": "current_map",
                         "equals": "dm_lockdown"
+                    }
+                ]
+            },
+            {
+                "name": "a milestone is announced once, on the kill that reaches it",
+                "_comment": "MilestoneKills 2, 5: the 2nd kill says it, the 3rd says nothing, 5 is never reached. Bob only loses skill: no milestone of his.",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "config": {
+                    "MilestoneKills": "2, 5",
+                    "MilestoneSkill": "1001"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "notified": "Alice just reached 2 kills!",
+                        "equals": 1
+                    },
+                    {
+                        "notified": "reached 5 kills",
+                        "equals": 0
+                    },
+                    {
+                        "notified": "Alice just reached a skill of",
+                        "equals": 1
+                    },
+                    {
+                        "notified": "Bob just reached",
+                        "equals": 0
+                    }
+                ]
+            },
+            {
+                "name": "MilestoneAnnounce false: the same kills announce nothing",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "config": {
+                    "MilestoneAnnounce": false,
+                    "MilestoneKills": "2, 5"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "notified": "just reached",
+                        "equals": 0
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 3
                     }
                 ]
             }

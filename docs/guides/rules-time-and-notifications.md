@@ -144,3 +144,58 @@ logged (`tools/import_pack_to_defaults.py` and CI report them for a pack); notif
 characters.
 For a `this` rule or recipient the same data is available as `this.current_name`, `this.stats.<stat_key>`,
 `this.infos.<info_key>` and `variables.this_<stat_key>_change` / `_delta` / `_old` / `_new`.
+
+## A stat's own notification (milestones)
+
+A rule's `notification` is about one rule of one event. Some messages are about the **value** instead, whichever rule
+moved it: "Alice just reached 1,000 kills!". `skill` alone is changed by a dozen rules (a kill, a team kill, the
+bomb, a round...) that each game's pack redefines, so writing the message on each of them would mean copying it into
+every rule of every pack. A stat can carry its own `notification` instead, beside its `events`:
+
+```json
+{"entity_type": "player", "stat_key": "kills", "display_name": "Kills", "value_config": {
+  "type": "int", "initial": 0,
+  "notification": {
+    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills)",
+    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!"
+  },
+  "events": {"player_death": {"role": "attacker", "increment": 1}}}}
+```
+
+- It is sent after **any** event that changed the stat, once per entity and event: `variables.this_<stat>_old` is
+  the value before the event and `_new` the value after it, however many rules moved it in between.
+- Its recipients are `this` (the player whose stat it is) and `broadcast`. The roles of an event (`attacker`...)
+  are not there: no event is named. `enabled` reads `this`, its `variables.this_*`, `config`, `server` and `now`.
+- It is not on a derived stat (`formula`): nothing changes one.
+- The messages go to the game server in the event's notify frame, like the ones `player_manager.send_notification`
+  sends: a player who is not on the server gets nothing, and the same limits apply.
+- A pack that `extends` another one keeps it when it changes the stat's rules: the objects of a stat are merged, and
+  `notification` is one (`{"notification": {"broadcast": "..."}}` in the child changes only the message).
+
+`milestone(old, new, steps)` is the line a value went **over, upwards**, between `old` and `new`, and `0` when it
+crossed none, so it is both the condition and the number to print:
+
+| `steps` | lines | `milestone(99, 100, steps)` |
+|---|---|---|
+| `(100, 500, 1000)` or the text `"100, 500, 1000"` | those | `100` |
+| `1000` | every multiple of 1000 | `0` |
+
+Reaching a line is crossing it; the next change starts above it, so it is said once. Several lines crossed at once
+give the highest. Going down crosses nothing - but a value that goes down and climbs back over a line crosses it
+again, so on a stat like `skill` the same line can be announced twice. A config value written `"100, 500, 1000"` is a
+list when an expression reads it (see [A config value can be an expression too](rules.md)), and an empty one is no
+line at all.
+
+### The shipped packs
+
+Every shipped pack announces a player's kills and their skill this way (the zombie packs: their zombie kills, their
+infections and their points), with these keys of its `server_config`, on a server's **Configuration** page:
+
+| Key | Default | |
+|---|---|---|
+| `MilestoneAnnounce` | `true` | `false` turns every milestone message off |
+| `MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | the kills (the zombie packs: zombie kills) announced |
+| `MilestoneSkill` | `1500, 2000, 2500, 3000, 4000, 5000` (zombie packs: `2500, 5000, 10000`... up to `1000000`) | the skill / points announced |
+| `MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | zombie packs only: the infections announced |
+
+A list or a single number (`1000`: every thousand); empty announces nothing for that stat.

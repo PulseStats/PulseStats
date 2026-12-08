@@ -90,6 +90,59 @@ def _replace(x: Any, target: Any, rep: Any) -> str:
     return text.replace(old, new)
 
 
+def _milestone_steps(steps: Any) -> list[float] | float:
+    """The lines of milestone(): a number is "every multiple of it", a list or a text lists them one by one."""
+    if isinstance(steps, (int, float)) and not isinstance(steps, bool):
+        return steps
+    if isinstance(steps, str):
+        # a config value as a server owner writes it: "100, 500, 1000" or "100 500 1000" ("" is none at all).
+        # "100, 500" read through `config.` is already a tuple (a config formula); a text gets here when it is
+        # typed otherwise, or holds a single number ("1000", every 1000).
+        words = steps.replace(",", " ").replace(";", " ").split()
+        try:
+            values = [float(word) for word in words]
+        except ValueError:
+            raise EvaluationError(f"milestone(): {steps[:40]!r} is not a list of numbers") from None
+        return values[0] if len(values) == 1 else values
+    if isinstance(steps, (list, tuple)):
+        if not all(isinstance(step, (int, float)) and not isinstance(step, bool) for step in steps):
+            raise EvaluationError("milestone(): the steps must be numbers")
+        return list(steps)
+    if steps is None:
+        return []
+    raise EvaluationError(f"milestone(): steps must be a number or a list of numbers, not {type(steps).__name__}")
+
+
+def _whole(value: float) -> Any:
+    return int(value) if float(value).is_integer() else value
+
+
+def _milestone(old: Any, new: Any, steps: Any) -> Any:
+    """
+    milestone(old, new, steps): the line a value went over, upwards, when it moved from `old` to `new`; 0 when
+    it crossed none. `steps` is the list of lines (`(100, 500, 1000)`, `"100, 500, 1000"`) or a number, every
+    multiple of which is one (`1000`: 1000, 2000, 3000...). Crossing several at once gives the highest.
+
+    What a milestone announcement asks (`"enabled": "milestone(variables.this_kills_old,
+    variables.this_kills_new, config.MilestoneKills)"`): the value reaching a line is the moment, once - the next
+    kill starts above it, so it is not announced again. A value that goes back down and climbs over the same
+    line again crosses it again; only a stat that never goes down (kills) is announced exactly once a line.
+    Going down crosses nothing, and anything that is not a number (a stat never stored) is 0 rather than an error.
+    """
+    numbers = (int, float)
+    if (not isinstance(old, numbers) or not isinstance(new, numbers) or isinstance(old, bool)
+            or isinstance(new, bool) or new <= old):
+        return 0
+    lines = _milestone_steps(steps)
+    if isinstance(lines, list):
+        crossed = [line for line in lines if old < line <= new]
+        return _whole(max(crossed)) if crossed else 0
+    if lines <= 0:
+        return 0
+    reached = math.floor(new / lines) * lines
+    return _whole(reached) if old < reached and reached > 0 else 0
+
+
 def _divide(op: Any, left: Any, right: Any) -> Any:
     """
     `/`, `//` and `%` with a zero divisor, which in a stats system is a ratio nobody has played yet.
@@ -200,6 +253,8 @@ class Evaluator:
         "format_duration": format_duration,
         "duration": parse_duration_value,
         "timestamp": parse_time_value,
+        # milestone(old, new, steps): the line a value went over, 0 when none - a milestone announcement's enabled
+        "milestone": _milestone,
     }
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}
