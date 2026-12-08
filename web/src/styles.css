@@ -5825,6 +5825,65 @@ td.pack-holds {
   display: inline-flex;
 }
 
+/* ---- Comparing players ---------------------------------------------------------------------------------------
+   The leader of a row: the accent behind the number, bold, so a column of wins reads at a glance in every theme
+   without a colour of its own (a "green = good" would clash with a theme whose accent is green). */
+.compare-picks {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.compare-picks .picker {
+  min-inline-size: 16rem;
+}
+
+.compare-player {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.5rem;
+  max-inline-size: 14rem;
+}
+
+td.compare-best,
+span.compare-best {
+  font-weight: 700;
+}
+
+td.compare-best {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.compare-total th,
+.compare-total td {
+  border-top: 2px solid var(--border);
+}
+
+.compare-note {
+  font-size: 0.85em;
+  margin: var(--space-2) var(--space-3);
+}
+
+.compare-duels {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.compare-duel {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.compare-duel-score {
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-matrix + .compare-matrix {
+  margin-top: var(--space-4);
+}
+
 /* ---- Armory's own structure ---------------------------------------------------------------------------
    Every other theme is a palette over the same page. Armory changes the page too, and only while the page is in
    it (or in an imported theme based on it, which carries data-base-theme="armory"): panels are square with one corner cut and a brass

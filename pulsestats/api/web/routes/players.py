@@ -37,7 +37,8 @@ from pulsestats.api.web.dependencies import (
     require,
     web_repository,
 )
-from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_SCAN_MAX, HEAD_TO_HEAD_VICTIM,
+                                          WebRepository)
 from pulsestats.api.web.routes import breakdowns
 from pulsestats.api.web.routes.events import with_server_roles
 from pulsestats.entity import breakdown
@@ -644,6 +645,178 @@ async def period_window(context: WebContext, repository: WebRepository, server: 
 def _group_reasons(repository: WebRepository, server_id: int, ids: list[int], stat_id: int,
                    filters: dict[str, Any]) -> list[dict[str, Any]]:
     return repository.player_stat_change_reasons(server_id, ids, stat_id, **filters)
+
+
+# How many players one comparison takes: two is the head-to-head people ask for, four is a squad, and
+# every one of them is a profile's worth of reads.
+COMPARE_MAX = 4
+
+
+@router.get("/{server_ref}/players/compare")
+async def compare_players(
+    players: str = Query(..., max_length=512,
+                         description=f"2 to {COMPARE_MAX} target names (SteamID64s), comma separated, in the "
+                                     f"order to show them"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Two to four players side by side: "am I better than my friend" is the question a profile cannot
+    answer, because it only ever shows one of them.
+
+    Every player is read exactly the way their profile reads them - the cached entity while they are online,
+    their stored values otherwise (`_player_entity`) - so the numbers here and on each profile are the same
+    numbers. Per player: their stats, their rank by the stat the server ranks by, their playtime (the sitting
+    they are in included), their awards (all of them, and how many they won outright) and when they were here.
+
+    Per stat, `best` names who leads it: the **highest** value, the way every leaderboard of the server orders
+    it (`stat_rank`, `!top`). A pack has no "lower is better" for a stat, so the comparison does not invent
+    one; a tie for everybody leads nobody.
+
+    Privacy is the profile's, player by player: a `hide_profile` player is a 404 for whoever could not open their
+    profile (the same message), and a `hide_rank` player keeps their stats but shows no position.
+
+    `head_to_head` is what they did **to each other**: for every event type whose roles are an attacker and a
+    victim who are both players (a kill, an infection, a backstab), how many times each of them was the
+    attacker against each other one. It reads the participant rows of the players themselves, newest first and
+    at most `HEAD_TO_HEAD_SCAN_MAX` of them each (`WebRepository.head_to_head`): an indexed, bounded read and
+    never an aggregate over the events table (#410). `capped` says when a player has more events than that
+    kept, i.e. the counts are of their most recent ones. Events are only kept `CleanupTimeDays`, which is the
+    window these counts cover.
+    """
+    names = [name.strip() for name in players.split(",") if name.strip()]
+    if len(set(names)) != len(names):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The same player is in the comparison twice")
+    if not 2 <= len(names) <= COMPARE_MAX:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Compare 2 to {COMPARE_MAX} players, not {len(names)}")
+
+    player_type = server.entity_manager.player_entity_type
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    sensitive = _sensitive(viewer)
+    main = server.main_stat(player_type)
+    compared: list[dict[str, Any]] = []
+    values: dict[str, dict[str, Any]] = {}            # stat_key -> target_name -> value
+    for target_name in names:
+        row = await context.run(repository.get_entity_row, player_type.id, target_name)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+        profile = await context.run(repository.get_player, int(row["id"]))
+        # exactly the profile's rule (get_player): one hidden profile is enough to refuse the comparison, so it
+        # cannot be read a column at a time through somebody else's
+        if profile and profile["hide_profile"] and not sensitive:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+        entity, stat_rows, info_rows = await _player_entity(context, repository, player_type, row, profile)
+        payload = (ser.entity(entity, include_hidden, entity_manager=server.entity_manager) if stat_rows is None
+                   else ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager))
+        for stat in payload["stats"]:
+            values.setdefault(stat["stat_key"], {})[target_name] = stat["value"]
+
+        online = server.player_manager.is_online(target_name)
+        playtime = await context.run(repository.player_playtime_seconds, int(row["id"]))
+        live = server.player_manager.sessions.get(target_name)
+        if live is not None:
+            for key, value in live.totals(time.monotonic()).items():
+                playtime[key] = int(playtime.get(key, 0)) + int(value)
+
+        rank = None
+        if main is not None and not main.is_derived:
+            value = values.get(main.stat_key, {}).get(target_name)
+            hidden_rank = bool((profile or {}).get("hide_rank")) and not sensitive
+            rank = {"stat_key": main.stat_key, "display_name": main.display_name, "value": value,
+                    "position": None if hidden_rank else await context.run(
+                        repository.stat_rank, main.id, main.stat_type.column, value, int(row["id"]))}
+        _awards, awards_total = await context.run(repository.list_awards, server.id, int(row["id"]), None, 1, 0)
+        _firsts, awards_first = await context.run(repository.list_awards, server.id, int(row["id"]), None, 1, 0,
+                                                  rank=1)
+        compared.append({
+            "target_name": target_name,
+            "entity_id": int(row["id"]),
+            "name": (profile or {}).get("current_name") or payload["name"],
+            "image": payload["image"],
+            "online": online,
+            "first_joined": ser.iso((profile or {}).get("first_joined")),
+            "last_seen": ser.iso((profile or {}).get("last_seen")),
+            "playtime": playtime,
+            "rank": rank,
+            "awards_total": awards_total,
+            "awards_first": awards_first,
+        })
+
+    # the stats in the order a listing of players leads with (the ranked one first), then the rest as defined
+    leading = ser.main_stat_definitions(player_type, server, include_hidden, limit=len(player_type.stats))
+    ordered = leading + [definition for definition in player_type.stats.values()
+                         if definition not in leading and (include_hidden or not definition.is_hidden)]
+    stats = []
+    for definition in ordered:
+        by_player = values.get(definition.stat_key)
+        if by_player is None:
+            continue
+        stats.append({
+            "stat_key": definition.stat_key,
+            "display_name": definition.display_name,
+            "type": definition.stat_type.value,
+            "is_main": definition.is_main or definition is main,
+            "is_leaderboard": definition.is_leaderboard,
+            "is_derived": definition.is_derived,
+            "values": [by_player.get(name) for name in names],
+            "best": _leaders(by_player, names),
+        })
+
+    return {
+        "server": {"id": server.id, "short_name": server.short_name, "name": server.name},
+        "players": compared,
+        "stats": stats,
+        "ranked_by": ({"stat_key": main.stat_key, "display_name": main.display_name}
+                      if main is not None and not main.is_derived else None),
+        "head_to_head": await _head_to_head(context, repository, server, compared),
+    }
+
+
+def _leaders(by_player: dict[str, Any], names: list[str]) -> list[str]:
+    """
+    Who leads one stat of a comparison: the highest value, as the server's leaderboards order it. Nobody when
+    there is nothing to tell apart - everybody tied, or fewer than two numbers - since highlighting all four of
+    a row of zeros would say "best" about nothing.
+    """
+    numbers = {name: by_player.get(name) for name in names
+               if isinstance(by_player.get(name), (int, float)) and not isinstance(by_player.get(name), bool)}
+    if len(numbers) < 2 or len(set(numbers.values())) == 1:
+        return []
+    top = max(numbers.values())
+    return [name for name in names if numbers.get(name) == top]
+
+
+async def _head_to_head(context: WebContext, repository: WebRepository, server: Any,
+                        compared: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    What the compared players did to each other, per event type with an attacker and a victim who are
+    both players. See compare_players for the bound; the event types are the server's own, so a pack whose
+    kill is called something else, or that adds an infection, is counted without anybody listing it.
+    """
+    player_code = server.entity_manager.player_entity_type.code
+    duels = {event.id: event for event in server.event_manager.events.values()
+             if not event.dont_save
+             and all(key in event.roles and event.roles[key].entity_type.code == player_code
+                     for key in (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_VICTIM))}
+    by_id = {player["entity_id"]: player["target_name"] for player in compared}
+    rows, capped = await context.run(repository.head_to_head, server.id, list(by_id), list(duels),
+                                     HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_VICTIM)
+    events: dict[int, dict[str, Any]] = {}
+    for found in rows:
+        event = duels.get(int(found["event_type_id"]))
+        attacker, victim = by_id.get(int(found["attacker_id"])), by_id.get(int(found["victim_id"]))
+        if event is None or attacker is None or victim is None:
+            continue
+        entry = events.setdefault(event.id, {"event_name": event.event_name,
+                                             "display_name": event.event_displayname or event.event_name,
+                                             "counts": []})
+        entry["counts"].append({"attacker": attacker, "victim": victim, "times": int(found["times"])})
+    ordered = sorted(events.values(),
+                     key=lambda entry: (-sum(count["times"] for count in entry["counts"]), entry["event_name"]))
+    return {"events": ordered, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX}
+
 
 
 @router.get("/{server_ref}/players/{target_name}")

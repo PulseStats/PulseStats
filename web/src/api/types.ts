@@ -614,6 +614,58 @@ export interface PlayerRow {
   stats?: ListedStat[];
 }
 
+/** One player of `GET .../players/compare`: who they are and the numbers that are not stats. */
+export interface ComparedPlayer {
+  target_name: string;
+  entity_id: number;
+  name: string;
+  image: string | null;
+  online: boolean;
+  first_joined: string | null;
+  last_seen: string | null;
+  /** Seconds, the sitting they are in included: `total`, `active`, ... as on a profile. */
+  playtime: Record<string, number>;
+  /** Their position by the stat the server ranks by; `position` is null for a hidden rank. */
+  rank: { stat_key: string; display_name: string; value: unknown; position: number | null } | null;
+  awards_total: number;
+  /** The awards they won outright (rank 1). */
+  awards_first: number;
+}
+
+/** One stat of a comparison: a value per player, in the order of `players`, and who leads it. */
+export interface ComparedStat {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_derived: boolean;
+  values: unknown[];
+  /** The target names with the highest value; empty when nothing tells them apart. */
+  best: string[];
+}
+
+/** What the compared players did to each other, per event type with an attacker and a victim. */
+export interface HeadToHead {
+  events: {
+    event_name: string;
+    display_name: string;
+    counts: { attacker: string; victim: string; times: number }[];
+  }[];
+  /** A player had more than `scan_max` events kept: the counts are of their newest ones. */
+  capped: boolean;
+  scan_max: number;
+}
+
+/** `GET /api/servers/{ref}/players/compare?players=a,b`: two to four players side by side. */
+export interface PlayerComparison {
+  server: { id: number; short_name: string; name: string };
+  players: ComparedPlayer[];
+  stats: ComparedStat[];
+  ranked_by: { stat_key: string; display_name: string } | null;
+  head_to_head: HeadToHead;
+}
+
 /**
  * The team a player is on right now, as `GET .../players/online` resolves it.
  *

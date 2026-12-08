@@ -174,6 +174,15 @@ export default function PlayerPage() {
               #{data.rank.position} by {data.rank.display_name}
             </Badge>
           )}
+          {/* them against somebody else: the comparison opens with this player picked, the reader picks the
+              other one; their name travels along so the page does not say a SteamID until it has loaded */}
+          <Link
+            className="button ghost small"
+            to={`/servers/${serverRef}/compare?players=${encodeURIComponent(targetName)}`}
+            state={{ names: { [targetName]: profile?.name ?? data.name } }}
+          >
+            Compare
+          </Link>
           {can("events.view") && (
             <Link className="button ghost small" to={`/servers/${serverRef}/events?target=${encodeURIComponent(targetName)}`}>
               Their events
