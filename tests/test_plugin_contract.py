@@ -379,6 +379,17 @@ class CoreSessionTests(unittest.TestCase):
         self.assertIn("AnnounceClient(client)", self.code["OnClientAuthorized"][1])
         self.assertIn("if (g_Clients[client].announced)", self.code["AnnounceClient"][1])
 
+    def test_a_clan_is_pushed_once_it_stopped_changing(self):
+        """A client can drop its clan and take it back while it loads a map; its tag and its id do not come together."""
+        for handler in ("OnClientSettingsChanged", "OnClientCommandKeyValues_Post"):
+            with self.subTest(handler=handler):
+                self.assertNotIn("PushClan(", self.code[handler][1])
+                self.assertIn("g_Clients[client].clanChanged = GetEngineTime();", self.code[handler][1])
+        timer = self.code["Timer_PlayerStates"][1]
+        self.assertLess(timer.index("!IsClientInGame(client)"), timer.index("CheckClan(client, now);"))
+        check = self.code["CheckClan"][1]
+        self.assertLess(check.index("StrEqual(clanId, g_Clients[client].clanId)"), check.index("PushClan(client);"))
+
     def test_nothing_but_player_disconnect_closes_a_session(self):
         """OnClientDisconnect runs at the map end too, and a player carried to the next map has not left."""
         self.assertNotIn("OnClientDisconnect", self.code)

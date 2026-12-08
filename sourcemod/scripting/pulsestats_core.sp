@@ -60,6 +60,7 @@
 #define PS_EVENTS_PER_PUSH    100
 #define PS_ID_SIZE            32
 #define PS_STATE_SIZE         8
+#define PS_CLAN_SETTLE        3.0         // seconds without a change before a client's clan is pushed (CheckClan)
 #define PS_CLAN_SIZE          16          // cl_clanid: a Steam group's 32-bit account id, as text
 #define PS_CLAN_TAG_SIZE      48          // the tag the game says the group has (ClanTagChanged), UTF-8
 #define PS_CLAN_NAME_SIZE     192         // ...and the group's name
@@ -91,6 +92,9 @@ enum struct ClientInfo
 	char clanId[PS_CLAN_SIZE];            // the last cl_clanid pushed (#304): the Steam group they wear the tag of
 	char clanTag[PS_CLAN_TAG_SIZE];       // what the game says that group is called: the clan's name while Steam
 	char clanName[PS_CLAN_NAME_SIZE];     // does not answer (ClanTagChanged)
+	char sentClanTag[PS_CLAN_TAG_SIZE];   // and the two as they were pushed
+	char sentClanName[PS_CLAN_NAME_SIZE];
+	float clanChanged;                    // GetEngineTime() of the last change of these not pushed yet, 0 = none
 	bool alive;                           // the last alive flag pushed (#181): IsPlayerAlive a frame after a spawn
 	// GetEngineTime() of the last input. ENGINE time, not game time: GetGameTime() restarts at 0 on every map
 	// change, so for everybody carried over to the next map `now - lastActive` was hugely negative and nobody
@@ -2525,7 +2529,7 @@ void AnnounceClient(int client)
 
 /**
  * A client changed a userinfo cvar. The one PulseStats reads is cl_clanid (#304): somebody who picks another
- * Steam group's tag in the game's options is in that clan from now on, without reconnecting.
+ * Steam group's tag in the game's options is in that clan from now on, without reconnecting (CheckClan pushes it).
  */
 public void OnClientSettingsChanged(int client)
 {
@@ -2534,8 +2538,7 @@ public void OnClientSettingsChanged(int client)
 	char clanId[PS_CLAN_SIZE];
 	if (!GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)) || StrEqual(clanId, g_Clients[client].clanId))
 		return;
-	strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
-	PushClan(client);
+	g_Clients[client].clanChanged = GetEngineTime();
 }
 
 /**
@@ -2560,11 +2563,28 @@ public void OnClientCommandKeyValues_Post(int client, KeyValues kv)
 	strcopy(g_Clients[client].clanTag, PS_CLAN_TAG_SIZE, tag);
 	strcopy(g_Clients[client].clanName, PS_CLAN_NAME_SIZE, name);
 	// not announced yet: the connect push carries them
-	if (!g_bReady || !g_Clients[client].announced)
+	if (g_Clients[client].announced)
+		g_Clients[client].clanChanged = GetEngineTime();
+}
+
+/**
+ * Push a client's clan once it has stopped changing, and only when it is not the one pushed before. A client can say
+ * it has no clan while it loads a map, then its clan again: pushed as it came, that was leaving the clan on every map,
+ * and the daemon held the way back for 5 minutes. Called while they are in game, so never in the middle of a load.
+ */
+void CheckClan(int client, float now)
+{
+	if (g_Clients[client].clanChanged == 0.0 || now - g_Clients[client].clanChanged < PS_CLAN_SETTLE)
 		return;
+	g_Clients[client].clanChanged = 0.0;
 	char clanId[PS_CLAN_SIZE];
-	if (GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)))
-		strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+	if (!GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)))
+		return;
+	if (StrEqual(clanId, g_Clients[client].clanId)
+		&& StrEqual(g_Clients[client].clanTag, g_Clients[client].sentClanTag)
+		&& StrEqual(g_Clients[client].clanName, g_Clients[client].sentClanName))
+		return;
+	strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
 	PushClan(client);
 }
 
@@ -2584,6 +2604,8 @@ void AddClanNames(int client, JSON_Object player)
 		player.SetString("clan_tag", g_Clients[client].clanTag);
 	if (g_Clients[client].clanName[0] != '\0')
 		player.SetString("clan_name", g_Clients[client].clanName);
+	strcopy(g_Clients[client].sentClanTag, PS_CLAN_TAG_SIZE, g_Clients[client].clanTag);
+	strcopy(g_Clients[client].sentClanName, PS_CLAN_NAME_SIZE, g_Clients[client].clanName);
 }
 
 /** Tell the daemon the session is over (once), then forget the client. */
@@ -2609,6 +2631,9 @@ void ForgetClient(int client)
 	g_Clients[client].clanId[0] = '\0';
 	g_Clients[client].clanTag[0] = '\0';
 	g_Clients[client].clanName[0] = '\0';
+	g_Clients[client].sentClanTag[0] = '\0';
+	g_Clients[client].sentClanName[0] = '\0';
+	g_Clients[client].clanChanged = 0.0;
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
 	// and the idle baseline: a slot is reused, so without this the next player to land on it inherits the
 	// previous occupant's last input and is AFK from the moment they arrive
@@ -2695,6 +2720,7 @@ public Action Timer_PlayerStates(Handle timer)
 		// the "active" their session started with until they are in game and this can read something true
 		if (!g_Clients[client].announced || !IsClientInGame(client))
 			continue;
+		CheckClan(client, now);
 		if (IsSpectating(client))                             // no team yet, or the spectators
 			strcopy(state, sizeof(state), "spec");
 		else if (afkTime > 0.0 && !IsFakeClient(client) && now - g_Clients[client].lastActive >= afkTime)
