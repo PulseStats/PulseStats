@@ -835,6 +835,21 @@ class WriteRoutesTests(WebBase):
         self.assertNotIn("image", player.data)
         self.assertNotIn("image_source", player.data)
 
+    async def test_editing_the_name_of_a_player_who_came_back_keeps_the_picture(self):
+        """The edit starts from the cached player, who was loaded from the database again in between."""
+        admin = await self.as_admin()
+        url = f"/api/servers/test1/entities/player/{A}"
+        await admin.patch(url, {"image": "/images/players/alice.png"})
+        players = self.server.entity_manager.player_entity_type
+        players.remove_entity(players.get_entity_by_targetname(A))       # offline for a while
+        await self.server.entity_manager.get_or_create_entity(players, A)
+
+        self.assertEqual((await admin.get(url)).json()["image"], "/images/players/alice.png")
+        response = await admin.patch(url, {"display_name": "Queen"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.repo.entity_data[players.get_entity_by_targetname(A).id],
+                         {"image": "/images/players/alice.png", "image_source": "manual", "display_name": "Queen"})
+
     async def test_the_avatar_button_says_so_when_there_is_no_steam_key(self):
         """Two ordinary outcomes are answers, not errors: no key, and an account Steam has no picture for."""
         admin = await self.as_admin()

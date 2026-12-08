@@ -225,6 +225,10 @@ class MemoryRepository:
         with self._lock:
             return self.entities.get((type_id, target_name))
 
+    def load_entity_data(self, entity_id):
+        with self._lock:
+            return dict(self.entity_data.get(entity_id) or {})
+
     def load_stat_values(self, entity_id):
         with self._lock:
             return [dict(v, stat_id=sid) for (eid, sid), v in self.stat_values.items() if eid == entity_id]
