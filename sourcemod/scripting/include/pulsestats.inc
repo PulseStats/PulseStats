@@ -76,9 +76,8 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.
  * @param callback     Called with the event's result (see PulseStats_EventCallback). INVALID_FUNCTION = no result.
  * @param data         Passed to the callback.
- * @param encoded      True when data_json is what an encoder has just written, whole (PulseStatsEvent.Send does it):
- *                     the core then checks its braces instead of parsing it again. Never for text built by hand: one
- *                     invalid event makes the whole push invalid, and the daemon closes the connection on it.
+ * @param encoded      Not used any more: data_json is always parsed before it is queued. PulseStatsEvent needs no such
+ *                     check, and is the cheaper way to send an event.
  * @return             False when the data is not a JSON object or is too long.
  */
 native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, bool encoded = false);
@@ -226,7 +225,7 @@ methodmap PulseStatsJson __nullable__
 	/** Put a root (new PulseStatsJson / PulseStatsJsonArray) at "key": it is a part of this tree from now on. */
 	public native bool SetObject(const char[] key, PulseStatsJson value);
 
-	/** At least the size of the encoded text, without its terminating zero: a buffer of this + 1 always fits it. */
+	/** The size of the encoded text, without its terminating zero: a buffer of this + 1 fits it. */
 	public native int EncodeSize();
 
 	/** Encode it. False (and nothing written) when the buffer is too small for it. */

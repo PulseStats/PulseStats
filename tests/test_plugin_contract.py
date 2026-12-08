@@ -250,15 +250,23 @@ class CoreLimitsTests(unittest.TestCase):
         self.assertIn("EventHasNotifications(name)", CORE["Native_EventHasNotifications"][1])
         self.assertIn("return true;", CORE["EventHasNotifications"][1].split("bool listed")[0])
 
-    def test_only_what_sm_json_encoded_skips_the_cores_json_parse(self):
+    def test_only_what_the_core_encoded_skips_its_json_parse(self):
         # PulseStatsEvent.Send encodes in the core: only what fits whole is queued, without a second parse
         send = CORE["Native_EventBuilder_Send"][1]
         self.assertIn("bool fits = size < sizeof(data);", send)
         self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true, INVALID_FUNCTION, 0)", send)
-        _, native = CORE["Native_PushEvent"]
-        self.assertIn("numParams >= 5", native)
-        self.assertIn("QueueEvent(plugin, name, data, encoded,", native)
-        self.assertIn("IsJsonObject(event.data)", CORE["QueueEvent"][1])
+        self.assertIn("QueueEvent(plugin, name, data, false,", CORE["Native_PushEvent"][1])
+        self.assertIn("!encoded && !IsJsonObject(event.data)", CORE["QueueEvent"][1])
+
+    def test_one_event_the_daemon_cannot_read_never_blocks_the_queue(self):
+        # the same push is refused after every reconnection: its events go one at a time, and the one refused alone is
+        # dropped (what the daemon answers: tests/test_plugin_json.py)
+        self.assertIn("NoteRefusedFrame();", CORE["HandleReply"][1])
+        refused = CORE["NoteRefusedFrame"][1]
+        self.assertIn("g_iOneByOne = g_iPushedEvents;", refused)
+        self.assertIn("g_alEvents.Resize(g_alEvents.Length - 1);", refused)
+        self.assertIn("if (g_iOneByOne > 0)", CORE["SendQueuedEvents"][1])
+        self.assertIn("g_iLastAnswered = g_iLastRequestId;", CORE["HandleHandshake"][1])
 
     def test_a_plugin_without_sm_json_builds_its_events_in_the_core(self):
         """

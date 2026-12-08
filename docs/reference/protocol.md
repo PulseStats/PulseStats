@@ -108,7 +108,10 @@ out: it is always the server that sends the request, and another name is refused
   to the last one is back. The daemon processes a push before it reads the next frame, so pushes that do not wait
   pile up unread in the socket buffers while a backlog is replayed. It also reconnects when the daemon stops
   answering: no handshake reply within 30 s, or a request left unanswered for 60 s. It reads frames of up to 1 MB,
-  the same limit the daemon applies to what it receives.
+  the same limit the daemon applies to what it receives. A frame that is not valid JSON is answered with an error that
+  has no `request_id`, and the connection is closed. When that frame was an event push, `pulsestats_core` sends its
+  events again one at a time and drops the one that is refused alone (an error in the SourceMod log names it), so one
+  bad event never stops the others.
 - **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
   per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
   `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots
