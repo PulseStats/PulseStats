@@ -1081,6 +1081,27 @@ class WriteRoutesTests(WebBase):
         self.assertIn("auth.login", actions)
         self.assertEqual(payload["items"][0]["username"], "admin")
 
+    async def test_the_audit_log_does_not_keep_a_credential(self):
+        admin, key = await self.as_admin(), "Steam.WebAPIKey"
+        masked = "************7890"
+        saved = await admin.put("/api/settings", {"values": {key: "FIRSTKEY7890", "CleanupTimeDays": 21}})
+        self.assertEqual(saved.status, 200, saved.text)
+        self.assertEqual(self.web_repo.audit[-1]["detail"], {key: masked, "CleanupTimeDays": 21})
+
+        self.web_repo.repository.settings.pop(key, None)                   # a daemon that has no row for it yet
+        created = await admin.post("/api/settings", {"key": key, "value": "SECONDKEY7890"})
+        self.assertEqual(created.status, 201, created.text)
+        self.assertEqual(self.web_repo.audit[-1]["detail"], {"value": masked})
+
+        # the rows an older version wrote in full are masked when they are read
+        self.web_repo.add_audit(None, "old", "settings.update", "settings", {key: "THIRDKEY7890"})
+        self.web_repo.add_audit(None, "old", "settings.create", f"setting:{key}", {"value": "FOURTHKEY7890"})
+        self.web_repo.add_audit(None, "old", "settings.create", "setting:ServerConfig_Default.x", {"value": "shown"})
+        log = await admin.get("/api/audit", action="settings.")
+        self.assertEqual([entry["detail"] for entry in log.json()["items"]],
+                         [{"value": "shown"}, {"value": masked}, {key: masked}, {"value": masked},
+                          {key: masked, "CleanupTimeDays": 21}])
+
     async def test_audit_needs_the_permission(self):
         client = await self.as_role("Manager", "manager", "manager-password")
         self.assertEqual((await client.get("/api/audit")).status, 403)
