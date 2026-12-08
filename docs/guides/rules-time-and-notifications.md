@@ -198,7 +198,8 @@ infections and their points), with these keys of its `server_config`, on a serve
 |---|---|---|
 | `MilestoneAnnounce` | `true` | `false` turns every milestone message off |
 | `MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | the kills (the zombie packs: zombie kills) announced |
-| `MilestoneSkill` | `1500, 2000, 2500, 3000, 4000, 5000` (zombie packs: `2500, 5000, 10000`... up to `1000000`) | the skill / points announced |
+| `MilestoneSkill` | `1500, 2000, 2500, 3000, 4000, 5000` | not on the zombie packs: the skill announced |
+| `MilestonePoints` | `2500, 5000, 10000`... up to `1000000` | zombie packs only: the points announced (a key of its own, as a CS:S server can share the game) |
 | `MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | zombie packs only: the infections announced |
 
 A list or a single number (`1000`: every thousand); empty announces nothing for that stat.
