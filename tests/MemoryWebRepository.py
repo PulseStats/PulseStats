@@ -1061,11 +1061,17 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: row["value"], reverse=True)
         return rows[:limit]
 
-    def latest_award_podiums(self, server_id: int, periods: int = 1) -> list[dict]:
+    def _awards_not_of(self, type_ids: Any) -> list[tuple]:
+        """The awards without the ones entities of those types won (repository._not_won_by)."""
+        names, hidden = self._entity_ids(), {int(type_id) for type_id in type_ids}
+        return [award for award in self.repository.awards if names.get(award[2], (None, None))[0] not in hidden]
+
+    def latest_award_podiums(self, server_id: int, periods: int = 1, exclude_types: Any = ()) -> list[dict]:
         names = self._entity_ids()
+        awards = self._awards_not_of(exclude_types)
         # award_key -> its period ids, newest first: the DENSE_RANK window, by hand
         by_key: dict[str, list[int]] = {}
-        for period_id, key, _entity, _rank, _value in self.repository.awards:
+        for period_id, key, _entity, _rank, _value in awards:
             period = self.repository.periods.get(period_id) or {}
             if period.get("server_id") != int(server_id):
                 continue
@@ -1075,7 +1081,7 @@ class MemoryWebRepository:
                    for key, ids in by_key.items()}
 
         rows = []
-        for period_id, key, entity_id, rank, value in self.repository.awards:
+        for period_id, key, entity_id, rank, value in awards:
             place = recency.get(key, {}).get(period_id)
             if place is None or place > int(periods):
                 continue
@@ -1165,13 +1171,13 @@ class MemoryWebRepository:
                     period_kind: str | None = None, scope: str | None = None, winner: str | None = None,
                     rank: int | None = None, since: Any = None, until: Any = None, period_id: int | None = None,
                     type_id: int | None = None, target: str | None = None, award_keys: Any = None,
-                    exclude_hidden_players: bool = False) -> list[dict]:
+                    exclude_hidden_players: bool = False, exclude_types: Any = ()) -> list[dict]:
         """WebRepository._award_filter by hand: the rows of the award search, unordered."""
         if award_keys is not None and not award_keys:
             return []
         names = self._entity_ids()
         rows = []
-        for period_id_of, key, awarded_entity, rank_position, value in self.repository.awards:
+        for period_id_of, key, awarded_entity, rank_position, value in self._awards_not_of(exclude_types):
             if entity_id is not None and awarded_entity != int(entity_id):
                 continue
             if award_key and key != award_key:
@@ -1219,11 +1225,11 @@ class MemoryWebRepository:
                     scope: str | None = None, winner: str | None = None, rank: int | None = None,
                     since: Any = None, until: Any = None, period_id: int | None = None,
                     type_id: int | None = None, target: str | None = None, award_keys: Any = None,
-                    sort: str = "newest") -> tuple[list[dict], int]:
+                    sort: str = "newest", exclude_types: Any = ()) -> tuple[list[dict], int]:
         if sort not in ("newest", "oldest", "value"):
             raise ValueError(f"Unknown award order {sort!r}")
         rows = self._award_rows(server_id, entity_id, award_key, period_kind, scope, winner, rank, since, until,
-                                period_id, type_id, target, award_keys)
+                                period_id, type_id, target, award_keys, exclude_types=exclude_types)
         # the SQL's ORDER BY, by hand: the period id stands in for ended_at where a test closed two in one tick
         by_recency = lambda row: (row["ended_at"] is not None, row["ended_at"] or 0, row["period_id"])
         if sort == "oldest":
@@ -1238,11 +1244,13 @@ class MemoryWebRepository:
     def award_leaders(self, server_id: int, limit: int = 50, offset: int = 0, award_key: str | None = None,
                       period_kind: str | None = None, scope: str | None = None, since: Any = None,
                       until: Any = None, period_id: int | None = None, type_id: int | None = None,
-                      award_keys: Any = None, exclude_hidden_players: bool = True) -> tuple[list[dict], int]:
+                      award_keys: Any = None, exclude_hidden_players: bool = True,
+                      exclude_types: Any = ()) -> tuple[list[dict], int]:
         tally: dict[int, dict] = {}
         for row in self._award_rows(server_id, award_key=award_key, period_kind=period_kind, scope=scope,
                                     since=since, until=until, period_id=period_id, type_id=type_id,
-                                    award_keys=award_keys, exclude_hidden_players=exclude_hidden_players):
+                                    award_keys=award_keys, exclude_hidden_players=exclude_hidden_players,
+                                    exclude_types=exclude_types):
             entry = tally.setdefault(row["entity_id"], {
                 "entity_id": row["entity_id"], "target_name": row["target_name"], "entity_data": {},
                 "type_id": row["type_id"], "current_name": row["current_name"],
@@ -1258,11 +1266,11 @@ class MemoryWebRepository:
                                                            -entry["podiums"], entry["entity_id"]))
         return ranked[offset:offset + limit], len(ranked)
 
-    def award_periods(self, server_id: int, kind: str, limit: int = 5,
-                      latest_per_scope: bool = False) -> list[dict]:
+    def award_periods(self, server_id: int, kind: str, limit: int = 5, latest_per_scope: bool = False,
+                      exclude_types: Any = ()) -> list[dict]:
         names = self._entity_ids()
         counts: dict[int, tuple[int, set]] = {}
-        for period_id, key, _entity, _rank, _value in self.repository.awards:
+        for period_id, key, _entity, _rank, _value in self._awards_not_of(exclude_types):
             period = self.repository.periods.get(period_id, {})
             if period.get("server_id") != int(server_id) or period.get("kind") != kind:
                 continue
@@ -1309,11 +1317,11 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: (-int(row["period_id"]), row["award_key"], row["rank_position"]))
         return rows
 
-    def award_history_periods(self, server_id: int, award_key: str, limit: int = 20,
-                              offset: int = 0) -> tuple[list[dict], int]:
+    def award_history_periods(self, server_id: int, award_key: str, limit: int = 20, offset: int = 0,
+                              exclude_types: Any = ()) -> tuple[list[dict], int]:
         names = self._entity_ids()
         counts: dict[int, int] = {}
-        for period_id, key, _entity, _rank, _value in self.repository.awards:
+        for period_id, key, _entity, _rank, _value in self._awards_not_of(exclude_types):
             period = self.repository.periods.get(period_id, {})
             if period.get("server_id") != int(server_id) or key != award_key:
                 continue
@@ -1330,10 +1338,10 @@ class MemoryWebRepository:
         items.sort(key=lambda row: (row["ended_at"] is None, row["ended_at"] or 0, row["id"]), reverse=True)
         return items[int(offset):int(offset) + int(limit)], len(items)
 
-    def award_holders(self, server_id: int, award_key: str, limit: int = 10) -> list[dict]:
+    def award_holders(self, server_id: int, award_key: str, limit: int = 10, exclude_types: Any = ()) -> list[dict]:
         names = self._entity_ids()
         tally: dict[int, dict] = {}
-        for period_id, key, awarded_entity, rank_position, value in self.repository.awards:
+        for period_id, key, awarded_entity, rank_position, value in self._awards_not_of(exclude_types):
             period = self.repository.periods.get(period_id, {})
             if period.get("server_id") != int(server_id) or key != award_key:
                 continue

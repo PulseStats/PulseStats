@@ -22,6 +22,7 @@ from fastapi import Depends, HTTPException, Path, Query, Request, status
 from pydantic import AfterValidator
 
 from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.utils.common import hash_token
 
@@ -155,6 +156,18 @@ def restricted_allowed(viewer: Viewer) -> bool:
     return viewer.can(perms.PERM_ENTITIES_VIEW_RESTRICTED) or viewer.can(perms.PERM_HIDDEN_VIEW)
 
 
+def can_see_type(server: Any, entity_type: Any, viewer: Viewer) -> bool:
+    """Whether the viewer sees an entity type, its pages and its entities (serializers.type_visible)."""
+    return ser.type_visible(entity_type, viewer.can(perms.PERM_HIDDEN_VIEW), restricted_allowed(viewer),
+                            server.entity_manager)
+
+
+def unseen_types(server: Any, viewer: Viewer) -> list[Any]:
+    """The entity types the viewer may not see: what a page about every type at once (a period, the awards) leaves out."""
+    return [entity_type for entity_type in server.entity_manager.entity_types.values()
+            if not can_see_type(server, entity_type, viewer)]
+
+
 def get_entity_type(server: Any, code: str, viewer: Viewer | None = None) -> Any:
     """
     The entity type `code` of `server`. Given the viewer, a hidden type is a 404 without `hidden.view`, like a
@@ -162,9 +175,7 @@ def get_entity_type(server: Any, code: str, viewer: Viewer | None = None) -> Any
     them out (serializers.sorted_types), and their URLs must not serve them either.
     """
     entity_type = server.entity_manager.get_entity_type(code=code)
-    if entity_type is None or (viewer is not None and (
-            (entity_type.is_hidden and not viewer.can(perms.PERM_HIDDEN_VIEW))
-            or (entity_type.is_restricted and not restricted_allowed(viewer)))):
+    if entity_type is None or (viewer is not None and not can_see_type(server, entity_type, viewer)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no entity type '{code}'")
     return entity_type
 

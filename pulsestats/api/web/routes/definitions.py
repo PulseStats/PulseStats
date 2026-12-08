@@ -157,6 +157,9 @@ def _check_main_stat(entity_type: Any, data: dict[str, Any], server: Any = None)
     if definition.is_derived:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{chosen}' is computed from other stats, it cannot be ranked")
+    # only when it is a new choice: a stat hidden after it was chosen must not block every other edit of the type
+    if definition.is_hidden and chosen != entity_type.main_stat_key:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{chosen}' is hidden, it cannot be ranked")
     # not a leaderboard stat yet is fine: the stat a type is ranked by becomes its main stat, which is always
     # rankable (StatManager.set_main_stat) - as long as it is something a leaderboard can order
     if not definition.is_leaderboard and not definition.can_be_ranked:

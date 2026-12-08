@@ -541,20 +541,32 @@ def server_detail(server: Server, include_hidden: bool = False, include_restrict
     })
     if server.entity is not None:
         payload["entity"] = entity(server.entity, include_hidden=include_hidden)
+        payload["entity"]["favourites"] = visible_favourites(server, payload["entity"]["favourites"], include_hidden,
+                                                             include_restricted)
     return payload
 
 
-def type_visible(entity_type: EntityType, include_hidden: bool = False, include_restricted: bool | None = None) -> bool:
+def type_visible(entity_type: EntityType, include_hidden: bool = False, include_restricted: bool | None = None,
+                 entity_manager: Any = None) -> bool:
     """
     Whether a viewer sees an entity type at all: a hidden one needs `hidden.view` (`include_hidden`), a staff-only
     one (`data.restricted`) `entities.view_restricted` (`include_restricted`) - or `hidden.view`, which sees
     everything. `include_restricted` left out is `include_hidden`.
+
+    A filter sub-type (the Nemesis maps, #347) has no entities of its own, it lists its super type's: with
+    `entity_manager` it is only seen by whoever sees that type too.
     """
     if include_restricted is None:
         include_restricted = include_hidden
     if entity_type.is_hidden and not include_hidden:
         return False
-    return not entity_type.is_restricted or include_restricted or include_hidden
+    if entity_type.is_restricted and not include_restricted and not include_hidden:
+        return False
+    subtype = entity_type.subtype
+    if entity_manager is None or subtype is None or subtype.groups:
+        return True
+    super_type = entity_manager.get_entity_type_by_code(subtype.of)
+    return super_type is None or type_visible(super_type, include_hidden, include_restricted)
 
 
 def sorted_types(server: Server, include_hidden: bool = False,
@@ -564,7 +576,7 @@ def sorted_types(server: Server, include_hidden: bool = False,
     rest alphabetically.
     """
     types = [entity_type for entity_type in server.entity_manager.entity_types.values()
-             if type_visible(entity_type, include_hidden, include_restricted)]
+             if type_visible(entity_type, include_hidden, include_restricted, server.entity_manager)]
 
     def key(entity_type: EntityType) -> tuple:
         rank = 0 if entity_type.is_player else (1 if entity_type.code == SERVER_ENTITY_TYPE else 2)
@@ -591,7 +603,8 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
     are the same word and not the same fact.
     """
     resolved = server.main_stat(entity_type) if server is not None else None
-    main = resolved or next((d for d in entity_type.stats.values() if d.is_main and d.is_leaderboard), None)
+    main = resolved or next((d for d in entity_type.stats.values()
+                             if d.is_main and d.is_leaderboard and not d.is_hidden), None)
     by_players = players_ranking_stat(entity_type, server)
     return {
         "id": entity_type.id,
@@ -894,6 +907,17 @@ def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None, 
     return rows
 
 
+def visible_favourites(server: Server, rows: list[dict[str, Any]], include_hidden: bool = False,
+                       include_restricted: bool | None = None) -> list[dict[str, Any]]:
+    """The favourite rows whose entity type the viewer sees (type_visible): a favourite names one of its entities."""
+    def visible(code: str) -> bool:
+        entity_type = server.entity_manager.get_entity_type_by_code(code)
+        return entity_type is None or type_visible(entity_type, include_hidden, include_restricted,
+                                                   server.entity_manager)
+
+    return [row for row in rows if visible(row["entity_type"])]
+
+
 def stat_value(entity_object: Entity, definition: EntityStatDefinition, context: Mapping[str, Any] | None = None,
                stat_rows: Mapping[int, Any] | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {
@@ -1027,7 +1051,7 @@ def log_types_about(server: Server, entity_type: EntityType, include_hidden: boo
     for candidate in server.entity_manager.entity_types.values():
         if not candidate.is_log or candidate is entity_type:
             continue
-        if not type_visible(candidate, include_hidden, include_restricted):
+        if not type_visible(candidate, include_hidden, include_restricted, server.entity_manager):
             continue
         info = next((definition for definition in candidate.infos.values()
                      if definition.value_entity_type_code == entity_type.code

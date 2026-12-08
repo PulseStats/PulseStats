@@ -255,6 +255,24 @@ async def main() -> int:
     check("who owns the award: Alice took its only first, with the value she won on",
           A in holders and int(holders[A]["won"]) == 1 and int(holders[A]["podiums"]) >= 1
           and float(holders[A]["best_value"]) == 3.0 and holders[A]["last_won"] is not None, holders)
+    # the types a viewer may not see: every award query leaves their winners out, in its count too
+    types = server.entity_manager.entity_types
+    players_id = server.entity_manager.player_entity_type.id
+    others = [type_id for type_id in types if type_id != players_id]
+    read = {
+        "log": lambda ids: web.list_awards(srv, exclude_types=ids),
+        "leaders": lambda ids: web.award_leaders(srv, exclude_types=ids),
+        "podiums": lambda ids: web.latest_award_podiums(srv, 3, ids),
+        "periods": lambda ids: web.award_periods(srv, "map", 5, exclude_types=ids),
+        "periods per map": lambda ids: web.award_periods(srv, "map", 5, True, ids),
+        "history": lambda ids: web.award_history_periods(srv, "best_killer", exclude_types=ids),
+        "holders": lambda ids: web.award_holders(srv, "best_killer", 10, ids),
+    }
+    nothing = {"log": ([], 0), "leaders": ([], 0), "history": ([], 0)}
+    for name, query in read.items():
+        check(f"award {name}: without the players there is none, without the other types they are all there",
+              query([players_id]) == nothing.get(name, []) and query(others) == query([]) != nothing.get(name, []),
+              (query([players_id]), query(others)))
     # the players page's ranking of one day: what a stat GAINED, summed in a derived table and joined after it,
     # which the memory repository of the unit tests cannot say MySQL accepts
     player_type = server.entity_manager.player_entity_type

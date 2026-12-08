@@ -30,11 +30,15 @@ profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
 **Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
 example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the
-listings, of a profile's chat history and of the server's best, and its pages are a 404, for every role without
-`entities.view_restricted` (or `hidden.view`, which sees everything). Moderator and Manager have it, Viewer does not.
-A role created by an older version does not have it yet: give it to the Moderator role (and any role of your own that is staff)
-in the role editor. **Hidden** in the same list is the stricter choice, for `hidden.view` only. Either survives the
-plugin applying its pack again on the next connect.
+listings, of a profile's chat history and favourites, of the periods' counters, of the awards and of the server's best,
+and its pages are a 404, for every role without `entities.view_restricted` (or `hidden.view`, which sees everything).
+Moderator and Manager have it, Viewer does not. A role created by an older version does not have it yet: give it to the
+Moderator role (and any role of your own that is staff) in the role editor. **Hidden** in the same list is the stricter
+choice, for `hidden.view` only: the event log leaves such a type's roles out for a role that reads the log without it.
+Either survives the plugin applying its pack again on the next connect.
+
+A filter sub-type (the Nemesis maps of the maps) follows the type it filters. What another entity says about itself
+stays: a player's `clan` is an info of the player, with its own hidden flag.
 
 **What a visitor is not shown about the daemon**. The site is stats; how the daemon goes about producing
 them is the team's business, and a reader has no use for it. So the operator half of it is behind a permission
