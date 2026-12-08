@@ -629,9 +629,17 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
                tuple(period_ids or ()))
         reasons = await context.cached(key, 60.0, _group_reasons, repository, server.id, subject, int(main.id),
                                        filters)
-        rows, _ = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
-                                    paging.limit, paging.offset, reason or None, False,
-                                    order=search.order, **filters)
+
+        def read_page() -> Any:
+            return context.run(repository.player_stat_changes, server.id, subject, int(main.id),
+                               paging.limit, paging.offset, reason or None, False,
+                               order=search.order, **filters)
+
+        if search.order in ("gained", "lost"):     # no index gives these: every change of all of them is sorted (3.5 s)
+            rows, _ = await context.cached_async((*key, reason, search.order, paging.limit, paging.offset), 60.0,
+                                                 read_page)
+        else:
+            rows, _ = await read_page()
         total = sum(int(entry["changes"] or 0) for entry in reasons if not reason or entry["reason"] == reason)
     # where each happened: the finest period open then - the map it was played on - with a link to it
     periods = await _named_periods(context, repository, server, [change.get("period_id") for change in rows])
