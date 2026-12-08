@@ -145,7 +145,8 @@ The 2007 Source mod, not the 2014 game. `pulsestats_insmod` adds to the shared e
   finds the spectators by the name the game gives them.
 - **Objectives**: an objective (A to E) a team takes is one `objective_captured` event naming the team, read from
   the mod's own `ObjMsg` message: 5 team points. A won round is worth 10 team points, as in HLstats.
-- **Weapons**: the mod's names without their `weapon_` (`ak47`, `m16a4`, `svd`...), each with a headshot stat.
+- **Weapons**: the mod's names without their `weapon_` (`ak47`, `m16a4`, `svd`...), each with a headshot stat. The
+  mod's kills do not name their weapon: it is the one of the killer's last hit.
 
 ## Zombie Panic! Source
 

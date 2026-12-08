@@ -32,6 +32,8 @@
  *   PS_GAME_DEATH_WEAPON   void Game_DeathWeapon(Event event, char[] weapon, int maxlen)
  *   PS_GAME_HEADSHOT       bool Game_IsHeadshot(Event event, int victim)
  *   PS_GAME_HURT_DAMAGE    int Game_HurtDamage(Event event, int victim)
+ *   PS_GAME_HURT_ATTACKER  int Game_HurtAttacker(Event event)        the client, for a game that gives no userid
+ *   PS_GAME_FIRST_TEAM     the first team that plays, when it is not 2
  *   PS_GAME_FLUSH          void Game_FlushPending(int client)        send what the game plugin adds up itself:
  *                              everything (0), or this client's - with the hits, at the same moments
  *
@@ -46,6 +48,9 @@
 #define _pulsestats_source_stream_included
 
 #define PS_TEAM_NAME 32
+#if !defined PS_GAME_FIRST_TEAM
+	#define PS_GAME_FIRST_TEAM 2
+#endif
 
 char g_sMap[PLATFORM_MAX_PATH];
 int g_iKillStreak[MAXPLAYERS + 1];
@@ -246,7 +251,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// a death always ends the victim's streak, and killing a teammate ends the killer's
 	if (victim > 0)
 		g_iKillStreak[victim] = 0;
-	bool teamKill = PulseStats_IsTeamKill(attacker, victim);
+	bool teamKill = PulseStats_IsTeamKill(attacker, victim, PS_GAME_FIRST_TEAM);
 	if (teamKill)
 		g_iKillStreak[attacker] = 0;
 	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else.
@@ -335,7 +340,11 @@ bool Stream_PushDeath(Event event, int attacker, int victim, bool headshot)
 public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
+#if defined PS_GAME_HURT_ATTACKER
+	int attacker = Game_HurtAttacker(event);
+#else
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+#endif
 
 	// hitting somebody is being there (PulseStats_MarkPlaying), whatever the player count is
 	PulseStats_MarkPlaying(attacker);

@@ -910,6 +910,25 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("bool attackerPresent = attacker > 0;", css)
         self.assertIn('data.SetBool("attacker_present", attackerPresent)', css)
 
+    def test_the_insurgency_plugin_reads_its_game(self):
+        """The mod's player_death has no weapon, its player_hurt's attacker is a client index, and team 1 plays."""
+        plugin = one("pulsestats_insmod.sp")
+        hurt = plugin.code["Game_HurtAttacker"][1]
+        self.assertIn('int attacker = event.GetInt("attacker");', hurt)
+        self.assertIn("strcopy(g_sLastWeapon[attacker]", hurt)
+        self.assertIn("int attacker = Game_HurtAttacker(event);", plugin.code["Event_PlayerHurt"][1])
+        weapon = plugin.code["Game_DeathWeapon"][1]
+        self.assertNotIn('event.GetString("weapon"', weapon)
+        self.assertIn("g_sLastWeapon[attacker]", weapon)
+        # a weapon is not the next player's who gets the slot
+        self.assertIn("g_sLastWeapon[client][0] = '\\0';", plugin.code["Game_OnClientDisconnect"][1])
+        # a Marine killing a Marine is a team kill
+        self.assertRegex(plugin.source, r"#define PS_GAME_FIRST_TEAM 1\b")
+        self.assertIn("PulseStats_IsTeamKill(attacker, victim, PS_GAME_FIRST_TEAM)", plugin.code["Event_PlayerDeath"][1])
+        self.assertIn("team >= firstTeam && team == GetClientTeam(victim)", HELPERS["PulseStats_IsTeamKill"][1])
+        for hook in ("START", "TEAM_NAME", "DEATH_WEAPON", "HURT_ATTACKER", "DISCONNECT", "FIRST_TEAM"):
+            self.assertLess(plugin.source.index(f"#define PS_GAME_{hook}"), plugin.source.index('#include "pulsestats_source'))
+
     def test_css_team_and_map_infos_follow_their_events(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         infos = {(info["entity_type"], info["info_key"]): info for info in plugin.pack["infos"]}
