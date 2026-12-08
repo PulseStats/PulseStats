@@ -10,7 +10,9 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* a field whose value is in the address bar needs its new value in the same event: in a transition React first
+        puts the old one back, and a date field then forgets the digit just typed (09:45 became 09:05) */}
+    <BrowserRouter useTransitions={false}>
       <AuthProvider>
         {/* the site's own name, theme and colours: read once, for visitors too */}
         <SiteProvider>

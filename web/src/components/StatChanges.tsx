@@ -16,11 +16,11 @@
  * follows the same search, so "where did the points come from this week" is one filter away. The search is in
  * the address bar (`sc_*`), so it is a link somebody can send.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import { useApi } from "../hooks/useApi";
+import { useApi, useDebounced } from "../hooks/useApi";
 import type { Page, Period } from "../api/types";
 import { useUrlState } from "../hooks/useUrlState";
 import PlayerPicker from "./PlayerPicker";
@@ -131,12 +131,16 @@ export default function StatChanges({
     setUrl(changes);
     setOffset(0);
   };
-  const page = useApi<Payload>(serverPath(serverRef, path ?? `/players/${encodeURIComponent(targetName)}/stat-changes`), {
+  // a time is complete from the first digit of its minutes on: the request waits for the second one
+  const since = useDebounced(asMoment(url.sc_since));
+  const until = useDebounced(asMoment(url.sc_until));
+  const endpoint = serverPath(serverRef, path ?? `/players/${encodeURIComponent(targetName)}/stat-changes`);
+  const page = useApi<Payload>(endpoint, {
     limit: 50,
     offset,
     reason: reason || undefined,
-    since: asMoment(url.sc_since),
-    until: asMoment(url.sc_until),
+    since,
+    until,
     period: url.sc_period || undefined,
     direction: direction || undefined,
     order: order === "newest" ? undefined : order,
@@ -148,10 +152,13 @@ export default function StatChanges({
   const clear = () =>
     search({ sc_since: "", sc_until: "", sc_period: "", sc_direction: "", sc_player: "", sc_player_name: "" });
 
-  if (page.error) return <ErrorBox error={page.error} onRetry={page.reload} />;
-  if (!page.data) return <Spinner />;
-  const { stat, reasons, items } = page.data;
-  if (!stat) {
+  // The search stays on the page while the next answer loads or when it is an error: without it an open panel
+  // closes on every change, and the filter that failed cannot be cleared. Its lists are those of the last answer.
+  const last = useRef<{ endpoint: string; data: Payload } | null>(null);
+  if (page.data) last.current = { endpoint, data: page.data };
+  const known = last.current?.endpoint === endpoint ? last.current.data : null;
+  const { stat = null, reasons = [], items = [] } = known ?? {};
+  if (known && !stat) {
     return (
       <Card title="Stat changes">
         <p className="muted flush">This server ranks these by no stat, so there is nothing to explain.</p>
@@ -160,111 +167,131 @@ export default function StatChanges({
   }
   const ofGroup = Boolean(group) || items.some((change) => change.player !== undefined);
   const choose = (next: string) => search({ sc_reason: next === reason ? "" : next });
-  const period = page.data.search?.period ?? null;
+  const period = known?.search?.period && String(known.search.period.id) === url.sc_period ? known.search.period : null;
   const memberName = url.sc_player
     ? url.sc_player_name ||
       (items.find((change) => change.player?.target_name === url.sc_player)?.player?.name ?? url.sc_player)
     : "";
 
+  const toolbar = (
+    <div className="toolbar">
+      <AdvancedSearch activeCount={filters} onClear={clear} label="Search the changes">
+        <Field label="Reason" htmlFor="sc-reason">
+          <select
+            id="sc-reason"
+            className="input"
+            value={reason}
+            onChange={(event) => search({ sc_reason: event.target.value })}
+          >
+            <option value="">Every reason</option>
+            {reasons.map((entry) => (
+              <option key={entry.reason} value={entry.reason}>
+                {entry.name}
+              </option>
+            ))}
+            {reason && !reasons.some((entry) => entry.reason === reason) && <option value={reason}>{reason}</option>}
+          </select>
+        </Field>
+        <Field label="From" htmlFor="sc-since" hint="In your timezone.">
+          <input
+            id="sc-since"
+            className="input"
+            type="datetime-local"
+            value={url.sc_since}
+            onChange={(event) => search({ sc_since: event.target.value })}
+          />
+        </Field>
+        <Field label="Until" htmlFor="sc-until">
+          <input
+            id="sc-until"
+            className="input"
+            type="datetime-local"
+            value={url.sc_until}
+            onChange={(event) => search({ sc_until: event.target.value })}
+          />
+        </Field>
+        <Field label="Gains or losses" htmlFor="sc-direction">
+          <select
+            id="sc-direction"
+            className="input"
+            value={direction}
+            onChange={(event) => search({ sc_direction: event.target.value })}
+          >
+            <option value="">Both</option>
+            <option value="gained">Only what was gained</option>
+            <option value="lost">Only what was lost</option>
+          </select>
+        </Field>
+        <Field label="Order" htmlFor="sc-order">
+          <select
+            id="sc-order"
+            className="input"
+            value={order}
+            onChange={(event) => search({ sc_order: event.target.value })}
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="gained">Biggest gains first</option>
+            <option value="lost">Biggest losses first</option>
+          </select>
+        </Field>
+        <Field label="Period" htmlFor="sc-period-kind" hint="A day, a map, a week…: the changes made while it was open.">
+          <PeriodPicker
+            serverRef={serverRef}
+            value={url.sc_period}
+            since={since}
+            until={until}
+            onChange={(id) => search({ sc_period: id })}
+          />
+        </Field>
+        {group && (
+          <Field label="Member" htmlFor="sc-player" hint="Type a name and pick them.">
+            <MemberPicker
+              serverRef={serverRef}
+              group={group}
+              selected={url.sc_player ? memberName : ""}
+              onChange={(target, name) => search({ sc_player: target, sc_player_name: name })}
+            />
+          </Field>
+        )}
+      </AdvancedSearch>
+      {period && (
+        <button
+          type="button"
+          className="button ghost small"
+          title="Every period"
+          onClick={() => search({ sc_period: "" })}
+        >
+          {period.kind_name}: {period.label} ×
+        </button>
+      )}
+      {group && url.sc_player && (
+        <button type="button" className="button ghost small" title="Every member" onClick={() => search({ sc_player: "", sc_player_name: "" })}>
+          {memberName} ×
+        </button>
+      )}
+    </div>
+  );
+  if (page.error) {
+    return (
+      <>
+        {toolbar}
+        <ErrorBox error={page.error} onRetry={page.reload} />
+      </>
+    );
+  }
+  if (!page.data || !stat) {
+    return (
+      <>
+        {toolbar}
+        <Spinner />
+      </>
+    );
+  }
+
   return (
     <>
-      <div className="toolbar">
-        <AdvancedSearch activeCount={filters} onClear={clear} label="Search the changes">
-          <Field label="Reason" htmlFor="sc-reason">
-            <select
-              id="sc-reason"
-              className="input"
-              value={reason}
-              onChange={(event) => search({ sc_reason: event.target.value })}
-            >
-              <option value="">Every reason</option>
-              {reasons.map((entry) => (
-                <option key={entry.reason} value={entry.reason}>
-                  {entry.name}
-                </option>
-              ))}
-              {reason && !reasons.some((entry) => entry.reason === reason) && <option value={reason}>{reason}</option>}
-            </select>
-          </Field>
-          <Field label="From" htmlFor="sc-since" hint="In your timezone.">
-            <input
-              id="sc-since"
-              className="input"
-              type="datetime-local"
-              value={url.sc_since}
-              onChange={(event) => search({ sc_since: event.target.value })}
-            />
-          </Field>
-          <Field label="Until" htmlFor="sc-until">
-            <input
-              id="sc-until"
-              className="input"
-              type="datetime-local"
-              value={url.sc_until}
-              onChange={(event) => search({ sc_until: event.target.value })}
-            />
-          </Field>
-          <Field label="Gains or losses" htmlFor="sc-direction">
-            <select
-              id="sc-direction"
-              className="input"
-              value={direction}
-              onChange={(event) => search({ sc_direction: event.target.value })}
-            >
-              <option value="">Both</option>
-              <option value="gained">Only what was gained</option>
-              <option value="lost">Only what was lost</option>
-            </select>
-          </Field>
-          <Field label="Order" htmlFor="sc-order">
-            <select
-              id="sc-order"
-              className="input"
-              value={order}
-              onChange={(event) => search({ sc_order: event.target.value })}
-            >
-              <option value="newest">Newest first</option>
-              <option value="oldest">Oldest first</option>
-              <option value="gained">Biggest gains first</option>
-              <option value="lost">Biggest losses first</option>
-            </select>
-          </Field>
-          <Field label="Period" htmlFor="sc-period-kind" hint="A day, a map, a week…: the changes made while it was open.">
-            <PeriodPicker
-              serverRef={serverRef}
-              value={url.sc_period}
-              since={asMoment(url.sc_since)}
-              until={asMoment(url.sc_until)}
-              onChange={(id) => search({ sc_period: id })}
-            />
-          </Field>
-          {group && (
-            <Field label="Member" htmlFor="sc-player" hint="Type a name and pick them.">
-              <MemberPicker
-                serverRef={serverRef}
-                group={group}
-                selected={url.sc_player ? memberName : ""}
-                onChange={(target, name) => search({ sc_player: target, sc_player_name: name })}
-              />
-            </Field>
-          )}
-        </AdvancedSearch>
-        {period && (
-          <button
-            type="button"
-            className="button ghost small"
-            title="Every period"
-            onClick={() => search({ sc_period: "" })}
-          >
-            {period.kind_name}: {period.label} ×
-          </button>
-        )}
-        {group && url.sc_player && (
-          <button type="button" className="button ghost small" title="Every member" onClick={() => search({ sc_player: "", sc_player_name: "" })}>
-            {memberName} ×
-          </button>
-        )}
-      </div>
+      {toolbar}
       <Card title={`Where the ${stat.display_name.toLowerCase()} came from`} bodyClassName="flush">
         <Table
           head={["Reason", "Times", "Gained", "Lost", "Total", ""]}
