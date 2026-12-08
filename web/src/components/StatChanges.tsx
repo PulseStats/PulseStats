@@ -20,9 +20,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import { useApi, useDebounced } from "../hooks/useApi";
-import type { Page, Period, PlayerRow } from "../api/types";
+import { useApi } from "../hooks/useApi";
+import type { Page, Period } from "../api/types";
 import { useUrlState } from "../hooks/useUrlState";
+import PlayerPicker from "./PlayerPicker";
 import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, formatAgo, formatDate } from "./ui";
 
 interface Reason {
@@ -396,18 +397,7 @@ function MemberPicker({
   selected: string;
   onChange: (target: string, name: string) => void;
 }) {
-  const [text, setText] = useState("");
-  const [open, setOpen] = useState(false);
-  const typed = useDebounced(text.trim());
-  const found = useApi<Page<PlayerRow>>(open && typed ? serverPath(serverRef, "/players") : null, {
-    search: typed,
-    group_type: group.type,
-    group: group.target,
-    sort: "name",
-    order: "asc",
-    limit: 8,
-  });
-  if (selected && !open) {
+  if (selected) {
     return (
       <div className="row nowrap">
         <span className="input picker-chosen">{selected}</span>
@@ -417,48 +407,15 @@ function MemberPicker({
       </div>
     );
   }
-  const rows = found.data?.items ?? [];
   return (
-    <div className="picker">
-      <input
-        id="sc-player"
-        className="input"
-        autoComplete="off"
-        placeholder="A member's name"
-        value={text}
-        role="combobox"
-        aria-expanded={open && rows.length > 0}
-        aria-controls="sc-player-list"
-        onFocus={() => setOpen(true)}
-        // after a pick's click has landed
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
-        onChange={(event) => {
-          setText(event.target.value);
-          setOpen(true);
-        }}
-      />
-      {open && typed && (
-        <ul id="sc-player-list" className="picker-list" role="listbox">
-          {found.loading && rows.length === 0 && <li className="muted">Searching…</li>}
-          {!found.loading && rows.length === 0 && <li className="muted">No member is called that.</li>}
-          {rows.map((row) => (
-            <li key={row.target_name} role="option" aria-selected={false}>
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(row.target_name, row.name);
-                  setText("");
-                  setOpen(false);
-                }}
-              >
-                {row.name} <span className="muted mono">{row.target_name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <PlayerPicker
+      id="sc-player"
+      serverRef={serverRef}
+      group={group}
+      placeholder="A member's name"
+      empty="No member is called that."
+      onPick={onChange}
+    />
   );
 }
 

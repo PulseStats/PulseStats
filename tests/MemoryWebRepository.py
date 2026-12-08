@@ -1315,6 +1315,35 @@ class MemoryWebRepository:
                     "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name}
         return result
 
+    def head_to_head(self, server_id: int, player_ids: Sequence[int], event_type_ids: Collection[int],
+                     attacker_role: str, victim_role: str, scan_max: int = 20_000) -> tuple[list[dict], bool]:
+        ids = [int(one) for one in player_ids]
+        types = {int(one) for one in event_type_ids}
+        if len(ids) < 2 or not types:
+            return [], False
+        events = {event["id"]: event for event in self.repository.events}
+        roles: dict[int, dict[str, int]] = {}
+        for event_id, role, entity_id in self.repository.participants:
+            roles.setdefault(event_id, {})[role] = entity_id
+        counts: dict[tuple[int, int, int], int] = {}
+        capped = False
+        for index, player_id in enumerate(ids[:-1]):
+            others = set(ids[index + 1:])
+            # the player's own events, newest first and at most scan_max of them, as the SQL reads them
+            mine = sorted({event_id for event_id, _role, entity_id in self.repository.participants
+                           if entity_id == player_id}, reverse=True)
+            capped = capped or len(mine) > scan_max
+            for event_id in mine[:scan_max]:
+                event = events.get(event_id) or {}
+                if event.get("server_id") != int(server_id) or event.get("event_type_id") not in types:
+                    continue
+                attacker, victim = roles[event_id].get(attacker_role), roles[event_id].get(victim_role)
+                if (attacker == player_id and victim in others) or (victim == player_id and attacker in others):
+                    key = (event["event_type_id"], attacker, victim)
+                    counts[key] = counts.get(key, 0) + 1
+        return [{"event_type_id": type_id, "attacker_id": attacker, "victim_id": victim, "times": times}
+                for (type_id, attacker, victim), times in counts.items()], capped
+
     # ---- settings, config, schedules ---------------------------------------------------------
     def list_settings(self) -> list[dict]:
         return [{"setting_key": key, "setting_value": value, "description": None, "updated_at": utcnow()}

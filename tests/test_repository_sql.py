@@ -145,3 +145,38 @@ class FlushEventsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeadToHeadTests(unittest.TestCase):
+    """WebRepository.head_to_head: a public page's read of the events, so it has to stay bounded (#410)."""
+
+    class Db(RecordingDb):
+        def fetch_one(self, sql, params=()):
+            self.statements.append((sql, tuple(params)))
+            return {"scanned": 3}
+
+    def test_each_pair_is_read_from_one_players_newest_events_only(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = self.Db()
+        rows, capped = WebRepository(db).head_to_head(1, [10, 20, 30], [5], "attacker", "victim", scan_max=2)
+        self.assertEqual(rows, [])
+        self.assertTrue(capped)                              # 3 events kept for a player, 2 read
+        reads = [(sql, params) for sql, params in db.statements if "GROUP BY" in sql]
+        self.assertEqual(len(reads), 2)                      # three players: from the first, then the second
+        for sql, params in reads:
+            # the participant index, by one entity, newest first and LIMITed: never the whole events table
+            self.assertIn("FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants WHERE entity_id = %s "
+                          "ORDER BY event_id DESC LIMIT %s) mine", sql)
+            self.assertEqual(params[1], 2)
+            self.assertIn("JOIN pulsestats_events ev ON ev.id = mine.event_id", sql)
+        self.assertEqual(reads[0][1][0], 10)
+        self.assertEqual(reads[1][1][0], 20)
+
+    def test_fewer_than_two_players_or_no_event_type_reads_nothing(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = self.Db()
+        self.assertEqual(WebRepository(db).head_to_head(1, [10], [5], "attacker", "victim"), ([], False))
+        self.assertEqual(WebRepository(db).head_to_head(1, [10, 20], [], "attacker", "victim"), ([], False))
+        self.assertEqual(db.statements, [])

@@ -4543,3 +4543,87 @@ class PlayerChatSearchTests(WebBase):
         self.assertEqual((sql, params), ("LOWER(col) = LOWER(%s)", ["gg"]))
         with self.assertRaises(ValueError):
             text_match_clause("col", "gg", "regex")
+
+
+class PlayerCompareTests(WebBase):
+    """GET .../players/compare: two to four players side by side, and what they did to each other."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.connect_player(C, "Carol", 3)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B), death(3, B, A), death(4, A, C))
+        await self.server.flush()
+
+    async def compare(self, *players, client=None):
+        return await (client or WebClient(self.app)).get("/api/servers/test1/players/compare",
+                                                         players=",".join(players))
+
+    async def test_two_players_side_by_side(self):
+        response = await self.compare(A, B)
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual([player["name"] for player in payload["players"]], ["Alice", "Bob"])
+        kills = next(stat for stat in payload["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["values"], [3, 1])
+        self.assertEqual(kills["best"], [A])                  # the highest leads, as the leaderboards order it
+        # the stat the server ranks by leads the list, and every player has a position by it
+        self.assertEqual(payload["stats"][0]["stat_key"], payload["ranked_by"]["stat_key"])
+        self.assertTrue(all(player["rank"]["position"] for player in payload["players"]))
+        for player in payload["players"]:
+            self.assertIn("total", player["playtime"])
+            self.assertEqual(player["awards_total"], 0)
+
+    async def test_a_tie_leads_nobody(self):
+        payload = (await self.compare(A, B)).json()
+        connections = next(stat for stat in payload["stats"] if stat["stat_key"] == "connections")
+        self.assertEqual(len(set(connections["values"])), 1)
+        self.assertEqual(connections["best"], [])
+
+    async def test_what_they_did_to_each_other(self):
+        payload = (await self.compare(A, B)).json()
+        duels = {entry["event_name"]: entry for entry in payload["head_to_head"]["events"]}
+        self.assertEqual({(count["attacker"], count["victim"]): count["times"]
+                          for count in duels["player_death"]["counts"]}, {(A, B): 2, (B, A): 1})
+        self.assertFalse(payload["head_to_head"]["capped"])
+        # Alice's kill of Carol is not between these two
+        three = (await self.compare(A, B, C)).json()
+        counts = {(count["attacker"], count["victim"]): count["times"]
+                  for entry in three["head_to_head"]["events"] if entry["event_name"] == "player_death"
+                  for count in entry["counts"]}
+        self.assertEqual(counts, {(A, B): 2, (B, A): 1, (A, C): 1})
+
+    async def test_the_head_to_head_read_is_bounded(self):
+        """#410: each player's events are read newest first and at most scan_max of them; capped says so."""
+        player_type = self.server.entity_manager.player_entity_type
+        ids = [int(self.web_repo.get_entity_row(player_type.id, name)["id"]) for name in (A, B)]
+        kill = self.server.event_manager.get_event_by_name("player_death").id
+        rows, capped = self.web_repo.head_to_head(self.server.id, ids, [kill], "attacker", "victim", scan_max=2)
+        self.assertTrue(capped)
+        # Alice's two newest events are her kill of Carol and Bob's kill of her: her two of Bob are older
+        self.assertEqual([(row["attacker_id"], row["victim_id"], row["times"]) for row in rows], [(ids[1], ids[0], 1)])
+
+    async def test_how_many_players_and_which(self):
+        self.assertEqual((await self.compare(A)).status, 400)
+        self.assertEqual((await self.compare(A, A)).status, 400)
+        self.assertEqual((await self.compare(A, B, C, "BOT_1", "BOT_2")).status, 400)
+        self.assertEqual((await self.compare(A, "76561190000000404")).status, 404)
+
+    async def test_a_hidden_profile_is_404_as_on_the_profile(self):
+        await self.game_client.set_player_privacy(B, False, True)
+        response = await self.compare(A, B)
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.status, (await WebClient(self.app).get(f"/api/servers/test1/players/{B}")).status)
+        admin = await self.as_admin()
+        self.assertEqual((await self.compare(A, B, client=admin)).status, 200)
+
+    async def test_a_hidden_rank_shows_the_stats_but_no_position(self):
+        await self.game_client.set_player_privacy(B, True, False)
+        payload = (await self.compare(A, B)).json()
+        bob = payload["players"][1]
+        self.assertIsNone(bob["rank"]["position"])
+        self.assertIsNotNone(payload["players"][0]["rank"]["position"])
+        kills = next(stat for stat in payload["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["values"][1], 1)

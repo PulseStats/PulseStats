@@ -154,6 +154,13 @@ def text_match_clause(column: str, text: str, match: str) -> tuple[str, list[Any
     return "(" + " AND ".join(clauses) + ")", [_like_anywhere(word) for word in words]
 
 
+# The head-to-head of a comparison of players (head_to_head) reads at most this many of each player's events, the
+# newest: a bounded index range per player rather than an aggregate over the events table (#410)
+HEAD_TO_HEAD_SCAN_MAX = 20_000
+# the roles an event has to have for it to be one player doing something to another: a kill, an infection
+HEAD_TO_HEAD_ATTACKER = "attacker"
+HEAD_TO_HEAD_VICTIM = "victim"
+
 # list_events() counts at most this many rows (an exact COUNT(*) of a server's events is a full index scan per page)
 EVENTS_COUNT_CAP = 10_000
 
@@ -1698,6 +1705,51 @@ class WebRepository:
                 "name": row["current_name"] or row["target_name"],
             }
         return by_event
+
+    def head_to_head(self, server_id: int, player_ids: Sequence[int], event_type_ids: Collection[int],
+                     attacker_role: str, victim_role: str,
+                     scan_max: int = HEAD_TO_HEAD_SCAN_MAX) -> tuple[list[dict[str, Any]], bool]:
+        """
+        How many times each of `player_ids` was the `attacker_role` of an event in which another of them was the
+        `victim_role`, per event type: rows of {event_type_id, attacker_id, victim_id, times}, and whether a
+        player had more than `scan_max` events, so only their most recent ones were counted.
+
+        The cost is the whole point of how this reads (#410: a public page never aggregates the events table).
+        Each pair is found from ONE of its two players' participant rows - the first of them in the order given -
+        through `idx_participant_entity (entity_id, event_id)`, newest first and at most `scan_max` rows; the
+        other side, the attacker/victim rows and the event's server and type are then primary-key lookups of
+        those events only. Four players are three such reads, each bounded, whatever the size of the table.
+        """
+        ids = [int(one) for one in player_ids]
+        if len(ids) < 2 or not event_type_ids:
+            return [], False
+        types = [int(one) for one in event_type_ids]
+        rows: list[dict[str, Any]] = []
+        capped = False
+        for index, player_id in enumerate(ids[:-1]):
+            others = ids[index + 1:]
+            rows += self.db.fetch_all(
+                f"SELECT ev.event_type_id, a.entity_id AS attacker_id, v.entity_id AS victim_id, COUNT(*) AS times "
+                f"FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants WHERE entity_id = %s "
+                f"ORDER BY event_id DESC LIMIT %s) mine "
+                f"JOIN pulsestats_event_participants a ON a.event_id = mine.event_id AND a.role_key = %s "
+                f"JOIN pulsestats_event_participants v ON v.event_id = mine.event_id AND v.role_key = %s "
+                f"JOIN pulsestats_events ev ON ev.id = mine.event_id "
+                f"WHERE ev.server_id = %s AND ev.event_type_id IN ({_placeholders(types)}) "
+                f"AND ((a.entity_id = %s AND v.entity_id IN ({_placeholders(others)})) "
+                f"OR (v.entity_id = %s AND a.entity_id IN ({_placeholders(others)}))) "
+                f"GROUP BY ev.event_type_id, a.entity_id, v.entity_id",
+                (player_id, int(scan_max), attacker_role, victim_role, server_id, *types,
+                 player_id, *others, player_id, *others),
+            )
+            # the same bounded index range, counted: did the LIMIT above leave older events out?
+            scanned = self.db.fetch_one(
+                "SELECT COUNT(*) AS scanned FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants "
+                "WHERE entity_id = %s ORDER BY event_id DESC LIMIT %s) bounded",
+                (player_id, int(scan_max) + 1),
+            )
+            capped = capped or bool(scanned and int(scanned["scanned"]) > int(scan_max))
+        return rows, capped
 
     # ==================================================================================
     # Settings, server config, schedules
