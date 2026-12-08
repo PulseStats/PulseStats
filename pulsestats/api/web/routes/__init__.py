@@ -37,6 +37,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     definitions.router,
     entities.router,
     players.router,
+    players.search_router,
     breakdowns.router,
     periods.router,
     events.router,

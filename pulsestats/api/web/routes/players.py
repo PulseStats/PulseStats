@@ -42,10 +42,18 @@ from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_S
 from pulsestats.api.web.routes import breakdowns
 from pulsestats.api.web.routes.events import with_server_roles
 from pulsestats.entity import breakdown
-from pulsestats.utils.common import steam_ids, utcnow
+from pulsestats.utils.common import parse_steam_id, steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
+# the players of every server at once: the global search (search_everywhere)
+search_router = APIRouter(prefix="/api/players", tags=["players"])
+# a global search needs this many characters: one letter matches half of every server's players
+SEARCH_MIN_LENGTH = 2
+SEARCH_DEFAULT_LIMIT = 20
+SEARCH_MAX_LIMIT = 50
+# rows read per person asked for: a regular plays on a few servers, and each of them is a row
+SEARCH_ROWS_PER_PERSON = 4
 # a player's activity (#296): on how many of the last this-many days they connected (the bar's tooltip)
 ACTIVITY_DAYS = 14
 # and the bar itself (#315): 100% for anyone seen in the last ACTIVITY_GRACE_DAYS days, then this much less for
@@ -1265,3 +1273,150 @@ async def activity(
     rows = await context.run(repository.activity, server.id, days)
     return {"items": [{"day": str(row["day"]), "sessions": int(row["sessions"]), "players": int(row["players"])}
                       for row in rows], "days": days}
+
+
+# ======================================================================================
+# The global search: one box for every server
+# ======================================================================================
+@search_router.get("/search")
+async def search_everywhere(
+    q: str = Query(..., max_length=128, description="A name (at least 2 characters), or a SteamID in any spelling"),
+    game: str | None = Query(None, max_length=64, description="Only the servers of this game (short_name or id)"),
+    server: str | None = Query(None, max_length=64, description="Only this server (short_name or id)"),
+    limit: int = Query(SEARCH_DEFAULT_LIMIT, ge=1, le=SEARCH_MAX_LIMIT, description="How many people at most"),
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    A player on every server at once: the search box in the website's header. A community with a CS:S server,
+    a TF2 server and a zombie-escape one used to have three Players pages and no way to ask "where does Dolly
+    play"; this is that question, answered once.
+
+    `q` is a name (current name; at least SEARCH_MIN_LENGTH characters) or a SteamID in any spelling people
+    paste - `STEAM_1:0:123`, `[U:1:246]`, a SteamID64, a steamcommunity.com/profiles/ URL - which is turned into
+    the SteamID64 and matched exactly (utils.common.parse_steam_id).
+
+    The answer is grouped by **person**: the same SteamID on three servers is one item with three `servers`,
+    each with the server, its game, when they were last seen there, whether they are on it now and their value
+    of that server's main stat. Items are ordered by how well they matched (`match`: exact, then a name that
+    starts with `q`, then one that contains it), then by who was seen most recently.
+
+    The servers searched are the ones /api/servers lists for this viewer (a hidden server or game only with
+    `hidden.view`); `?game=` and `?server=` narrow them. Privacy is the per-server listing's: a
+    `hide_profile` player is only found with `players.view_sensitive`. The query is bounded (#410): a
+    SteamID is an index probe per server, a name is read prefix first from idx_players_name
+    (WebRepository.search_players) and never more than `limit` x SEARCH_ROWS_PER_PERSON rows.
+    """
+    text = q.strip()
+    steam64 = parse_steam_id(text)
+    if steam64 is None and len(text) < SEARCH_MIN_LENGTH:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"Type at least {SEARCH_MIN_LENGTH} characters of a name, or a SteamID")
+    if not viewer.can(perms.PERM_SERVERS_VIEW):
+        if not viewer.is_authenticated:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in to use this ({perms.PERM_SERVERS_VIEW})")
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            f"Your role ({viewer.role_name}) is missing '{perms.PERM_SERVERS_VIEW}'")
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    servers = [one for one in context.servers(include_hidden)
+               if include_hidden or not getattr(one.game, "hidden", False)]
+    if game:
+        found_game = context.find_game(game)
+        if found_game is None or (found_game.hidden and not include_hidden):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{game}'")
+        servers = [one for one in servers if one.game.id == found_game.id]
+    if server:
+        found_server = context.find_server(server)
+        if found_server is None or (found_server.hidden and not include_hidden):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server}'")
+        servers = [one for one in servers if one.id == found_server.id]
+
+    by_type = {one.entity_manager.player_entity_type.id: one for one in servers
+               if one.entity_manager.player_entity_type is not None}
+    sensitive = _sensitive(viewer)
+    rows = await context.run(repository.search_players, list(by_type), None if steam64 else text, steam64,
+                             sensitive, limit * SEARCH_ROWS_PER_PERSON)
+
+    # each server's main stat, the number its Players page ranks by: one query for every row of the answer
+    mains = {}
+    for type_id, one in by_type.items():
+        main = one.main_stat(one.entity_manager.player_entity_type)
+        if main is not None and (include_hidden or not main.is_hidden):
+            mains[type_id] = main
+    stored = await context.run(repository.stat_values_for, [int(row["id"]) for row in rows if row["type_id"] in mains],
+                               {main.id for main in mains.values()})
+
+    now = utcnow()
+    people: dict[Any, dict[str, Any]] = {}
+    for row in rows:
+        one = by_type.get(int(row["type_id"]))
+        if one is None:
+            continue
+        player_type = one.entity_manager.player_entity_type
+        target = row["target_name"]
+        online = one.player_manager.is_online(target)
+        main = mains.get(int(row["type_id"]))
+        main_stat = None
+        if main is not None:
+            cached = player_type.get_entity_by_targetname(target)
+            value_row = (stored.get(int(row["id"])) or {}).get(main.id)
+            if cached is not None and main.stat_key in cached.stats:
+                value = cached.stats[main.stat_key].value          # memory is ahead of the last flush
+            else:
+                value = ser.value_from_row(main.stat_type, value_row) if value_row else main.initial_value
+            main_stat = {"stat_key": main.stat_key, "display_name": main.display_name,
+                         "type": main.stat_type.value, "value": value}
+        seen = now if online else row.get("last_seen")
+        # one person per SteamID; anything else (a bot's "BOT_Jerry") is only itself on its own server
+        key = target if steam_ids(target) is not None else (one.id, target)
+        person = people.get(key)
+        if person is None:
+            person = people[key] = {"target_name": target, "name": row.get("current_name") or target,
+                                    "image": None, "steam_ids": steam_ids(target), "match": None,
+                                    "online": False, "servers": [], "_rank": 3, "_seen": None}
+        image = ser.entity_image(row.get("data") or {}, player_type, target)
+        newer = person["_seen"] is None or (seen is not None and seen > person["_seen"])
+        if newer:
+            # the name and the picture of where they were seen last: the freshest
+            person["name"] = row.get("current_name") or target
+            person["_seen"] = seen
+        if image and (newer or not person["image"]):
+            person["image"] = image
+        person["_rank"] = min(person["_rank"], int(row.get("match_rank") or 0))
+        person["online"] = person["online"] or online
+        person["servers"].append({
+            "server_id": one.id,
+            "server": one.short_name,
+            "server_name": one.name,
+            "game": one.game.short_name,
+            "game_name": one.game.name,
+            "last_seen": ser.iso(row.get("last_seen")),
+            "online": online,
+            "main_stat": main_stat,
+            **({"hide_profile": bool(row.get("hide_profile"))} if sensitive else {}),
+        })
+
+    ranks = ("exact", "prefix", "contains")
+    ordered = sorted(people.values(), key=lambda person: (
+        person["_rank"], -(person["_seen"].timestamp() if person["_seen"] is not None else 0.0)))
+    items = []
+    for person in ordered[:limit]:
+        rank, seen = person.pop("_rank"), person.pop("_seen")
+        person["match"] = ranks[min(rank, 2)]
+        person["last_seen"] = ser.iso(seen)
+        # where they are right now first, then where they were seen most recently
+        person["servers"].sort(key=lambda entry: entry["last_seen"] or "", reverse=True)
+        person["servers"].sort(key=lambda entry: not entry["online"])
+        items.append(person)
+    return {
+        "query": text,
+        "matched_by": "steam_id" if steam64 else "name",
+        "steam64": steam64,
+        "min_length": SEARCH_MIN_LENGTH,
+        "limit": limit,
+        "items": items,
+        # more people matched than were shown: a longer name narrows it
+        "more": len(ordered) > limit or len(rows) >= limit * SEARCH_ROWS_PER_PERSON,
+        "servers_searched": len(by_type),
+    }

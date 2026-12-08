@@ -491,6 +491,46 @@ export interface SteamIds {
   account_id: string;
 }
 
+/** Where one person found by the global search plays: one entry per server (GET /api/players/search). */
+export interface PlayerSearchServer {
+  server_id: number;
+  server: string;
+  server_name: string;
+  game: string;
+  game_name: string;
+  last_seen: string | null;
+  online: boolean;
+  /** Their value of the stat that server ranks its players by, when the viewer may see it. */
+  main_stat: { stat_key: string; display_name: string; type: string; value: unknown } | null;
+  /** Only for `players.view_sensitive`: they hid their profile on that server. */
+  hide_profile?: boolean;
+}
+
+/** One person of the global search: the same SteamID on several servers is ONE of these. */
+export interface PlayerSearchHit {
+  target_name: string;
+  name: string;
+  image: string | null;
+  steam_ids: SteamIds | null;
+  /** How well they matched: the SteamID or the whole name, the start of it, or somewhere inside it. */
+  match: "exact" | "prefix" | "contains";
+  online: boolean;
+  last_seen: string | null;
+  servers: PlayerSearchServer[];
+}
+
+export interface PlayerSearchResult {
+  query: string;
+  matched_by: "steam_id" | "name";
+  steam64: string | null;
+  min_length: number;
+  limit: number;
+  items: PlayerSearchHit[];
+  /** More people matched than were sent: a longer name narrows it. */
+  more: boolean;
+  servers_searched: number;
+}
+
 export interface PlayerProfile {
   target_name: string;
   name: string;

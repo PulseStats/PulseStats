@@ -356,6 +356,45 @@ def steam_account_id(target_name: Any) -> int | None:
     return account_id if account_id < 2**32 else None
 
 
+# The spellings parse_steam_id() reads: STEAM_X:Y:Z, [U:1:N] (brackets optional), a profile URL with the SteamID64
+_STEAM2 = re.compile(r"^STEAM_[0-5]:([01]):(\d{1,10})$", re.IGNORECASE)
+_STEAM3 = re.compile(r"^\[?U:1:(\d{1,10})\]?$", re.IGNORECASE)
+_STEAM_PROFILE = re.compile(r"^(?:https?://)?(?:www\.)?steamcommunity\.com/profiles/(\d{17})/?(?:[?#].*)?$",
+                            re.IGNORECASE)
+
+
+def parse_steam_id(text: Any) -> str | None:
+    """
+    The SteamID64 of whatever spelling of a SteamID somebody pasted, or None when `text` is not one: the
+    reverse of steam_ids(), for a search box (the global player search).
+
+      STEAM_1:1:150507906, STEAM_0:1:150507906, [U:1:301015813], U:1:301015813,
+      76561198261281541, https://steamcommunity.com/profiles/76561198261281541  ->  "76561198261281541"
+
+    A bare account id (301015813) is deliberately NOT read as one: a player called "1337" would otherwise be
+    looked up as an account. A vanity URL (/id/name) is not either - resolving it needs the Steam Web API.
+    """
+    if not isinstance(text, str):
+        return None
+    value = text.strip()
+    profile = _STEAM_PROFILE.match(value)
+    if profile:
+        value = profile.group(1)
+    if value.isdigit():
+        return str(int(value)) if steam_account_id(value) is not None else None
+    steam2 = _STEAM2.match(value)
+    if steam2:
+        account_id = int(steam2.group(2)) * 2 + int(steam2.group(1))
+    else:
+        steam3 = _STEAM3.match(value)
+        if not steam3:
+            return None
+        account_id = int(steam3.group(1))
+    if not 0 < account_id < 2**32:
+        return None
+    return str(STEAM64_BASE + account_id)
+
+
 def steam_ids(target_name: Any) -> dict[str, str] | None:
     """
     Every spelling of one SteamID: `{"steam64", "steam32", "steam3", "account_id"}`, or None for a

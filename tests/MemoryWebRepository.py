@@ -580,6 +580,36 @@ class MemoryWebRepository:
             rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
         return rows[offset:offset + limit], len(rows)
 
+    def search_players(self, player_type_ids: Collection[int], name: str | None = None, steam64: str | None = None,
+                       include_hidden: bool = False, limit: int = 80) -> list[dict]:
+        types = {int(type_id) for type_id in player_type_ids}
+        if not types or (not name and not steam64):
+            return []
+        text = (name or "").lower()
+        found = []
+        for (type_id, target), entity_id in self.repository.entities.items():
+            profile = self.repository.players.get(entity_id)
+            if type_id not in types or profile is None:
+                continue
+            if not include_hidden and profile.get("hide_profile"):
+                continue
+            current = str(profile.get("current_name") or "").lower()
+            if steam64:
+                rank = 0 if target == steam64 else None
+            else:
+                rank = 0 if current == text else 1 if current.startswith(text) else 2 if text in current else None
+            if rank is None:
+                continue
+            found.append({"id": entity_id, "type_id": type_id, "target_name": target,
+                          "data": dict(self.repository.entity_data.get(entity_id) or {}),
+                          "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
+                          "hide_rank": profile.get("hide_rank", False),
+                          "hide_profile": profile.get("hide_profile", False), "match_rank": rank})
+        found.sort(key=lambda row: row["id"])
+        found.sort(key=lambda row: str(row["last_seen"] or ""), reverse=True)
+        found.sort(key=lambda row: row["match_rank"])
+        return found[:int(limit)]
+
     def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
                         descending: bool = True, include_hidden: bool = False, info_id: int | None = None,
                         info_value: str | None = None) -> int | None:

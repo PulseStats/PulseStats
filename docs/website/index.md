@@ -66,6 +66,21 @@ visitor never sees:
 Every listing has a search box, and most have an **advanced search** with the filters that page offers (dates,
 periods, online only...). A filter narrows the query itself, so the pager and the total always match it.
 
+### Find a player on every server
+
+The **Find a player** box in the sidebar (the magnifier when the sidebar is folded to icons, beside the account
+menu in a theme laid out across the top) looks for somebody on every server and game at once. Type a name, or
+paste a SteamID in any spelling - `STEAM_1:0:123`, `[U:1:246]`, a SteamID64 or a Steam profile link - and press
+Enter. The results list each person once, with their avatar and a chip per server they play on: the game, their
+value of the stat that server ranks by and when they were last there. A chip opens their profile on that server;
+the **Game** and **Server** selects narrow the search. On a server's Players page, **Search all servers** beside
+the search box carries what you typed to the same page.
+
+Names that match exactly come first, then names that start with what you typed, then names that only contain it,
+newest first in each. The servers searched are the ones you can see (hidden servers only with `hidden.view`), and
+a player who hid their profile is not found unless your role has `players.view_sensitive`. Only current names
+are searched, not the names a player used before.
+
 ## Stat changes
 
 A player's profile, any entity's page and a group's page (a clan, a country) have a **Stat changes** tab: every

@@ -136,6 +136,11 @@ def _like_anywhere(text: str) -> str:
     return f"%{escaped}%"
 
 
+def _like_prefix(text: str) -> str:
+    """A LIKE pattern matching values that START with `text`, taken literally like _like_anywhere()'s."""
+    return _like_anywhere(text)[1:]
+
+
 def text_match_clause(column: str, text: str, match: str) -> tuple[str, list[Any]]:
     """
     The condition "`column` matches `text` the way `match` says", and its parameters (#216).
@@ -896,6 +901,61 @@ class WebRepository:
             # a JSON column is text to mysql.connector: a computed column (a KPD) builds an entity from it
             row["data"] = json_loads_maybe(row["data"], {})
         return rows, int(total["total"]) if total else 0
+
+    def search_players(self, player_type_ids: Collection[int], name: str | None = None, steam64: str | None = None,
+                       include_hidden: bool = False, limit: int = 80) -> list[dict[str, Any]]:
+        """
+        The players of several servers at once whose name or SteamID matches: the global search (the panel's
+        search box in the header, GET /api/players/search). One player type per server, so `player_type_ids` is
+        "which servers". Each row carries `match_rank`: 0 an exact match (the SteamID, or the whole name), 1 a
+        name that starts with the text, 2 one that only contains it. Newest `last_seen` first within a rank.
+
+        It is a public page's query, so it is bounded however big the players table grows (#410):
+
+        - a SteamID (`steam64`, already converted from whatever spelling was typed) is `e.target_name = ?` per
+          type: one probe of uq_entity (type_id, target_name) each, never a scan;
+        - a name is read **prefix first**: `current_name LIKE 'abc%'` is a range of idx_players_name, while
+          `'%abc%'` cannot use any index. Only when the prefix matches leave room under `limit` is the
+          contains-search run, for what is left - and with its ORDER BY last_seen DESC it can walk
+          idx_players_last_seen and stop at the limit instead of sorting every match.
+
+        The names a player used before (pulsestats_player_changes) are not searched: that table has no index on
+        the value, so it would be a scan of every alias on every keystroke. Their profile lists them.
+
+        Without `include_hidden` a `hide_profile` player is not found, exactly as list_players() leaves them
+        out. What was typed is a parameter with its LIKE wildcards escaped: "x_x" is those three characters.
+        """
+        type_ids = [int(type_id) for type_id in player_type_ids]
+        if not type_ids or (not name and not steam64):
+            return []
+        columns = ("SELECT e.id, e.server_id, e.type_id, e.target_name, e.data, p.current_name, p.last_seen, "
+                   "p.hide_rank, p.hide_profile")
+        base = (f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
+                f"WHERE e.type_id IN ({_placeholders(type_ids)})")
+        privacy = "" if include_hidden else " AND p.hide_profile = 0"
+        if steam64:
+            rows = self.db.fetch_all(
+                f"{columns}, 0 AS match_rank {base} AND e.target_name = %s{privacy} "
+                f"ORDER BY p.last_seen DESC, e.id LIMIT %s",
+                (*type_ids, str(steam64), int(limit)))
+        else:
+            text = str(name)
+            prefix = _like_prefix(text)
+            rows = self.db.fetch_all(
+                f"{columns}, CASE WHEN p.current_name = %s THEN 0 ELSE 1 END AS match_rank {base} "
+                f"AND p.current_name LIKE %s ESCAPE '{_LIKE_ESCAPE}'{privacy} "
+                f"ORDER BY match_rank, p.last_seen DESC, e.id LIMIT %s",
+                (text, *type_ids, prefix, int(limit)))
+            if len(rows) < int(limit):
+                rows += self.db.fetch_all(
+                    f"{columns}, 2 AS match_rank {base} "
+                    f"AND p.current_name LIKE %s ESCAPE '{_LIKE_ESCAPE}' "
+                    f"AND p.current_name NOT LIKE %s ESCAPE '{_LIKE_ESCAPE}'{privacy} "
+                    f"ORDER BY p.last_seen DESC, e.id LIMIT %s",
+                    (*type_ids, _like_anywhere(text), prefix, int(limit) - len(rows)))
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows
 
     def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
                         descending: bool = True, include_hidden: bool = False, info_id: int | None = None,
