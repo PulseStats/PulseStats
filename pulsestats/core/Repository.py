@@ -889,6 +889,18 @@ class Repository:
             "UPDATE pulsestats_webhooks SET last_sent_at = %s, last_ok = %s, last_error = %s WHERE id = %s",
             (utcnow(), int(bool(ok)), (error or None) and str(error)[:255], webhook_id))
 
+    def entity_names(self, entity_ids: Collection[int]) -> dict[int, str]:
+        """entity id -> what it is called (a player's last name, another entity's display name), when it has a name."""
+        ids = tuple(int(one) for one in entity_ids)
+        if not ids:
+            return {}
+        rows = self.db.fetch_all(
+            "SELECT e.id, e.data, p.current_name FROM pulsestats_entities e "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.id IN ({_placeholders(ids)})", ids)
+        names = {int(row["id"]): row["current_name"] or (json_loads_maybe(row["data"]) or {}).get("display_name")
+                 for row in rows}
+        return {entity_id: str(name) for entity_id, name in names.items() if name}
+
     def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
             "SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, e.target_name AS scope_target "

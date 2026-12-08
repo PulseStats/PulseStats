@@ -631,6 +631,12 @@ class MemoryRepository:
             if row is not None:
                 row.update(last_sent_at=utcnow(), last_ok=int(bool(ok)), last_error=(error or None) and str(error)[:255])
 
+    def entity_names(self, entity_ids):
+        with self._lock:
+            names = {eid: (self.players.get(eid) or {}).get("current_name")
+                     or (self.entity_data.get(eid) or {}).get("display_name") for eid in entity_ids}
+            return {eid: str(name) for eid, name in names.items() if name}
+
     def load_open_periods(self, server_id):
         with self._lock:
             names = {eid: t for (_, t), eid in self.entities.items()}

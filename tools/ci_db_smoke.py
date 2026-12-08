@@ -219,6 +219,8 @@ async def main() -> int:
     check("the awards one player has won, newest first, each with the map it was won on",
           won and len(won) == repo.count_entity_awards(alice)
           and all(row["scope_target"] is not None for row in won), won)
+    check("the names a webhook announcement calls offline winners by", repo.entity_names([alice, 0]) == {alice: "Alice"},
+          repo.entity_names([alice, 0]))
     # the loaded definition rather than a query of its own: the value type lives in value_config, and which
     # column a stat is stored in is the server's answer, not something to re-derive here
     kills = server.entity_manager.get_entity_type(code="player").stats["kills"]
