@@ -34,6 +34,37 @@ WHERE server_id = @srv
               WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
                 AND JSON_EXTRACT(d.data, '$.favourites') IS NOT NULL);
 
+-- the same for the stats of the landing page, the columns of the ranking tables and the pack's order of the tiles
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.dashboard',
+                    (SELECT JSON_EXTRACT(d.data, '$.dashboard') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.dashboard') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.dashboard') IS NOT NULL);
+
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.ranking_columns',
+                    (SELECT JSON_EXTRACT(d.data, '$.ranking_columns') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.ranking_columns') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.ranking_columns') IS NOT NULL);
+
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.pack_overview_tiles',
+                    (SELECT JSON_EXTRACT(d.data, '$.pack_overview_tiles') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.pack_overview_tiles') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.pack_overview_tiles') IS NOT NULL);
+
 -- 2. infos
 INSERT IGNORE INTO pulsestats_info_definitions
     (server_id, entity_type_id, info_key, display_name, description, value_type, default_value, value_config, is_hidden, web_only)
@@ -148,8 +179,5 @@ JOIN pulsestats_entity_types_defaults dt ON dt.id = d.entity_type_id
 JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
 WHERE d.game_id = @game;
 
--- 10. server config (css_zescape.* ...)
-INSERT IGNORE INTO pulsestats_servers_config (server_id, config_key, config_value)
-SELECT @srv, config_key, config_value
-FROM pulsestats_servers_config_defaults
-WHERE game_id = @game;
+-- The server config (css_zescape.* ...) is not cloned: the daemon reads the game's defaults itself, for every server of
+-- the game. A row in pulsestats_servers_config is the server's own override, and would hide a later pack's value.

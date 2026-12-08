@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -84,6 +85,18 @@ def parse_overview_tiles(raw: Any) -> list[tuple[str, str]]:
     country, a clan) a stat is its members', added up.
     """
     return _parse_choice(raw, "overview_tiles", "tile", MAX_OVERVIEW_TILES, OVERVIEW_BUILTINS)
+
+
+def stored_pack_data(data: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    A type's `data` as a pack writes it, the way it is stored: the pack's order of the tiles is the default
+    (`pack_overview_tiles`), `overview_tiles` is only what an admin chose (#545).
+    """
+    data = dict(data)
+    pack_tiles = data.pop("overview_tiles", None)
+    if pack_tiles is not None:
+        data["pack_overview_tiles"] = pack_tiles
+    return data
 
 
 def _parse_choice(raw: Any, setting: str, noun: str, limit: int, builtins: tuple[str, ...]) -> list[tuple[str, str]]:

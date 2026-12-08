@@ -114,7 +114,7 @@ async def main() -> int:
     check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
     check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))
     check("awards cloned", n("pulsestats_award_definitions") == len(MINI["awards"]))
-    check("server config cloned", n("pulsestats_servers_config") == len(MINI["server_config"]))
+    check("server config left to the game's defaults", n("pulsestats_servers_config") == 0)
     check("event roles cloned", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_roles r JOIN pulsestats_event_types e ON e.id = r.event_type_id WHERE e.server_id = %s", (srv,)))
           == sum(len(e["roles"]) for e in MINI["events"]))
 
@@ -125,6 +125,7 @@ async def main() -> int:
     await handler.start()
     server = handler.server_manager.get_server_by_id(srv)
     check("cloned schema loaded by the daemon", "kills" in server.entity_manager.player_entity_type.stats)
+    check("the game's config defaults are in force", all(server.config.get(key) == value for key, value in MINI["server_config"].items()))
     check("built-in events created", server.event_manager.get_event_by_name("player_connect") is not None)
 
     client, hello = await Client.connect(handler.server.bound_port, TOKEN)

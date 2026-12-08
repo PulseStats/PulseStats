@@ -26,7 +26,7 @@ from pulsestats.Constants import (
     ValueType,
 )
 from pulsestats.entity.Entity import Entity
-from pulsestats.entity.EntityType import EntityType
+from pulsestats.entity.EntityType import EntityType, stored_pack_data
 from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
@@ -294,13 +294,9 @@ class EntityManager:
                 and existing.data.get("subtype") is not None:
             type_data = {**type_data, "subtype": existing.data["subtype"]}
         if isinstance(type_data, Mapping):
-            type_data = dict(type_data)
             # ...and the order of the tiles of its pages: the pack's is its default (`pack_overview_tiles`), and
             # what an admin chose (`overview_tiles`, #545) stays on top of it whatever the pack says
-            if "overview_tiles" in type_data:
-                pack_tiles = type_data.pop("overview_tiles")
-                if pack_tiles is not None:
-                    type_data["pack_overview_tiles"] = pack_tiles
+            type_data = stored_pack_data(type_data)
             if existing is not None and existing.data.get("overview_tiles") is not None:
                 type_data["overview_tiles"] = existing.data["overview_tiles"]
             # ...and who may see it: an admin hiding the chat or keeping it for staff must not see a reconnect

@@ -83,7 +83,8 @@ group where they hit zombies most (the eight `*_hits`), and the map the one they
 most. Defending damage is weighted `0.001`, a point per 1000 damage like the defense points
 (`css_zescape.human_damage_required`), so one infection or one more time played counts as much as 1000 damage.
 On `games/css_default.json`: the team by time played, the hit group by hits, and the map by times played.
-`tools/clone_defaults.sql` gives a server's types the pack's `favourites` when they have none of their own: the
+`tools/clone_defaults.sql` gives a server's types the pack's `favourites` (and its `dashboard`, `ranking_columns` and
+order of the tiles) when they have none of their own: the
 daemon creates the `player` type itself, so cloning never gave it the pack's `data`.
 
 **Each favourite has a page** (`/servers/<ref>/players/<id>/favourites/<name>`, linked from the profile's tiles):
