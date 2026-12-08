@@ -1110,8 +1110,8 @@ class WebRepository:
             raise ValueError(f"Cannot rank by {order!r}")
         if entity_ids is not None and not entity_ids:
             return [], 0
-        conditions = "sc.server_id = %s AND sc.stat_id = %s AND sc.reason = %s AND e.type_id = %s"
-        params: list[Any] = [int(server_id), int(stat_id), reason, int(type_id)]
+        conditions = "sc.server_id = %s AND sc.stat_id = %s AND sc.reason = %s"
+        params: list[Any] = [int(server_id), int(stat_id), reason]
         if entity_ids is not None:
             ids = [int(one) for one in entity_ids]
             conditions += f" AND sc.entity_id IN ({_placeholders(ids)})"
@@ -1123,17 +1123,24 @@ class WebRepository:
             conditions += " AND sc.changed_at < %s"
             params.append(until)
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
-        grouped = (
-            "SELECT sc.entity_id, SUM(sc.delta) AS total, "
-            "SUM(CASE WHEN sc.delta > 0 THEN sc.delta ELSE 0 END) AS gained, "
-            "SUM(CASE WHEN sc.delta < 0 THEN -sc.delta ELSE 0 END) AS lost, COUNT(*) AS changes "
-            "FROM pulsestats_stat_changes sc JOIN pulsestats_entities e ON e.id = sc.entity_id "
-            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE {conditions} {visibility}"
-            "GROUP BY sc.entity_id")
-        total = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM ({grouped}) g", tuple(params))
-        rows = self.db.fetch_all(f"{grouped} ORDER BY {order} DESC, sc.entity_id LIMIT %s OFFSET %s",
+        # added up first, then who they are: the joins are per entity, not per change. Counted in the same pass.
+        ranked = (
+            "SELECT g.entity_id, g.total, g.gained, g.lost, g.changes, COUNT(*) OVER () AS ranked FROM ("
+            "  SELECT sc.entity_id, SUM(sc.delta) AS total, "
+            "  SUM(CASE WHEN sc.delta > 0 THEN sc.delta ELSE 0 END) AS gained, "
+            "  SUM(CASE WHEN sc.delta < 0 THEN -sc.delta ELSE 0 END) AS lost, COUNT(*) AS changes "
+            f"  FROM pulsestats_stat_changes sc WHERE {conditions} GROUP BY sc.entity_id) g "
+            "JOIN pulsestats_entities e ON e.id = g.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.type_id = %s {visibility}")
+        params.append(int(type_id))
+        rows = self.db.fetch_all(f"{ranked}ORDER BY g.{order} DESC, g.entity_id LIMIT %s OFFSET %s",
                                  (*params, int(limit), int(offset)))
-        return rows, int(total["n"]) if total else 0
+        if not rows and offset:                  # a page past the end has no row to say how many there are
+            return [], len(self.db.fetch_all(ranked, tuple(params)))
+        total = int(rows[0]["ranked"]) if rows else 0
+        for row in rows:
+            del row["ranked"]
+        return rows, total
 
     def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int, *,
                                    since: datetime | None = None, until: datetime | None = None,

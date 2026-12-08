@@ -312,6 +312,16 @@ async def main() -> int:
     together = repo.holders_stat_totals(slot_info.id, [weapon_kills.id], ["ze_smoke"])
     check("one group's stats together", together.get("ze_smoke", {}).get(weapon_kills.id, {}).get("valued") == 1, together)
     check("how many hold each value", web.players_per_info_value(slot_info.id, ["ze_smoke"]) == {"ze_smoke": 1})
+    # the ranking of one reason: added up first, then who may be ranked, counted by a window in the same pass
+    players_id = server.entity_manager.player_entity_type.id
+    added_up = {int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in db.fetch_all(
+        "SELECT entity_id, SUM(delta) AS total, COUNT(*) AS changes FROM pulsestats_stat_changes sc WHERE server_id = %s "
+        "AND stat_id = %s AND reason = 'player_death' GROUP BY entity_id", (srv, kills.id))}
+    ranking, ranked = web.stat_change_ranking(srv, kills.id, "player_death", players_id)
+    check("the ranking of a reason", ranked == len(added_up) > 0 and added_up == {
+        int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in ranking}, (ranking, added_up))
+    check("a page past its end still says how many there are",
+          web.stat_change_ranking(srv, kills.id, "player_death", players_id, "lost", 50, 50) == ([], ranked))
     db.execute("UPDATE pulsestats_info_values SET info_value = %s WHERE entity_id = %s AND info_id = %s",
                (saved_slot, ak47_id, slot_info.id))
     listed, _ = web.list_entities(map_type.id, holders_info_id=slot_info.id)
