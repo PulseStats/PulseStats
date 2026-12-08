@@ -37,6 +37,10 @@ from pulsestats.server.ConfigGroups import CONFIG_GROUP_CHECK_SECONDS
 from pulsestats.server.ServerManager import ServerManager
 from pulsestats.utils.steam import SteamAvatars, SteamGroups
 
+# How long a shutdown waits for the webhook announcements being posted: one slow post (webhooks.POST_DEADLINE), and
+# well under the 30 s docker-compose.yml and the systemd unit give the daemon to stop.
+WEBHOOK_SHUTDOWN_SECONDS = 10.0
+
 
 class PulseStatsHandler:
     def __init__(self, config: Config, repository: Any | None = None):
@@ -187,6 +191,9 @@ class PulseStatsHandler:
         for server in list(self.server_manager.servers.values()):
             await server.period_manager.retry_closes()         # a period close that failed earlier
         await self.game_manager.flush_all()
+        # what a period that just closed still has to post: its close is written, so the next start would not
+        await asyncio.gather(*(server.period_manager.wait_for_webhooks(WEBHOOK_SHUTDOWN_SECONDS)
+                               for server in list(self.server_manager.servers.values())))
         if self.geoip_reader is not None:
             self.geoip_reader.close()
             self.geoip_reader = None
