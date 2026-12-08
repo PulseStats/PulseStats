@@ -47,6 +47,7 @@ class MemoryRepository:
         self.entity_created_at: dict[int, Any] = {}
         self.entity_updated_at: dict[int, Any] = {}
         self.schedules: dict[int, dict] = {}
+        self.config_groups: dict[int, dict] = {}                                   # pulsestats_config_groups
         self.countdowns: dict[int, dict] = {}
         self.stat_values: dict[tuple[int, int], dict] = {}
         self.info_values: dict[tuple[int, int], Any] = {}
@@ -498,6 +499,11 @@ class MemoryRepository:
     def mark_schedule_run(self, schedule_id, when):
         with self._lock:
             self.schedules[schedule_id]["last_run_at"] = when
+
+    # ---- config groups ----------------------------------------------------------------------------
+    def load_config_groups(self, server_id):
+        with self._lock:
+            return [dict(r) for r in self.config_groups.values() if r["server_id"] == server_id and r["mode"] != "off"]
 
     def find_stale_entity_ids(self, type_id, cutoff, limit=5000):
         with self._lock:

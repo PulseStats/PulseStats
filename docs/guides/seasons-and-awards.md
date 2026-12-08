@@ -45,6 +45,12 @@ If you want to **wipe** the stats at the start of a season instead (everyone bac
 [schedule](schedules.md) with the *reset stats* action. Most servers prefer a season period: the all-time stats stay,
 and the season ranking restarts on its own.
 
+## Seasonal events (double points at Christmas)
+
+To change **how** points are counted for a while — double points over the holidays, no minimum number of players
+on weekend nights — use a [config group](config-groups.md). It turns itself on and off on a schedule, every year
+if you want, and the server goes back to its normal values afterwards.
+
 ## How long history is kept
 
 The numbers of past periods are kept for 90 days by default (`PeriodCleanupTimeDays` in **Settings**). The periods

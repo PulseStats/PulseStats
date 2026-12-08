@@ -41,6 +41,26 @@ _COUNTDOWN_COLUMNS = {"name", "title", "description", "source", "schedule_id", "
                       "repeat_hours", "entity_type", "target_name", "show_on_overview", "is_active"}
 
 
+_CONFIG_GROUP_COLUMNS = ("name", "description", "config_values", "mode", "starts_at", "ends_at", "yearly", "weekdays",
+                         "daily_from", "daily_until", "priority")
+
+
+def _config_group_data(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """A config group's fields as columns: the two JSON ones encoded, the booleans as 0/1."""
+    data = _bools_to_int({k: v for k, v in fields.items() if k in _CONFIG_GROUP_COLUMNS})
+    if "config_values" in data:
+        data["config_values"] = json.dumps(data["config_values"] or {})
+    if "weekdays" in data:
+        data["weekdays"] = None if data["weekdays"] is None else json.dumps(list(data["weekdays"]))
+    return data
+
+
+def _config_group_row(row: dict[str, Any]) -> dict[str, Any]:
+    row["config_values"] = json_loads_maybe(row["config_values"]) or {}
+    row["weekdays"] = json_loads_maybe(row["weekdays"])
+    return row
+
+
 def _bools_to_int(fields: Mapping[str, Any]) -> dict[str, Any]:
     """MySQL stores the TINYINT(1) flags as 0/1; JSON gives us True/False."""
     return {key: int(value) if isinstance(value, bool) else value for key, value in fields.items()}
@@ -1792,6 +1812,37 @@ class WebRepository:
 
     def delete_schedule(self, schedule_id: int) -> int:
         return self.db.execute("DELETE FROM pulsestats_schedules WHERE id = %s", (schedule_id,))
+
+    # ==================================================================================
+    # Config groups (pulsestats_config_groups; server/ConfigGroups.py)
+    # ==================================================================================
+    def list_config_groups(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            f"SELECT id, server_id, {', '.join(_CONFIG_GROUP_COLUMNS)}, created_at FROM pulsestats_config_groups "
+            "WHERE server_id = %s ORDER BY name", (server_id,))
+        return [_config_group_row(row) for row in rows]
+
+    def get_config_group(self, group_id: int, server_id: int) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            f"SELECT id, server_id, {', '.join(_CONFIG_GROUP_COLUMNS)}, created_at FROM pulsestats_config_groups "
+            "WHERE id = %s AND server_id = %s", (group_id, server_id))
+        return _config_group_row(row) if row else None
+
+    def create_config_group(self, server_id: int, **fields: Any) -> int:
+        data = _config_group_data(fields)
+        data["server_id"] = server_id
+        with self.db.transaction() as cur:
+            cur.execute(f"INSERT INTO pulsestats_config_groups ({', '.join(data)}) VALUES ({_placeholders(data)})",
+                        tuple(data.values()))
+            return int(cur.lastrowid)
+
+    def update_config_group(self, group_id: int, **fields: Any) -> None:
+        data = _config_group_data(fields)
+        if data:
+            self.db.update_table("pulsestats_config_groups", data, "id = %s", (group_id,))
+
+    def delete_config_group(self, group_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_config_groups WHERE id = %s", (group_id,))
 
     # ==================================================================================
     # Countdowns (pulsestats_countdowns, #232)

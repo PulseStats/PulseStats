@@ -142,6 +142,7 @@ nav:
           - Periods and awards in detail: guides/periods-and-awards.md
           - Player sessions: guides/player-sessions.md
           - Schedules: guides/schedules.md
+          - Config groups: guides/config-groups.md
           - Countdowns: guides/countdowns.md
           - Player signatures: guides/signatures.md
       - The daemon:

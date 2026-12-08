@@ -25,6 +25,7 @@ import { useParams } from "react-router-dom";
 import { api, serverPath } from "../api/client";
 import type { ConfigRow, ServerSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import ConfigGroups from "../components/ConfigGroups";
 import { IconCopy, IconPlus } from "../components/icons";
 import {
   AdvancedSearch,
@@ -38,6 +39,7 @@ import {
   Spinner,
   SwitchRow,
   Table,
+  Tabs,
   formatValue,
   jsonKind,
   parseTyped,
@@ -51,9 +53,9 @@ function expectedKind(row: ConfigRow) {
   return kind === "unknown" ? jsonKind(row.default) : kind;
 }
 
-type Source = "" | "override" | "default" | "game" | "plugin";
+type Source = "" | "group" | "override" | "default" | "game" | "plugin";
 
-const CONFIG_SEARCH = { q: "", source: "" };
+const CONFIG_SEARCH = { q: "", source: "", tab: "values" };
 
 export default function ConfigPage() {
   const { serverRef = "" } = useParams();
@@ -68,6 +70,7 @@ export default function ConfigPage() {
   const setFilter = (value: string) => setUrl({ q: value });
   const source = url.source as Source;
   const setSource = (value: Source) => setUrl({ source: value });
+  const tab = url.tab === "groups" ? "groups" : "values";
   const [adding, setAdding] = useState(false);
   const [describing, setDescribing] = useState<ConfigRow | null>(null);
   const [copying, setCopying] = useState(false);
@@ -151,148 +154,179 @@ export default function ConfigPage() {
         </div>
         <div className="row">
           <Can permission="servers.manage">
-            <button type="button" className="button ghost" onClick={() => setCopying(true)}>
-              <IconCopy /> Copy from a server
-            </button>
-            <button type="button" className="button ghost" onClick={() => setAdding(true)}>
-              <IconPlus /> Add a key
-            </button>
-            {count > 0 && (
-              <button
-                type="button"
-                className="button ghost"
-                onClick={() => {
-                  setEdits({});
-                  setRemovals([]);
-                }}
-              >
-                Discard
-              </button>
+            {tab === "values" && (
+              <>
+                <button type="button" className="button ghost" onClick={() => setCopying(true)}>
+                  <IconCopy /> Copy from a server
+                </button>
+                <button type="button" className="button ghost" onClick={() => setAdding(true)}>
+                  <IconPlus /> Add a key
+                </button>
+                {count > 0 && (
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={() => {
+                      setEdits({});
+                      setRemovals([]);
+                    }}
+                  >
+                    Discard
+                  </button>
+                )}
+                <button type="button" className="button" onClick={save} disabled={count === 0 || invalid}>
+                  Save{count ? ` ${count} change(s)` : ""}
+                </button>
+              </>
             )}
-            <button type="button" className="button" onClick={save} disabled={count === 0 || invalid}>
-              Save{count ? ` ${count} change(s)` : ""}
-            </button>
           </Can>
         </div>
       </header>
 
-      <div className="toolbar">
-        <SearchInput value={filter} onChange={setFilter} placeholder="Search a key or what it does" />
-        <AdvancedSearch activeCount={source ? 1 : 0} onClear={() => setSource("")}>
-          <Field
-            label="Where the value comes from"
-            hint="An override is a row of this server's own; a default comes from the settings, the game's pack or a plugin."
-          >
-            <select className="input" value={source} onChange={(event) => setSource(event.target.value as Source)}>
-              <option value="">Anywhere</option>
-              <option value="override">This server's override</option>
-              <option value="default">The ServerConfig_Default settings</option>
-              <option value="game">The game's defaults (its pack)</option>
-              <option value="plugin">A default a plugin registered</option>
-            </select>
-          </Field>
-        </AdvancedSearch>
-        <span className="spacer" />
-        <span className="muted">
-          {rows.length} of {config.data?.items.length ?? 0}
-        </span>
-        <Can permission="servers.manage">
-          <button type="button" className="button ghost small" onClick={rotateToken}>
-            New token
-          </button>
-        </Can>
-      </div>
+      <Tabs
+        label="Values or config groups"
+        idPrefix="config"
+        value={tab}
+        onChange={(next) => setUrl({ tab: next })}
+        options={[
+          { value: "values", label: "Values", count: config.data?.items.length },
+          { value: "groups", label: "Groups (seasonal values)" },
+        ]}
+      />
 
-      {invalid && <div className="notice warn">Fix the values marked invalid before saving.</div>}
-      {confirmDialog}
-      {token && (
-        <div className="notice warn">
-          <strong>New token (shown once):</strong> <code>{token}</code>
-          <div className="muted">
-            Set it as <code>sm_pulsestats_token</code> on the game server. The old token no longer works.
-          </div>
-        </div>
+      {tab === "groups" && (
+        <ConfigGroups serverRef={serverRef} configRows={config.data?.items ?? []} onChanged={config.reload} />
       )}
 
-      <Card bodyClassName="flush">
-        {config.error ? (
-          <ErrorBox error={config.error} onRetry={config.reload} />
-        ) : config.loading && !config.data ? (
-          <Spinner />
-        ) : (
-          <Table
-            head={["Key", "Value", "Source", "Override with"]}
-            empty={rows.length === 0}
-          >
-            {rows.map((row) => {
-              const result = parsed[row.key];
-              const error = result && "error" in result ? result.error : null;
-              const errorId = `config-error-${row.key}`;
-              const removing = removals.includes(row.key);
-              return (
-                <tr key={row.key}>
-                  <td className="cell-wide">
-                    <code className="wrap">{row.key}</code>
-                    {row.description && <div className="muted wrap">{row.description}</div>}
-                  </td>
-                  <td className="cell-value">
-                    <code className="wrap">{formatValue(row.value)}</code>
-                    {formatValue(row.default) !== formatValue(row.value) && (
-                      <div className="muted wrap">
-                        default: <code>{formatValue(row.default)}</code>
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <Badge tone={row.source === "override" ? "info" : "neutral"}>{row.source}</Badge>
-                  </td>
-                  <td>
-                    <Can permission="servers.manage" fallback={<span className="muted">—</span>}>
-                      <div className="row nowrap">
-                        <input
-                          className="input input-value"
-                          aria-label={`Override for ${row.key} (${expectedKind(row)})`}
-                          aria-invalid={Boolean(error)}
-                          aria-describedby={error ? errorId : undefined}
-                          disabled={removing}
-                          placeholder={removing ? "override removed on save" : "set an override"}
-                          value={edits[row.key] ?? ""}
-                          onChange={(event) => edit(row.key, event.target.value)}
-                        />
-                        {row.source === "override" && (
-                          <>
-                            <button
-                              type="button"
-                              className="button ghost small"
-                              disabled={removing}
-                              onClick={() => setDescribing(row)}
-                            >
-                              Describe
-                            </button>
-                            <button
-                              type="button"
-                              className="button ghost small"
-                              aria-pressed={removing}
-                              onClick={() => toggleRemoval(row.key)}
-                            >
-                              {removing ? "Keep override" : "Remove override"}
-                            </button>
-                          </>
+      {tab === "values" && (
+        <>
+          <div className="toolbar">
+            <SearchInput value={filter} onChange={setFilter} placeholder="Search a key or what it does" />
+            <AdvancedSearch activeCount={source ? 1 : 0} onClear={() => setSource("")}>
+              <Field
+                label="Where the value comes from"
+                hint="An override is a row of this server's own; a default comes from the settings, the game's pack or a plugin."
+              >
+                <select className="input" value={source} onChange={(event) => setSource(event.target.value as Source)}>
+                  <option value="">Anywhere</option>
+                  <option value="group">A config group that is on now</option>
+                  <option value="override">This server's override</option>
+                  <option value="default">The ServerConfig_Default settings</option>
+                  <option value="game">The game's defaults (its pack)</option>
+                  <option value="plugin">A default a plugin registered</option>
+                </select>
+              </Field>
+            </AdvancedSearch>
+            <span className="spacer" />
+            <span className="muted">
+              {rows.length} of {config.data?.items.length ?? 0}
+            </span>
+            <Can permission="servers.manage">
+              <button type="button" className="button ghost small" onClick={rotateToken}>
+                New token
+              </button>
+            </Can>
+          </div>
+
+          {invalid && <div className="notice warn">Fix the values marked invalid before saving.</div>}
+          {confirmDialog}
+          {token && (
+            <div className="notice warn">
+              <strong>New token (shown once):</strong> <code>{token}</code>
+              <div className="muted">
+                Set it as <code>sm_pulsestats_token</code> on the game server. The old token no longer works.
+              </div>
+            </div>
+          )}
+
+          <Card bodyClassName="flush">
+            {config.error ? (
+              <ErrorBox error={config.error} onRetry={config.reload} />
+            ) : config.loading && !config.data ? (
+              <Spinner />
+            ) : (
+              <Table
+                head={["Key", "Value", "Source", "Override with"]}
+                empty={rows.length === 0}
+              >
+                {rows.map((row) => {
+                  const result = parsed[row.key];
+                  const error = result && "error" in result ? result.error : null;
+                  const errorId = `config-error-${row.key}`;
+                  const removing = removals.includes(row.key);
+                  return (
+                    <tr key={row.key}>
+                      <td className="cell-wide">
+                        <code className="wrap">{row.key}</code>
+                        {row.description && <div className="muted wrap">{row.description}</div>}
+                      </td>
+                      <td className="cell-value">
+                        <code className="wrap">{formatValue(row.value)}</code>
+                        {formatValue(row.default) !== formatValue(row.value) && (
+                          <div className="muted wrap">
+                            default: <code>{formatValue(row.default)}</code>
+                          </div>
                         )}
-                      </div>
-                      {error && (
-                        <span id={errorId} className="field-error">
-                          {error}
-                        </span>
-                      )}
-                    </Can>
-                  </td>
-                </tr>
-              );
-            })}
-          </Table>
-        )}
-      </Card>
+                      </td>
+                      <td>
+                        <Badge tone={row.source === "override" ? "info" : row.source === "group" ? "online" : "neutral"}>
+                          {row.source === "group" ? `group: ${row.group}` : row.source}
+                        </Badge>
+                        {row.source === "group" && (
+                          <div className="muted wrap">
+                            then back to <code>{formatValue(row.base)}</code>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <Can permission="servers.manage" fallback={<span className="muted">—</span>}>
+                          <div className="row nowrap">
+                            <input
+                              className="input input-value"
+                              aria-label={`Override for ${row.key} (${expectedKind(row)})`}
+                              aria-invalid={Boolean(error)}
+                              aria-describedby={error ? errorId : undefined}
+                              disabled={removing}
+                              placeholder={removing ? "override removed on save" : "set an override"}
+                              value={edits[row.key] ?? ""}
+                              onChange={(event) => edit(row.key, event.target.value)}
+                            />
+                            {row.source === "override" && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="button ghost small"
+                                  disabled={removing}
+                                  onClick={() => setDescribing(row)}
+                                >
+                                  Describe
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button ghost small"
+                                  aria-pressed={removing}
+                                  onClick={() => toggleRemoval(row.key)}
+                                >
+                                  {removing ? "Keep override" : "Remove override"}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                          {error && (
+                            <span id={errorId} className="field-error">
+                              {error}
+                            </span>
+                          )}
+                        </Can>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Table>
+            )}
+          </Card>
+        </>
+      )}
 
       {copying && (
         <CopyConfigDialog

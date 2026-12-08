@@ -1335,11 +1335,35 @@ export interface WebsitePayload extends WebsiteSettings {
 export interface ConfigRow {
   key: string;
   value: unknown;
-  source: "override" | "default" | "game" | "plugin";
+  source: "group" | "override" | "default" | "game" | "plugin";
   override: unknown;
   default: unknown;
   /** What the key is for: its game's pack, the plugin that registered it, or the daemon's own (#499). */
   description: string | null;
+  /** The config group that sets it right now (source "group"), and the value the server goes back to after. */
+  group?: string;
+  base?: unknown;
+}
+
+/** Config values that are only in force some of the time (`pulsestats_config_groups`): Christmas, a happy hour. */
+export interface ConfigGroup {
+  id: number;
+  name: string;
+  description: string | null;
+  config_values: Record<string, string | number | boolean>;
+  mode: "schedule" | "on" | "off";
+  /** UTC. With `yearly`, only the month, day and time count. */
+  starts_at: string | null;
+  ends_at: string | null;
+  yearly: boolean;
+  /** Monday = 0 */
+  weekdays: number[] | null;
+  daily_from: string | null;
+  daily_until: string | null;
+  priority: number;
+  /** On right now */
+  active: boolean;
+  created_at: string | null;
 }
 
 export interface User {

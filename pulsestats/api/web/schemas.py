@@ -515,6 +515,46 @@ class ScheduleUpdateBody(Body):
     is_active: bool | None = None
 
 
+# ---- config groups (server/ConfigGroups.py) ------------------------------------------------------------
+ConfigValue = str | bool | int | float
+GroupMoment = Annotated[datetime | None, NAIVE_UTC]
+HHMM = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="A time of day, HH:MM (UTC)")
+
+
+class ConfigGroupCreateBody(Body):
+    """Config values that are only in force some of the time: a Christmas event, a weekend happy hour."""
+    name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$",
+                      description="Its handle, unique per server: `\"christmas\" in server.config_groups`")
+    description: str | None = Field(None, max_length=255)
+    config_values: dict[str, ConfigValue] = Field(min_length=1, description="What it sets while it is on")
+    mode: str = Field("schedule", pattern=r"^(schedule|on|off)$")
+    starts_at: GroupMoment = None
+    ends_at: GroupMoment = None
+    yearly: bool = Field(False, description="Only the month, day and time of starts_at / ends_at count")
+    weekdays: list[int] | None = Field(None, description="Only on these days, Monday = 0")
+    daily_from: str | None = HHMM
+    daily_until: str | None = HHMM
+    priority: int = Field(0, ge=-1000, le=1000, description="The higher wins a key two groups that are on set")
+
+
+# Columns of pulsestats_config_groups that are NOT NULL: a PATCH may omit them, not set them to null.
+CONFIG_GROUP_REQUIRED = ("name", "config_values", "mode", "yearly", "priority")
+
+
+class ConfigGroupUpdateBody(Body):
+    name: str | None = Field(None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    description: str | None = Field(None, max_length=255)
+    config_values: dict[str, ConfigValue] | None = Field(None, min_length=1)
+    mode: str | None = Field(None, pattern=r"^(schedule|on|off)$")
+    starts_at: GroupMoment = None
+    ends_at: GroupMoment = None
+    yearly: bool | None = None
+    weekdays: list[int] | None = None
+    daily_from: str | None = HHMM
+    daily_until: str | None = HHMM
+    priority: int | None = Field(None, ge=-1000, le=1000)
+
+
 # ---- countdowns (#232) ------------------------------------------------------------------------------
 # A countdown reads a deadline that already exists somewhere else, so `source` decides which other field has to
 # be filled in. The check is here rather than in the route because it is the same check for a POST and a PATCH:

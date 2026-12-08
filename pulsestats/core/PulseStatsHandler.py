@@ -33,6 +33,7 @@ from pulsestats.api.game.RequestManager import RequestManager
 from pulsestats.core.Config import Config
 from pulsestats.core.StatsServer import StatsServer
 from pulsestats.game.GameManager import GameManager
+from pulsestats.server.ConfigGroups import CONFIG_GROUP_CHECK_SECONDS
 from pulsestats.server.ServerManager import ServerManager
 from pulsestats.utils.steam import SteamAvatars, SteamGroups
 
@@ -140,6 +141,7 @@ class PulseStatsHandler:
             asyncio.create_task(self._flush_loop(), name="flush-loop"),
             asyncio.create_task(self._cleanup_loop(), name="cleanup-loop"),
             asyncio.create_task(self._schedule_loop(), name="schedule-loop"),
+            asyncio.create_task(self._config_group_loop(), name="config-group-loop"),
         ]
         self.start_web_api()
         await self.server.start()
@@ -253,6 +255,16 @@ class PulseStatsHandler:
                     self.logger.info("Cleanup: deleted %d %s older than %s days", deleted, label, days)
             except Exception:
                 self.logger.exception("Cleanup of %s failed", label)
+
+    async def _config_group_loop(self) -> None:
+        """Turn the config groups on and off as their schedules say (server/ConfigGroups.py)."""
+        while True:
+            await asyncio.sleep(CONFIG_GROUP_CHECK_SECONDS)
+            for server in list(self.server_manager.servers.values()):
+                try:
+                    await server.config_groups.refresh()
+                except Exception:
+                    self.logger.exception("[%s] config group check failed", server.short_name)
 
     async def _schedule_loop(self) -> None:
         await asyncio.sleep(60)   # not during startup

@@ -7,6 +7,8 @@ Per-server settings (Disable, MinPlayers, bot handling and any game-specific sec
 so you tune point values per server without touching the stat definitions.
 
 Layers, strongest first (the answer to "where does this value come from?"):
+    0. groups         the config groups that are on right now (server/ConfigGroups.py: a Christmas event, a
+                      weekend happy hour), on top of everything so they apply on a server that tuned the same key
     1. overrides      rows of `pulsestats_servers_config` (set from your panel, JSON typed)
     2. defaults       the ServerConfig_Default.* settings (table pulsestats_settings)
     3. definitions    defaults a game-server plugin registered with {"method":"register","register":{"type":"config",...}}
@@ -71,6 +73,9 @@ class ServerConfig:
         self._overrides: dict[str, Any] = {}
         # what this server's own keys are for, given when one was added from the panel
         self._override_descriptions: dict[str, str] = {}
+        # the values of the config groups that are on now, and which group each key came from (ConfigGroups)
+        self._groups: dict[str, Any] = {}
+        self._group_sources: dict[str, str] = {}
         # to_context() is read by every rule of every event and changes only when one of the layers does (#263):
         # built once, then handed out until a setter below drops it
         self._context: dict[str, Any] | None = None
@@ -150,7 +155,9 @@ class ServerConfig:
         return {key: value for key, value in values.items() if not self.is_setting(key)}
 
     def source_of(self, key: str) -> str:
-        """Where the effective value of `key` comes from: override, default, game or plugin (empty: nowhere)."""
+        """Where the effective value of `key` comes from: group, override, default, game or plugin (empty: nowhere)."""
+        if key in self._groups:
+            return "group"
         if key in self._overrides:
             return "override"
         if key in self._defaults:
@@ -158,6 +165,20 @@ class ServerConfig:
         if key in self._game_defaults:
             return "game"
         return "plugin" if key in self._definitions else ""
+
+    # ---- config groups (ConfigGroupManager.refresh) ---------------------------------------------
+    def set_group_layer(self, values: Mapping[str, Any], sources: Mapping[str, str] | None = None) -> None:
+        """The values of the groups that are on now, replacing the previous ones: a group that went off is gone."""
+        self._groups = {k: v for k, v in values.items() if self.valid_key(k)}
+        self._group_sources = {k: str(v) for k, v in (sources or {}).items() if k in self._groups}
+        self._changed()
+
+    def group_values(self) -> dict[str, Any]:
+        return dict(self._groups)
+
+    def group_of(self, key: str) -> str | None:
+        """The config group the effective value of `key` comes from right now, or None."""
+        return self._group_sources.get(key) if key in self._groups else None
 
     # ---- overrides (database) ------------------------------------------------------------------
     def set_overrides(self, overrides: Mapping[str, Any], descriptions: Mapping[str, str] | None = None) -> None:
@@ -184,6 +205,10 @@ class ServerConfig:
 
     # ---- reading ----------------------------------------------------------------------------------
     def get(self, key: str, default: Any = None) -> Any:
+        if key in self._groups:
+            return self._groups[key]
+        if key in ("IncludeBotsPlayers", "IncludeBotsInvoled") and "IncludeBots" in self._groups:
+            return self._groups["IncludeBots"]
         if key in self._overrides:
             return self._overrides[key]
         if key in ("IncludeBotsPlayers", "IncludeBotsInvoled") and "IncludeBots" in self._overrides:
@@ -210,7 +235,20 @@ class ServerConfig:
             for key in ("IncludeBotsPlayers", "IncludeBotsInvoled"):
                 if key not in self._overrides:
                     flat[key] = self._overrides["IncludeBots"]
+        flat.update(self._groups)
+        if "IncludeBots" in self._groups:
+            for key in ("IncludeBotsPlayers", "IncludeBotsInvoled"):
+                if key not in self._groups:
+                    flat[key] = self._groups["IncludeBots"]
         return flat
+
+    def base_value(self, key: str) -> Any:
+        """The value of `key` without the config groups: what the server goes back to when they are off."""
+        groups, self._groups = self._groups, {}
+        try:
+            return self.merged().get(key)
+        finally:
+            self._groups = groups
 
     def to_flat(self) -> dict[str, Any]:
         """Flat {"css_zescape.human_damage_points": 1}: what the handshake sends to the plugin."""
