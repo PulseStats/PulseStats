@@ -29,6 +29,7 @@ import { api, serverPath } from "../api/client";
 import type { CombinedStat, EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
@@ -60,7 +61,7 @@ import {
 } from "../components/ui";
 import { useUrlState } from "../hooks/useUrlState";
 
-type Tab = "overview" | "players" | "together" | "stats" | "daily" | "changes" | "infos" | "about";
+type Tab = "overview" | "players" | "together" | "stats" | "daily" | "changes" | "awards" | "infos" | "about";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -345,6 +346,9 @@ export default function EntityPage() {
     ...(data.group_of === "player" || (!data.group_of && data.rank)
       ? [{ value: "changes" as Tab, label: "Stat changes" }]
       : []),
+    // what it won (an award ranking maps, weapons, clans) and, for a map, what was won on it - each a link into
+    // the awards log narrowed the same way
+    { value: "awards", label: "Awards" },
     { value: "infos", label: "Infos", count: data.infos.length },
     { value: "about", label: "About" },
   ];
@@ -760,6 +764,8 @@ export default function EntityPage() {
           group={data.group_of ? { type: code, target: targetName } : undefined}
         />
       )}
+
+      {tab === "awards" && <EntityAwards serverRef={serverRef} code={code} targetName={targetName} />}
 
       {tab === "infos" && (
         <Card bodyClassName="flush">

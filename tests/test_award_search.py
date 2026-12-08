@@ -1,0 +1,183 @@
+"""
+Finding awards: the award log's search filters - one period, the type of the winner and one winner
+exactly, a text search over the awards' names, the order - and the medal table of who has won the most
+(`GET .../awards/leaders`), with the leaderboard's privacy.
+
+Every filter is SQL (WebRepository._award_filter, the same one for the log and the medal table), so each test
+checks `total` as well as the rows: a page sieved after the query would show the right rows under a wrong count.
+"""
+from __future__ import annotations
+
+from tests.test_integration import A, B
+# the module, not the class: a TestCase imported by name is collected (and run) a second time in this file
+from tests import test_web_api
+
+
+class AwardSearchBase(test_web_api.AwardShowcaseTests):
+    """Two maps played and closed: Alice takes ze_a, Bob takes ze_b."""
+
+    async def two_maps(self) -> tuple[int, int]:
+        first = await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        second = await self.play_a_map("ze_b", kills=((B, A), (B, A), (A, B)))
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+        return first, second
+
+    def entity_id(self, target_name: str) -> int:
+        return next(eid for (_type, target), eid in self.repo.entities.items() if target == target_name)
+
+    async def log(self, **filters) -> dict:
+        response = await self.web.get("/api/servers/test1/awards", **filters)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    async def leaders(self, client=None, **filters) -> dict:
+        response = await (client or self.web).get("/api/servers/test1/awards/leaders", **filters)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+
+class AwardLogSearchTests(AwardSearchBase):
+    async def test_the_awards_one_period_gave(self):
+        first, second = await self.two_maps()
+        everything = await self.log()
+        of_first = await self.log(period_id=first)
+        self.assertTrue(of_first["items"])
+        self.assertEqual({row["period_id"] for row in of_first["items"]}, {first})
+        self.assertEqual(of_first["total"], len(of_first["items"]))
+        self.assertLess(of_first["total"], everything["total"])
+        # the page can say which period it is showing without a second request
+        self.assertEqual(of_first["period"]["id"], first)
+        self.assertEqual(of_first["period"]["kind"], "map")
+        self.assertEqual(of_first["filters"]["period_id"], first)
+        self.assertIsNone(everything["period"])
+        self.assertEqual((await self.log(period_id=999_999))["total"], 0)
+
+    async def test_the_type_of_the_winner_and_one_winner_exactly(self):
+        await self.two_maps()
+        everything = await self.log()
+        players = await self.log(entity_type="player")
+        self.assertEqual(players["total"], everything["total"])        # every test award ranks players
+        self.assertEqual((await self.log(entity_type="map"))["total"], 0)
+        self.assertIn("player", {entry["code"] for entry in players["entity_types"]})
+
+        alice = await self.log(entity_type="player", target=A)
+        self.assertTrue(alice["items"])
+        self.assertTrue(all(row["target_name"] == A for row in alice["items"]))
+        self.assertEqual(alice["total"], len(alice["items"]))
+        self.assertLess(alice["total"], everything["total"])
+        # exactly, not a substring: that is what ?winner= is for
+        self.assertEqual((await self.log(target=A[:-1]))["total"], 0)
+
+    async def test_an_unknown_type_is_a_400_not_an_empty_page(self):
+        response = await self.web.get("/api/servers/test1/awards", entity_type="dragon")
+        self.assertEqual(response.status, 400, response.text)
+        response = await self.web.get("/api/servers/test1/awards/leaders", entity_type="dragon")
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_award_is_found_by_its_name(self):
+        await self.two_maps()
+        killers = await self.log(award_name="KILLER")                  # case does not matter
+        self.assertTrue(killers["items"])
+        self.assertTrue(all(row["award_key"].endswith("killer") for row in killers["items"]), killers["items"])
+        everything = await self.log()
+        self.assertEqual(killers["total"],
+                         sum(1 for row in everything["items"] if row["award_key"].endswith("killer")))
+        # a name no award has is an empty page, not every award
+        nothing = await self.log(award_name="no award is called this")
+        self.assertEqual((nothing["total"], nothing["items"]), (0, []))
+        self.assertTrue(nothing["definitions"])                         # the controls still come along
+        self.assertEqual(nothing["filters"]["award_name"], "no award is called this")
+
+    async def test_the_log_can_be_read_oldest_first_or_by_value(self):
+        first, second = await self.two_maps()
+        newest = await self.log(award_key="best_killer")
+        self.assertEqual(newest["items"][0]["period_id"], second)
+        oldest = await self.log(award_key="best_killer", sort="oldest")
+        self.assertEqual(oldest["items"][0]["period_id"], first)
+        self.assertEqual(oldest["total"], newest["total"])
+        by_value = await self.log(sort="value")
+        values = [row["value"] for row in by_value["items"]]
+        self.assertEqual(values, sorted(values, reverse=True))
+        self.assertEqual(by_value["filters"]["sort"], "value")
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", sort="random")).status, 422)
+
+    async def test_an_award_won_by_a_map_is_found_by_its_type_its_name_and_its_scope(self):
+        """Not every award is won by a player: a pack can rank maps, and a map's own page lists what it won."""
+        first, _second = await self.two_maps()
+        ze_a = self.entity_id("ze_a")
+        self.repo.awards.append((first, "best_map", ze_a, 1, 42.0))
+
+        maps = await self.log(entity_type="map")
+        self.assertEqual([(row["award_key"], row["target_name"]) for row in maps["items"]], [("best_map", "ze_a")])
+        self.assertEqual(maps["items"][0]["entity_type"], "map")
+        self.assertEqual((await self.log(entity_type="map", target="ze_a"))["total"], 1)
+        self.assertEqual((await self.log(entity_type="map", target="ze_b"))["total"], 0)
+        # what was won ON it is the scope filter, and that is every award of the period played there
+        on_it = await self.log(scope="ze_a")
+        self.assertEqual(on_it["total"], (await self.log(period_id=first))["total"])
+
+
+class AwardLeadersTests(AwardSearchBase):
+    async def test_the_medal_table_agrees_with_the_log(self):
+        await self.two_maps()
+        table = await self.leaders()
+        self.assertTrue(table["items"])
+        self.assertEqual(table["total"], len(table["items"]))
+        self.assertEqual([row["position"] for row in table["items"]], list(range(1, len(table["items"]) + 1)))
+        for row in table["items"]:
+            target = {"entity_type": row["entity_type"], "target": row["target_name"]}
+            self.assertEqual(row["golds"], (await self.log(rank=1, **target))["total"], row)
+            self.assertEqual(row["silvers"], (await self.log(rank=2, **target))["total"], row)
+            self.assertEqual(row["podiums"], (await self.log(**target))["total"], row)
+            self.assertEqual(row["entity_type"], "player")
+            self.assertIsNotNone(row["last_won"])
+        order = [(row["golds"], row["silvers"], row["bronzes"], row["podiums"]) for row in table["items"]]
+        self.assertEqual(order, sorted(order, reverse=True))
+        # the names, not the SteamIDs: a medal table is read by people
+        self.assertIn("Alice", {row["name"] for row in table["items"]})
+
+    async def test_the_filters_narrow_the_medal_table(self):
+        first, _second = await self.two_maps()
+        one_award = await self.leaders(award_key="best_killer")
+        self.assertEqual(sum(row["podiums"] for row in one_award["items"]),
+                         (await self.log(award_key="best_killer"))["total"])
+        one_map = await self.leaders(period_id=first)
+        self.assertEqual(sum(row["podiums"] for row in one_map["items"]), (await self.log(period_id=first))["total"])
+        on_ze_a = await self.leaders(scope="ze_a")
+        self.assertEqual(on_ze_a["total"], one_map["total"])
+        self.assertEqual((await self.leaders(entity_type="map"))["total"], 0)
+        self.assertEqual((await self.leaders(award_name="no award is called this"))["total"], 0)
+        self.assertEqual(one_award["filters"]["award_key"], "best_killer")
+
+    async def test_the_medal_table_is_paged(self):
+        await self.two_maps()
+        everyone = await self.leaders()
+        self.assertGreater(everyone["total"], 1)
+        second_page = await self.leaders(limit=1, offset=1)
+        self.assertEqual(second_page["total"], everyone["total"])
+        self.assertEqual(len(second_page["items"]), 1)
+        self.assertEqual(second_page["items"][0]["position"], 2)
+        self.assertEqual(second_page["items"][0]["entity_id"], everyone["items"][1]["entity_id"])
+
+    async def test_a_player_who_hid_their_rank_is_left_out_for_the_public(self):
+        """The leaderboard's privacy: a medal table ranks people, and some asked not to be ranked."""
+        await self.two_maps()
+        alice = self.entity_id(A)
+        self.repo.update_player_privacy(alice, True, False)
+
+        public = await self.leaders()
+        self.assertTrue(public["hidden_players_excluded"])
+        self.assertNotIn(A, {row["target_name"] for row in public["items"]})
+        self.assertEqual(public["total"], len(public["items"]))
+
+        admin = await self.as_admin()
+        everyone = await self.leaders(client=admin)
+        self.assertFalse(everyone["hidden_players_excluded"])
+        self.assertIn(A, {row["target_name"] for row in everyone["items"]})
+
+    async def test_a_hidden_profile_is_left_out_too(self):
+        await self.two_maps()
+        self.repo.update_player_privacy(self.entity_id(B), False, True)
+        public = await self.leaders()
+        self.assertNotIn(B, {row["target_name"] for row in public["items"]})

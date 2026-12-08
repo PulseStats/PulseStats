@@ -21,7 +21,16 @@
  * won on. A select offering three hundred maps of which four ever gave an award is a worse control than one
  * offering the four.
  *
- * **Definitions** is the fourth, and the only one that is not a question about what happened: it is what the
+ * **Leaders** is "who has won the most": a medal table (golds, then silvers, then bronzes) of every winner,
+ * narrowed by the same search as the log - this month's, one map's, one award's, only the maps. The log is one
+ * row per placing, so that count was something nobody could read off it.
+ *
+ * The search itself also finds an award by its NAME (the definitions are the daemon's, so the API turns the
+ * text into award keys), one period's awards (a kind, then one of its recent periods - which is also what a
+ * period page links to), what kind of thing won it and, from a link on a map's or a player's own page, one
+ * winner exactly; and the log can be read oldest first or by value.
+ *
+ * **Definitions** is the fifth, and the only one that is not a question about what happened: it is what the
  * awards *are*. They used to arrive one way only — a game pack, imported into a game's defaults and cloned
  * into a server — so what an award ranked could only be changed in SQL. It leads with the ones that are not
  * firing, because the other three tabs cannot show an award nobody has ever won and that is exactly the award
@@ -31,7 +40,7 @@
  * a filtered view that cannot be linked is a view nobody shares.
  */
 import { Fragment, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type {
@@ -39,6 +48,7 @@ import type {
   AwardDefinition,
   AwardPeriodEntry,
   AwardPeriodsPayload,
+  AwardLeadersPage,
   AwardShowcase,
   AwardsPage as AwardsPayload,
   EntityTypeSummary,
@@ -56,7 +66,9 @@ import {
   Medal,
   groupAwardsByPeriod,
 } from "../components/Awards";
+import { awardLogHref, winnerHref as winnerPath } from "../components/AwardSearch";
 import { useApi } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import { IconAwards, IconChevronDown, IconImage } from "../components/icons";
 import {
   AdvancedSearch,
@@ -80,11 +92,38 @@ import {
   useToast,
 } from "../components/ui";
 
-type Tab = "periods" | "wall" | "log" | "definitions";
+type Tab = "periods" | "wall" | "log" | "leaders" | "definitions";
 
 /** The filters the log takes, each mirrored in the URL under the same name the API uses. */
-const FILTER_KEYS = ["award_key", "period_kind", "scope", "winner", "rank", "since", "until"] as const;
+const FILTER_KEYS = [
+  "award_key",
+  "award_name",
+  "period_kind",
+  "period_id",
+  "scope",
+  "entity_type",
+  "target",
+  "winner",
+  "rank",
+  "since",
+  "until",
+] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
+/** The filters the medal table takes: the log's, minus the ones about a single placing or a single winner. */
+const LEADER_FILTERS: FilterKey[] = ["award_key", "award_name", "period_kind", "period_id", "scope", "entity_type", "since", "until"];
+/** Every key of the page's URL with its default: the filters, the tab, the pager and each tab's own choices. */
+const AWARDS_URL = {
+  ...(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])) as Record<FilterKey, string>),
+  tab: "",
+  offset: "",
+  q: "",
+  sort: "newest",
+  history: "",
+  periods: "",
+  per: "",
+};
+/** How many of a kind's recent periods the "which period" filter offers: the API's own cap. */
+const PERIOD_CHOICES = 25;
 
 /** A datetime-local value as the instant the API wants, or nothing while it is still half-typed. */
 function asMoment(value: string): string | undefined {
@@ -102,31 +141,29 @@ function entityTypeCodes(payload: { entity_types?: EntityTypeSummary[]; items?: 
 
 export default function AwardsPage() {
   const { serverRef = "" } = useParams();
-  const [params, setParams] = useSearchParams();
+  // the URL is this page's only state (#271): every filter, the tab and the pager, so any view is a link
+  const [url, setUrl, params] = useUrlState(AWARDS_URL);
 
-  const requested = params.get("tab");
+  const requested = url.tab;
   const tab: Tab =
     requested === "log" ? "log"
+    : requested === "leaders" ? "leaders"
     : requested === "wall" ? "wall"
     : requested === "definitions" ? "definitions"
     : "periods";
+  const searching = tab === "log" || tab === "leaders";
   const offset = Number(params.get("offset") ?? 0) || 0;
   const search = params.get("q") ?? "";
   const filters = useMemo(
-    () => Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""])) as Record<FilterKey, string>,
-    [params],
+    () => Object.fromEntries(FILTER_KEYS.map((key) => [key, url[key]])) as Record<FilterKey, string>,
+    [url],
   );
-  const activeFilters = FILTER_KEYS.filter((key) => filters[key]).length;
+  const activeFilters = (tab === "leaders" ? LEADER_FILTERS : FILTER_KEYS).filter((key) => filters[key]).length;
+  const sort = url.sort === "oldest" || url.sort === "value" ? url.sort : "newest";
 
-  /** Write the URL, which is this page's only state. Anything that changes the result resets the pager. */
+  /** Write the URL. Anything that changes the result resets the pager. */
   function update(changes: Record<string, string | undefined>, keepOffset = false) {
-    const next = new URLSearchParams(params);
-    for (const [key, value] of Object.entries(changes)) {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    }
-    if (!keepOffset) next.delete("offset");
-    setParams(next, { replace: true });
+    setUrl(keepOffset ? changes : { ...changes, offset: undefined });
   }
 
   const clearFilters = () => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, undefined])));
@@ -169,17 +206,47 @@ export default function AwardsPage() {
   const schema = useApi<{ entity_types: EntityTypeSummary[] } | Page<EntityTypeSummary>>(
     tab === "definitions" ? serverPath(serverRef, "/entity-types") : null,
   );
-  const log = useApi<AwardsPayload>(tab === "log" ? serverPath(serverRef, "/awards") : null, {
+  /** The search both the log and the medal table are narrowed by: one set of filters, the API's own names. */
+  const narrowed = {
     award_key: filters.award_key || undefined,
+    award_name: filters.award_name.trim() || undefined,
     period_kind: filters.period_kind || undefined,
+    period_id: filters.period_id || undefined,
     scope: filters.scope || undefined,
-    winner: filters.winner || undefined,
-    rank: filters.rank || undefined,
+    entity_type: filters.entity_type || undefined,
     since: asMoment(filters.since),
     until: asMoment(filters.until),
+  };
+  const log = useApi<AwardsPayload>(tab === "log" ? serverPath(serverRef, "/awards") : null, {
+    ...narrowed,
+    target: filters.target || undefined,
+    winner: filters.winner || undefined,
+    rank: filters.rank || undefined,
+    sort: sort === "newest" ? undefined : sort,
     limit: 50,
     offset,
   });
+  /**
+   * Who has the most awards: the medal table, narrowed by the same search as the log. The log is one row per
+   * placing, so "who has won the most this month" was a count nobody could read off it.
+   */
+  const leaders = useApi<AwardLeadersPage>(tab === "leaders" ? serverPath(serverRef, "/awards/leaders") : null, {
+    ...narrowed,
+    limit: 50,
+    offset,
+  });
+  // the controls are built from whichever of the two answered: both carry the same lists
+  const options = tab === "leaders" ? leaders.data : log.data;
+  /**
+   * The "which period" filter: the recent periods of the chosen kind, from the same request the periods tab
+   * reads. Only once a kind is picked - "map #48213" means nothing without knowing it is a map - and the one in
+   * the URL is kept as an option even when it is older than the list, so a link from a period page still reads.
+   */
+  const periodChoices = useApi<AwardPeriodsPayload>(
+    searching && filters.period_kind ? serverPath(serverRef, "/awards/periods") : null,
+    { kind: filters.period_kind, limit: PERIOD_CHOICES },
+  );
+  const linkedPeriod = options?.period ?? null;
 
   // the wall is one request and never long, so its search is instant and costs no round trip; the log's is SQL
   const needle = search.trim().toLowerCase();
@@ -206,15 +273,6 @@ export default function AwardsPage() {
     () => groupAwardsByPeriod(cards, (entry) => entry.period_kind, wall.data?.period_kinds ?? []),
     [cards, wall.data],
   );
-
-  // one entry per award key: the same award can be defined once per scope, and the filter wants it once
-  const awardOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const definition of log.data?.definitions ?? []) {
-      if (!seen.has(definition.award_key)) seen.set(definition.award_key, definition.display_name);
-    }
-    return [...seen.entries()].sort((left, right) => left[1].localeCompare(right[1]));
-  }, [log.data]);
 
   /**
    * The log grouped under each award's own name, in the order the awards appear (so the most recently given
@@ -250,16 +308,21 @@ export default function AwardsPage() {
     return groups;
   }, [log.data]);
 
+  // one entry per award key: the same award can be defined once per scope, and the filter wants it once
+  const awardOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const definition of options?.definitions ?? []) {
+      if (!seen.has(definition.award_key)) seen.set(definition.award_key, definition.display_name);
+    }
+    return [...seen.entries()].sort((left, right) => left[1].localeCompare(right[1]));
+  }, [options]);
+
   /** A period kind's own name ("Map"), lowercased for a sentence; its raw kind when the server has none. */
   const kindName = (kind: string) =>
-    ((log.data?.period_kinds ?? []).find((entry) => entry.kind === kind)?.display_name ?? kind).toLowerCase();
+    ((options?.period_kinds ?? []).find((entry) => entry.kind === kind)?.display_name ?? kind).toLowerCase();
 
   /** Where a winner's page is. An award is not always won by a player — a pack can rank maps or bosses. */
-  const winnerHref = (target: string | null, type: string | null): string | null => {
-    if (!target) return null;
-    if (type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
-    return type ? `/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(target)}` : null;
-  };
+  const winnerHref = (target: string | null, type: string | null): string | null => winnerPath(serverRef, target, type);
 
   return (
     <>
@@ -274,9 +337,13 @@ export default function AwardsPage() {
                 } gave out on ${serverRef}, ${perScope ? "the last one of each" : "newest first"}`
               : tab === "wall"
                 ? `${held} of ${(wall.data?.items ?? []).length} award(s) currently held on ${serverRef}`
-                : `${(log.data?.total ?? 0).toLocaleString()} award(s) ${
-                    activeFilters ? "match" : "ever given"
-                  } on ${serverRef}`}
+                : tab === "leaders"
+                  ? `${(leaders.data?.total ?? 0).toLocaleString()} winner(s) ${
+                      activeFilters ? "of the awards that match" : "of every award given"
+                    } on ${serverRef}, the most golds first`
+                  : `${(log.data?.total ?? 0).toLocaleString()} award(s) ${
+                      activeFilters ? "match" : "ever given"
+                    } on ${serverRef}`}
           </p>
         </div>
       </header>
@@ -289,6 +356,7 @@ export default function AwardsPage() {
             { value: "periods", label: "By period" },
             { value: "wall", label: "Who holds what" },
             { value: "log", label: "Search every award" },
+            { value: "leaders", label: "Leaders" },
             { value: "definitions", label: "Definitions" },
           ]}
           label="How to show the awards"
@@ -325,7 +393,7 @@ export default function AwardsPage() {
           </select>
         )}
 
-        {tab === "wall" ? (
+        {tab === "wall" && (
           <>
             <SearchInput value={search} onChange={(next) => update({ q: next })} placeholder="An award or a winner" />
             <select
@@ -340,18 +408,28 @@ export default function AwardsPage() {
               <option value="10">Last 10</option>
             </select>
           </>
-        ) : (
+        )}
+
+        {searching && (
           <>
+            {/* the medal table ranks winners, so "who won it" and "which placing" are the log's alone */}
+            {tab === "log" && (
+              <SearchInput
+                value={filters.winner}
+                onChange={(next) => update({ winner: next })}
+                placeholder="Who won it — a name or a SteamID"
+              />
+            )}
             <SearchInput
-              value={filters.winner}
-              onChange={(next) => update({ winner: next })}
-              placeholder="Who won it — a name or a SteamID"
+              value={filters.award_name}
+              onChange={(next) => update({ award_name: next, award_key: undefined })}
+              placeholder="An award's name"
             />
             <select
               className="input input-filter"
               aria-label="Award"
               value={filters.award_key}
-              onChange={(event) => update({ award_key: event.target.value })}
+              onChange={(event) => update({ award_key: event.target.value, award_name: undefined })}
             >
               <option value="">Every award</option>
               {awardOptions.map(([key, name]) => (
@@ -360,17 +438,61 @@ export default function AwardsPage() {
                 </option>
               ))}
             </select>
+            {tab === "log" && (
+              <select
+                className="input input-narrow"
+                aria-label="Order"
+                value={sort}
+                onChange={(event) => update({ sort: event.target.value })}
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="value">Highest value</option>
+              </select>
+            )}
             <AdvancedSearch activeCount={activeFilters} onClear={clearFilters} label="More filters">
               <Field label="Period" hint="Which kind of period gave it — a map, a day, a week.">
                 <select
                   className="input"
                   value={filters.period_kind}
-                  onChange={(event) => update({ period_kind: event.target.value })}
+                  // a period of another kind is not a narrowing of this one: picking a kind forgets it
+                  onChange={(event) => update({ period_kind: event.target.value, period_id: undefined })}
                 >
                   <option value="">Any period</option>
-                  {(log.data?.period_kinds ?? []).map((entry) => (
+                  {(options?.period_kinds ?? []).map((entry) => (
                     <option key={entry.kind} value={entry.kind}>
                       {entry.display_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Which one"
+                hint={
+                  filters.period_kind
+                    ? `One ${kindName(filters.period_kind)} and the awards it gave — the last ${PERIOD_CHOICES}.`
+                    : "Pick a kind of period first, then one of its recent periods."
+                }
+              >
+                <select
+                  className="input"
+                  value={filters.period_id}
+                  disabled={!filters.period_kind && !filters.period_id}
+                  onChange={(event) => update({ period_id: event.target.value })}
+                >
+                  <option value="">{filters.period_kind ? `Every ${kindName(filters.period_kind)}` : "Any"}</option>
+                  {filters.period_id &&
+                    !(periodChoices.data?.items ?? []).some((entry) => String(entry.period_id) === filters.period_id) && (
+                      <option value={filters.period_id}>
+                        {linkedPeriod
+                          ? `${linkedPeriod.scope_target_name ?? linkedPeriod.display_name} · ${formatDate(linkedPeriod.ended_at)}`
+                          : `#${filters.period_id}`}
+                      </option>
+                    )}
+                  {(periodChoices.data?.items ?? []).map((entry) => (
+                    <option key={entry.period_id} value={String(entry.period_id)}>
+                      {entry.scope_name ?? entry.scope_target_name ?? formatDate(entry.started_at)} ·{" "}
+                      {formatAgo(entry.ended_at)}
                     </option>
                   ))}
                 </select>
@@ -382,25 +504,43 @@ export default function AwardsPage() {
                   onChange={(event) => update({ scope: event.target.value })}
                 >
                   <option value="">Anywhere</option>
-                  {(log.data?.scopes ?? []).map((entry) => (
+                  {(options?.scopes ?? []).map((entry) => (
                     <option key={entry.target_name} value={entry.target_name}>
                       {entry.target_name} ({entry.awards.toLocaleString()})
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="Placing" hint="First place only, or a particular step of the podium.">
-                <select
-                  className="input"
-                  value={filters.rank}
-                  onChange={(event) => update({ rank: event.target.value })}
-                >
-                  <option value="">Any placing</option>
-                  <option value="1">1st only</option>
-                  <option value="2">2nd only</option>
-                  <option value="3">3rd only</option>
-                </select>
-              </Field>
+              {(options?.entity_types ?? []).length > 1 && (
+                <Field label="Won by" hint="What kind of thing won it — players, maps, weapons, clans.">
+                  <select
+                    className="input"
+                    value={filters.entity_type}
+                    onChange={(event) => update({ entity_type: event.target.value, target: undefined })}
+                  >
+                    <option value="">Anything</option>
+                    {(options?.entity_types ?? []).map((entry) => (
+                      <option key={entry.code} value={entry.code}>
+                        {entry.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              {tab === "log" && (
+                <Field label="Placing" hint="First place only, or a particular step of the podium.">
+                  <select
+                    className="input"
+                    value={filters.rank}
+                    onChange={(event) => update({ rank: event.target.value })}
+                  >
+                    <option value="">Any placing</option>
+                    <option value="1">1st only</option>
+                    <option value="2">2nd only</option>
+                    <option value="3">3rd only</option>
+                  </select>
+                </Field>
+              )}
               <Field label="Given after">
                 <input
                   className="input"
@@ -425,11 +565,52 @@ export default function AwardsPage() {
         <button
           type="button"
           className="button ghost small"
-          onClick={() => (tab === "periods" ? periods.reload() : tab === "wall" ? wall.reload() : log.reload())}
+          onClick={() =>
+            tab === "periods"
+              ? periods.reload()
+              : tab === "wall"
+                ? wall.reload()
+                : tab === "leaders"
+                  ? leaders.reload()
+                  : tab === "log"
+                    ? log.reload()
+                    : definitions.reload()
+          }
         >
           Refresh
         </button>
       </div>
+
+      {/* One winner exactly arrives from a link - a map's or a player's own page - rather than from a control,
+          so it is said in words, with a way out. */}
+      {tab === "log" && filters.target && (
+        <p className="row muted">
+          Only the awards of{" "}
+          <strong>
+            {winnerHref(filters.target, filters.entity_type || null) ? (
+              <Link to={winnerHref(filters.target, filters.entity_type || null)!}>
+                {log.data?.items[0]?.name ?? filters.target}
+              </Link>
+            ) : (
+              filters.target
+            )}
+          </strong>
+          <button type="button" className="button quiet small" onClick={() => update({ target: undefined })}>
+            Everyone's
+          </button>
+        </p>
+      )}
+      {searching && filters.period_id && linkedPeriod && (
+        <p className="row muted">
+          The awards of one {linkedPeriod.display_name.toLowerCase()}:{" "}
+          <Link to={`/servers/${serverRef}/periods/${linkedPeriod.id}`}>
+            {linkedPeriod.scope_target_name ?? linkedPeriod.display_name}, ended {formatDate(linkedPeriod.ended_at)}
+          </Link>
+          <button type="button" className="button quiet small" onClick={() => update({ period_id: undefined })}>
+            Every period
+          </button>
+        </p>
+      )}
 
       {tab === "periods" &&
         (periods.error ? (
@@ -597,6 +778,107 @@ export default function AwardsPage() {
                 offset={offset}
                 onChange={(next) => update({ offset: next ? String(next) : undefined }, true)}
               />
+            </>
+          )}
+        </Card>
+      )}
+
+      {tab === "leaders" && (
+        <Card bodyClassName="flush">
+          {leaders.error ? (
+            <ErrorBox error={leaders.error} onRetry={leaders.reload} />
+          ) : leaders.loading && !leaders.data ? (
+            <Spinner />
+          ) : (leaders.data?.items ?? []).length === 0 ? (
+            <Empty>
+              {activeFilters ? (
+                <>
+                  Nobody has won an award that matches these filters.{" "}
+                  <button type="button" className="button quiet small" onClick={clearFilters}>
+                    Clear them
+                  </button>
+                </>
+              ) : (
+                "No award has been given on this server yet."
+              )}
+            </Empty>
+          ) : (
+            <>
+              {/* A medal table: golds first, then silvers, then bronzes - the order the Olympics read it in, and the
+                  one that makes "won it twice" beat "placed in it five times". Each row ends in the log narrowed
+                  to that winner and to the same search, which is where the medals were counted from. */}
+              <Table
+                align={["right", undefined, "right", "right", "right", "right", undefined, undefined]}
+                head={[
+                  "#",
+                  "Winner",
+                  <Medal key="gold" rank={1} />,
+                  <Medal key="silver" rank={2} />,
+                  <Medal key="bronze" rank={3} />,
+                  "Placings",
+                  "Last won",
+                  "",
+                ]}
+              >
+                {(leaders.data?.items ?? []).map((leader) => {
+                  const href = winnerHref(leader.target_name, leader.entity_type);
+                  return (
+                    <tr key={leader.entity_id}>
+                      <td className="numeric shrink muted">{leader.position}</td>
+                      <td>
+                        <span className="cell-main">
+                          <Thumb
+                            src={leader.image}
+                            name={leader.name ?? leader.target_name ?? "?"}
+                            size="sm"
+                            rounded={leader.entity_type === "player"}
+                            fit={leader.image_fit}
+                          />
+                          {href ? (
+                            <Link to={href} className="truncate">
+                              {leader.name ?? leader.target_name}
+                            </Link>
+                          ) : (
+                            <span className="truncate">{leader.name ?? "—"}</span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="numeric">
+                        <strong>{leader.golds.toLocaleString()}</strong>
+                      </td>
+                      <td className="numeric">{leader.silvers.toLocaleString()}</td>
+                      <td className="numeric">{leader.bronzes.toLocaleString()}</td>
+                      <td className="numeric muted">{leader.podiums.toLocaleString()}</td>
+                      <td className="muted nowrap" title={formatDate(leader.last_won)}>
+                        {formatAgo(leader.last_won)}
+                      </td>
+                      <td className="shrink">
+                        <Link
+                          className="button quiet small"
+                          to={awardLogHref(serverRef, {
+                            ...Object.fromEntries(LEADER_FILTERS.map((key) => [key, filters[key]])),
+                            entity_type: leader.entity_type,
+                            target: leader.target_name,
+                          })}
+                        >
+                          Their awards
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Table>
+              <Pager
+                total={leaders.data?.total ?? 0}
+                limit={leaders.data?.limit ?? 50}
+                offset={offset}
+                onChange={(next) => update({ offset: next ? String(next) : undefined }, true)}
+              />
+              {leaders.data?.hidden_players_excluded && (
+                <p className="muted small-print" style={{ padding: "0 1rem 1rem" }}>
+                  Players who hid their rank or their profile are not ranked here, as on the leaderboard.
+                </p>
+              )}
             </>
           )}
         </Card>
