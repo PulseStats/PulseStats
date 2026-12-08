@@ -463,6 +463,7 @@ class WebRepository:
                       text: str | None = None, text_info_ids: Collection[int] = (),
                       text_match: str = "contains",
                       stat_filter: tuple[int, str, str, Any] | None = None,
+                      entity_ids: Collection[int] | None = None, ids_only: bool = False,
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -498,9 +499,15 @@ class WebRepository:
         together instead: the players of each country, one of their stats added up (or the latest of a point in
         time), in `holders_total`. One GROUP BY over the player -> country link, joined to the page - a holder
         with no row for the stat counts its `initial`, the value they have before anything happened to them.
+
+        A ranking by a formula sorts outside SQL (listings.page_by_formula): `ids_only` gives the `id` of every
+        entity the filters keep, in no order and without paging, and `entity_ids` narrows the listing to a page of them.
         """
         conditions: list[str] = ["e.type_id = %s"]
         where_params: list[Any] = [type_id]
+        if entity_ids is not None:
+            conditions.append(f"e.id IN ({_placeholders(entity_ids)})" if entity_ids else "1 = 0")
+            where_params += [int(one) for one in entity_ids]
         if exclude_hidden_profiles:
             conditions.append("(p.entity_id IS NULL OR p.hide_profile = 0)")
         if search:
@@ -580,6 +587,10 @@ class WebRepository:
                 conditions.append(f"sv.{sort_column} <= %s")
                 where_params.append(max_value)
         where = " AND ".join(conditions)
+        if ids_only:
+            found = self._ids(f"{join}LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}",
+                              (*join_params, *where_params))
+            return found, len(found)
 
         # "how many players are from this country": the entities whose `holders_info_id` info holds this row's
         # target name. A derived table that groups every holder once, LEFT JOINed so a country nobody is from still
@@ -627,6 +638,20 @@ class WebRepository:
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return rows, int(total["total"]) if total else 0
+
+    def _ids(self, joined_where: str, params: Sequence[Any]) -> list[dict[str, Any]]:
+        """
+        The `id` of every entity `e` a listing keeps. Up to fifty in a row: the connector hands the GIL back at each
+        row, so 50,000 rows take seconds as soon as two requests read them. Fifty ids always fit in the 1,024
+        characters a GROUP_CONCAT is cut at by default.
+        """
+        rows = self.db.fetch_all(f"SELECT GROUP_CONCAT(e.id) AS ids FROM pulsestats_entities e {joined_where} "
+                                 f"GROUP BY e.id DIV 50", params)
+        return [{"id": int(one)} for row in rows for one in str(row["ids"]).split(",")]
+
+    def entities_of_type(self, type_id: int) -> list[dict[str, Any]]:
+        """Every entity of a type, with no more than computing a derived stat of each needs."""
+        return self.db.fetch_all("SELECT id, target_name, data FROM pulsestats_entities WHERE type_id = %s", (type_id,))
 
     def entity_position(self, type_id: int, entity_id: int, descending: bool = True) -> int | None:
         """
@@ -836,7 +861,9 @@ class WebRepository:
                      sort_column: str | None = None, info_id: int | None = None,
                      info_value: str | None = None, bots: bool | None = None,
                      joined_since: datetime | None = None,
-                     joined_before: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+                     joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
+                     entity_ids: Collection[int] | None = None,
+                     ids_only: bool = False) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
@@ -848,9 +875,16 @@ class WebRepository:
         `info_id` + `info_value` is an exact match on one of their infos, the same filter list_entities() has.
         It is how "the players of one country" is asked for: their country IS an info on them
         (`entity_country`), so the country's own page is this listing with that filter and nothing else new.
+
+        `ids_only` and `entity_ids` are list_entities()'s, for a ranking by a formula.
         """
         conditions = ["e.server_id = %s", "e.type_id = %s"]
         params: list[Any] = [server_id, player_type_id]
+        if entity_ids is not None:
+            conditions.append(f"e.id IN ({_placeholders(entity_ids)})" if entity_ids else "1 = 0")
+            params += [int(one) for one in entity_ids]
+        if exclude_hidden_ranks:
+            conditions.append("p.hide_rank = 0")
         if search:
             conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
             params += [f"%{search}%", f"%{search}%"]
@@ -886,6 +920,9 @@ class WebRepository:
                               "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
             params += [int(info_id), str(info_value)]
         where = " AND ".join(conditions)
+        if ids_only:
+            found = self._ids(f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
+            return found, len(found)
         direction = "DESC" if descending else "ASC"
 
         # the join's placeholder comes before the WHERE ones in the statement, so it comes first in the params

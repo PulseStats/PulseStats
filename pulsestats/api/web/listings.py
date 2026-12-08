@@ -21,8 +21,9 @@ row, which is the whole reason this lives in its own function instead of inside 
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
-from typing import Any, Sequence
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import WebContext
@@ -205,9 +206,11 @@ async def group_members(context: WebContext, repository: WebRepository, server: 
     return members_type, ids
 
 
-# How many candidate rows a ranking by a computed stat reads at most: a formula has no column to ORDER BY, so the
-# listing is read whole, computed and sorted here - one query of the stats the formula reads, for all of them.
-DERIVED_SORT_MAX = 20000
+# A formula has no column to ORDER BY: every entity of the type is computed and sorted here, once for everybody who
+# reads that ranking within FORMULA_ORDER_SECONDS, whatever their filters and their page. A slice at a time, because
+# formulas are evaluated on the event loop (they read the live entities), which serves the game servers too.
+FORMULA_ORDER_SECONDS = 60.0
+FORMULA_SLICE = 200
 
 
 async def derived_values(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
@@ -227,23 +230,68 @@ async def derived_values(context: WebContext, repository: WebRepository, entity_
     return values
 
 
-async def sort_by_derived(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
-                          rows: Sequence[Any], descending: bool, offset: int, limit: int) -> list[dict[str, Any]]:
+def _formula_orders(values: Mapping[int, Any]) -> dict[bool, list[int]]:
+    """descending -> the entity ids in that order: a value that is not a number after the ones that are, ties by id."""
+    ids = sorted(values)
+    numbers = [one for one in ids if isinstance(values[one], (int, float)) and not isinstance(values[one], bool)]
+    others = [one for one in ids if not isinstance(values[one], (int, float)) or isinstance(values[one], bool)]
+    return {descending: sorted(numbers, key=values.__getitem__, reverse=descending) + others
+            for descending in (True, False)}
+
+
+async def _formula_order(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                         descending: bool) -> list[int]:
+    """Every entity of the type ranked by a derived stat, at most FORMULA_ORDER_SECONDS old."""
+    key = ("formula_order", entity_type.id, definition.id, entity_type.definitions_version)
+
+    async def compute() -> dict[bool, list[int]]:
+        try:
+            rows = await context.run(repository.entities_of_type, entity_type.id)
+            values: dict[int, Any] = {}
+            for start in range(0, len(rows), FORMULA_SLICE):
+                values |= await derived_values(context, repository, entity_type, definition,
+                                               rows[start:start + FORMULA_SLICE])
+                await asyncio.sleep(0)
+            return await context.run(_formula_orders, values)
+        except Exception:
+            context.invalidate(key)
+            raise
+
+    async def started() -> asyncio.Task[dict[bool, list[int]]]:
+        return asyncio.create_task(compute())
+
+    # the task is what is kept, not its result: requests that arrive meanwhile wait for the same one, and a visitor
+    # who leaves (the shield) does not stop it for the others
+    return (await asyncio.shield(await context.cached_async(key, FORMULA_ORDER_SECONDS, started)))[descending]
+
+
+def _page_of(order: Sequence[int], found: Collection[int], offset: int, limit: int) -> list[int]:
+    """One page of `found` in `order`; an entity created since the order was computed comes last."""
+    wanted = set(found)
+    ranked = [one for one in order if one in wanted]
+    if len(ranked) < len(wanted):
+        ranked += sorted(wanted.difference(ranked))
+    return ranked[offset:offset + limit]
+
+
+async def page_by_formula(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                          listing: Callable[..., tuple[list[dict[str, Any]], int]], descending: bool, offset: int,
+                          limit: int) -> tuple[list[dict[str, Any]], int]:
     """
-    One page of `rows` ranked by a derived stat: the best KPD first (or last), a value that is not a number after
-    the ones that are, ties by id - the order a stored stat gets from SQL. Each row gets its `value`.
+    One page of a listing ranked by a derived stat, and how many it has: the best KPD first (or last), in the order
+    a stored stat gets from SQL. `listing` is list_players or list_entities with the filters of the request. Each
+    row gets its `value`, computed now: like a stored stat's, it can be ahead of the position.
     """
+    order = await _formula_order(context, repository, entity_type, definition, descending)
+    found, total = await context.run(listing, ids_only=True)
+    page = await context.run(_page_of, order, [int(row["id"]) for row in found], offset, limit)
+    if not page:
+        return [], total
+    rows, _ = await context.run(listing, limit=len(page), offset=0, entity_ids=page)
     values = await derived_values(context, repository, entity_type, definition, rows)
-
-    def rank(row: Any) -> tuple[Any, ...]:
-        value = values.get(int(row["id"]))
-        number = isinstance(value, (int, float)) and not isinstance(value, bool)
-        return (not number, (-value if descending else value) if number else 0, int(row["id"]))
-
-    ordered = sorted(rows, key=rank)[offset:offset + limit]
-    for row in ordered:
-        row["value"] = values.get(int(row["id"]))
-    return ordered
+    for row in rows:
+        row["value"] = values[int(row["id"])]
+    return sorted(rows, key=lambda row: page.index(int(row["id"]))), total
 
 
 async def name_entity_infos(context: WebContext, repository: WebRepository, entity_type: Any,

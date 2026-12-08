@@ -230,12 +230,13 @@ class MemoryWebRepository:
                       search_info_targets: Any = None,
                       holders_info_id: int | None = None,
                       holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
-                      text_match: str = "contains", stat_filter: Any = None) -> tuple[list[dict], int]:
+                      text_match: str = "contains", stat_filter: Any = None,
+                      entity_ids: Collection[int] | None = None, ids_only: bool = False) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         wanted_text_infos = {int(one) for one in text_info_ids}
         for (entity_type_id, name), entity_id in self.repository.entities.items():
-            if entity_type_id != int(type_id):
+            if entity_type_id != int(type_id) or (entity_ids is not None and entity_id not in entity_ids):
                 continue
             profile = self.repository.players.get(entity_id) or {}
             if exclude_hidden_profiles and profile.get("hide_profile"):
@@ -305,6 +306,8 @@ class MemoryWebRepository:
             if created_before is not None and created is not None and created > created_before:
                 continue
             rows.append(row)
+        if ids_only:
+            return [{"id": row["id"]} for row in rows], len(rows)
         if sort_stat_id is not None and sort_column:
             # "<column> IS NULL, <column> DESC|ASC, e.id" in SQL: an entity with no row for that stat comes last
             # in BOTH directions
@@ -317,6 +320,11 @@ class MemoryWebRepository:
         else:
             rows.sort(key=lambda r: r["id"], reverse=descending)
         return rows[offset:offset + limit], len(rows)
+
+    def entities_of_type(self, type_id: int) -> list[dict]:
+        return [{"id": entity_id, "target_name": name, "data": self._data_of(entity_id)}
+                for (entity_type_id, name), entity_id in self.repository.entities.items()
+                if entity_type_id == int(type_id)]
 
     def _data_of(self, entity_id: int) -> dict:
         return dict(self.repository.entity_data.get(int(entity_id)) or {})
@@ -532,10 +540,11 @@ class MemoryWebRepository:
                      sort_stat_id: int | None = None, sort_column: str | None = None,
                      info_id: int | None = None, info_value: str | None = None,
                      bots: bool | None = None, joined_since: Any = None,
-                     joined_before: Any = None) -> tuple[list[dict], int]:
+                     joined_before: Any = None, exclude_hidden_ranks: bool = False,
+                     entity_ids: Collection[int] | None = None, ids_only: bool = False) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
-            if type_id != int(player_type_id):
+            if type_id != int(player_type_id) or (entity_ids is not None and entity_id not in entity_ids):
                 continue
             if bots is not None and name.upper().startswith("BOT") != bots:
                 continue
@@ -543,6 +552,8 @@ class MemoryWebRepository:
             if profile is None:
                 continue
             if not include_hidden and profile.get("hide_profile"):
+                continue
+            if exclude_hidden_ranks and profile.get("hide_rank"):
                 continue
             if search and search.lower() not in name.lower() and search.lower() not in str(
                     profile.get("current_name", "")).lower():
@@ -568,6 +579,8 @@ class MemoryWebRepository:
                         and self.repository.info_values.get((entity_id, int(info_id))) != info_value))
             if drop:
                 rows.pop()
+        if ids_only:
+            return [{"id": row["id"]} for row in rows], len(rows)
         rows.sort(key=lambda r: r["id"])
         if sort_stat_id is not None and sort_column:
             def ranked(row: dict) -> tuple:

@@ -22,6 +22,7 @@ overwrite a direct UPDATE with the value still held in memory.
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 
 from datetime import datetime
@@ -426,16 +427,18 @@ async def list_entities(
         if position is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not an entity of '{code}'")
         offset = position // paging.limit * paging.limit
-    rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
-                                    order == "desc",
-                                    listings.DERIVED_SORT_MAX if derived_sort is not None else paging.limit,
-                                    0 if derived_sort is not None else offset, hide_private, min_value,
-                                    max_value, created_since, created_before, searchable_infos,
-                                    filter_info_id, info_values, search_info_targets, holders_info_id,
-                                    holders_sort, text, text_infos, text_match, stat_filter=stat_filter)
+    listing = functools.partial(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
+                                order == "desc", exclude_hidden_profiles=hide_private, min_value=min_value,
+                                max_value=max_value, created_since=created_since, created_before=created_before,
+                                search_info_ids=searchable_infos, info_id=filter_info_id, info_value=info_values,
+                                search_info_targets=search_info_targets, holders_info_id=holders_info_id,
+                                holders_sort=holders_sort, text=text, text_info_ids=text_infos,
+                                text_match=text_match, stat_filter=stat_filter)
     if derived_sort is not None:
-        rows = await listings.sort_by_derived(context, repository, entity_type, derived_sort, rows, order == "desc",
-                                              offset, paging.limit)
+        rows, total = await listings.page_by_formula(context, repository, entity_type, derived_sort, listing,
+                                                     order == "desc", offset, paging.limit)
+    else:
+        rows, total = await context.run(listing, limit=paging.limit, offset=offset)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -595,24 +598,21 @@ async def leaderboard(
     by_info, by_stat = _filter_subtype(server, code, subtype, viewer) if subtype else (None, None)
     bot_filter = {"with": None, "without": False, "only": True}[bots] if entity_type.is_player else None
     if definition.is_derived:
-        # a computed stat (a KPD) has no column to rank by: every candidate is read, computed and sorted here
+        # a computed stat (a KPD) has no column to rank by: the order is worked out apart from the listing
         if entity_type.is_player:
             if by_info or by_stat:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                     f"'{definition.stat_key}' is computed: a sub-type's players cannot be ranked by it")
-            candidates, _total = await context.run(repository.list_players, server.id, entity_type.id, None,
-                                                   "last_seen", True, listings.DERIVED_SORT_MAX, 0,
-                                                   not hide_privately, bots=bot_filter)
-            if hide_privately:              # the leaderboard's privacy: a hidden rank is not ranked
-                candidates = [row for row in candidates if not row.get("hide_rank") and not row.get("hide_profile")]
+            listing = functools.partial(repository.list_players, server.id, entity_type.id,
+                                        include_hidden=not hide_privately, bots=bot_filter,
+                                        exclude_hidden_ranks=hide_privately)      # a hidden rank is not ranked
         else:
-            candidates, _total = await context.run(repository.list_entities, entity_type.id, None, None, None, True,
-                                                   listings.DERIVED_SORT_MAX, 0, hide_privately,
-                                                   info_id=by_info[0] if by_info else None,
-                                                   info_value=by_info[1] if by_info else None, stat_filter=by_stat)
-        total = len(candidates)
-        rows = await listings.sort_by_derived(context, repository, entity_type, definition, candidates,
-                                              order == "desc", paging.offset, paging.limit)
+            listing = functools.partial(repository.list_entities, entity_type.id,
+                                        exclude_hidden_profiles=hide_privately,
+                                        info_id=by_info[0] if by_info else None,
+                                        info_value=by_info[1] if by_info else None, stat_filter=by_stat)
+        rows, total = await listings.page_by_formula(context, repository, entity_type, definition, listing,
+                                                     order == "desc", paging.offset, paging.limit)
     else:
         rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                         paging.limit, paging.offset, hide_privately,
