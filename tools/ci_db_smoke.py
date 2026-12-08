@@ -269,6 +269,16 @@ async def main() -> int:
     trend = web.session_stat_trends(srv, [alice], [kills.id], "map")
     check("a player's trend is what moved in their latest session (Alice +3 kills on the map)",
           trend == {alice: {kills.id: 3.0}}, trend)
+    # the stat changes of one period (#500): the log, its reasons and the ranking of one, by the periods they are stored with
+    family = web.period_family_ids(week["id"]) if week else []
+    check("a period and the periods inside it", period is not None and family[:1] == [week["id"]] and period["id"] in family, family)
+    changes, changes_total = web.player_stat_changes(srv, alice, kills.id, period_ids=family)
+    reasons = web.player_stat_change_reasons(srv, alice, kills.id, period_ids=family)
+    by_reason, _ = web.stat_change_ranking(srv, kills.id, "player_death", player_type.id, period_ids=family)
+    check("the stat changes of a period: Alice's 3 kills", changes_total == len(changes) == 3
+          and [(r["reason"], int(r["changes"])) for r in reasons] == [("player_death", 3)]
+          and [(int(r["entity_id"]), int(r["changes"])) for r in by_reason] == [(alice, 3)], (changes, reasons, by_reason))
+    check("none in a period that has none", web.player_stat_changes(srv, alice, kills.id, period_ids=[0]) == ([], 0))
     # the head-to-head of a comparison of players (GET .../players/compare): a derived table of one player's newest
     # participant rows (DISTINCT, ORDER BY, LIMIT) joined back to the participants and the events by key
     bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s", (player_type.id, B)))

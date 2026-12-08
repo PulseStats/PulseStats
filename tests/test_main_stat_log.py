@@ -9,8 +9,15 @@ Every type's main stat is, not only the players': a weapon's kills, a map's roun
 import unittest
 from datetime import timedelta
 
+from pulsestats.api.web.API import create_app
+from pulsestats.api.web.context import WebContext
+from pulsestats.core.Config import Config
+from pulsestats.utils.common import utcnow
+from tests.MemoryWebRepository import MemoryWebRepository
+from tests.packs import load_pack, start_pack_server
 from tests.test_integration import A, B, death
 from tests.test_web_api import WebBase
+from tests.WebClient import WebClient
 
 
 class MainStatLogTests(WebBase):
@@ -181,6 +188,96 @@ class MainStatLogTests(WebBase):
         logged = len(self.repo.stat_changes)                        # the killer's skill, the weapon's kills...
         self.assertGreaterEqual(logged, 1)
         self.assertEqual(self.repo.cleanup_stat_changes(-1), logged)  # a cutoff in the future: everything is old
+
+
+class ChangesOfAPeriodTests(unittest.IsolatedAsyncioTestCase):
+    """
+    `?period=`: an event's time is the game server's, in whole seconds, and a change's is the daemon's, so the kill
+    that ends a round is logged after the round's `ended_at`.
+    """
+
+    async def start(self, **round_type):
+        pack = load_pack("css_default.json")
+        next(row for row in pack["period_types"] if row["kind"] == "round").update(round_type)
+        handler, self.repo = await start_pack_server(pack, {"MinPlayers": 0})
+        self.addAsyncCleanup(handler.shutdown)
+        self.repo.settings.update(Config.flat_defaults())
+        app = create_app(handler, admin_password="admin-password-1")
+        app.state.context = WebContext(handler, MemoryWebRepository(self.repo))
+        self.web = WebClient(app)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+        self.server = handler.server_manager.servers[1]
+        for userid, (target, name) in enumerate(((A, "Alice"), (B, "Bob")), start=1):
+            await self.server.player_manager.add_player(target, name, "10.0.0.1", userid)
+
+    async def event(self, name, behind=0, **data):
+        """An event as the plugin sends it: GetTime(), on a clock `behind` seconds late."""
+        occurred_at = utcnow().replace(microsecond=0) - timedelta(seconds=behind)
+        await self.server.event_manager.process_event(name, data, occurred_at=occurred_at)
+
+    async def play(self, behind=0):
+        """A map: a kill before its round, two during it (the last one ends it), one after it."""
+        await self.event("map_start", behind, map="de_dust2")
+        game_map = self.server.period_manager.open["map"].id
+        await self.kill(behind)
+        await self.event("round_start", behind, map="de_dust2")
+        game_round = self.server.period_manager.open["round"].id
+        await self.kill(behind)
+        await self.kill(behind)
+        await self.event("round_end", behind, map="de_dust2", team="ct", winner="ct")
+        await self.kill(behind)
+        await self.event("map_end", behind, map="de_dust2")
+        await self.server.flush()
+        return game_map, game_round
+
+    async def kill(self, behind=0):
+        await self.event("player_death", behind, attacker=A, victim=B, weapon="ak47")
+
+    async def kills_of(self, period):
+        """Alice's kills in the log of `period`, its reasons and its ranking, which must agree."""
+        log = (await self.web.get(f"/api/servers/test1/players/{A}/stat-changes", period=period,
+                                  reason="player_death")).json()
+        reasons = {entry["reason"]: entry["changes"] for entry in log["reasons"]}
+        ranking = (await self.web.get("/api/servers/test1/entity-types/player/stat-change-ranking", period=period,
+                                      reason="player_death")).json()
+        ranked = {row["target_name"]: row["changes"] for row in ranking["items"]}
+        self.assertEqual((reasons.get("player_death", 0), ranked.get(A, 0)), (log["total"], log["total"]))
+        return log["total"]
+
+    async def test_a_round_has_the_kill_that_ended_it_and_a_map_its_rounds(self):
+        await self.start()
+        game_map, game_round = await self.play()
+        self.assertEqual((await self.kills_of(game_round), await self.kills_of(game_map)), (2, 4))
+
+    async def test_a_game_server_whose_clock_is_late(self):
+        await self.start()
+        game_map, game_round = await self.play(behind=45)
+        self.assertEqual((await self.kills_of(game_round), await self.kills_of(game_map)), (2, 4))
+
+    async def test_a_day_is_the_time_it_was_open(self):
+        await self.start()
+        day = self.server.period_manager.open["day"].id
+        await self.play()
+        self.assertEqual(await self.kills_of(day), 4)
+        self.repo.periods[day]["ended_at"] = self.repo.stat_changes[0]["changed_at"]
+        self.assertEqual(await self.kills_of(day), 0)            # the map is inside it, what came after it is not
+
+    async def test_a_round_that_is_not_inside_its_map_is_the_time_it_was_open(self):
+        """The zombie packs' rounds have no level: their changes are stored with the map."""
+        await self.start(level=None, scope_role=None)
+        _map, game_round = await self.play()
+        kills = [row for row in self.repo.stat_changes if row["reason"] == "player_death"]
+        self.assertNotIn(game_round, {row["period_id"] for row in kills})
+        self.assertGreaterEqual(await self.kills_of(game_round), 2)
+
+    async def test_a_round_from_before_rounds_were_inside_their_map(self):
+        await self.start()
+        game_map, game_round = await self.play()
+        self.repo.periods[game_round]["parent_id"] = self.repo.periods[game_map]["parent_id"]
+        for row in self.repo.stat_changes:
+            row["period_id"] = game_map
+        self.assertGreaterEqual(await self.kills_of(game_round), 2)
 
 
 if __name__ == "__main__":
