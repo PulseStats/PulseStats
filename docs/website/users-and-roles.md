@@ -55,7 +55,8 @@ On the very first start, when there is no user yet, an administrator is created:
 printed **once** on the daemon's stderr (not through the logger: log files and log shippers keep what they receive).
 Change it after the first sign-in. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
 for the browser, `Authorization: Bearer <token>` for a script) of which only the SHA-256 is stored, the same way a
-game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where.
+game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where; a setting
+that is a credential (`Steam.WebAPIKey`) is masked there, down to its last four characters.
 
 A few rules keep the permissions honest:
 
