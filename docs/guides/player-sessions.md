@@ -7,7 +7,8 @@
 
 `pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
 pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
-`last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.
+`last_seen` and these seconds (`live_seconds`) fresh every minute; after a crash, the open sessions are closed at their
+last heartbeat, with the seconds known then.
 
 **Being away.** `pulsestats_core` is the one place that decides it: no input for `sm_pulsestats_afk_time`
 (default 120) is `afk`, being in no team or in the spectators is `spec`, everything else is `active`. Typing

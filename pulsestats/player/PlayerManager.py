@@ -996,7 +996,8 @@ class PlayerManager:
             previous, session.state, session.state_since = session.state, state, now
             self._state_version += 1
             if session.db_id is not None:
-                await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow())
+                await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow(),
+                                        session.totals(now))
             # The span that just closed, announced the way _close_team_span() announces a team's: the number is
             # final when the state is LEFT, so a pack can keep an `afk_time` of its own instead of waiting for
             # the disconnect to learn how long somebody was away.
@@ -1097,9 +1098,14 @@ class PlayerManager:
             await self.set_team(session, value)
 
     async def heartbeat(self) -> None:
-        """Refresh last_seen of every open session (one UPDATE). After a crash the sessions are closed at this time."""
-        if any(s.db_id is not None for s in self.sessions.values()):
-            await asyncio.to_thread(self.server.repository.touch_sessions, self.server.id, utcnow())
+        """
+        Refresh last_seen and the seconds per state of every open session: after a crash the sessions are closed at
+        this time, with these seconds.
+        """
+        now = time.monotonic()
+        seconds = {s.db_id: s.totals(now) for s in self.sessions.values() if s.db_id is not None}
+        if seconds:
+            await asyncio.to_thread(self.server.repository.touch_sessions, utcnow(), seconds)
 
     async def clear(self) -> None:
         """The server disconnected: nobody is online on it any more (their stats stay in memory until flushed)."""

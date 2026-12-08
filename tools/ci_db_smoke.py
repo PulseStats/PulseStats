@@ -342,6 +342,21 @@ async def main() -> int:
           after["sessions"] == before["sessions"] + 1 and after["playtime"] == before["playtime"] + 60, (before, after))
     db.execute("DELETE FROM pulsestats_player_sessions WHERE server_id = %s AND player_id = %s AND connected_at IN (%s, %s)",
                (srv, alice, old_and_recent[0][0], old_and_recent[1][0]))
+    # a crash: the session left open is closed at its last heartbeat, with the active time known then
+    played_before = web.players_activity([alice])[alice]
+    crashed = repo.open_player_session(srv, alice, now - timedelta(minutes=10))
+    repo.touch_sessions(now - timedelta(minutes=5), {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0}})
+    check("an open session is in no playtime yet", web.players_activity([alice])[alice]["playtime"] == played_before["playtime"])
+    unseen = repo.open_player_session(srv, bob, now)                           # no heartbeat yet
+    repo.close_stale_sessions(srv)
+    stale = {int(row["id"]): json.loads(row["session_seconds"]) for row in db.fetch_all(
+        "SELECT id, session_seconds FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))}
+    played = web.players_activity([alice])[alice]
+    check("a session a crash left open keeps its active time",
+          stale == {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0, "aborted": True}, unseen: {"total": 0, "aborted": True}}
+          and int(played["playtime"]) == int(played_before["playtime"]) + 300
+          and int(played["active_playtime"]) == int(played_before["active_playtime"]) + 200, (stale, played_before, played))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "
