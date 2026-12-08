@@ -2394,6 +2394,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'scout'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2449,6 +2458,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'soldier'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
@@ -2518,6 +2536,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'pyro'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2573,6 +2600,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'demoman'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
@@ -2642,6 +2678,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'heavy'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2697,6 +2742,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'engineer'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
@@ -2766,6 +2820,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'medic'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2828,6 +2891,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'sniper'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2883,6 +2955,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'spy'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
