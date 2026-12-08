@@ -30,6 +30,7 @@ from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.game.Game import Game
 from pulsestats.server.Server import Server
 from pulsestats.utils.common import json_loads_maybe, utcnow
+from pulsestats.utils.webhooks import mask_url, parse_kinds
 
 
 def iso(moment: Any) -> str | None:
@@ -1468,6 +1469,27 @@ def countdown_row(row: Mapping[str, Any], resolved: Mapping[str, Any],
         "started_at": iso(resolved.get("started_at")),
         "seconds_left": resolved.get("seconds_left"),
         "state": resolved.get("state"),
+    }
+
+
+def webhook_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    One webhook, as the panel reads it. Without its URL: `url_masked` (the host and the last four characters) is
+    the whole of what the API ever says about it, because a Discord webhook URL is the key to post in that channel.
+    Replacing it means typing a new one; nobody needs to read the old one back to do that.
+    """
+    last_ok = row.get("last_ok")
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "url_masked": mask_url(row.get("url")),
+        "format": row.get("format") or "discord",
+        "period_kinds": parse_kinds(row.get("period_kinds")),
+        "is_active": bool(row.get("is_active")),
+        "last_sent_at": iso(row.get("last_sent_at")),
+        "last_ok": None if last_ok is None else bool(last_ok),
+        "last_error": row.get("last_error"),
+        "created_at": iso(row.get("created_at")),
     }
 
 

@@ -143,6 +143,7 @@ nav:
           - Player sessions: guides/player-sessions.md
           - Schedules: guides/schedules.md
           - Countdowns: guides/countdowns.md
+          - Webhooks (Discord): guides/webhooks.md
           - Player signatures: guides/signatures.md
       - The daemon:
           - Settings: reference/settings.md

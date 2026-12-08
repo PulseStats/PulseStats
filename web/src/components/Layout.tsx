@@ -41,6 +41,7 @@ import {
   IconRoles,
   IconChevronDown,
   IconCountdown,
+  IconAnnounce,
   IconSchedules,
   IconServer,
   IconSettings,
@@ -226,6 +227,8 @@ export default function Layout() {
           permission: "countdowns.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
         { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },
+        // a webhook URL is a secret like the token, so it sits with the configuration under servers.manage
+        { to: `/servers/${current}/webhooks`, label: "Webhooks", icon: <IconAnnounce />, permission: "servers.manage" },
       ]
     : [];
 

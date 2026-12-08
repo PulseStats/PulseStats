@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pulsestats.api.web.dependencies import NAIVE_UTC
+from pulsestats.utils.webhooks import check_webhook_url
 
 
 class Body(BaseModel):
@@ -551,6 +552,41 @@ class CountdownCreateBody(Body):
         check_countdown(self.source, self.schedule_id, self.period_kind, self.ends_at)
         if bool(self.entity_type) != bool(self.target_name):
             raise ValueError("entity_type and target_name name one entity together: give both or neither")
+        return self
+
+
+# ---- webhooks: a closed period's awards posted to Discord (utils/webhooks.py) --------------------------
+# The URL is checked here, for a POST and for a PATCH alike: https, a public host (#418). `period_kinds` is a list;
+# empty (or null) is every kind, which the panel offers as "every period".
+def _webhook_url(value: str | None) -> str | None:
+    return None if value is None else check_webhook_url(value)
+
+
+class WebhookCreateBody(Body):
+    name: str = Field(min_length=1, max_length=64, description="The operator's handle for it, unique per server")
+    url: str = Field(min_length=1, max_length=512, description="https only, to a public host. Never answered back")
+    format: str = Field("discord", pattern=r"^(discord|json)$")
+    period_kinds: list[Annotated[str, Field(min_length=1, max_length=32)]] | None = Field(
+        None, max_length=32, description="The kinds it announces; empty or null for every kind")
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def _a_public_https_url(self) -> "WebhookCreateBody":
+        self.url = _webhook_url(self.url) or ""
+        return self
+
+
+class WebhookUpdateBody(Body):
+    name: str | None = Field(None, min_length=1, max_length=64)
+    url: str | None = Field(None, min_length=1, max_length=512, description="Leave out to keep the stored one")
+    format: str | None = Field(None, pattern=r"^(discord|json)$")
+    period_kinds: list[Annotated[str, Field(min_length=1, max_length=32)]] | None = Field(None, max_length=32)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def _a_public_https_url(self) -> "WebhookUpdateBody":
+        if self.url is not None:                   # assigning marks a field as sent: a PATCH without one keeps it
+            self.url = _webhook_url(self.url)
         return self
 
 

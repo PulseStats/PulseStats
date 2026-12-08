@@ -35,18 +35,15 @@ Three rules worth knowing, because `data.image` is a free-text field an operator
 from __future__ import annotations
 
 import base64
-import functools
-import http.client
-import ipaddress
 import logging
-import socket
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+from pulsestats.utils.outbound import Deadline, PublicHTTPSConnection, PublicHTTPSHandler, is_public
 
 logger = logging.getLogger(__name__)
 
@@ -81,100 +78,12 @@ def _sniff(raw: bytes) -> str | None:
     return None
 
 
-def _is_public(address: str) -> bool:
-    """A globally routable address: not loopback, private, link-local (the cloud metadata one), CGNAT, reserved."""
-    try:
-        ip = ipaddress.ip_address(str(address).split("%", 1)[0])
-    except ValueError:
-        return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return ip.is_global
-
-
-class _Deadline:
-    """
-    Cuts the fetch's sockets when the time is up. The fetch runs in a worker thread blocked in a read, which no
-    timeout set beforehand can bound as a whole: a timer shuts the socket down instead, and the read returns.
-    Each socket is watched through a dup() of it, so the descriptor stays ours until stop(), whatever http.client
-    closes meanwhile.
-    """
-
-    def __init__(self, seconds: float):
-        self.expired = False
-        self._lock = threading.Lock()
-        self._sockets: list[socket.socket] = []
-        self._stopped = False
-        self._timer = threading.Timer(seconds, self._cut)
-        self._timer.daemon = True
-        self._timer.start()
-
-    def watch(self, sock: socket.socket) -> None:
-        copy = sock.dup()
-        with self._lock:
-            if self._stopped:
-                copy.close()
-                return
-            self._sockets.append(copy)
-            if self.expired:
-                self._shutdown(copy)
-
-    def _cut(self) -> None:
-        with self._lock:
-            if self._stopped:
-                return
-            self.expired = True
-            for sock in self._sockets:
-                self._shutdown(sock)
-
-    @staticmethod
-    def _shutdown(sock: socket.socket) -> None:
-        try:
-            sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-
-    def stop(self) -> None:
-        self._timer.cancel()
-        with self._lock:
-            self._stopped = True
-            for sock in self._sockets:
-                sock.close()
-            self._sockets.clear()
-
-
-class _PublicHTTPSConnection(http.client.HTTPSConnection):
-    """
-    An https connection that refuses a peer that is not a public address, checked on the socket itself right after
-    the TCP connect (before any byte is sent), so a name that resolves, or re-resolves, to 127.0.0.1 or 10.x gets
-    nothing. Through a proxy the operator configured (HTTPS_PROXY), the peer is the proxy, which is theirs to trust.
-    """
-
-    def __init__(self, *args: Any, deadline: _Deadline, **kwargs: Any):
-        super().__init__(*args, **kwargs)
-        self._deadline = deadline
-        # http.client opens its socket through this attribute (it has since Python 3.0): the one hook between
-        # the TCP connect and the TLS handshake
-        self._create_connection = self._connect_public
-
-    def _connect_public(self, address: Any, *args: Any, **kwargs: Any) -> socket.socket:
-        sock = socket.create_connection(address, *args, **kwargs)
-        peer = sock.getpeername()[0]
-        if getattr(self, "_tunnel_host", None) is None and not _is_public(peer):
-            sock.close()
-            raise OSError(f"refusing to fetch a picture from a non-public address ({peer})")
-        self._deadline.watch(sock)
-        return sock
-
-
-class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
-    def __init__(self, deadline: _Deadline):
-        super().__init__()
-        self._deadline = deadline
-
-    def https_open(self, req: urllib.request.Request) -> Any:
-        return self.do_open(functools.partial(_PublicHTTPSConnection, deadline=self._deadline), req,
-                            context=self._context)
+# The guard itself lives in utils/outbound.py since the webhooks (#418's second caller) need it too. These names
+# stay, because they are what this module and its tests have always called them.
+_is_public = is_public
+_Deadline = Deadline
+_PublicHTTPSConnection = PublicHTTPSConnection
+_PublicHTTPSHandler = PublicHTTPSHandler
 
 
 class _HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):

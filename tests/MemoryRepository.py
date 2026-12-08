@@ -48,6 +48,7 @@ class MemoryRepository:
         self.entity_updated_at: dict[int, Any] = {}
         self.schedules: dict[int, dict] = {}
         self.countdowns: dict[int, dict] = {}
+        self.webhooks: dict[int, dict] = {}                                         # pulsestats_webhooks
         self.stat_values: dict[tuple[int, int], dict] = {}
         self.info_values: dict[tuple[int, int], Any] = {}
         self.players: dict[int, dict] = {}
@@ -612,6 +613,17 @@ class MemoryRepository:
     def load_award_definitions(self, server_id):
         with self._lock:
             return [{k: v for k, v in r.items() if k != "server_id"} for r in self.award_defs if r["server_id"] == server_id]
+
+    def load_webhooks(self, server_id):
+        with self._lock:
+            return sorted((dict(row) for row in self.webhooks.values() if row["server_id"] == server_id),
+                          key=lambda row: row["name"])
+
+    def record_webhook_result(self, webhook_id, ok, error):
+        with self._lock:
+            row = self.webhooks.get(int(webhook_id))
+            if row is not None:
+                row.update(last_sent_at=utcnow(), last_ok=int(bool(ok)), last_error=(error or None) and str(error)[:255])
 
     def load_open_periods(self, server_id):
         with self._lock:

@@ -24,6 +24,7 @@ from pulsestats.api.web.routes import (
     players,
     servers,
     users,
+    webhooks,
     website,
 )
 
@@ -31,6 +32,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     auth.router,
     games.router,
     servers.router,
+    webhooks.router,
     packs.router,
     definitions.router,
     entities.router,

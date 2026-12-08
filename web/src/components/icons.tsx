@@ -359,6 +359,16 @@ export function IconGithub(props: IconProps) {
   );
 }
 
+/** A megaphone: where a server announces its closed periods (webhooks). */
+export function IconAnnounce(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 10v4a1 1 0 0 0 1 1h2l6 4V5L7 9H5a1 1 0 0 0-1 1Z" />
+      <path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11" />
+    </Icon>
+  );
+}
+
 /** A plug: the "Connect" action that hands a `steam://connect/` link to the game client. */
 export function IconConnect(props: IconProps) {
   return (

@@ -42,6 +42,8 @@ Safety:
 Events: opening a period fires the built-in `period_start`, closing it `period_end` and then one `award_given` per award
 rank (event/builtin.py), once the close is written. They carry the period as flat `period_*` fields. The stale periods
 that load() closes at startup fire nothing (the daemon is not serving yet).
+  * A close that gave awards is also posted, once, to the server's webhooks that announce its kind (a Discord
+    channel, utils/webhooks.py). In a task of its own after the events: a slow or dead webhook never holds a close.
   * Award definitions are resolved again whenever stat definitions change, so an award may use a stat that the plugin
     registers after the daemon started.
 """
@@ -62,6 +64,7 @@ from typing import Any, TYPE_CHECKING
 from pulsestats.Constants import PLAYER_ENTITY_TYPE
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import LoopContext, ValueResolver
+from pulsestats.utils import webhooks
 from pulsestats.utils.common import is_identifier, utcnow
 
 if TYPE_CHECKING:
@@ -253,6 +256,7 @@ class PeriodManager:
         self._award_stats: set[int] = set()                        # stat ids an award reads: always tracked (tracks())
         self._untracked_warned: set[int] = set()                   # period_tracked: false overruled, logged once
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
+        self._webhook_tasks: set[asyncio.Task] = set()             # announcements being posted (kept: asyncio holds weakly)
 
     # ----------------------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -886,6 +890,64 @@ class PeriodManager:
                 "award_key": award_key, "award_name": definition.display_name if definition else award_key,
                 "award_entity_type": type_code, "award_target": target_name, "award_rank": rank, "award_value": value,
             }, ended_at)
+        if awards:
+            self._post_to_webhooks(period, ended_at, fields, data, awards, definitions)
+
+    # ----------------------------------------------------------------------------------------------
+    # Webhooks (a closed period's awards in a community's Discord)
+    # ----------------------------------------------------------------------------------------------
+    def _entity_name(self, type_code: str | None, target_name: str | None) -> str:
+        """What to call an entity in a message: its display name when it is cached (a player's last name), else its key."""
+        entity_type = self.server.entity_manager.get_entity_type(code=type_code) if type_code else None
+        entity = entity_type.get_entity_by_targetname(target_name) if entity_type and target_name else None
+        return entity.display_name if entity is not None else str(target_name or "")
+
+    def webhook_announcement(self, period: Period, ended_at: datetime, fields: dict[str, Any], data: dict[str, Any],
+                             awards: list[tuple[str, int, int, float]],
+                             definitions: dict[str, AwardDef]) -> dict[str, Any]:
+        """
+        The closed period as utils/webhooks.py words it. Built here, at the close, because the names are: a player
+        who has left by the time a slow webhook answers is still called by the name they won under.
+        """
+        server = self.server
+        return {
+            "server": {"id": server.id, "name": server.name, "short_name": server.short_name},
+            "period": {
+                "id": period.id, "kind": period.kind, "name": fields["period_name"], "level": fields["period_level"],
+                "scope": period.scope_target, "scope_type": period.scope_type,
+                "scope_name": self._entity_name(period.scope_type, period.scope_target) if period.scope_target else None,
+                "started_at": period.started_at, "ended_at": ended_at, "duration": fields["period_duration"],
+                "players": data["players"], "offline": data["offline"],
+            },
+            "awards": [
+                {"award_key": award_key,
+                 "award_name": definitions[award_key].display_name if award_key in definitions else award_key,
+                 "rank": rank, "entity_type": period.meta.get(entity_id, ("", ""))[0],
+                 "target_name": period.meta.get(entity_id, ("", ""))[1],
+                 "winner": self._entity_name(*period.meta.get(entity_id, ("", ""))), "value": value}
+                for award_key, entity_id, rank, value in awards
+            ],
+        }
+
+    def _post_to_webhooks(self, period: Period, ended_at: datetime, fields: dict[str, Any], data: dict[str, Any],
+                          awards: list[tuple[str, int, int, float]], definitions: dict[str, AwardDef]) -> None:
+        """Started and forgotten: the post is a courtesy to a Discord channel, the close is already written."""
+        try:
+            announcement = self.webhook_announcement(period, ended_at, fields, data, awards, definitions)
+        except Exception:                          # a message that cannot be worded is not worth a failed close
+            self.logger.warning("[%s] could not word the webhook announcement of period #%d", self.server.short_name,
+                                period.id, exc_info=True)
+            return
+        task = asyncio.create_task(
+            webhooks.deliver(self.repository, self.server.id, period.kind, announcement, self.server.short_name,
+                             self.logger), name=f"webhooks-{self.server.short_name}-{period.id}")
+        self._webhook_tasks.add(task)
+        task.add_done_callback(self._webhook_tasks.discard)
+
+    async def wait_for_webhooks(self) -> None:
+        """Every announcement being posted, posted (the tests; a shutdown that wants to be polite)."""
+        while self._webhook_tasks:
+            await asyncio.gather(*list(self._webhook_tasks), return_exceptions=True)
 
     async def retry_closes(self) -> None:
         pending, self._closing = self._closing, []

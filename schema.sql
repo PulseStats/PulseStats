@@ -640,6 +640,34 @@ CREATE TABLE IF NOT EXISTS pulsestats_countdowns (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================================
+-- Webhooks: a closed period's awards, posted to a community's Discord (or any URL that takes JSON).
+--
+-- One message per closed period that gave awards, batched, to every active webhook of the server whose
+-- `period_kinds` lists the period's kind (NULL lists them all): a channel that wants the days and weeks does
+-- not want every map of a 24/7 server. Posting is best effort (utils/webhooks.py) - a failure is a warning in
+-- the log and `last_error` here, never a period that fails to close.
+--
+-- `url` is the credential of a Discord webhook (whoever holds it posts in that channel), so it is written by
+-- the panel and read by the daemon and nothing else answers it whole. https to a public host only (#418).
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pulsestats_webhooks (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    server_id     INT NOT NULL,
+    name          VARCHAR(64) NOT NULL,                          -- the operator's handle, unique per server
+    url           VARCHAR(512) NOT NULL,                         -- a secret: the API only ever answers it masked
+    format        ENUM('discord', 'json') NOT NULL DEFAULT 'discord',
+    period_kinds  VARCHAR(512) COLLATE utf8mb4_bin NULL,         -- comma-separated kinds; NULL = every kind
+    is_active     TINYINT(1) NOT NULL DEFAULT 1,
+    last_sent_at  DATETIME NULL,                                 -- the last post, announcement or test
+    last_ok       TINYINT(1) NULL,                               -- whether it worked; NULL = never sent
+    last_error    VARCHAR(255) NULL,                             -- why it did not (never the URL)
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uq_webhook_name (server_id, name),
+    FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================================================
 -- Applied migrations (see DatabaseHandler.apply_schema)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_schema_migrations (
