@@ -282,6 +282,33 @@ class PermissionTests(WebBase):
         admin = await self.as_admin()
         self.assertEqual((await admin.get("/api/servers/test1")).status, 200)
 
+    async def test_hiding_a_game_hides_its_servers(self):
+        game_client = await self.client_with_player()
+        manager = await self.as_role("Manager", "manager", "manager-password")
+        self.assertEqual((await manager.patch("/api/games/css", {"hidden": True})).status, 200)
+
+        async def seen_by(client):
+            get = client.get
+            overview = (await get("/api/overview")).json()
+            found = await get("/api/players/search", q="Alice")
+            return {"list": [row["short_name"] for row in (await get("/api/servers")).json()["items"]],
+                    "overview": [row["short_name"] for row in overview["servers"]],
+                    "online": overview["totals"]["players_online"],
+                    "charts": [row["short_name"] for row in (await get("/api/overview/charts")).json()["servers"]],
+                    "health": (await get("/api/health")).json()["servers"],
+                    "found": len(found.json()["items"]),
+                    "statuses": {(await get(url, **query)).status for url, query in (
+                        ("/api/servers", {"game": "css"}), ("/api/players/search", {"q": "Alice", "server": "test1"}),
+                        ("/api/servers/test1", {}), ("/api/servers/test1/players", {}),
+                        (f"/api/servers/test1/players/{A}", {}), ("/api/servers/test1/awards", {}))}}
+
+        self.assertEqual(await seen_by(WebClient(self.app)), {
+            "list": [], "overview": [], "online": 0, "charts": [], "health": 0, "found": 0, "statuses": {404}})
+        self.assertEqual(await seen_by(manager), {
+            "list": ["test1"], "overview": ["test1"], "online": 1, "charts": ["test1"], "health": 1, "found": 1,
+            "statuses": {200}})
+        await game_client.close()
+
     async def client_with_player(self):
         """A fake game server with one connected player, so the player routes have something to show."""
         client = await self.client()

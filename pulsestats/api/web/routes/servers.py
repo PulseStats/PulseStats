@@ -67,7 +67,7 @@ async def list_servers(
     servers = context.servers(include_hidden)
     if game:
         game_object = context.find_game(game)
-        if game_object is None:
+        if game_object is None or (game_object.hidden and not include_hidden):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{game}'")
         servers = [server for server in servers if server.game.id == game_object.id]
     return {"items": [ser.server_summary(server) for server in servers]}
@@ -279,7 +279,7 @@ async def copy_config(
     is updated in the same request, like the editor.
     """
     source = context.find_server(body.source)
-    if source is None or (source.hidden and not viewer.can(perms.PERM_HIDDEN_VIEW)):
+    if source is None or not context.server_visible(source, viewer.can(perms.PERM_HIDDEN_VIEW)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{body.source}'")
     if source.id == server.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "that is this server")

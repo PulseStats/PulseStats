@@ -141,11 +141,11 @@ async def get_server(
     viewer: Viewer = Depends(require(perms.PERM_SERVERS_VIEW)),
 ) -> Any:
     """
-    The Server object of `{server_ref}`. A hidden server is a 404 (not a 403) without `hidden.view`: a visitor
-    cannot tell whether it exists.
+    The Server object of `{server_ref}`. A hidden server, or one of a hidden game, is a 404 (not a 403) without
+    `hidden.view`: a visitor cannot tell whether it exists.
     """
     server = context.find_server(server_ref)
-    if server is None or (server.hidden and not viewer.can(perms.PERM_HIDDEN_VIEW)):
+    if server is None or not context.server_visible(server, viewer.can(perms.PERM_HIDDEN_VIEW)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
     return server
 

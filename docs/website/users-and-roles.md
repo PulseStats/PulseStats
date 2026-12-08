@@ -25,8 +25,8 @@ The built-in roles are created on the first start (editable, not deletable):
 
 `WebAPI.AnonymousRole` is what makes the public stats pages work: a request without a session is not an error, it
 is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
-hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
-profiles of players who set `hide_profile`) need `players.view_sensitive`.
+hidden servers and hidden stats are only ever serialized for someone holding `hidden.view` (hiding a game hides its
+servers too), and player IPs (plus the profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
 **Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
 example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the

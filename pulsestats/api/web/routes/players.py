@@ -1387,8 +1387,7 @@ async def search_everywhere(
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             f"Your role ({viewer.role_name}) is missing '{perms.PERM_SERVERS_VIEW}'")
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    servers = [one for one in context.servers(include_hidden)
-               if include_hidden or not getattr(one.game, "hidden", False)]
+    servers = context.servers(include_hidden)
     if game:
         found_game = context.find_game(game)
         if found_game is None or (found_game.hidden and not include_hidden):
@@ -1396,7 +1395,7 @@ async def search_everywhere(
         servers = [one for one in servers if one.game.id == found_game.id]
     if server:
         found_server = context.find_server(server)
-        if found_server is None or (found_server.hidden and not include_hidden):
+        if found_server is None or not context.server_visible(found_server, include_hidden):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server}'")
         servers = [one for one in servers if one.id == found_server.id]
 
