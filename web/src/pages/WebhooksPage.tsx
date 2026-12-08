@@ -69,6 +69,8 @@ export default function WebhooksPage() {
   const items = webhooks.data?.items ?? [];
   const kinds = periods.data?.items ?? [];
   const kindNames = new Map(kinds.map((kind) => [kind.kind, kind.display_name]));
+  // a webhook keeps the kinds whose period type was deleted: they need a box too, or they could never be unticked
+  const deletedKinds = periods.data ? (editing?.period_kinds ?? []).filter((kind) => !kindNames.has(kind)) : [];
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -319,6 +321,16 @@ export default function WebhooksPage() {
                           onChange={() => toggleKind(kind.kind)}
                         />{" "}
                         {kind.display_name}
+                      </label>
+                    ))}
+                    {deletedKinds.map((kind) => (
+                      <label className="checkbox" key={kind}>
+                        <input
+                          type="checkbox"
+                          checked={draft.period_kinds.includes(kind)}
+                          onChange={() => toggleKind(kind)}
+                        />{" "}
+                        {kind} <span className="muted">(deleted)</span>
                       </label>
                     ))}
                   </div>

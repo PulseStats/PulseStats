@@ -288,6 +288,20 @@ class WebhookApiTests(WebBase):
         self.assertEqual(deleted.status, 200, deleted.text)
         self.assertEqual(self.repo.webhooks, {})
 
+    async def test_a_webhook_of_a_deleted_period_type_can_still_be_edited(self):
+        created = await self.make(period_kinds=["map", "day"])
+        deleted = await self.admin.delete("/api/servers/test1/period-types/day")
+        self.assertEqual(deleted.status, 200, deleted.text)
+        path = f"/api/servers/test1/webhooks/{created['id']}"
+        renamed = await self.admin.patch(path, {"name": "renamed", "period_kinds": ["map", "day"]})
+        self.assertEqual(renamed.status, 200, renamed.text)
+        self.assertEqual((renamed.json()["name"], renamed.json()["period_kinds"]), ("renamed", ["map", "day"]))
+        unknown = await self.admin.patch(path, {"period_kinds": ["map", "fortnight"]})
+        self.assertEqual(unknown.status, 400, unknown.text)
+        # once dropped it is a kind like any other the server does not have
+        self.assertEqual((await self.admin.patch(path, {"period_kinds": ["map"]})).status, 200)
+        self.assertEqual((await self.admin.patch(path, {"period_kinds": ["map", "day"]})).status, 400)
+
     async def test_the_audit_log_never_holds_the_url(self):
         created = await self.make()
         await self.admin.patch(f"/api/servers/test1/webhooks/{created['id']}", {"url": SECRET + "x"})

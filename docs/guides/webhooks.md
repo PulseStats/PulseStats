@@ -21,6 +21,9 @@ sees. A bot polling the website would announce late, or twice.
 
 A server can have several: the weeks in `#hall-of-fame`, the maps in `#match-results`.
 
+A webhook keeps a period type you delete, shown as *(deleted)* when you edit it, and announces it again if you add
+the type back. Untick it to forget it; with nothing left ticked the webhook announces every period.
+
 ## What is posted
 
 | Format | Body |
