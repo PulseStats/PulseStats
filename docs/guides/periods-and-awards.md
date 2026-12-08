@@ -66,7 +66,8 @@ day it started in, a map of the running event, or of the day when no event is ru
 - A round is finer than its map but is a **part** of it: an event-driven type below another event-driven type with the
   same `scope_role`. What happens between a `round_end` and the next `round_start` is in the map and in no round, so
   where PulseStats wants "the finest period" (the in-game `get period` without a `kind`, the trend of a listing, the
-  overview's last day) it takes the map, and the round only when nothing else is there.
+  overview's last day, the charts, the awards by period, where a stat change happened) it takes the map, and the round
+  only when nothing else is there.
 
 ## What a period keeps
 

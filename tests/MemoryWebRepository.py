@@ -684,8 +684,9 @@ class MemoryWebRepository:
 
     def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict]:
         wanted = {int(one) for one in ids if one is not None}
-        return {pid: {"id": pid, "kind": period.get("kind"), "started_at": period.get("started_at"),
-                      "ended_at": period.get("ended_at"), "scope_target_name": None}
+        return {pid: {"id": pid, "kind": period.get("kind"), "parent_id": period.get("parent_id"),
+                      "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
+                      "scope_target_name": None}
                 for pid, period in self.repository.periods.items() if pid in wanted}
 
     def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",

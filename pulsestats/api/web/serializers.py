@@ -28,6 +28,7 @@ from pulsestats.entity.combined import combined_aggregate, combined_inputs, comb
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.game.Game import Game
+from pulsestats.period.PeriodManager import PeriodType, is_part
 from pulsestats.server.Server import Server
 from pulsestats.utils.common import json_loads_maybe, utcnow
 from pulsestats.utils.webhooks import mask_url, parse_kinds
@@ -461,21 +462,28 @@ def period_kinds(server: Server) -> list[dict[str, Any]]:
 
     `level` is the nesting the pack gave them, which is what "finest" means - and it is the order anything
     grouped by period kind is read in, because a map is the period a player notices and a week is the one they
-    hear about. A kind with no level follows the ones that have one.
+    hear about. A round is finer than its map but a part of it (`is_part`, #535), so it follows the map. A kind
+    with no level follows the ones that have one.
 
     Used by the charts (whose default is the finest kind, the one that moves), by the award wall and by a
     player's trophies, so all four agree on what comes first.
     """
-    kinds = [
+    types = list(server.period_manager.types.values())
+
+    def fineness(period_type: PeriodType) -> tuple[Any, ...]:
+        whole = max((other.level for other in types if is_part(period_type, [other])), default=None)
+        level = period_type.level or 0
+        return (period_type.level is None, level if whole is None else whole, whole is not None, level,
+                period_type.kind)
+
+    return [
         {"kind": period_type.kind, "display_name": period_type.display_name,
          "level": period_type.level, "is_active": bool(period_type.is_active),
          # what its periods are about, when they are about anything: a `map` role makes every period the map
          # that was played, which is what lets a caller ask for the last period of each one
          "scope_role": period_type.scope_role}
-        for period_type in server.period_manager.types.values()
+        for period_type in sorted(types, key=fineness)
     ]
-    kinds.sort(key=lambda entry: (entry["level"] is None, entry["level"] or 0, entry["kind"]))
-    return kinds
 
 
 def daily_kind(server: Server) -> dict[str, Any] | None:
