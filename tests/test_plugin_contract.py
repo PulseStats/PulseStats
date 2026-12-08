@@ -541,6 +541,21 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("Stream_IsPlayingTeam(team)", stream["PushScores"][1])
         self.assertIn("Stream_IsPlayingTeam(winner)", stream["Event_RoundEnd"][1])
 
+    def test_a_team_a_plugin_names_is_a_team_of_its_pack(self):
+        """Another name makes a second team: the round wins and the team's points would go to it, not to the pack's."""
+        checked = set()
+        for plugin in PLUGINS:
+            if "Game_TeamName" not in plugin.code:
+                continue
+            named = set(re.findall(r'strcopy\(name, maxlen, "(\w+)"\)', plugin.code["Game_TeamName"][1])) - {"spec", "none"}
+            for pack_name, bundle in plugin.packs:
+                teams = {d["target_name"] for d in bundle["entities"] if d["entity_type"] == "team"} - {"spec", "none"}
+                with self.subTest(plugin=plugin.name, pack=pack_name):
+                    self.assertEqual(named, teams)
+            checked.add(plugin.name)
+        # Nuclear Dawn's GetTeamName() gives "#ND_Consortium" and "#ND_Empire", not the names of the pack
+        self.assertIn("pulsestats_nd.sp", checked)
+
     def test_the_tf2_plugin_reads_its_game(self):
         """A Dead Ringer death is nobody's kill, a kill's weapon is the game's log name, its headshot the game's own."""
         plugin = one("pulsestats_tf2.sp")

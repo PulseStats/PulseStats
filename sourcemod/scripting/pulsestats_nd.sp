@@ -29,6 +29,7 @@
 #define PS_GAME_DEATH
 #define PS_GAME_DEATH_WEAPON
 #define PS_GAME_ROUND_END
+#define PS_GAME_TEAM_NAME
 
 #include "pulsestats_source/stream.sp"
 
@@ -53,6 +54,18 @@ void Game_OnPluginStart()
 	HookEvent("resource_captured", Event_ResourceCaptured);
 	HookEvent("structure_damage_sparse", Event_StructureDamageSparse);
 	HookEvent("structure_death", Event_StructureDeath);
+}
+
+/** The game's own names are tokens ("#ND_Consortium", "#ND_Empire"): the pack's teams are "consortium" and "empire". */
+bool Game_TeamName(int team, char[] name, int maxlen)
+{
+	if (team == ND_TEAM_CONSORTIUM)
+		strcopy(name, maxlen, "consortium");
+	else if (team == ND_TEAM_EMPIRE)
+		strcopy(name, maxlen, "empire");
+	else
+		return false;
+	return true;
 }
 
 /** The commander's ability is one weapon to the game: its poison and its blast are two to the pack. */
