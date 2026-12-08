@@ -35,7 +35,7 @@ A stat says what each event does to it:
 - Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, an
   `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change), or
   a `for` loop over a list ([Looping over a list](rules-actions.md#looping-over-a-list-for)).
-- Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / attacker.stats.skill"}`.
+- Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / max(attacker.stats.skill, 1)"}`.
   Use `variables.skill_ratio` in `if` / `elif` conditions and their `then` expressions. An operation can also capture
   its final evaluated operand for later rules: `"increment": {"variable": "attacker_skill_change", "value": 3}`.
   Names must be unique within that event, and values do not carry across events.
