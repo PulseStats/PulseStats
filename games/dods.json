@@ -57,7 +57,7 @@
         {
             "event_name": "capture_blocked",
             "event_displayname": "Blocked a capture",
-            "description": "Stopped a capture: attacker is the blocker, victim the player whose capture they stopped.",
+            "description": "Stopped a capture: attacker is the blocker. The game does not say whose capture it was.",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -1840,6 +1840,49 @@
                         "target_name": "$A",
                         "info": "current_team",
                         "equals": "allies"
+                    }
+                ]
+            },
+            {
+                "name": "a capture blocked, whose nobody knows",
+                "players": {
+                    "A": "Alice"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dod_avalanche"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "allies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "capture_blocked",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "dod_avalanche"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_capture_blocked",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1006
                     }
                 ]
             }
