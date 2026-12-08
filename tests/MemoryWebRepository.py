@@ -566,9 +566,11 @@ class MemoryWebRepository:
             rows.sort(key=ranked, reverse=descending)
             rows.sort(key=lambda r: (self.repository.stat_values.get((r["id"], int(sort_stat_id))) or {}).get(
                 sort_column) is None)
-        elif sort == "playtime":
+        elif sort in ("playtime", "active_playtime"):
+            part = "total" if sort == "playtime" else "active"
+
             def playtime(row: dict) -> int:
-                return sum(int((s.get("session_seconds") or {}).get("total") or 0)
+                return sum(int((s.get("session_seconds") or {}).get(part) or 0)
                            for s in self.repository.sessions.values() if s["player_id"] == row["id"])
             rows.sort(key=playtime, reverse=descending)
         elif sort == "activity":
@@ -768,12 +770,14 @@ class MemoryWebRepository:
             player_id = int(session["player_id"])
             if player_id not in wanted:
                 continue
-            entry = out.setdefault(player_id, {"playtime": 0, "days": set()})
+            entry = out.setdefault(player_id, {"playtime": 0, "active_playtime": 0, "days": set()})
             entry["playtime"] += int((session.get("session_seconds") or {}).get("total") or 0)
+            entry["active_playtime"] += int((session.get("session_seconds") or {}).get("active") or 0)
             connected = session.get("connected_at")
             if connected is not None and connected >= since:
                 entry["days"].add(connected.date())
-        return {player_id: {"playtime": entry["playtime"], "active_days": len(entry["days"])}
+        return {player_id: {"playtime": entry["playtime"], "active_playtime": entry["active_playtime"],
+                            "active_days": len(entry["days"])}
                 for player_id, entry in out.items()}
 
     def online_players(self, server_id: int) -> list[dict]:

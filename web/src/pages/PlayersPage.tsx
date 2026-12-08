@@ -113,8 +113,8 @@ interface PlayersPayload extends Page<PlayerRow> {
   trend_days?: number | null;
 }
 
-type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "activity";
-const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name", "playtime", "activity"];
+type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "active_playtime" | "activity";
+const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name", "playtime", "active_playtime", "activity"];
 
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
@@ -342,7 +342,7 @@ export default function PlayersPage({
         builtinRef("image"),
         builtinRef("name"),
         ...columns.slice(0, 1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
-        builtinRef("playtime"),
+        builtinRef("active_playtime"),
         builtinRef("activity"),
         ...columns.slice(1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
         builtinRef("last_seen"),
@@ -370,6 +370,8 @@ export default function PlayersPage({
         return { label: "First joined", sort: "first_joined" };
       case "playtime":
         return { label: "Playtime", align: "right" as const, sort: "playtime" };
+      case "active_playtime":
+        return { label: "Active playtime", align: "right" as const, sort: "active_playtime" };
       case "activity":
         return { label: "Activity", sort: "activity" };
       case "sessions":
@@ -456,6 +458,12 @@ export default function PlayersPage({
         return (
           <td key="playtime" className="numeric nowrap">
             {formatDuration(player.playtime)}
+          </td>
+        );
+      case "active_playtime":
+        return (
+          <td key="active_playtime" className="numeric nowrap" title="Time spent playing: not AFK, not spectating">
+            {formatDuration(player.active_playtime)}
           </td>
         );
       case "activity":
@@ -616,6 +624,7 @@ export default function PlayersPage({
             <option value="last_seen">Last seen</option>
             <option value="first_joined">First joined</option>
             <option value="playtime">Playtime</option>
+            <option value="active_playtime">Active playtime</option>
             <option value="activity">Activity</option>
             <option value="name">Name</option>
           </select>
