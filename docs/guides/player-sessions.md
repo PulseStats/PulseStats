@@ -19,7 +19,8 @@ time: `PulseStats_IsClientAfk()`, `PulseStats_GetClientState()`, `PulseStats_Get
 `PulseStats_OnClientStateChanged()` forward. `sm_pulsestats_status` prints every player's state and idle time.
 
 **Alive or dead.** `pulsestats_core` also pushes whether a player is alive right now: it reads `IsPlayerAlive`
-one frame after `player_spawn` (during the event it is still false) and on `player_death`. Unlike the state
+one frame after `player_spawn` (during the event it is still false) and on `player_death`. A `player_death` the
+player survives does not count: Zombie:Reloaded fires one for a human who is infected and plays on. Unlike the state
 above there is nothing to add up — being alive is a question a rule asks *while* it runs, not a duration — so
 the daemon keeps the flag and fires `player_alive` (`alive`, `previous`) for a pack that wants to count spawns
 or deaths of its own. A game plugin gets the same answer from the `PulseStats_OnClientAliveChanged()` forward.

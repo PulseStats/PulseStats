@@ -403,6 +403,12 @@ class CoreSessionTests(unittest.TestCase):
                 body = self.code[opener][1]
                 self.assertLess(body.index("CloseStaleSession(client"), body.index("ForgetClient(client)"))
 
+    def test_a_player_death_the_player_survives_does_not_leave_them_dead(self):
+        """Zombie:Reloaded fires player_death for an infection, and no player_spawn follows: dead zombies win nothing."""
+        body = self.code["Event_PlayerDeathAlive"][1]
+        self.assertIn("if (GetClientHealth(client) <= 0)\n\t\tSetClientAlive(client, false);", body)
+        self.assertIn('RequestFrame(Frame_CheckAlive, event.GetInt("userid"));', body)
+
     def test_the_id_is_read_without_waiting_for_the_client_to_be_in_game(self):
         """PulseStats_GetClientId needs IsClientInGame, and at player_connect nobody is: the core has its own."""
         body = self.code["GetConnectedClientId"][1]

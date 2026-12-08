@@ -314,7 +314,7 @@ public void OnPluginStart()
 	HookEvent("player_connect", Event_PlayerConnect, EventHookMode_Post);
 	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
 	// alive or not (#181). A spawn is read a frame later, because IsPlayerAlive is still false while the
-	// event runs; a death is true the moment it fires, so it needs no frame.
+	// event runs; a death is pushed as it fires, then checked a frame later.
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeathAlive, EventHookMode_Post);
 	// the end of a first-round warmup (#384), in the games that have one (HasFirstRoundWarmup)
@@ -2474,13 +2474,19 @@ public void Frame_CheckAlive(any userid)
 	SetClientAlive(client, IsPlayerAlive(client));
 }
 
-/** A death is true as it fires: the victim is already dead, so there is nothing to wait a frame for. */
+/**
+ * A death is pushed as it fires, so that it is there before the end of a round it causes. But not every player_death
+ * is one: Zombie:Reloaded fires it for a human who is infected and plays on as a zombie, with no player_spawn after
+ * it. So somebody with health left is not taken for dead, and the next frame says what they really are.
+ */
 public void Event_PlayerDeathAlive(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (client < 1 || client > MaxClients)
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
-	SetClientAlive(client, false);
+	if (GetClientHealth(client) <= 0)
+		SetClientAlive(client, false);
+	RequestFrame(Frame_CheckAlive, event.GetInt("userid"));
 }
 
 /** Push it only when it changed, and tell the game plugins, exactly as Timer_PlayerStates does for a state. */
