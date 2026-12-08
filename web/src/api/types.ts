@@ -465,6 +465,8 @@ export interface ScopePlayers extends Page<{
   position: number;
   target_name: string;
   name: string;
+  /** Their picture: their Steam avatar, or the player type's default. */
+  image?: string | null;
   online: boolean;
   value: number;
   periods: number;

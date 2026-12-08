@@ -778,7 +778,8 @@ class MemoryRepository:
                 if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
                     continue
                 rows.append({"player_id": player, "target_name": names.get(player),
-                             "current_name": profile.get("current_name"), "value": value})
+                             "current_name": profile.get("current_name"),
+                             "data": dict(self.entity_data.get(player) or {}), "value": value})
         rows.sort(key=lambda r: ((-r["value"] if descending else r["value"]), r["player_id"]))
         return rows[offset:offset + limit], len(rows)
 

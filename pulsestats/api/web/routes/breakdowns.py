@@ -218,6 +218,8 @@ async def scope_players(
             "position": position,
             "target_name": ranked_row["target_name"],
             "name": ranked_row["current_name"] or ranked_row["target_name"],
+            # their picture (their Steam avatar), like every other list of players draws it
+            "image": ser.entity_image(ranked_row.get("data"), player_type, ranked_row["target_name"]),
             "online": server.player_manager.is_online(ranked_row["target_name"]),
             "value": totals.get("values", {}).get(sort, 0),
             "periods": totals.get("periods", 0),

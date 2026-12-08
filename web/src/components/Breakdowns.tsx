@@ -202,6 +202,7 @@ export function ScopePlayersTable({
             <td>
               <span className="cell-main">
                 <OnlineDot online={row.online} label="" />
+                <Thumb src={row.image} name={row.name} size="xs" rounded />
                 <Link className="truncate" to={`/servers/${serverRef}/players/${encodeURIComponent(row.target_name)}`}>
                   {row.name}
                 </Link>
