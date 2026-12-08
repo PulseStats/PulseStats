@@ -195,7 +195,8 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	}
 	PulseStats_PushCssDeath(event);
 
-	if (attacker < 1 || attacker == victim)
+	// a kill the daemon does not count (a bot's) has no headshot and is no part of a streak
+	if (attacker < 1 || attacker == victim || !PulseStats_IsCountedVictim(victim))
 		return;
 
 	g_iKillStreak[attacker]++;

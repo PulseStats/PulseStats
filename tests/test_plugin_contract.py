@@ -621,6 +621,26 @@ class GamePluginTests(unittest.TestCase):
         # TF2 has no weapon_fire: its attacks are its shots
         self.assertIn("Stream_AddShot(client)", plugin.code["TF2_CalcIsAttackCritical"][1])
 
+    def test_a_kill_the_daemon_does_not_count_has_no_headshot_and_no_streak(self):
+        """
+        player_death names the victim, so the daemon drops a bot's; headshot and kill_streak_N name the killer alone
+        and would count. Left 4 Dead's common infected die in player_death too, with no player as the victim.
+        """
+        counted = HELPERS["PulseStats_IsCountedVictim"][1]
+        self.assertIn("victim > 0", counted)
+        self.assertIn("!IsFakeClient(victim) || PulseStats_BotsCountWhenInvolved()", counted)
+        for plugin in MAIN:
+            death = plugin.code["Event_PlayerDeath"][1]
+            if "g_iKillStreak[attacker]++" not in death:
+                continue
+            with self.subTest(plugin=plugin.name):
+                guard = death.index("PulseStats_IsCountedVictim(victim)")
+                self.assertLess(guard, death.index("g_iKillStreak[attacker]++"))
+                self.assertLess(guard, death.index('"headshot", attacker'))
+                # Left 4 Dead's killed_<class> credits the killer of a bot on purpose: the game's own part still runs
+                if "Game_OnPlayerDeath" in death:
+                    self.assertRegex(death, r"\n\t\}\n#if defined PS_GAME_DEATH\n\tGame_OnPlayerDeath\(")
+
     def test_a_plugin_of_a_whole_game_pushes_its_deaths(self):
         """The reader is regular expressions over the source: this is what says it still reads a push."""
         for plugin in MAIN:
