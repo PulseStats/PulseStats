@@ -296,9 +296,14 @@ class WebContext:
             game = manager.get_game_by_id(int(reference))
         return game
 
+    @staticmethod
+    def server_visible(server: Any, include_hidden: bool = False) -> bool:
+        """Whether a viewer sees a server: hiding a game hides its servers, whatever their own flag says."""
+        return include_hidden or not (server.hidden or server.game.hidden)
+
     def servers(self, include_hidden: bool = False) -> list[Any]:
         servers = [server for server in self.handler.server_manager.servers.values()
-                   if include_hidden or not server.hidden]
+                   if self.server_visible(server, include_hidden)]
         return sorted(servers, key=lambda server: (not server.is_online, server.name.lower()))
 
     def find_server(self, reference: str) -> Any | None:
