@@ -159,6 +159,7 @@ StringMap g_smNotifyEvents;
 // ---- Warmup (#384) ------------------------------------------------------------------------------
 // sm_pulsestats_warmup_mode: -1 none, 0 the first round of a map, N > 0 the first N seconds of a map. While it
 // lasts PulseStats_ShouldPushPoints holds the point events back, exactly as below MinPlayers.
+bool g_bMapStarted;                       // a map started and its configs have not been executed yet
 bool g_bWarmup;
 bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the warmup ends at the next round_start
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
@@ -292,7 +293,8 @@ public void OnPluginStart()
 	g_cvAfkTime = CreateConVar("sm_pulsestats_afk_time", "120", "Seconds without input before a player counts as AFK (0 = never).", _, true, 0.0);
 	// read by the game plugins (PulseStats_IsTeamKill, pulsestats_game.inc): one setting for all of them
 	CreateConVar("sm_pulsestats_teamkills", "1", "A kill of a teammate is a team kill (team_kill: a penalty, no kill rewards). 0 = every kill is a kill, for a mode that puts everybody on one team.", _, true, 0.0, true, 1.0);
-	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round, N = the first N seconds.", _, true, -1.0);
+	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round (CS:S, CS:GO, TF2 and DoD:S, none in the other games), N = the first N seconds.", _, true, -1.0);
+	g_cvWarmupMode.AddChangeHook(OnWarmupModeChanged);
 	AutoExecConfig(true, "pulsestats_core");
 
 	RegAdminCmd("sm_pulsestats_status", Command_Status, ADMFLAG_RCON, "Show the connection to the PulseStats daemon.");
@@ -312,9 +314,17 @@ public void OnPluginStart()
 	// event runs; a death is true the moment it fires, so it needs no frame.
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeathAlive, EventHookMode_Post);
-	// the end of a first-round warmup (#384); a game without rounds has no such warmup
+	// the end of a first-round warmup (#384), in the games that have one (HasFirstRoundWarmup)
 	HookEventEx("round_end", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
 	HookEventEx("round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
+	// Team Fortress 2 and Day of Defeat: Source have their own. The restart is the end of "waiting for players",
+	// a round nobody wins: it is the warmup of these games, whose first real round can last the whole map
+	HookEventEx("teamplay_round_win", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("teamplay_restart_round", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("teamplay_round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("dod_round_win", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("dod_restart_round", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("dod_round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
 
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
 	CreateTimer(5.0, Timer_PlayerStates, _, TIMER_REPEAT);
@@ -343,7 +353,10 @@ public void OnMapStart()
 	g_iSpectatorTeam = -1;
 	if (g_bReady)
 		PushServerInfo();
-	StartWarmup();
+	// the warmup starts in OnConfigsExecuted: after a server start the cfg has not been read yet here, and the
+	// cvar still has its default. A late load, mid-map, starts none.
+	g_bMapStarted = !g_bLateLoad;
+	g_bLateLoad = false;
 }
 
 public void OnMapEnd()
@@ -355,19 +368,28 @@ public void OnMapEnd()
 // ==================================================================================================
 // Warmup (#384)
 // ==================================================================================================
-/** The start of a map: begin the warmup sm_pulsestats_warmup_mode asks for. Not on a late load, mid-map. */
+/**
+ * Whether the first round of a map can be a warmup in this game: only where a round is known to end and another to
+ * start after it. Everywhere else - no rounds (Half-Life 2: Deathmatch), one round for the whole map (a Left 4 Dead
+ * chapter, a Nuclear Dawn match), a mod with round events of its own - it would hold the points back all map long.
+ */
+bool HasFirstRoundWarmup()
+{
+	switch (GetEngineVersion())
+	{
+		case Engine_CSS, Engine_CSGO, Engine_TF2, Engine_DODS:
+			return true;
+	}
+	return false;
+}
+
+/** Begin the warmup sm_pulsestats_warmup_mode asks for: the start of a map, or the cvar changed during a warmup. */
 void StartWarmup()
 {
-	if (g_bLateLoad)
-	{
-		g_bLateLoad = false;
-		return;
-	}
-
 	delete g_hWarmupTimer;
 	g_bWarmupRoundEnded = false;
 	int mode = g_cvWarmupMode.IntValue;
-	if (mode < 0)
+	if (mode < 0 || (mode == 0 && !HasFirstRoundWarmup()))
 	{
 		SetWarmup(false);
 		return;
@@ -375,6 +397,13 @@ void StartWarmup()
 	if (mode > 0)
 		g_hWarmupTimer = CreateTimer(float(mode), Timer_WarmupEnd, _, TIMER_FLAG_NO_MAPCHANGE);
 	SetWarmup(true);
+}
+
+/** A warmup follows the mode it is under: one started as a first round would never end under another mode. */
+public void OnWarmupModeChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (g_bWarmup)
+		StartWarmup();
 }
 
 public Action Timer_WarmupEnd(Handle timer)
@@ -390,7 +419,7 @@ public Action Timer_WarmupEnd(Handle timer)
  */
 public void Event_RoundEndWarmup(Event event, const char[] name, bool dontBroadcast)
 {
-	if (g_bWarmup && g_hWarmupTimer == null && g_cvWarmupMode.IntValue == 0)
+	if (g_bWarmup && g_hWarmupTimer == null)
 		g_bWarmupRoundEnded = true;
 }
 
@@ -416,6 +445,11 @@ void SetWarmup(bool warmup)
 
 public void OnConfigsExecuted()
 {
+	if (g_bMapStarted)
+	{
+		g_bMapStarted = false;
+		StartWarmup();
+	}
 	if (g_Socket == null && g_hReconnectTimer == null)
 		Connect();
 }
