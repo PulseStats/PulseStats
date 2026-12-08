@@ -1412,6 +1412,26 @@ def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = No
     }
 
 
+def config_group_row(row: Mapping[str, Any], active: bool) -> dict[str, Any]:
+    """One config group (server/ConfigGroups.py), and whether it is on right now."""
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "description": row.get("description"),
+        "config_values": row.get("config_values") or {},
+        "mode": row.get("mode") or "schedule",
+        "starts_at": iso(row.get("starts_at")),
+        "ends_at": iso(row.get("ends_at")),
+        "yearly": bool(row.get("yearly")),
+        "weekdays": row.get("weekdays"),
+        "daily_from": row.get("daily_from"),
+        "daily_until": row.get("daily_until"),
+        "priority": int(row.get("priority") or 0),
+        "active": active,
+        "created_at": iso(row.get("created_at")),
+    }
+
+
 def schedule_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": int(row["id"]),

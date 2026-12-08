@@ -11,6 +11,7 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 | `/games` | The games and their servers. |
 | `/servers/<server>` | A server: who is online, what it tracks, the periods running now, totals. |
 | `/servers/<server>/players` | The players, ranked; click one for their profile (stats, sessions, awards). |
+| `/servers/<server>/compare?players=a,b` | Two to four players side by side: every stat with the leader of each row marked, their ranks, playtime and awards, and how many times they killed each other. A profile's **Compare** button opens it with that player picked. |
 | `/servers/<server>/types` | Every kind of thing with stats: players, maps, weapons, teams, countries... |
 | `/servers/<server>/periods` | Maps, days and weeks, with their own rankings (the open ones are live). |
 | `/servers/<server>/awards` | Who holds which award, and every award given. |
@@ -23,6 +24,25 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 
 `<server>` is a server's short name or its id, so `/servers/css1` and `/servers/3` are the same page. Every page is a
 real URL: a leaderboard or a player profile can be bookmarked and shared.
+
+## Comparing players
+
+A player's profile has a **Compare** button. It opens `/servers/<server>/compare` with that player already picked;
+type a name or a SteamID to add the other one (up to four). The address is the comparison
+(`?players=7656...,7656...`), so it can be pasted in a chat to settle who is better.
+
+- **Who they are**: their rank by the stat the server ranks by, their playtime, their awards (and how many of them
+  they won outright), when they first joined and when they were last here.
+- **Stats**: the stats a profile leads with, or every stat with the **Every stat** switch. The highest value of a row
+  leads it and is highlighted, the way the server's leaderboards rank that stat; a row everybody ties leads nobody.
+  **Rows led** counts the rows each player leads.
+- **Head to head**: what they did *to each other*, for every event whose roles are an `attacker` and a `victim` who
+  are both players (a kill, an infection, a backstab): two players read as a score, three or four as a grid. It is
+  counted from the event log, so it covers the events the server still keeps (`CleanupTimeDays`), and from each
+  player's newest 20,000 events at most.
+
+Privacy is the profile's: a player who hid their profile cannot be compared by anybody who could not open it, and a
+hidden rank shows no position.
 
 ## Signing in
 

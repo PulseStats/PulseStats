@@ -269,6 +269,14 @@ async def main() -> int:
     trend = web.session_stat_trends(srv, [alice], [kills.id], "map")
     check("a player's trend is what moved in their latest session (Alice +3 kills on the map)",
           trend == {alice: {kills.id: 3.0}}, trend)
+    # the head-to-head of a comparison of players (GET .../players/compare): a derived table of one player's newest
+    # participant rows (DISTINCT, ORDER BY, LIMIT) joined back to the participants and the events by key
+    bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s", (player_type.id, B)))
+    duel_types = [server.event_manager.get_event_by_name(name).id for name in ("player_death", "player_infect")]
+    duels, duels_capped = web.head_to_head(srv, [alice, bob], duel_types, "attacker", "victim")
+    duel_counts = {int(row["event_type_id"]): int(row["times"]) for row in duels if int(row["attacker_id"]) == alice}
+    check("what two players did to each other: Alice killed Bob 3 times and infected him twice",
+          duel_counts == {duel_types[0]: 3, duel_types[1]: 2} and not duels_capped, duels)
     # the countries listing (#152, #162): how many entities hold each row's name in an info, and what they did
     # together, from ONE derived table grouped once (a correlated count per row read the whole info per row). The
     # weapon's slot stands in for a player's country: for a moment ak47's slot names the map.

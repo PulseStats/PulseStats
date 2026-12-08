@@ -12,6 +12,7 @@ Like MemoryRepository it is deliberately dumb: it does not validate SQL, only be
 """
 from __future__ import annotations
 
+import copy
 from datetime import timedelta
 from typing import Any, Collection, Sequence
 
@@ -1314,6 +1315,35 @@ class MemoryWebRepository:
                     "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name}
         return result
 
+    def head_to_head(self, server_id: int, player_ids: Sequence[int], event_type_ids: Collection[int],
+                     attacker_role: str, victim_role: str, scan_max: int = 20_000) -> tuple[list[dict], bool]:
+        ids = [int(one) for one in player_ids]
+        types = {int(one) for one in event_type_ids}
+        if len(ids) < 2 or not types:
+            return [], False
+        events = {event["id"]: event for event in self.repository.events}
+        roles: dict[int, dict[str, int]] = {}
+        for event_id, role, entity_id in self.repository.participants:
+            roles.setdefault(event_id, {})[role] = entity_id
+        counts: dict[tuple[int, int, int], int] = {}
+        capped = False
+        for index, player_id in enumerate(ids[:-1]):
+            others = set(ids[index + 1:])
+            # the player's own events, newest first and at most scan_max of them, as the SQL reads them
+            mine = sorted({event_id for event_id, _role, entity_id in self.repository.participants
+                           if entity_id == player_id}, reverse=True)
+            capped = capped or len(mine) > scan_max
+            for event_id in mine[:scan_max]:
+                event = events.get(event_id) or {}
+                if event.get("server_id") != int(server_id) or event.get("event_type_id") not in types:
+                    continue
+                attacker, victim = roles[event_id].get(attacker_role), roles[event_id].get(victim_role)
+                if (attacker == player_id and victim in others) or (victim == player_id and attacker in others):
+                    key = (event["event_type_id"], attacker, victim)
+                    counts[key] = counts.get(key, 0) + 1
+        return [{"event_type_id": type_id, "attacker_id": attacker, "victim_id": victim, "times": times}
+                for (type_id, attacker, victim), times in counts.items()], capped
+
     # ---- settings, config, schedules ---------------------------------------------------------
     def list_settings(self) -> list[dict]:
         return [{"setting_key": key, "setting_value": value, "description": None, "updated_at": utcnow()}
@@ -1396,6 +1426,39 @@ class MemoryWebRepository:
 
     def delete_schedule(self, schedule_id: int) -> int:
         return 1 if self.repository.schedules.pop(int(schedule_id), None) else 0
+
+    # ---- config groups -----------------------------------------------------------------------
+    def list_config_groups(self, server_id: int) -> list[dict]:
+        rows = [copy.deepcopy(row) for row in self.repository.config_groups.values() if row["server_id"] == int(server_id)]
+        return sorted(rows, key=lambda row: row["name"])
+
+    def get_config_group(self, group_id: int, server_id: int) -> dict | None:
+        row = self.repository.config_groups.get(int(group_id))
+        return copy.deepcopy(row) if row is not None and row["server_id"] == int(server_id) else None
+
+    def create_config_group(self, server_id: int, **fields: Any) -> int:
+        self._check_config_group_name(server_id, fields.get("name", ""))
+        group_id = self._id("config_groups")
+        row = {"id": group_id, "server_id": int(server_id), "description": None, "config_values": {},
+               "mode": "schedule", "starts_at": None, "ends_at": None, "yearly": 0, "weekdays": None,
+               "daily_from": None, "daily_until": None, "priority": 0, "created_at": utcnow(),
+               **copy.deepcopy(fields)}
+        self.repository.config_groups[group_id] = row
+        return group_id
+
+    def update_config_group(self, group_id: int, **fields: Any) -> None:
+        row = self.repository.config_groups.get(int(group_id))
+        if row is not None:
+            self._check_config_group_name(row["server_id"], fields.get("name", row["name"]), int(group_id))
+            row.update(copy.deepcopy(fields))
+
+    def _check_config_group_name(self, server_id: int, name: str, group_id: int | None = None) -> None:
+        if any(other["server_id"] == int(server_id) and other["name"] == name and other["id"] != group_id
+               for other in self.repository.config_groups.values()):
+            raise ValueError(f"Duplicate entry for uq_config_group_name: {name}")
+
+    def delete_config_group(self, group_id: int) -> int:
+        return 1 if self.repository.config_groups.pop(int(group_id), None) else 0
 
     # ---- countdowns (#232) -------------------------------------------------------------------
     def list_countdowns(self, server_id: int, only_shown: bool = False) -> list[dict]:

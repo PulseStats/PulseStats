@@ -211,6 +211,9 @@ class EntityStatDefinition:
                 raise ValueError(f"'formula': {e}") from None
             if resolver.event_rules:
                 raise ValueError("A derived stat ('formula') cannot also have 'events'")
+            if resolver.notification:
+                # nothing changes a derived stat: it is worked out when read, so there is no moment to send it
+                raise ValueError("A derived stat ('formula') cannot have a 'notification': it never changes, it is computed")
 
         category = StatCategory.parse(value_config.get("category"), self.stat_key)
         if category is not None and not stat_type.is_numeric:

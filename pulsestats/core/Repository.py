@@ -1199,6 +1199,17 @@ class Repository:
     def mark_schedule_run(self, schedule_id: int, when: Any) -> None:
         self.db.execute("UPDATE pulsestats_schedules SET last_run_at = %s WHERE id = %s", (when, schedule_id))
 
+    # ======================================================================================
+    # Config groups (pulsestats_config_groups; server/ConfigGroups.py turns them on and off)
+    # ======================================================================================
+    def load_config_groups(self, server_id: int) -> list[dict[str, Any]]:
+        """Every group of the server but the ones that are `off`: those are never on, so the daemon needs none of them."""
+        return self.db.fetch_all(
+            "SELECT id, name, config_values, mode, starts_at, ends_at, yearly, weekdays, daily_from, daily_until, "
+            "priority FROM pulsestats_config_groups WHERE server_id = %s AND mode <> 'off'",
+            (server_id,),
+        )
+
     def find_stale_entity_ids(self, type_id: int, cutoff: Any, limit: int = 5000) -> list[int]:
         """Candidate ids for delete_entities: not touched since `cutoff`. The caller still has to check each one
         isn't dirty in memory before actually deleting it (ScheduleManager, not here: this module never touches

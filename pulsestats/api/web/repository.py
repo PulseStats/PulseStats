@@ -42,6 +42,26 @@ _COUNTDOWN_COLUMNS = {"name", "title", "description", "source", "schedule_id", "
 _WEBHOOK_COLUMNS = {"name", "url", "format", "period_kinds", "is_active"}
 
 
+_CONFIG_GROUP_COLUMNS = ("name", "description", "config_values", "mode", "starts_at", "ends_at", "yearly", "weekdays",
+                         "daily_from", "daily_until", "priority")
+
+
+def _config_group_data(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """A config group's fields as columns: the two JSON ones encoded, the booleans as 0/1."""
+    data = _bools_to_int({k: v for k, v in fields.items() if k in _CONFIG_GROUP_COLUMNS})
+    if "config_values" in data:
+        data["config_values"] = json.dumps(data["config_values"] or {})
+    if "weekdays" in data:
+        data["weekdays"] = None if data["weekdays"] is None else json.dumps(list(data["weekdays"]))
+    return data
+
+
+def _config_group_row(row: dict[str, Any]) -> dict[str, Any]:
+    row["config_values"] = json_loads_maybe(row["config_values"]) or {}
+    row["weekdays"] = json_loads_maybe(row["weekdays"])
+    return row
+
+
 def _bools_to_int(fields: Mapping[str, Any]) -> dict[str, Any]:
     """MySQL stores the TINYINT(1) flags as 0/1; JSON gives us True/False."""
     return {key: int(value) if isinstance(value, bool) else value for key, value in fields.items()}
@@ -134,6 +154,13 @@ def text_match_clause(column: str, text: str, match: str) -> tuple[str, list[Any
     clauses = [f"{lowered} LIKE LOWER(%s) ESCAPE '{_LIKE_ESCAPE}'" for _ in words]
     return "(" + " AND ".join(clauses) + ")", [_like_anywhere(word) for word in words]
 
+
+# The head-to-head of a comparison of players (head_to_head) reads at most this many of each player's events, the
+# newest: a bounded index range per player rather than an aggregate over the events table (#410)
+HEAD_TO_HEAD_SCAN_MAX = 20_000
+# the roles an event has to have for it to be one player doing something to another: a kill, an infection
+HEAD_TO_HEAD_ATTACKER = "attacker"
+HEAD_TO_HEAD_VICTIM = "victim"
 
 # list_events() counts at most this many rows (an exact COUNT(*) of a server's events is a full index scan per page)
 EVENTS_COUNT_CAP = 10_000
@@ -1680,6 +1707,51 @@ class WebRepository:
             }
         return by_event
 
+    def head_to_head(self, server_id: int, player_ids: Sequence[int], event_type_ids: Collection[int],
+                     attacker_role: str, victim_role: str,
+                     scan_max: int = HEAD_TO_HEAD_SCAN_MAX) -> tuple[list[dict[str, Any]], bool]:
+        """
+        How many times each of `player_ids` was the `attacker_role` of an event in which another of them was the
+        `victim_role`, per event type: rows of {event_type_id, attacker_id, victim_id, times}, and whether a
+        player had more than `scan_max` events, so only their most recent ones were counted.
+
+        The cost is the whole point of how this reads (#410: a public page never aggregates the events table).
+        Each pair is found from ONE of its two players' participant rows - the first of them in the order given -
+        through `idx_participant_entity (entity_id, event_id)`, newest first and at most `scan_max` rows; the
+        other side, the attacker/victim rows and the event's server and type are then primary-key lookups of
+        those events only. Four players are three such reads, each bounded, whatever the size of the table.
+        """
+        ids = [int(one) for one in player_ids]
+        if len(ids) < 2 or not event_type_ids:
+            return [], False
+        types = [int(one) for one in event_type_ids]
+        rows: list[dict[str, Any]] = []
+        capped = False
+        for index, player_id in enumerate(ids[:-1]):
+            others = ids[index + 1:]
+            rows += self.db.fetch_all(
+                f"SELECT ev.event_type_id, a.entity_id AS attacker_id, v.entity_id AS victim_id, COUNT(*) AS times "
+                f"FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants WHERE entity_id = %s "
+                f"ORDER BY event_id DESC LIMIT %s) mine "
+                f"JOIN pulsestats_event_participants a ON a.event_id = mine.event_id AND a.role_key = %s "
+                f"JOIN pulsestats_event_participants v ON v.event_id = mine.event_id AND v.role_key = %s "
+                f"JOIN pulsestats_events ev ON ev.id = mine.event_id "
+                f"WHERE ev.server_id = %s AND ev.event_type_id IN ({_placeholders(types)}) "
+                f"AND ((a.entity_id = %s AND v.entity_id IN ({_placeholders(others)})) "
+                f"OR (v.entity_id = %s AND a.entity_id IN ({_placeholders(others)}))) "
+                f"GROUP BY ev.event_type_id, a.entity_id, v.entity_id",
+                (player_id, int(scan_max), attacker_role, victim_role, server_id, *types,
+                 player_id, *others, player_id, *others),
+            )
+            # the same bounded index range, counted: did the LIMIT above leave older events out?
+            scanned = self.db.fetch_one(
+                "SELECT COUNT(*) AS scanned FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants "
+                "WHERE entity_id = %s ORDER BY event_id DESC LIMIT %s) bounded",
+                (player_id, int(scan_max) + 1),
+            )
+            capped = capped or bool(scanned and int(scanned["scanned"]) > int(scan_max))
+        return rows, capped
+
     # ==================================================================================
     # Settings, server config, schedules
     # ==================================================================================
@@ -1793,6 +1865,37 @@ class WebRepository:
 
     def delete_schedule(self, schedule_id: int) -> int:
         return self.db.execute("DELETE FROM pulsestats_schedules WHERE id = %s", (schedule_id,))
+
+    # ==================================================================================
+    # Config groups (pulsestats_config_groups; server/ConfigGroups.py)
+    # ==================================================================================
+    def list_config_groups(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            f"SELECT id, server_id, {', '.join(_CONFIG_GROUP_COLUMNS)}, created_at FROM pulsestats_config_groups "
+            "WHERE server_id = %s ORDER BY name", (server_id,))
+        return [_config_group_row(row) for row in rows]
+
+    def get_config_group(self, group_id: int, server_id: int) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            f"SELECT id, server_id, {', '.join(_CONFIG_GROUP_COLUMNS)}, created_at FROM pulsestats_config_groups "
+            "WHERE id = %s AND server_id = %s", (group_id, server_id))
+        return _config_group_row(row) if row else None
+
+    def create_config_group(self, server_id: int, **fields: Any) -> int:
+        data = _config_group_data(fields)
+        data["server_id"] = server_id
+        with self.db.transaction() as cur:
+            cur.execute(f"INSERT INTO pulsestats_config_groups ({', '.join(data)}) VALUES ({_placeholders(data)})",
+                        tuple(data.values()))
+            return int(cur.lastrowid)
+
+    def update_config_group(self, group_id: int, **fields: Any) -> None:
+        data = _config_group_data(fields)
+        if data:
+            self.db.update_table("pulsestats_config_groups", data, "id = %s", (group_id,))
+
+    def delete_config_group(self, group_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_config_groups WHERE id = %s", (group_id,))
 
     # ==================================================================================
     # Countdowns (pulsestats_countdowns, #232)

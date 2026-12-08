@@ -17,6 +17,7 @@ import RequirePermission from "./components/RequirePermission";
 import AuditPage from "./pages/AuditPage";
 import AwardPage from "./pages/AwardPage";
 import AwardsPage from "./pages/AwardsPage";
+import ComparePage from "./pages/ComparePage";
 import ConfigPage from "./pages/ConfigPage";
 import DashboardPage from "./pages/DashboardPage";
 import EntityPage from "./pages/EntityPage";
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="servers/:serverRef" element={guarded(["servers.view"], <ServerPage />)} />
         <Route path="servers/:serverRef/players" element={guarded(["players.view"], <PlayersPage />)} />
         <Route path="servers/:serverRef/players/:targetName" element={guarded(["players.view"], <PlayerPage />)} />
+        <Route path="servers/:serverRef/compare" element={guarded(["players.view"], <ComparePage />)} />
         <Route
           path="servers/:serverRef/players/:targetName/favourites/:group"
           element={guarded(["players.view"], <FavouritePage />)}

@@ -162,6 +162,11 @@ class ValueResolver:
         self.resolved: bool = False
         self.value: Mapping[str, Any] = value
         self.event_rules: dict[str, list[EventValueRule]] = {}
+        # `value_config.notification`: the stat's own, sent whatever event changed it (EventManager.
+        # _queue_stat_notifications). Its recipients are `this` and `broadcast` only: no event's roles are known.
+        self.notification: dict[str, str] = {}
+        self.notification_enabled: Any = 1
+        self.recipient_enabled: dict[str, Any] = {}
 
     # ----------------------------------------------------------------------------------
     # Parsing / validation (runs once, when the stat is registered)
@@ -185,7 +190,31 @@ class ValueResolver:
                         raise ValueError(f"Duplicate variable '{name}' in event '{event_name}'")
                     variables.add(name)
             self.event_rules[str(event_name)] = rules
+        self.notification, self.notification_enabled, self.recipient_enabled = self.parse_stat_notification(
+            self.value.get("notification"))
         self.resolved = True
+
+    @classmethod
+    def parse_stat_notification(cls, notification: Any) -> tuple[dict[str, str], Any, dict[str, Any]]:
+        """
+        A stat's own `notification`, beside its `events`: the same object a rule has, sent after ANY event that
+        changed the stat. A milestone is the reason for it - "Alice just reached 1,000 kills" is about the value,
+        whichever rule moved it:
+
+            "notification": {"enabled": "milestone(variables.this_kills_old, variables.this_kills_new, 100)",
+                             "broadcast": "{this.current_name} reached {variables.this_kills_new} kills"}
+
+        Its recipients are `this` (the player whose stat it is) and `broadcast`: the roles are those of an
+        event, and this one is not tied to one.
+        """
+        if notification is None:
+            return {}, 1, {}
+        parsed, enabled, recipient_enabled = cls.parse_notification(notification, "any event")
+        for recipient in parsed:
+            if recipient not in ("this", "broadcast"):
+                raise ValueError(f"The stat's own 'notification' is sent whatever event changed it, so its recipients "
+                                 f"are 'this' and 'broadcast', not '{recipient}'")
+        return parsed, enabled, recipient_enabled
 
     def _parse_event(self, event_name: str, spec: Any) -> EventValueRule:
         if not isinstance(spec, Mapping):

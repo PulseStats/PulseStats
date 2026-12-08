@@ -117,6 +117,14 @@ Edit it in the stat's rule on the website. Every placeholder and colour: [Stat e
 notifications](rules-time-and-notifications.md#stat-event-notifications). The tag at the start is the config value
 `ChatTag`.
 
+## Announce milestones ("Alice just reached 1,000 kills!")
+
+The shipped packs already do: a player's kills and skill going over a round number are announced to everybody. On a
+server's **Configuration**, `MilestoneAnnounce` turns it on or off, and `MilestoneKills` / `MilestoneSkill` are the
+numbers, a list (`100, 500, 1000`) or one number for every multiple of it (`1000`); empty announces nothing. To
+announce another stat, give it a `notification` of its own: [a stat's own
+notification](rules-time-and-notifications.md#a-stats-own-notification-milestones).
+
 ## Make a copy of a server's setup for another server
 
 **Game packs → Make a pack** turns a server's definitions and config into a pack, saved in `games/`. Then **Load a

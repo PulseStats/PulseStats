@@ -8,9 +8,11 @@ test class that names it. The format is in docs/guides/game-packs.md ("A pack's 
 """
 from __future__ import annotations
 
+import re
 import unittest
 from typing import Any
 
+from pulsestats.resolvers.ValueResolver import is_color_token
 from tests.packs import ALL_PACKS, load_pack, pack_tests, start_pack_server
 from tests.test_integration import FakeGameServer
 
@@ -29,6 +31,11 @@ COMPARISONS = {
 def aliases(scenario: dict[str, Any]) -> dict[str, str]:
     """`{"A": "Alice", "B": "Bob"}` -> {"$A": "76561198000000001", "$B": "76561198000000002"}, in that order."""
     return {f"${alias}": str(STEAM_BASE + index) for index, alias in enumerate(scenario.get("players") or {}, start=1)}
+
+
+def plain(message: str) -> str:
+    """A chat line without its color tags, which is what a `notified` expectation is matched against."""
+    return re.sub(r"\{([^{}]*)\}", lambda match: "" if is_color_token(match.group(1)) else match.group(0), message)
 
 
 def substitute(value: Any, names: dict[str, str]) -> Any:
@@ -83,6 +90,9 @@ class PackScenarioTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(reply["success"], reply)
 
             seq = 0
+            # every chat message the scenario caused: those of the push replies (a rule's notification) and those
+            # the daemon sent on its own (a stat's own notification, send_notification, a built-in event)
+            messages: list[str] = []
             for step in substitute(scenario.get("steps") or [], names):
                 if "push" in step:
                     reply = await client.request({"method": "push", "push": step["push"]})
@@ -92,9 +102,22 @@ class PackScenarioTests(unittest.IsolatedAsyncioTestCase):
                 reply = await client.push_events({"name": step["event"], "seq": seq, "data": step.get("data") or {}})
                 self.assertTrue(reply["success"], f"{step}: {reply}")
                 self.assertEqual(reply["data"]["errors"], [], step)
+                for report in reply["data"].get("reports") or []:
+                    messages += [item["message"] for item in report.get("notifications") or []]
             await server.flush()
+            messages += [item["message"] for notify in client.notified for item in notify.get("notifications") or []]
+            messages = [plain(message) for message in messages]
 
             for expectation in substitute(scenario.get("expect") or [], names):
+                if "notified" in expectation:
+                    count = sum(expectation["notified"] in message for message in messages)
+                    for comparison, check in COMPARISONS.items():
+                        if comparison in expectation:
+                            self.assertTrue(
+                                check(count, expectation[comparison]),
+                                f"{count} message(s) say {expectation['notified']!r}, expected {comparison} "
+                                f"{expectation[comparison]!r}; the messages were {messages}")
+                    continue
                 entity_type = server.entity_manager.get_entity_type(code=expectation["entity_type"])
                 self.assertIsNotNone(entity_type, expectation)
                 entity = entity_type.get_entity_by_targetname(expectation["target_name"])
