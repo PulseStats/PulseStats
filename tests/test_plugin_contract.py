@@ -802,6 +802,22 @@ class GamePluginTests(unittest.TestCase):
             self.assertIn(f'HookEvent("{event_name}"', source)
         self.assertNotIn("FALLBACK_SCHEMA", source)
 
+    def test_the_bomb_given_at_the_spawn_is_not_a_bomb_picked_up(self):
+        """A new round spawns everybody, then gives the bomb: bomb_pickup on the tick of the carrier's player_spawn."""
+        for name, spawn in (("pulsestats_css.sp", "Event_PlayerSpawn"), ("pulsestats_csgo.sp", "Game_OnPlayerSpawn")):
+            code_of = plugin_code(name)
+            with self.subTest(plugin=name):
+                # nobody has the bomb yet when they spawn
+                self.assertNotIn("spawned_with_the_bomb", code_of[spawn][1])
+                self.assertIn("g_iSpawnTick[client] = GetGameTickCount();", code_of[spawn][1])
+                self.assertRegex(code_of["Event_BombPickup"][1],
+                                 r'if \(g_iSpawnTick\[client\] == GetGameTickCount\(\)\)\s+\w+\("spawned_with_the_bomb", client\);'
+                                 r'\s+else\s+\w+\("got_the_bomb", client\);')
+
+    def test_a_csgo_bomb_carrier_who_is_killed_did_not_drop_the_bomb(self):
+        """bomb_dropped comes before the game marks the carrier dead: IsPlayerAlive() is still true, the health is gone."""
+        self.assertIn("GetClientHealth(client) > 0", plugin_code("pulsestats_csgo.sp")["Event_BombDropped"][1])
+
     def test_css_default_pack_seeds_weapon_infos_without_hardcoded_multipliers(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         pack = plugin.pack
