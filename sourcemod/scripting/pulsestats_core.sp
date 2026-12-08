@@ -2640,18 +2640,22 @@ public Action Timer_PlayerStates(Handle timer)
 }
 
 /**
- * The event's name is used while there is one: a client who is still loading has no GetClientName yet.
+ * The event's name is used for a client who is still loading: they have no GetClientName yet. Once they are in game
+ * it is the name they have now, which is no longer the event's when they renamed themselves.
  *
  * `resumed` says the daemon was told about this visit before: the connection dropped (or the plugin was
  * reloaded) and the session is announced again. The daemon opens it without firing `player_connect`, so it is
  * not counted as a connection nor announced in the chat a second time. A client who joined while the link was
  * down was never pushed, so their first push is a real connect.
+ *
+ * `alive` is how the session starts: somebody announced in the middle of a round is alive already, and the next push
+ * about it (SetClientAlive) only comes when it changes.
  */
 void PushPlayerConnect(int client)
 {
 	char name[MAX_NAME_LENGTH];
 	strcopy(name, sizeof(name), g_Clients[client].name);
-	if (name[0] == '\0')
+	if (name[0] == '\0' || IsClientInGame(client))
 		GetClientName(client, name, sizeof(name));
 	JSON_Object player = new JSON_Object();
 	player.SetString("unique_id", g_Clients[client].id);
@@ -2672,6 +2676,8 @@ void PushPlayerConnect(int client)
 	}
 	if (g_Clients[client].counted)
 		player.SetBool("resumed", true);
+	g_Clients[client].alive = IsClientInGame(client) && !IsSpectating(client) && IsPlayerAlive(client);
+	player.SetBool("alive", g_Clients[client].alive);
 	PushPlayer("connect", player);
 	g_Clients[client].announced = true;
 	g_Clients[client].counted = true;

@@ -355,6 +355,13 @@ class CoreSessionTests(unittest.TestCase):
         self.assertIn('event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH)', body)
         self.assertIn("AnnounceClient(client)", body)
 
+    def test_a_client_announced_again_is_announced_as_they_are_now(self):
+        """After a reconnection: the name they have and not the one they joined with, and whether they are alive."""
+        body = self.code["PushPlayerConnect"][1]
+        self.assertIn(r"if (name[0] == '\0' || IsClientInGame(client))" + "\n\t\tGetClientName(client, name,", body)
+        self.assertIn("IsPlayerAlive(client)", body)
+        self.assertIn('player.SetBool("alive", g_Clients[client].alive)', body)
+
     def test_the_session_closes_on_player_disconnect(self):
         self.assertIn("CloseClientSession(client)", self.code["Event_PlayerDisconnect"][1])
         self.assertIn('PushPlayer("disconnect", player)', self.code["CloseClientSession"][1])
