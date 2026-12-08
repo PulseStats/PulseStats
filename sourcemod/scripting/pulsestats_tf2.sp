@@ -69,12 +69,15 @@ void Game_OnPluginStart()
 	HookEvent("teamplay_win_panel", Event_WinPanel);
 	HookEventEx("player_stealsandvich", Event_StealSandvich);
 	HookEventEx("player_stunned", Event_Stunned);
-	HookEventEx("player_jarated", Event_Jarated);
 	HookEventEx("player_extinguished", Event_Extinguished);
 	HookEventEx("player_teleported", Event_Teleported);
 	HookEventEx("medic_defended", Event_MedicDefended);
 	HookEventEx("deploy_buff_banner", Event_BuffBanner);
 	HookEventEx("player_escort_score", Event_EscortScore);
+	// player_jarated is an event of the client: the server only sends it this message
+	UserMsg jarated = GetUserMessageId("PlayerJarated");
+	if (jarated != INVALID_MESSAGE_ID)
+		HookUserMessage(jarated, Msg_Jarated);
 }
 
 /** Every attack of a weapon that can crit, which is every weapon: TF2's shots (it has no weapon_fire). */
@@ -242,7 +245,8 @@ public void Event_CaptureBlocked(Event event, const char[] name, bool dontBroadc
 public void Event_BuiltObject(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (client < 1)
+	// a building carried somewhere else and put down again is not a new one
+	if (client < 1 || IsRedeployed(event.GetInt("index")))
 		return;
 	switch (view_as<TFObjectType>(event.GetInt("object")))
 	{
@@ -274,6 +278,12 @@ public void Event_SappedObject(Event event, const char[] name, bool dontBroadcas
 	int owner = GetClientOfUserId(event.GetInt("ownerid"));
 	if (spy > 0 && owner > 0)
 		Stream_PushPlayerAction("sapper_placed", spy, owner);
+}
+
+bool IsRedeployed(int entity)
+{
+	return entity > MaxClients && IsValidEntity(entity) && HasEntProp(entity, Prop_Send, "m_bCarryDeploy")
+		&& GetEntProp(entity, Prop_Send, "m_bCarryDeploy") != 0;
 }
 
 bool IsMiniBuilding(int entity)
@@ -330,11 +340,27 @@ public void Event_Stunned(Event event, const char[] name, bool dontBroadcast)
 		Stream_PushPlayerAction("stun", stunner, victim);
 }
 
-public void Event_Jarated(Event event, const char[] name, bool dontBroadcast)
+/** Who threw a jar and who it covered, as client indexes: Jarate, but Mad Milk and the Gas Passer too. */
+public Action Msg_Jarated(UserMsg msg_id, BfRead msg, const int[] players, int playersNum, bool reliable, bool init)
 {
-	int thrower = event.GetInt("thrower_entindex");
-	int victim = event.GetInt("victim_entindex");
-	if (IsPlayer(thrower) && IsPlayer(victim) && thrower != victim)
+	int thrower = msg.ReadByte();
+	int victim = msg.ReadByte();
+	if (!IsPlayer(thrower) || !IsPlayer(victim) || thrower == victim || !TF2_IsPlayerInCondition(victim, TFCond_Jarated))
+		return Plugin_Continue;
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(thrower));
+	pack.WriteCell(GetClientUserId(victim));
+	RequestFrame(Frame_Jarated, pack);       // nothing is sent from inside a message hook
+	return Plugin_Continue;
+}
+
+public void Frame_Jarated(DataPack pack)
+{
+	pack.Reset();
+	int thrower = GetClientOfUserId(pack.ReadCell());
+	int victim = GetClientOfUserId(pack.ReadCell());
+	delete pack;
+	if (thrower > 0 && victim > 0)
 		Stream_PushPlayerAction("jarate", thrower, victim);
 }
 
