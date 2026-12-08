@@ -36,6 +36,10 @@ MAX_OVERVIEW_TILES = 16       # tiles at the top of an entity's page an admin ca
 # which is serializers.OVERVIEW_BUILTINS_OF.
 OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity", "last_seen", "created", "awards")
 
+# What an admin chooses in the panel and a pack may name too. The pack's value is kept beside the choice, as
+# `data.pack_<key>`, so loading the pack again never undoes it (EntityManager.manage_entity_type_registry).
+PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat")
+
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
 # `contain` letterboxes, which is right for a drawing whose edges are the picture: a weapon silhouette is
@@ -241,16 +245,11 @@ class EntityType:
     @property
     def ranking_columns(self) -> list[tuple[str, str]] | None:
         """
-        The columns an admin (or the pack) chose for this type's ranking tables, `data.ranking_columns` parsed;
-        None when nobody chose, and then the listing shows its own defaults (serializers.listing_columns).
+        The columns of this type's ranking tables: what an admin chose (`data.ranking_columns`), else the pack's
+        (`data.pack_ranking_columns`, PACK_DEFAULTS); None when neither says, and then the listing shows its own
+        defaults (serializers.listing_columns).
         """
-        raw = self.data.get("ranking_columns")
-        if raw is None:
-            return None
-        try:
-            return parse_ranking_columns(raw)
-        except ValueError:
-            return None
+        return self._chosen("ranking_columns", parse_ranking_columns)
 
     @property
     def overview_tiles(self) -> list[tuple[str, str]] | None:
@@ -261,12 +260,14 @@ class EntityType:
         EntityManager.manage_entity_type_registry); None when neither says, and then the page shows its defaults
         (serializers.overview_tiles).
         """
-        for key in ("overview_tiles", "pack_overview_tiles"):
-            raw = self.data.get(key)
+        return self._chosen("overview_tiles", parse_overview_tiles)
+
+    def _chosen(self, key: str, parse: Callable[[Any], list[tuple[str, str]]]) -> list[tuple[str, str]] | None:
+        for raw in (self.data.get(key), self.data.get(f"pack_{key}")):
             if raw is None:
                 continue
             try:
-                return parse_overview_tiles(raw)
+                return parse(raw)
             except ValueError:
                 continue
         return None
@@ -288,7 +289,8 @@ class EntityType:
     @property
     def main_stat_key(self) -> str | None:
         """
-        The stat this type is ranked by, when somebody has chosen one: `{"main_stat": "kills"}` in `data`.
+        The stat this type is ranked by, when somebody has chosen one: `{"main_stat": "kills"}` in `data`, an admin's
+        choice, else the pack's (`data.pack_main_stat`, PACK_DEFAULTS).
 
         Every type needs this, not only players. Ranking was configurable for players alone (the server's
         `main_player_stat` column), so a leaderboard of weapons or of maps fell back to "whichever rankable stat
@@ -299,8 +301,10 @@ class EntityType:
         be ranked (hidden, derived, not a leaderboard stat, deleted since), because a pack is loaded before its
         stats are registered and a stale key must not leave a type with no ranking at all.
         """
-        value = self.data.get("main_stat")
-        return value.strip() or None if isinstance(value, str) else None
+        for value in (self.data.get("main_stat"), self.data.get("pack_main_stat")):
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return None
 
     @property
     def keep_in_memory(self) -> bool:
@@ -351,8 +355,9 @@ class EntityType:
                 raise ValueError('data.breakdown must be {"period": "<period kind>"}')
         if "favourites" in data:
             parse_favourites(data["favourites"])
-        if data.get("ranking_columns") is not None:
-            parse_ranking_columns(data["ranking_columns"])
+        for key in ("ranking_columns", "pack_ranking_columns"):
+            if data.get(key) is not None:
+                parse_ranking_columns(data[key])
         for key in ("overview_tiles", "pack_overview_tiles"):
             if data.get(key) is not None:
                 parse_overview_tiles(data[key])

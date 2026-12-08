@@ -140,8 +140,9 @@ out: it is always the server that sends the request, and another name is refused
   lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
   `report` to filter its `changes`.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
-  main stat (`main_player_stat` of the server for players, then the pack's `config.MainPlayerStat`, then the type's
-  own `data.main_stat`, then the leaderboard stat with `is_main`, then the first leaderboard stat — see
+  main stat (for players `main_player_stat` of the server, then the admin's "Ranked by", then the pack's
+  `config.MainPlayerStat`; then the type's own `data.main_stat`, then the leaderboard stat with `is_main`, then the
+  first leaderboard stat — see
   [Add a game and a server](../guides/games-and-servers.md)).
   `get entity` gives the `display_names` of the stats and infos it returns.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
