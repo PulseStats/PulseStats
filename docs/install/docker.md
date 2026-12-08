@@ -1,22 +1,30 @@
 # Docker (recommended)
 
-The repository ships everything to run PulseStats with Docker:
+PulseStats runs in **two containers**: MySQL, and one image with everything else (the daemon, its web API and the
+website, served together). With [a MySQL you already have](docker-external-mysql.md), it is one. No web server is
+needed next to them: the daemon sends the website compressed by itself, and only HTTPS takes a
+[reverse proxy](reverse-proxy.md).
+
+The image of every release is published as `ghcr.io/pulsestats/pulsestats`, for x86-64 and ARM64: nothing is built on
+your machine.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | **One image with everything**: the daemon, its web API and the website, served together. |
 | `docker-compose.yml` | MySQL + PulseStats. The default: `docker compose up` uses it. |
 | `docker-compose.external-db.yml` | PulseStats alone, for [a MySQL you already have](docker-external-mysql.md). |
-| `install.sh` / `install.ps1` | Writes `.env` with random passwords, builds, starts and waits until it is up. |
+| `install.sh` / `install.ps1` | Writes `.env` with random passwords, downloads the image, starts and waits until it is up. |
 | `.env.example` | Every variable the compose files read, with comments. |
+| `Dockerfile` | How the image is made, to [build your own](#build-the-image-yourself). |
 
 ## Install
 
 ```bash
-git clone https://github.com/PulseStats/PulseStats.git pulsestats
-cd pulsestats
-./install.sh
+mkdir pulsestats && cd pulsestats
+curl -fsSLO https://raw.githubusercontent.com/PulseStats/PulseStats/main/install.sh
+bash install.sh
 ```
+
+Alone in a folder, the installer downloads the compose files it needs; in a clone of the repository it uses those.
 
 The installer is described in the [Quick start](../getting-started/quick-start.md). Its options:
 
@@ -26,17 +34,21 @@ The installer is described in the [Quick start](../getting-started/quick-start.m
 | `--web-port 8080` | The port the website is published on. |
 | `--game-port 27132` | The port the game servers connect to. |
 | `--local-only` | Publish the website on `127.0.0.1` only (a reverse proxy on this machine serves it). |
+| `--build` | [Build the image](#build-the-image-yourself) from the code in this folder instead of downloading it. |
 
-You can run it again at any time: an existing `.env` is kept, the image is rebuilt and the containers restarted.
+You can run it again at any time: an existing `.env` is kept, the last release is downloaded and the containers are
+restarted. That is how you [update](upgrading.md#docker).
 
 ## Install by hand
 
-If you prefer to see every step:
+If you prefer to see every step, or to paste `docker-compose.yml` into Portainer (it needs no other file, only the
+variables):
 
 ```bash
-cp .env.example .env
+curl -fsSLO https://raw.githubusercontent.com/PulseStats/PulseStats/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/PulseStats/PulseStats/main/.env.example -o .env
 nano .env                         # set PULSESTATS_DB_PASSWORD, MYSQL_ROOT_PASSWORD and PULSESTATS_WEB_ADMIN_PASSWORD
-docker compose up -d --build
+docker compose up -d
 docker compose logs -f pulsestats # wait for "Web API listening on http://0.0.0.0:5000"
 ```
 
@@ -73,12 +85,41 @@ their defaults, and loads the servers. The first start also creates the website'
 | `PULSESTATS_SUBNET` | `172.30.27.0/24` | The subnet of the compose network. Change it only when it is taken on your network, and `PULSESTATS_TRUSTED_PROXIES` with it. |
 | `PULSESTATS_PORT` | `27132` | Port the game servers connect to. |
 | `TZ` | `UTC` | Time zone of the log lines. Stats and periods are always stored in UTC. |
-| `PULSESTATS_IMAGE` | `pulsestats:local` | The name of the image. Leave it: the installer builds the image from your copy of the code. |
+| `PULSESTATS_IMAGE` | `ghcr.io/pulsestats/pulsestats:latest` | The image. `:latest` is the last release, `:1.3` stays on 1.3.x, `:1.3.2` on that version, `:main` is the code not released yet. `pulsestats:local` is the one you [build](#build-the-image-yourself). |
+| `PULSESTATS_DB_BUFFER_POOL` | `256M` | The memory MySQL keeps the tables in, see [Memory and speed](#memory-and-speed). |
 
 Change a variable, then apply it with `docker compose up -d`.
 
 All other settings are on the website (**Settings**), see the [Settings reference](../reference/settings.md).
 Any of them can also be forced from the environment, see [Environment variables](../reference/environment.md).
+
+## Memory and speed
+
+Right after the installation, MySQL takes about 220 MB and PulseStats 80 MB. The compose file sets MySQL up for
+this one use:
+
+| Option | Why |
+|---|---|
+| `--performance-schema=OFF` | MySQL's own instrumentation: half of its memory, and nothing here reads it. |
+| `--disable-log-bin` | The binary log is for replicas. Without one, it writes every change to the disk twice. |
+| `--innodb-flush-log-at-trx-commit=2` | The log is forced to the disk once a second, not at every commit. A power cut can lose that last second; a crash of MySQL or of PulseStats cannot. |
+| `--innodb-buffer-pool-size` | What MySQL keeps of the tables in memory: `PULSESTATS_DB_BUFFER_POOL`, `256M`. |
+
+When the database grows to several gigabytes and the website slows down, raise `PULSESTATS_DB_BUFFER_POOL` first
+(`1G`, `2G`: up to about half of the memory of a machine that runs nothing else), then `docker compose up -d`.
+
+## Build the image yourself
+
+Only to run code that is not in a release (your own changes, a branch). In a clone of the repository:
+
+```bash
+git clone https://github.com/PulseStats/PulseStats.git pulsestats
+cd pulsestats
+./install.sh --build
+```
+
+It writes `PULSESTATS_IMAGE=pulsestats:local` in `.env`, so the next `./install.sh` builds again instead of replacing
+your code. Remove that line to go back to the releases. Building the website takes about 1 GB of memory.
 
 ## Optional extras
 

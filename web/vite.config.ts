@@ -1,7 +1,31 @@
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+
+// Writes a .br and a .gz next to every bundle in dist/assets: the daemon sends those (WebAPI.PanelPath) instead of
+// compressing the same file again for every visitor in the process that counts the stats. Only the hashed bundles,
+// which never change: a copy of index.html would go stale if somebody edits it on the server.
+function compressBundles(): Plugin {
+  let assets = "";
+  return {
+    name: "pulsestats-compress-bundles",
+    apply: "build",
+    configResolved(config) {
+      assets = join(config.root, config.build.outDir, config.build.assetsDir);
+    },
+    closeBundle() {
+      for (const name of readdirSync(assets).filter((file) => /\.(js|css|svg)$/.test(file))) {
+        const content = readFileSync(join(assets, name));
+        writeFileSync(join(assets, `${name}.br`), brotliCompressSync(content));
+        writeFileSync(join(assets, `${name}.gz`), gzipSync(content, { level: 9 }));
+      }
+    },
+  };
+}
 
 // `npm run dev` serves the panel on :5173 and forwards /api to the daemon's web API (PULSESTATS_API_URL, default
 // http://127.0.0.1:5000), so the browser sees one origin and the session cookie just works. In production the
@@ -15,7 +39,7 @@ export default defineConfig(({ mode }) => {
   const target = env.PULSESTATS_API_URL || "http://127.0.0.1:5000";
   return {
     envDir,
-    plugins: [react()],
+    plugins: [react(), compressBundles()],
     server: {
       port: 5173,
       proxy: { "/api": { target, changeOrigin: true } },

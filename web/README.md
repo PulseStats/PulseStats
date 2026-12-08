@@ -63,7 +63,8 @@ runs as `nobody` on `:8080`, and believes `X-Forwarded-For` only from the proxie
 
 **From the daemon, without Docker.** `npm run build`, then set `WebAPI.PanelPath` to `web/dist` (or
 `PULSESTATS__WebAPI__PanelPath=web/dist` in the environment) and restart: the daemon serves the panel on
-`WebAPI.port`, with no other web server.
+`WebAPI.port`, with no other web server. The build writes a `.br` and a `.gz` next to every bundle, which the daemon
+sends to the browsers that take them.
 
 Otherwise `npm run build` produces static files in `web/dist/`. Two sane setups:
 

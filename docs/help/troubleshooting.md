@@ -11,7 +11,7 @@ Start with the logs: `docker compose logs --tail 100 pulsestats` (Docker) or `jo
 | `permission denied while trying to connect to the Docker daemon socket` | `sudo usermod -aG docker $USER`, log out and in again (or use `sudo`). |
 | `set PULSESTATS_DB_PASSWORD in .env` | `.env` is missing or incomplete: run `./install.sh`, or `cp .env.example .env` and fill it. |
 | `Bind for 0.0.0.0:8080 failed: port is already allocated` | Something else uses the port: change `PULSESTATS_WEB_PORT` (or `PULSESTATS_PORT`) in `.env`, then `docker compose up -d`. |
-| `npm ci` fails during the build | Usually memory: building the website needs about 1 GB. Add swap and run the installer again. |
+| `npm ci` fails during the build | Only with `--build`. Usually memory: building the website needs about 1 GB. Run the released image instead (remove `PULSESTATS_IMAGE` from `.env`), or add swap. |
 | `db` stays *unhealthy* | `docker compose logs db`. A changed `MYSQL_ROOT_PASSWORD` does not apply to an existing database: MySQL keeps the password it was created with. |
 
 ## The website does not open
@@ -24,7 +24,7 @@ Start with the logs: `docker compose logs --tail 100 pulsestats` (Docker) or `jo
 4. `Access denied for user 'pulsestats'`: the password in `.env` does not match the database's. With the bundled
    MySQL, the password is set when the database is **created**: changing `.env` later does not change it.
 5. The page shows JSON (`"name": "PulseStats Web API"`) instead of the website: the website files are not there.
-   With Docker, rebuild: `docker compose up -d --build`. Manual install: `npm run build` in `web/` and set
+   With Docker, run the installer again. Manual install: `npm run build` in `web/` and set
    `WebAPI.PanelPath`.
 
 ## I cannot sign in

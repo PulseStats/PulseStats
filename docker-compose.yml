@@ -1,10 +1,11 @@
-# PulseStats on one machine: MySQL and PulseStats (the daemon, its web API and the website, in one container).
+# PulseStats on one machine, in two containers: MySQL and PulseStats (the daemon, its web API and the website).
 #
 #   ./install.sh                  # Linux / macOS: writes .env with random passwords, starts it, prints the login
 #   .\install.ps1                 # Windows (Docker Desktop)
-# or by hand:
+# or by hand, with nothing but this file and .env:
 #   cp .env.example .env          # set the three passwords
-#   docker compose up -d --build
+#   docker compose up -d
+# The image is the last release, downloaded. To run the code of this folder instead: ./install.sh --build
 #
 # The website is on http://<host>:8080 (put HTTPS in front of it, docs/install/reverse-proxy.md) and the game servers
 # connect to <host>:27132. A MySQL you already run instead: docker-compose.external-db.yml.
@@ -19,20 +20,32 @@ services:
       MYSQL_USER: ${PULSESTATS_DB_USER:-pulsestats}
       MYSQL_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env (or run ./install.sh)}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env (or run ./install.sh)}
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--skip-name-resolve"]
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-name-resolve
+      # MySQL's own instrumentation, which nothing here reads: half of the memory it takes (503 MB -> 246 MB measured)
+      - --performance-schema=OFF
+      # the binary log is for replicas: without one it only writes every change to the disk a second time
+      - --disable-log-bin
+      # the log reaches the disk once a second, not at every commit. Only a power cut or a crash of the whole machine
+      # can lose that second, and the daemon itself keeps the last few in memory (PulseStats.FlushIntervalSeconds)
+      - --innodb-flush-log-at-trx-commit=2
+      # what MySQL keeps in memory of the tables: the more of the database fits, the faster the website
+      - --innodb-buffer-pool-size=${PULSESTATS_DB_BUFFER_POOL:-256M}
     volumes:
       - db:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 12
+      retries: 24
       start_period: 30s
     # MySQL is only for PulseStats: no port is published. `docker compose exec db mysql ...` reaches it.
 
   pulsestats:
-    build: .
-    image: ${PULSESTATS_IMAGE:-pulsestats:local}
+    image: ${PULSESTATS_IMAGE:-ghcr.io/pulsestats/pulsestats:latest}
+    build: .                      # only with --build: without it the image is downloaded
     restart: unless-stopped
     # on shutdown the daemon disconnects the players and writes what is in memory: give it more than Docker's 10 s
     stop_grace_period: 30s

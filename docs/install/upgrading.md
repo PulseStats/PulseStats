@@ -31,12 +31,24 @@ The daemon, the website and the plugins share one version number (the footer, `/
 
 ```bash
 cd pulsestats
-git pull
-./install.sh            # or: docker compose up -d --build
+bash install.sh         # or: docker compose pull pulsestats && docker compose up -d
 ```
 
-The installer keeps your `.env`, rebuilds the image and restarts the containers. On start the daemon applies the
+The installer keeps your `.env`, downloads the last release and restarts the containers. In a clone of the repository,
+`git pull` first: the compose files may have changed too. On start the daemon applies the
 new database migrations itself (`migrations/`, each one once, recorded in `pulsestats_schema_migrations`).
+
+Coming from 1.3.2 or older, where the installer built the image on your machine:
+
+- It now downloads the last release. If you changed the code, or follow a branch, use `./install.sh --build` once: it
+  [keeps building](docker.md#build-the-image-yourself) from then on.
+- MySQL no longer writes its binary log, and leaves the old files where they are (up to 30 days of them). Once the new
+  version runs, delete them to get the space back. They hold nothing PulseStats needs, unless you set up a replica
+  yourself:
+
+    ```bash
+    docker compose exec db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -Ne "SELECT @@log_bin" | grep -qx 0 && rm -f /var/lib/mysql/binlog.*'
+    ```
 
 Coming from 1.0.0 or older, the compose files changed in ways the next `up` applies by itself:
 

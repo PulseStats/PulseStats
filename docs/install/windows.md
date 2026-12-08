@@ -8,34 +8,26 @@ PulseStats runs on Windows 10, 11 and Windows Server with **Docker Desktop**.
    **WSL 2** option ticked.
 2. Start it and wait until it says **Engine running**.
 
-## 2. Download PulseStats
+## 2. Download the installer
 
-With [Git for Windows](https://git-scm.com/download/win):
-
-```powershell
-git clone https://github.com/PulseStats/PulseStats.git pulsestats
-cd pulsestats
-```
-
-Or download the repository as a ZIP from GitHub and extract it.
-
-## 3. Run the installer
-
-In PowerShell, in the `pulsestats` folder:
+In PowerShell:
 
 ```powershell
-.\install.ps1
+mkdir pulsestats; cd pulsestats
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/PulseStats/PulseStats/main/install.ps1 -OutFile install.ps1
 ```
 
-If Windows refuses to run scripts:
+This folder will hold your `.env` and the compose files: keep it. A clone of the repository works the same way.
+
+## 3. Run it
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-It asks the same questions as the Linux installer, writes `.env` with random passwords, starts MySQL and PulseStats,
-and prints the website's address and the `admin` password. Options: `-Yes`, `-WebPort 8080`, `-GamePort 27132`,
-`-LocalOnly`.
+It asks the same questions as the Linux installer, writes `.env` with random passwords, downloads and starts MySQL
+and PulseStats, and prints the website's address and the `admin` password. Options: `-Yes`, `-WebPort 8080`, `-GamePort 27132`,
+`-LocalOnly`, `-Build` ([build the image](docker.md#build-the-image-yourself) from a clone). Run it again to update.
 
 ## 4. Open the firewall
 

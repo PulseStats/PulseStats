@@ -51,6 +51,55 @@ class PanelStaticTests(unittest.IsolatedAsyncioTestCase):
         icon = await web.request("GET", "/favicon.svg")
         self.assertEqual(icon.text, "<svg/>")
 
+    async def test_a_bundle_is_sent_compressed_when_the_build_wrote_it_and_the_browser_takes_it(self):
+        assets = self.root / "assets"
+        (assets / "app-1234.js.br").write_bytes(b"brotli")
+        (assets / "app-1234.js.gz").write_bytes(b"gzipped")
+        (assets / "old-1234.css").write_text("a{}", encoding="utf-8")        # a build without the copies
+        web = await self.client(str(self.root))
+        for accepted, body, encoding in (
+            ("gzip, deflate, br, zstd", "brotli", "br"),
+            ("gzip, deflate", "gzipped", "gzip"),
+            ("gzip;q=0.5, br;q=0", "gzipped", "gzip"),
+            ("identity", "console.log(1)", None),
+            ("", "console.log(1)", None),
+        ):
+            with self.subTest(accepted=accepted):
+                response = await web.request("GET", "/assets/app-1234.js", headers={"accept-encoding": accepted})
+                self.assertEqual((response.status, response.text), (200, body))
+                self.assertEqual(response.header("content-encoding"), encoding)
+                self.assertIn("javascript", response.header("content-type"))
+                self.assertIn("Accept-Encoding", response.header("vary"))
+                self.assertIn("immutable", response.header("cache-control"))
+                self.assertEqual(response.header("x-content-type-options"), "nosniff")
+        plain = await web.request("GET", "/assets/old-1234.css", headers={"accept-encoding": "gzip, br"})
+        self.assertEqual((plain.text, plain.header("content-encoding")), ("a{}", None))
+
+    async def test_only_the_api_answers_are_compressed_on_the_fly(self):
+        with mock.patch.dict(API.DEFAULT_CONFIG, {"PanelPath": str(self.root), "ImagesPath": str(self.root)}):
+            app = API.create_app()
+
+        @app.router.get("/api/big")
+        async def big() -> dict:
+            return {"text": "a" * 5000}
+
+        @app.router.get("/api/small")
+        async def small() -> dict:
+            return {"text": "a"}
+
+        app.router.routes.insert(0, app.router.routes.pop())        # before the panel's catch-all
+        app.router.routes.insert(0, app.router.routes.pop())
+        (self.root / "big.svg").write_text("<svg>" + " " * 5000 + "</svg>", encoding="utf-8")
+        web = WebClient(app)
+        await web.startup()
+        self.addAsyncCleanup(web.shutdown)
+        for path, encoding in (("/api/big", "gzip"), ("/api/small", None), ("/api/images/big.svg", None), ("/big.svg", None)):
+            with self.subTest(path=path):
+                response = await web.request("GET", path, headers={"accept-encoding": "gzip"})
+                self.assertEqual((response.status, response.header("content-encoding")), (200, encoding))
+        response = await web.request("GET", "/api/big")
+        self.assertEqual((response.header("content-encoding"), response.json()["text"]), (None, "a" * 5000))
+
     async def test_every_page_and_file_carries_the_security_headers(self):
         """The same set as web/Caddyfile: the panel cannot be framed by another site, nor sniffed."""
         web = await self.client(str(self.root))

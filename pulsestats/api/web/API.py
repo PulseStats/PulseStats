@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import os
+import re
 import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -33,6 +35,7 @@ from typing import Any, AsyncIterator, TYPE_CHECKING
 import fastapi
 import uvicorn
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -113,6 +116,9 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
     )
     app.state.context = context
 
+    # added first, so it is the innermost: it sees a route's whole answer at once, and leaves the small ones alone
+    app.add_middleware(_CompressedAnswers, minimum_size=_COMPRESS_FROM_BYTES, compresslevel=_COMPRESS_LEVEL)
+
     origins = list(settings.get("CORSOrigins") or [])
     if origins:
         app.add_middleware(
@@ -155,10 +161,32 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
     return app
 
 
+# The JSON of a page of players or events shrinks about tenfold. Level 4 is nearly as small as 9 for a fraction of the
+# time, which matters here: it is spent in the event loop that also answers the game servers.
+_COMPRESS_FROM_BYTES = 1024
+_COMPRESS_LEVEL = 4
+
+
+class _CompressedAnswers(GZipMiddleware):
+    """
+    Gzip for the API's JSON only, so the website needs no web server in front just for that. Not the pictures (PNG and
+    JPEG do not shrink), nor the panel's own files, which were compressed when it was built (_serve_panel).
+    """
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        path = scope.get("path", "")
+        if "/api/" in path and f"{IMAGES_URL_PATH}/" not in path:
+            await super().__call__(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
 # The panel's hashed bundles never change (a new build has new names); index.html must always be asked again, or
 # a browser keeps a page that points at bundles the last upgrade deleted. The same headers as web/Caddyfile.
 _PANEL_ASSET_CACHE = "public, max-age=31536000, immutable"
 _PANEL_PAGE_CACHE = "no-cache"
+# the compressed copies the build writes next to each bundle, the smallest first
+_PANEL_ENCODINGS = (("br", ".br"), ("gzip", ".gz"))
 # Sent with every page and file of the panel, the same as web/Caddyfile. Only what cannot break a working panel:
 # no MIME sniffing, no full URL (a player's page, a filter) in the Referer sent to other sites, and no framing by
 # another site (clickjacking a button an administrator is logged in for). There is deliberately no script-src or
@@ -186,6 +214,16 @@ def _panel_folder(folder: Any) -> Path | None:
     return path
 
 
+def _accepted_encodings(header: str) -> set[str]:
+    """The encodings an Accept-Encoding header names, without those it refuses (`br;q=0`)."""
+    accepted = set()
+    for item in header.lower().split(","):
+        name, _, parameters = item.partition(";")
+        if not re.fullmatch(r"\s*q\s*=\s*0(\.0*)?\s*", parameters):
+            accepted.add(name.strip())
+    return accepted
+
+
 def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
     """
     Serve the built panel (WebAPI.PanelPath) from the API's own port: the whole website is then ONE process and
@@ -200,6 +238,17 @@ def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
     index = root / "index.html"
     logger.info("Serving the panel from %s", root)
 
+    def bundle(target: Path, accepted: str) -> FileResponse:
+        """A hashed bundle: the copy compressed by the build (web/vite.config.ts) when there is one the browser takes."""
+        headers = {"Cache-Control": _PANEL_ASSET_CACHE, "Vary": "Accept-Encoding", **_PANEL_HEADERS}
+        encodings = _accepted_encodings(accepted)
+        for encoding, suffix in _PANEL_ENCODINGS:
+            copy = target.with_name(target.name + suffix)
+            if encoding in encodings and copy.is_file():
+                media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                return FileResponse(copy, media_type=media_type, headers={**headers, "Content-Encoding": encoding})
+        return FileResponse(target, headers=headers)
+
     def page() -> FileResponse:
         return FileResponse(index, headers={"Cache-Control": _PANEL_PAGE_CACHE, **_PANEL_HEADERS})
 
@@ -208,14 +257,15 @@ def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
         return page()
 
     @app.get("/{path:path}", include_in_schema=False)
-    async def panel_file(path: str) -> Any:
+    async def panel_file(path: str, request: fastapi.Request) -> Any:
         if path == "api" or path.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
         target = (root / path).resolve()
         # resolve() then is_relative_to: "../" in a path never reaches a file outside the panel's folder
         if path and target.is_relative_to(root) and target.is_file():
-            cache = _PANEL_ASSET_CACHE if path.startswith("assets/") else _PANEL_PAGE_CACHE
-            return FileResponse(target, headers={"Cache-Control": cache, **_PANEL_HEADERS})
+            if path.startswith("assets/"):
+                return bundle(target, request.headers.get("accept-encoding", ""))
+            return FileResponse(target, headers={"Cache-Control": _PANEL_PAGE_CACHE, **_PANEL_HEADERS})
         return page()
 
 

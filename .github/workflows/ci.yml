@@ -144,7 +144,20 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+          # "latest" is what install.sh and docker-compose.yml run: the last release (the semver tags set it by
+          # themselves), never the code of main between two releases, which is "main"
+
+      # first, in the same builder: the image published below reuses what this one built
+      - name: The installer starts it, and the website answers compressed
+        run: |
+          # its output has the admin password: shown only when it fails, without that line
+          ./install.sh --build --yes > install.log 2>&1 || { grep -v 'admin /' install.log; exit 1; }
+          docker compose ps
+          curl -fsS http://127.0.0.1:8080/api/health
+          bundle="$(curl -fsS http://127.0.0.1:8080/ | grep -o '/assets/[^"]*\.js' | head -n 1)"
+          curl -fsS -H 'Accept-Encoding: br' -o /dev/null -D - "http://127.0.0.1:8080$bundle" | grep -i '^content-encoding: br'
+          docker compose down -v
+          rm .env install.log
 
       - name: Build (and push on main / tags)
         uses: docker/build-push-action@v7

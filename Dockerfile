@@ -2,6 +2,7 @@
 #
 # PulseStats, all in one image: the daemon (game servers connect to :27132), its web API and the website, served
 # together on :5000. Pair it with MySQL - docker-compose.yml does both, and ./install.sh writes the .env for you.
+# Every release is published as ghcr.io/pulsestats/pulsestats (amd64 and arm64): build it only to run your own code.
 #   docker build -t pulsestats .
 #   docker run --rm -p 27132:27132 -p 8080:5000 -e PULSESTATS_DB_HOST=db -e PULSESTATS_DB_PASSWORD=... pulsestats
 #
@@ -32,26 +33,29 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# the application: the package, the schema and the numbered migrations, plus the game packs (the panel's "Load a
-# pack" lists games/*.json) and the pack tools (python tools/import_pack_to_defaults.py runs here: in a Docker
-# deployment the container is what reaches the database)
-COPY pulsestats ./pulsestats
-COPY schema.sql ./schema.sql
-COPY migrations ./migrations
-COPY games ./games
-COPY tools ./tools
-# the flags, weapons and hitgroup pictures the web API serves under /api/images/ (WebAPI.ImagesPath)
-COPY pulsestats_images ./pulsestats_images
-# the built website, served by the web API itself (WebAPI.PanelPath)
-COPY --from=panel /web/dist ./web/dist
-
 # never run as root (USER by uid: a runtime that checks for a non-root user, like Kubernetes runAsNonRoot, can read it).
 # uploads/ (pictures uploaded in the panel), packs/ (the game packs written in the panel) and geoip/ (an optional
-# GeoLite2 database) are where volumes go.
+# GeoLite2 database) are where volumes go. The files below are copied as this user's: a chown afterwards would store
+# every one of them a second time in the image.
 RUN useradd --system --uid 10001 --no-create-home pulsestats \
     && mkdir -p pulsestats_images/uploads packs geoip updates \
     && chown -R pulsestats /app
+
+# the application: the package, the schema and the numbered migrations, plus the game packs (the panel's "Load a
+# pack" lists games/*.json) and the pack tools (python tools/import_pack_to_defaults.py runs here: in a Docker
+# deployment the container is what reaches the database)
+COPY --chown=10001 schema.sql ./schema.sql
+COPY --chown=10001 migrations ./migrations
+COPY --chown=10001 games ./games
+COPY --chown=10001 tools ./tools
+# the flags, weapons and hitgroup pictures the web API serves under /api/images/ (WebAPI.ImagesPath)
+COPY --chown=10001 pulsestats_images ./pulsestats_images
+# the built website, served by the web API itself (WebAPI.PanelPath)
+COPY --chown=10001 --from=panel /web/dist ./web/dist
+COPY --chown=10001 pulsestats ./pulsestats
 USER 10001
+# compiled here once: PYTHONDONTWRITEBYTECODE would make every start compile the daemon again
+RUN python -m compileall -q pulsestats
 
 ENV PULSESTATS_SCHEMA=/app/schema.sql \
     PULSESTATS_MIGRATIONS=/app/migrations \

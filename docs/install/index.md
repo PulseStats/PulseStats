@@ -2,7 +2,7 @@
 
 | Method | For | What runs |
 |---|---|---|
-| [**Docker** (recommended)](docker.md) | a Linux server, a VPS, a home server | `./install.sh` sets up MySQL and PulseStats in two containers |
+| [**Docker** (recommended)](docker.md) | a Linux server, a VPS, a home server | `install.sh` downloads and starts two containers, MySQL and PulseStats |
 | [**Windows**](windows.md) | a Windows machine or Windows Server | the same, with Docker Desktop and `install.ps1` |
 | [**Docker with your own MySQL**](docker-external-mysql.md) | you already run MySQL / MariaDB and want to use it | one container, PulseStats only |
 | [**Manual**](manual.md) | no Docker, or you want to run the Python process yourself | a recent Python 3, MySQL, and optionally Node.js to build the website |

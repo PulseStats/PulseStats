@@ -22,32 +22,30 @@ network, see [MySQL on the same machine](#mysql-on-the-same-machine). An existin
 ## 2. Configure
 
 ```bash
-git clone https://github.com/PulseStats/PulseStats.git pulsestats
-cd pulsestats
-cp .env.example .env
+mkdir pulsestats && cd pulsestats
+curl -fsSLO https://raw.githubusercontent.com/PulseStats/PulseStats/main/install.sh
+curl -fsSL https://raw.githubusercontent.com/PulseStats/PulseStats/main/.env.example -o .env
+chmod 600 .env
 ```
 
 In `.env`:
 
 | Variable | Set it to |
 |---|---|
+| `COMPOSE_FILE` | `docker-compose.external-db.yml` (remove the `#` in front of it): every `docker compose` command then uses that file |
 | `PULSESTATS_DB_HOST` | your MySQL's host name or IP. **Not `127.0.0.1`**: inside the container that is the container itself. For a MySQL on the same machine use `host.docker.internal` (the default). |
 | `PULSESTATS_DB_PORT` | `3306` unless you changed it |
 | `PULSESTATS_DB_NAME`, `PULSESTATS_DB_USER`, `PULSESTATS_DB_PASSWORD` | what you created above |
 | `PULSESTATS_WEB_ADMIN_PASSWORD` | the password of the website's first `admin` |
 
-`MYSQL_ROOT_PASSWORD` is not used by this file.
+`MYSQL_ROOT_PASSWORD` and `PULSESTATS_DB_BUFFER_POOL` are not used by this file.
 
 ## 3. Start
 
 ```bash
-docker compose -f docker-compose.external-db.yml up -d --build
-docker compose -f docker-compose.external-db.yml logs -f
+bash install.sh
+docker compose logs -f
 ```
-
-!!! tip
-    Typing `-f docker-compose.external-db.yml` every time gets old: put `COMPOSE_FILE=docker-compose.external-db.yml`
-    in `.env`, and every `docker compose ...` command uses it.
 
 ## MySQL on the same machine
 
