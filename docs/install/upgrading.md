@@ -38,6 +38,11 @@ The installer keeps your `.env`, downloads the last release and restarts the con
 `git pull` first: the compose files may have changed too. On start the daemon applies the
 new database migrations itself (`migrations/`, each one once, recorded in `pulsestats_schema_migrations`).
 
+!!! warning "Running your own changes"
+    Without `--build`, the installer runs the last release, not the code in the folder: your own changes, or a branch
+    you follow, are replaced. Run `./install.sh --build` (`.\install.ps1 -Build` on Windows) once, see
+    [Build the image yourself](docker.md#build-the-image-yourself).
+
 Coming from 1.3.2 or older, where the installer built the image on your machine:
 
 - It now downloads the last release. If you changed the code, or follow a branch, use `./install.sh --build` once: it

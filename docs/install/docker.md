@@ -37,7 +37,8 @@ The installer is described in the [Quick start](../getting-started/quick-start.m
 | `--build` | [Build the image](#build-the-image-yourself) from the code in this folder instead of downloading it. |
 
 You can run it again at any time: an existing `.env` is kept, the last release is downloaded and the containers are
-restarted. That is how you [update](upgrading.md#docker).
+restarted. That is how you [update](upgrading.md#docker). It runs the release, not the code in the folder: if you
+changed the code, use `--build` once ([Build the image yourself](#build-the-image-yourself)).
 
 ## Install by hand
 

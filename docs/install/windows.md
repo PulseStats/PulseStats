@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 It asks the same questions as the Linux installer, writes `.env` with random passwords, downloads and starts MySQL
 and PulseStats, and prints the website's address and the `admin` password. Options: `-Yes`, `-WebPort 8080`, `-GamePort 27132`,
-`-LocalOnly`, `-Build` ([build the image](docker.md#build-the-image-yourself) from a clone). Run it again to update.
+`-LocalOnly`, `-Build` ([build the image](docker.md#build-the-image-yourself) from a clone). Run it again to update; if you changed the code, add `-Build` once, or the release replaces it.
 
 ## 4. Open the firewall
 
