@@ -164,7 +164,7 @@ Yes. Everything the website shows comes from the web API, documented at `/docs` 
 
 ### How do I upgrade?
 
-`git pull && ./install.sh`. See [Upgrading](../install/upgrading.md).
+Run the installer again (`bash install.sh`). See [Upgrading](../install/upgrading.md).
 
 ### How big will the database get?
 

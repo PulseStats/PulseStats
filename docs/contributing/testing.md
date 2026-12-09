@@ -44,7 +44,7 @@ python tools/ci_db_smoke.py                               # the whole flow again
 
 | Workflow | Checks |
 |---|---|
-| `ci.yml` | ruff, every pack, the workflows (actionlint), both Dockerfiles (hadolint), both compose files, the installers; the website build; a real MySQL; then the Docker image |
+| `ci.yml` | ruff, every pack, the workflows (actionlint), both Dockerfiles (hadolint), both compose files, the installers; the website build; a real MySQL; then the Docker image, installed with `install.sh --build` |
 | `tests.yml` | the tests on Python 3.13 (with coverage), only on demand: when a PR is approved, when the `run-tests` label is added to one, or by hand (Actions → Tests → Run workflow) |
 | `sourcemod.yml` | compiles every plugin with `spcomp -E` (a warning fails it) |
 | `docs.yml` | builds this site with `--strict` |

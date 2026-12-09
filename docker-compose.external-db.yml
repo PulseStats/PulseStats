@@ -1,13 +1,13 @@
 # PulseStats alone (the daemon, its web API and the website, in one container), for a MySQL 8 / MariaDB 10.6+ you
 # already run. The database and its user must exist (docs/install/docker-external-mysql.md).
-#   cp .env.example .env          # set PULSESTATS_DB_HOST and PULSESTATS_DB_PASSWORD
-#   docker compose -f docker-compose.external-db.yml up -d --build
+#   cp .env.example .env          # set COMPOSE_FILE (to this file), PULSESTATS_DB_HOST and PULSESTATS_DB_PASSWORD
+#   ./install.sh                  # or: docker compose up -d
 name: pulsestats
 
 services:
   pulsestats:
-    build: .
-    image: ${PULSESTATS_IMAGE:-pulsestats:local}
+    image: ${PULSESTATS_IMAGE:-ghcr.io/pulsestats/pulsestats:latest}
+    build: .                      # only with --build: without it the image is downloaded
     restart: unless-stopped
     stop_grace_period: 30s
     environment:

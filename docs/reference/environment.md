@@ -51,5 +51,5 @@ plain text. Names are matched case-insensitively (Windows upper-cases environmen
 
 These are read by `docker-compose.yml` / `docker-compose.external-db.yml`, not by the daemon:
 `MYSQL_ROOT_PASSWORD`, `PULSESTATS_PORT`, `PULSESTATS_WEB_PORT`, `PULSESTATS_WEB_BIND`, `PULSESTATS_TRUSTED_PROXIES`,
-`PULSESTATS_SUBNET`, `PULSESTATS_IMAGE`, `TZ`.
+`PULSESTATS_SUBNET`, `PULSESTATS_IMAGE`, `PULSESTATS_DB_BUFFER_POOL`, `TZ`.
 See [Docker](../install/docker.md#the-env-file).

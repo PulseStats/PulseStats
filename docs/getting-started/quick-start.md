@@ -1,25 +1,26 @@
 # Quick start
 
-This installs **MySQL, the PulseStats daemon and the website** on one machine with Docker, in about five minutes.
+This installs **MySQL, the PulseStats daemon and the website** on one machine with Docker, in two containers and about two minutes.
 
 !!! info "What you need"
     - A Linux server (or macOS / Windows with Docker Desktop) with **1 GB of RAM** free and **2 GB of disk**.
     - **Docker** with the **Compose plugin**. On Linux: `curl -fsSL https://get.docker.com | sh`.
-    - **git**, to download PulseStats (or download the repository as a ZIP).
 
     On Windows, follow [Windows](../install/windows.md) instead: it is the same thing with `install.ps1`.
 
-## 1. Download PulseStats
+## 1. Download the installer
 
 ```bash
-git clone https://github.com/PulseStats/PulseStats.git pulsestats
-cd pulsestats
+mkdir pulsestats && cd pulsestats
+curl -fsSLO https://raw.githubusercontent.com/PulseStats/PulseStats/main/install.sh
 ```
 
-## 2. Run the installer
+This folder will hold your `.env` and the compose files: keep it. A clone of the repository works the same way.
+
+## 2. Run it
 
 ```bash
-./install.sh
+bash install.sh
 ```
 
 It asks three questions (press **Enter** to keep the defaults):
@@ -33,7 +34,7 @@ It asks three questions (press **Enter** to keep the defaults):
 Then it:
 
 1. writes a `.env` file with **random passwords** for MySQL and for the website's `admin` account,
-2. builds the image and starts the two containers (`db` and `pulsestats`),
+2. downloads the last release and starts the two containers (`db` and `pulsestats`),
 3. waits until the website answers and prints how to sign in:
 
 ```text
@@ -45,7 +46,7 @@ PulseStats is running.
 ```
 
 !!! tip "No questions"
-    `./install.sh --yes` uses the defaults. `./install.sh --help` lists every option.
+    `bash install.sh --yes` uses the defaults. `bash install.sh --help` lists every option.
 
 ## 3. Sign in
 
@@ -68,5 +69,5 @@ Run them from the `pulsestats` folder:
 | Restart (after changing a setting) | `docker compose restart pulsestats` |
 | Stop everything | `docker compose down` (your data stays in the Docker volumes) |
 | Start again | `docker compose up -d` |
-| Upgrade | `git pull && ./install.sh` (see [Upgrading](../install/upgrading.md)) |
+| Upgrade | `bash install.sh` again (see [Upgrading](../install/upgrading.md)) |
 | Back up the database | see [Backups](../install/backup.md) |

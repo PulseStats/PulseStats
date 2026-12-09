@@ -28,13 +28,14 @@ Nothing about a game is hard-coded in the daemon: entity types, stats, events, p
 On a Linux machine with Docker:
 
 ```bash
-git clone https://github.com/PulseStats/PulseStats.git pulsestats
-cd pulsestats
-./install.sh
+mkdir pulsestats && cd pulsestats
+curl -fsSLO https://raw.githubusercontent.com/PulseStats/PulseStats/main/install.sh
+bash install.sh
 ```
 
-It writes `.env` with random passwords, starts **MySQL** and **PulseStats** (the daemon, its API and the website in
-one container) and prints the address and the `admin` password. On Windows: `.\install.ps1` with Docker Desktop.
+It writes `.env` with random passwords, downloads and starts two containers, **MySQL** and **PulseStats** (the daemon,
+its API and the website), and prints the address and the `admin` password. On Windows: [`install.ps1`](docs/install/windows.md)
+with Docker Desktop.
 
 Then [connect your first game server](docs/getting-started/first-server.md).
 

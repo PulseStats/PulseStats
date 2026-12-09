@@ -92,6 +92,9 @@ git commit -am "chore: 1.2.0" && git push
 git tag v1.2.0 && git push origin v1.2.0
 ```
 
+The tag also runs `ci.yml`, which publishes the Docker image as `1.2.0`, `1.2` and `latest`: `latest`, what the installer
+downloads, only moves with a release (a push to main publishes `main`).
+
 The tag runs `.github/workflows/release.yml`: it checks the tag matches `tools/version.py`, builds the website and the
 plugins and publishes the release with `pulsestats-1.2.0.tar.gz` (the daemon, the built website and the shipped pictures without the uploads: what **Settings → Version** installs),
 `pulsestats-plugins-1.2.0.zip` and one `pulsestats-plugins-<game>.zip` per game of `pulsestats/plugin_packages.json`

@@ -1,12 +1,14 @@
 <#
 PulseStats installer for Windows: MySQL + PulseStats (daemon, web API and website) with Docker Desktop.
 
-  .\install.ps1                  interactive: asks for the ports, writes .env, builds and starts everything
+  .\install.ps1                  interactive: asks for the ports, writes .env, downloads and starts everything
   .\install.ps1 -Yes             the defaults, no questions (website :8080, game servers :27132)
   .\install.ps1 -WebPort 80 -GamePort 27132 -LocalOnly -Yes
+  .\install.ps1 -Build           builds the image from the code in this folder instead of downloading the last release
 
-Run it again at any time: an existing .env is kept (your passwords are never replaced), the image is rebuilt from
-the code you have and the containers are restarted. That is also how you upgrade: git pull, then .\install.ps1
+Run it again at any time, that is also how you upgrade: an existing .env is kept (your passwords are never replaced),
+the last release is downloaded and the containers are restarted.
+It needs no checkout: alone in an empty folder, it downloads the compose files it uses.
 
 If PowerShell refuses to run scripts: powershell -ExecutionPolicy Bypass -File .\install.ps1
 #>
@@ -14,10 +16,13 @@ param(
     [int]$WebPort = 0,
     [int]$GamePort = 0,
     [switch]$LocalOnly,
+    [switch]$Build,
     [switch]$Yes
 )
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
+$FilesUrl = "https://raw.githubusercontent.com/PulseStats/PulseStats/main"
+$LocalImage = "pulsestats:local"
 
 function Write-Step([string]$Text) { Write-Host "  > $Text" -ForegroundColor Cyan }
 function Write-Warn([string]$Text) { Write-Host "  ! $Text" -ForegroundColor Yellow }
@@ -49,7 +54,20 @@ docker info *> $null
 if ($LASTEXITCODE -ne 0) { Stop-Install "Docker is installed but not running: start Docker Desktop and wait until it says it is running." }
 Write-Step "Docker is ready"
 
-# ---- 2. .env -------------------------------------------------------------------------------------------------------
+# ---- 2. the compose files: here already in a checkout --------------------------------------------------------------
+foreach ($name in "docker-compose.yml", "docker-compose.external-db.yml", ".env.example") {
+    if (Test-Path $name) { continue }
+    try {
+        Invoke-WebRequest -Uri "$FilesUrl/$name" -OutFile "$name.part" -UseBasicParsing
+    } catch {
+        Stop-Install "could not download $FilesUrl/$name"
+    }
+    Move-Item "$name.part" $name
+    Write-Step "downloaded $name"
+}
+if ($Build -and -not (Test-Path Dockerfile)) { Stop-Install "-Build needs the code: git clone https://github.com/PulseStats/PulseStats.git" }
+
+# ---- 3. .env -------------------------------------------------------------------------------------------------------
 if (Test-Path .env) {
     Write-Step ".env exists: keeping it (your passwords and ports stay as they are)"
 } else {
@@ -96,12 +114,26 @@ $GamePort = Get-EnvValue "PULSESTATS_PORT" "27132"
 $AdminPassword = Get-EnvValue "PULSESTATS_WEB_ADMIN_PASSWORD" ""
 New-Item -ItemType Directory -Force -Path geoip | Out-Null
 
-# ---- 3. build and start --------------------------------------------------------------------------------------------
-Write-Step "building the image and starting MySQL + PulseStats (the first build takes a few minutes)"
-docker compose -f docker-compose.yml up -d --build
+# ---- 4. download (or build) and start ------------------------------------------------------------------------------
+# no -f: COMPOSE_FILE in .env picks docker-compose.external-db.yml for a MySQL of your own
+if ($Build -and (Get-EnvValue "PULSESTATS_IMAGE" "") -ne $LocalImage) {
+    # kept in .env, so the next run builds again instead of replacing your code with the release
+    [System.IO.File]::AppendAllText((Join-Path $PSScriptRoot ".env"), "`nPULSESTATS_IMAGE=$LocalImage`n")
+}
+if ((Get-EnvValue "PULSESTATS_IMAGE" "") -eq $LocalImage) {
+    Write-Step "building the image from this folder (a few minutes the first time)"
+    docker compose build pulsestats
+    if ($LASTEXITCODE -ne 0) { Stop-Install "the image could not be built (see above)" }
+} else {
+    Write-Step "downloading PulseStats"
+    docker compose pull pulsestats
+    if ($LASTEXITCODE -ne 0) { Stop-Install "the image could not be downloaded. Try again, or build it here: .\install.ps1 -Build (needs the repository)" }
+}
+Write-Step "starting"
+docker compose up -d --no-build
 if ($LASTEXITCODE -ne 0) { Stop-Install "docker compose failed (see above)" }
 
-# ---- 4. wait until the website answers -----------------------------------------------------------------------------
+# ---- 5. wait until the website answers -----------------------------------------------------------------------------
 Write-Step "waiting for PulseStats to come up"
 $ready = $false
 for ($i = 0; $i -lt 90; $i++) {
@@ -115,8 +147,8 @@ for ($i = 0; $i -lt 90; $i++) {
 }
 if (-not $ready) {
     Write-Warn "PulseStats did not answer within 3 minutes. Its logs:"
-    docker compose -f docker-compose.yml logs --tail 40 pulsestats
-    Stop-Install "see docs/help/troubleshooting.md"
+    docker compose logs --tail 40 pulsestats
+    Stop-Install "see https://pulsestats.github.io/PulseStats-docs/help/troubleshooting/"
 }
 
 Write-Host ""
@@ -136,5 +168,5 @@ Write-Host "    2. On the server's page: Load a pack, the one of your game (css_
 Write-Host "    3. Settings > PulseStats.WhitelistedIPs: add the game server's public IP, then: docker compose restart pulsestats"
 Write-Host "    4. Install the SourceMod plugins on the game server and set sm_pulsestats_host / _port / _token."
 Write-Host ""
-Write-Host "  Every step explained: docs/getting-started/first-server.md"
-Write-Host "  Logs: docker compose logs -f pulsestats     Stop: docker compose down     Upgrade: git pull, then .\install.ps1"
+Write-Host "  Every step explained: https://pulsestats.github.io/PulseStats-docs/getting-started/first-server/"
+Write-Host "  Logs: docker compose logs -f pulsestats     Stop: docker compose down     Upgrade: .\install.ps1"

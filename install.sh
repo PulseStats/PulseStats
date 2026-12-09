@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # PulseStats installer for Linux and macOS: MySQL + PulseStats (daemon, web API and website) with Docker.
 #
-#   ./install.sh                 interactive: asks for the ports, writes .env, builds and starts everything
+#   ./install.sh                 interactive: asks for the ports, writes .env, downloads and starts everything
 #   ./install.sh --yes           the defaults, no questions (website :8080, game servers :27132)
 #   ./install.sh --web-port 80 --game-port 27132 --local-only --yes
+#   ./install.sh --build         builds the image from the code in this folder instead of downloading the last release
 #
-# Run it again at any time: an existing .env is kept (your passwords are never replaced), the image is rebuilt
-# from the code you have, and the containers are restarted. That is also how you upgrade: git pull && ./install.sh
+# Run it again at any time, that is also how you upgrade: an existing .env is kept (your passwords are never
+# replaced), the last release is downloaded and the containers are restarted.
+# It needs no checkout: alone in an empty folder, it downloads the compose files it uses.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -15,7 +17,9 @@ WEB_PORT=""
 GAME_PORT=""
 WEB_BIND=""
 ASSUME_YES=0
-COMPOSE_FILE_ARG=(-f docker-compose.yml)
+BUILD=0
+FILES_URL="https://raw.githubusercontent.com/PulseStats/PulseStats/main"
+LOCAL_IMAGE="pulsestats:local"
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 info() { printf '  \033[36m>\033[0m %s\n' "$*"; }
@@ -23,7 +27,7 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 fail() { printf '  \033[31mx\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 }
 
@@ -32,6 +36,7 @@ while [ $# -gt 0 ]; do
         --web-port)   WEB_PORT="$2"; shift 2 ;;
         --game-port)  GAME_PORT="$2"; shift 2 ;;
         --local-only) WEB_BIND="127.0.0.1"; shift ;;
+        --build)      BUILD=1; shift ;;
         -y|--yes)     ASSUME_YES=1; shift ;;
         -h|--help)    usage ;;
         *) fail "unknown option: $1 (see --help)" ;;
@@ -62,7 +67,19 @@ docker info >/dev/null 2>&1 \
     || fail "Docker is installed but this user cannot use it. Start Docker, or add yourself to the docker group (sudo usermod -aG docker \$USER, then log in again), or run with sudo."
 info "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo '?') with $(docker compose version --short 2>/dev/null || echo 'compose')"
 
-# ---- 2. .env -----------------------------------------------------------------------------------------------------
+# ---- 2. the compose files: here already in a checkout ------------------------------------------------------------
+for name in docker-compose.yml docker-compose.external-db.yml .env.example; do
+    [ -f "$name" ] && continue
+    curl -fsSL "$FILES_URL/$name" -o "$name.part" || fail "could not download $FILES_URL/$name"
+    mv "$name.part" "$name"
+    info "downloaded $name"
+done
+mkdir -p geoip          # before the umask below: the container, another user, reads it
+if [ "$BUILD" -eq 1 ] && [ ! -f Dockerfile ]; then
+    fail "--build needs the code: git clone https://github.com/PulseStats/PulseStats.git"
+fi
+
+# ---- 3. .env -----------------------------------------------------------------------------------------------------
 if [ -f .env ]; then
     info ".env exists: keeping it (your passwords and ports stay as they are)"
 else
@@ -93,17 +110,29 @@ env_value() { { grep -E "^$1=" .env || true; } | tail -n 1 | cut -d= -f2- ; }
 WEB_PORT="$(env_value PULSESTATS_WEB_PORT)"; WEB_PORT="${WEB_PORT:-8080}"
 GAME_PORT="$(env_value PULSESTATS_PORT)"; GAME_PORT="${GAME_PORT:-27132}"
 ADMIN_PASSWORD="$(env_value PULSESTATS_WEB_ADMIN_PASSWORD)"
-mkdir -p geoip
 
-# ---- 3. build and start ------------------------------------------------------------------------------------------
-info "building the image and starting MySQL + PulseStats (the first build takes a few minutes)"
-docker compose "${COMPOSE_FILE_ARG[@]}" up -d --build
+# ---- 4. download (or build) and start ----------------------------------------------------------------------------
+# no -f: COMPOSE_FILE in .env picks docker-compose.external-db.yml for a MySQL of your own
+if [ "$BUILD" -eq 1 ] && [ "$(env_value PULSESTATS_IMAGE)" != "$LOCAL_IMAGE" ]; then
+    # kept in .env, so the next run builds again instead of replacing your code with the release
+    printf '\nPULSESTATS_IMAGE=%s\n' "$LOCAL_IMAGE" >> .env
+fi
+if [ "$(env_value PULSESTATS_IMAGE)" = "$LOCAL_IMAGE" ]; then
+    info "building the image from this folder (a few minutes the first time)"
+    docker compose build pulsestats
+else
+    info "downloading PulseStats"
+    docker compose pull pulsestats \
+        || fail "the image could not be downloaded. Try again, or build it here: ./install.sh --build (needs the repository)"
+fi
+info "starting"
+docker compose up -d --no-build
 
-# ---- 4. wait until the website answers ---------------------------------------------------------------------------
+# ---- 5. wait until the website answers ---------------------------------------------------------------------------
 info "waiting for PulseStats to come up"
 ready=0
 for _ in $(seq 1 90); do
-    if docker compose "${COMPOSE_FILE_ARG[@]}" exec -T pulsestats \
+    if docker compose exec -T pulsestats \
         python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)" \
         >/dev/null 2>&1; then
         ready=1
@@ -113,8 +142,8 @@ for _ in $(seq 1 90); do
 done
 if [ "$ready" -ne 1 ]; then
     warn "PulseStats did not answer within 3 minutes. Its logs:"
-    docker compose "${COMPOSE_FILE_ARG[@]}" logs --tail 40 pulsestats || true
-    fail "see docs/help/troubleshooting.md"
+    docker compose logs --tail 40 pulsestats || true
+    fail "see https://pulsestats.github.io/PulseStats-docs/help/troubleshooting/"
 fi
 
 HOST_IP="$( (hostname -I 2>/dev/null || true) | awk '{print $1}')"
@@ -141,5 +170,5 @@ echo "    2. On the server's page: Load a pack, the one of your game (css_defaul
 echo "    3. Settings > PulseStats.WhitelistedIPs: add the game server's public IP, then: docker compose restart pulsestats"
 echo "    4. Install the SourceMod plugins on the game server and set sm_pulsestats_host / _port / _token."
 echo
-echo "  Every step explained: docs/getting-started/first-server.md"
-echo "  Logs: docker compose logs -f pulsestats     Stop: docker compose down     Upgrade: git pull && ./install.sh"
+echo "  Every step explained: https://pulsestats.github.io/PulseStats-docs/getting-started/first-server/"
+echo "  Logs: docker compose logs -f pulsestats     Stop: docker compose down     Upgrade: ./install.sh"
