@@ -836,6 +836,20 @@ class GamePluginTests(unittest.TestCase):
                 self.assertNotIn("IsPlayer(blocker) && IsPlayer(victim)", body)
 
     @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
+    def test_the_zombie_plugin_sends_the_games_headshot_with_a_human_kill(self):
+        """A pack rule like {"if": "event.headshot", "then": 1} needs the field sent and declared, false by default."""
+        plugin = one("pulsestats_zombie.sp")
+        death = plugin.code["Event_PlayerDeath"][1]
+        self.assertIn('data.SetBool("headshot", event.GetBool("headshot"))', death)
+        # only with an attacker: the zombie's infection kill returned before, a death to the world has no headshot
+        self.assertLess(death.index("ZR_IsClientZombie(attacker)"), death.index('"headshot"'))
+        self.assertRegex(death, r'if \(attacker > 0\)\n\t\tdata\.SetBool\("headshot"')
+        for pack_name, bundle in plugin.packs:
+            with self.subTest(pack=pack_name):
+                fields = by_key(bundle, "events")["player_death"]["event_data"]
+                self.assertEqual(fields, {"headshot": {"type": "bool", "default": False}})
+
+    @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
         body = one("pulsestats_zombie.sp").code["Event_PlayerHurt"][1]
         self.assertLess(body.index("IsPlayerAlive(attacker)"), body.index("ZR_IsClientHuman(attacker)"))

@@ -8,7 +8,9 @@
  *                   a chain)
  *   player_hurt     human -> zombie damage, added up per attacker, victim, weapon and hitgroup and sent every
  *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc)
- *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here)
+ *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here):
+ *                   victim, attacker, weapon, headshot (the game's own; sent with the attacker only, a death
+ *                   to the world is nobody's headshot)
  *
  * MinPlayers (#254): while the daemon counts nothing, the infection, the kill and the damage are not sent at
  * all - they are points. What carries state still goes: the map, the round, the team, the scoreboard, the chat.
@@ -251,6 +253,9 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	event.GetString("weapon", weapon, sizeof(weapon));
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
+	// the game's own headshot, for a human's kill of a zombie only: a death to the world is nobody's headshot
+	if (attacker > 0)
+		data.SetBool("headshot", event.GetBool("headshot"));
 
 	data.Send();
 }

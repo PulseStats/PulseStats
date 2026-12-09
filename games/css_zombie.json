@@ -1093,11 +1093,17 @@
         },
         {
             "event_name": "player_death",
-            "description": "attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here).",
+            "description": "attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here). headshot is the game's own, sent with the attacker only.",
             "roles": {
                 "map": null
             },
-            "event_data": null
+            "event_data": {
+                "headshot": {
+                    "type": "bool",
+                    "default": false
+                },
+                "attacker_present": null
+            }
         },
         {
             "event_name": "player_team"
