@@ -686,7 +686,9 @@ async def server_best(
     key = ("server_best", server.id, _hidden_allowed(viewer), tuple(one.id for one in unseen_types(server, viewer)),
            viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
            viewer.can(perms.PERM_PLAYERS_VIEW), viewer.can(perms.PERM_ENTITIES_VIEW))
-    return await context.cached_async(key, 60.0, lambda: _server_best(context, repository, server, viewer))
+    # past its minute the card kept is answered while the next one is made: it is a few seconds of rankings on a
+    # big server, and the visitor who came at the wrong moment waited for all of them
+    return await context.refreshed_async(key, 60.0, lambda: _server_best(context, repository, server, viewer))
 
 
 async def _server_best(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer) -> dict:
