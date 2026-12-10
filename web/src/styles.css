@@ -1892,7 +1892,9 @@ a + .dot-label {
 
 /* the global player search (GlobalSearch.tsx, SearchPage.tsx): the box in the sidebar and the header, and the
    results - one row per person, a chip per server they play on */
-.sidebar-search {
+/* .sidebar: on a phone `.search { flex-basis: 100% }` (a toolbar's controls each take a row) would otherwise reach
+   it, and in the sidebar's column 100% is the drawer's whole height: the navigation sat below a screen of search box */
+.sidebar .sidebar-search {
   flex: none;
   max-width: none;
 }
