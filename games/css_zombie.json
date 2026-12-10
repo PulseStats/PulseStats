@@ -1340,7 +1340,7 @@
             "stat_key": "damage_total",
             "display_name": "Defending damage",
             "is_leaderboard": true,
-            "description": "Total damage this human dealt to zombies (excludes AFK zombies and the Mother Zombie/nemesis: see pulsestats_zombie.sp)",
+            "description": "Total damage this human dealt to zombies, the Mother Zombie and AFK zombies included",
             "value_config": {
                 "type": "int",
                 "initial": 0,
