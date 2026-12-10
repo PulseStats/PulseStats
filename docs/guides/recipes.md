@@ -78,6 +78,28 @@ It is given when the week ends (Monday 00:00 UTC) and shown on the **Awards** pa
 stats (`kills + headshots * 2`) and any entity type (the map played most this week). More:
 [Periods and awards](periods-and-awards.md#awards).
 
+## Show who uses a weapon the most
+
+The shipped packs already do it for every weapon, team, hit group and map: open a weapon's page and the **Most …
+kills** blocks are on its Overview, each with a tab of its own. To change them:
+
+1. **Entity types → Weapons → Definitions → Rankings on its pages → Edit**.
+2. **Add a ranking**: ranks *Players*, by *Every stat about it* (every player stat tagged as being about that
+   weapon: its kills, its headshots), or by *One stat* with a key such as `kills_{target_name}`, which is
+   `kills_p90` on the P90's page and `kills_ak47` on the AK-47's.
+3. Give it a title if you want one (`Best with the {name}`), and save. Every weapon's page has it now.
+
+To change only one weapon, open its page and use **Rankings** at the top: switch off a ranking its type gives it,
+or add one of its own. In a pack, the same thing is `data.links` on the type or `links` on one entity:
+
+```json
+{"code": "weapon", "data": {"links": [{"entity_type": "player", "category": "weapon"}]}}
+{"entity_type": "weapon", "target_name": "p90", "links": [
+  {"entity_type": "player", "stat_key": "kills_p90", "display_name": "Most P90 kills"}]}
+```
+
+See [Rankings on an entity's page](stat-presentation.md#rankings-on-an-entitys-page-links) for every option.
+
 ## Run a 30-day season
 
 Add a period type that lasts 30 days. Its rankings restart every 30 days while the all-time stats keep growing:
