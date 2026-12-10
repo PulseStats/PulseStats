@@ -237,6 +237,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// What's left: a suicide/fall death, or a human killing a zombie (attacker, when present, is a human: the
 	// zombie-attacker case above was already filtered out).
 	PulseStats_MarkPlaying(attacker);               // killing somebody is being there (PulseStats_MarkPlaying)
+	// ...or a human killing a human: a map's point_hurt or explosion credited to whoever pressed its button, or
+	// mp_friendlyfire 1. The pack's player_death is a zombie kill (points, a headshot, a weapon's kills), so it is
+	// one only when the victim was a zombie. The team, not ZR_IsClientZombie: the victim is dead, and ZR throws.
+	if (attacker > 0 && GetClientTeam(victim) != TEAM_ZOMBIES)
+		return;
 	if (!PulseStats_ShouldPushPoints("player_death"))       // #254
 		return;
 	PulseStatsEvent data = new PulseStatsEvent("player_death");
