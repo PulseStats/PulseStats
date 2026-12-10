@@ -358,6 +358,8 @@ export interface EntityDetail {
   tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
   /** The rankings it links to ("Most FN P90 kills", data.links): each is a tab of its page. */
   links?: EntityLinkSummary[];
+  /** Every ranking its type gives it, with whether this entity hides it (`data.hidden_links`): the editor's list. */
+  type_links?: (EntityLinkSummary & { hidden: boolean })[];
   /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
   favourites: Favourite[];
   /**

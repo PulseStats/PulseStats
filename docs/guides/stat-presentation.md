@@ -140,7 +140,16 @@ P90 kills" beside Overview and Stats), the whole ranking, paged.
       `true` takes every group (a team's time **and** its kills).
 
 An entity's own links come first, then its type's; the same ranking twice is shown once (the entity's), which is how
-one weapon names its ranking differently from the rest. A link whose stat this entity has no version of
+one weapon names its ranking differently from the rest. A type's rankings are every entity's by default, and one
+entity can **hide** any of them on its own page (`data.hidden_links`, the keys of the ones it does not show).
+
+**From the panel.** A type's page has **Rankings on its pages** beside its Favourites: add, remove, reorder and
+edit the rankings every entity of it shows (`PATCH .../entity-types/{code}` with `links`). The pack's are kept apart
+(`data.pack_links`, like the tiles and the columns), so the admin's choice wins and loading the pack again never
+undoes it; **Back to the pack's** drops the choice, and an empty list is "none". An entity's page has **Rankings**
+in its header: a switch per ranking its type gives it (off hides it on this page only) and its own list (`PATCH
+.../entities/{code}/{target}` with `links` and `hidden_links`). An entity's own links saved there are the panel's
+(`links_source: manual`): a pack loaded again leaves them as they are, and **Remove its own** hands them back. A link whose stat this entity has no version of
 (`kills_world`: nobody counts kills with the world), a stat that is hidden from the reader, or a type they may not
 see is simply not shown.
 

@@ -16,7 +16,7 @@ from pulsestats.entity.EntityType import EntityType
 from tests.MemoryWebRepository import MemoryWebRepository
 from tests.WebClient import WebClient
 from tests.test_breakdowns import BreakdownBase
-from tests.test_integration import A, B, C
+from tests.test_integration import A, B, C, PACK
 from tests.test_pack_files import ROOT, imp as tool
 from tests.test_web_api import ADMIN_PASSWORD
 
@@ -172,6 +172,67 @@ class LinkWebTests(BreakdownBase):
         self.assertEqual(self.rows(ranked.json()), [(A, 2), (B, 2)])
         response = await self.web.get("/api/servers/test1/entities/weapon/ak47/links/stat:player:nope:desc")
         self.assertEqual(response.status, 404)
+
+    async def test_an_admin_chooses_a_types_links_and_a_pack_loaded_again_keeps_the_choice(self):
+        admin = await self.as_admin()
+        mine = [{"entity_type": "player", "stat_key": "kills_{target_name}", "display_name": "Top {name} users"}]
+        response = await admin.request("PATCH", "/api/servers/test1/entity-types/weapon", json_body={"links": mine})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(list(await self.links("weapon", "ak47")), ["Top ak47 users"])
+        pack_weapon = next(item for item in PACK["entity_types"] if item["code"] == "weapon")
+        await self.server.entity_manager.manage_entity_type_registry(pack_weapon)       # a plugin's reconnect
+        weapon_type = self.server.entity_manager.get_entity_type(code="weapon")
+        self.assertEqual(weapon_type.data["links"], mine)
+        self.assertEqual(weapon_type.data["pack_links"], pack_weapon["data"]["links"])
+        self.assertEqual(list(await self.links("weapon", "ak47")), ["Top ak47 users"])
+        await admin.request("PATCH", "/api/servers/test1/entity-types/weapon", json_body={"links": []})
+        self.assertEqual(await self.links("weapon", "ak47"), {})                      # none, not the pack's
+        await admin.request("PATCH", "/api/servers/test1/entity-types/weapon", json_body={"links": None})
+        self.assertIn("Most Kalashnikov AK-47 kills", await self.links("weapon", "ak47"))   # the pack's again
+        response = await admin.request("PATCH", "/api/servers/test1/entity-types/weapon",
+                                       json_body={"links": [{"stat_key": "a b"}]})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_admin_gives_one_entity_its_own_links_and_a_pack_leaves_them(self):
+        admin = await self.as_admin()
+        mine = [{"entity_type": "player", "stat_key": "deaths", "display_name": "Fed the {name}", "order": "asc"}]
+        response = await admin.request("PATCH", "/api/servers/test1/entities/weapon/ak47", json_body={"links": mine})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(list(await self.links("weapon", "ak47"))[0], "Fed the ak47")
+        entity = self.server.entity_manager.get_entity_type(code="weapon").get_entity_by_targetname("ak47")
+        self.assertEqual((entity.data["links"], entity.data["links_source"]), (mine, "manual"))
+        await packs._apply_entity(self.server, {"entity_type": "weapon", "target_name": "ak47",
+                                                "links": [{"entity_type": "player", "stat_key": "kills"}]})
+        self.assertEqual(entity.data["links"], mine)                                  # the panel's stays
+        response = await admin.request("PATCH", "/api/servers/test1/entities/weapon/ak47", json_body={"links": None})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertNotIn("links", entity.data)
+        self.assertNotIn("Fed the ak47", await self.links("weapon", "ak47"))
+        response = await admin.request("PATCH", "/api/servers/test1/entities/weapon/ak47",
+                                       json_body={"links": [{"category": 3}]})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_one_entity_hides_a_ranking_its_type_gives_every_entity(self):
+        admin = await self.as_admin()
+        entity = (await admin.get("/api/servers/test1/entities/weapon/ak47")).json()
+        inherited = {link["display_name"]: link for link in entity["type_links"]}
+        self.assertFalse(inherited["Most Kalashnikov AK-47 headshots"]["hidden"])
+        key = inherited["Most Kalashnikov AK-47 headshots"]["key"]
+        response = await admin.request("PATCH", "/api/servers/test1/entities/weapon/ak47",
+                                       json_body={"hidden_links": [key]})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(list(await self.links("weapon", "ak47")), ["Most Kalashnikov AK-47 kills"])
+        entity = (await admin.get("/api/servers/test1/entities/weapon/ak47")).json()
+        self.assertEqual([link["display_name"] for link in entity["links"]], ["Most Kalashnikov AK-47 kills"])
+        self.assertTrue(next(link for link in entity["type_links"] if link["key"] == key)["hidden"])
+        self.assertEqual((await admin.get(f"/api/servers/test1/entities/weapon/ak47/links/{key}")).status, 404)
+        await self.c.push_events({"name": "player_death", "data": {"attacker": A, "victim": B, "weapon": "p90"}})
+        self.assertIn("Most FN P90 headshots", await self.links("weapon", "p90"))   # only the AK-47 hides it
+        await admin.request("PATCH", "/api/servers/test1/entities/weapon/ak47", json_body={"hidden_links": []})
+        self.assertEqual(len(await self.links("weapon", "ak47")), 2)
+        response = await admin.request("PATCH", "/api/servers/test1/entities/weapon/ak47",
+                                       json_body={"hidden_links": "all"})
+        self.assertIn(response.status, (400, 422), response.text)                       # not a list of keys
 
     async def test_an_unknown_entity_is_a_404(self):
         response = await self.web.get("/api/servers/test1/entities/weapon/nothing_like_it/links")

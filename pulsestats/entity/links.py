@@ -193,21 +193,40 @@ def own_links(data: Mapping[str, Any] | None) -> list[LinkSpec]:
         return []
 
 
+def hidden_keys(data: Mapping[str, Any] | None) -> set[str]:
+    """
+    The type's links one entity does not show (`data.hidden_links`, their Link.key): a type's rankings are every
+    entity's by default, and one entity can take any of them off its own page.
+    """
+    raw = (data or {}).get("hidden_links")
+    return {key for key in raw if isinstance(key, str)} if isinstance(raw, list) else set()
+
+
+def check_hidden_keys(raw: Any) -> list[str]:
+    """`hidden_links` as a write sends it: a list of link keys. ValueError otherwise."""
+    if not isinstance(raw, list) or len(raw) > 256 or not all(isinstance(key, str) and 0 < len(key) <= 256
+                                                               for key in raw):
+        raise ValueError("hidden_links must be a list of the keys of its type's rankings")
+    return list(dict.fromkeys(raw))
+
+
 def resolve(entity_type: EntityType, target_name: str, name: str, data: Mapping[str, Any] | None,
-            entity_manager: Any) -> list[Link]:
+            entity_manager: Any, with_hidden: bool = False) -> list[Link]:
     """
     The links one entity's page shows, in order: its own (`data.links`), then its type's (EntityType.links), each
     worked out for this entity. A link that ranks nothing here is left out rather than shown empty: a type it names
     that does not exist, a stat this entity has no version of, a stat that cannot be ranked (a text, a yes/no), a
     breakdown on a type that keeps none. The same stat ranked the same way twice is shown once, the entity's own
-    first - which is how one weapon names its ranking differently from the rest.
+    first - which is how one weapon names its ranking differently from the rest. A type's link the entity hides
+    (`data.hidden_links`) is left out, unless `with_hidden` asks for every one (the panel's editor shows them).
     """
     links: list[Link] = []
     seen: set[str] = set()
+    hidden = set() if with_hidden else hidden_keys(data)
     specs = [(spec, True) for spec in own_links(data)] + [(spec, False) for spec in entity_type.links]
     for spec, owned in specs:
         for link in _expand(spec, owned, entity_type, target_name, name, entity_manager):
-            if link.key not in seen:
+            if link.key not in seen and (owned or link.key not in hidden):
                 seen.add(link.key)
                 links.append(link)
     return links

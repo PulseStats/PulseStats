@@ -829,6 +829,11 @@ async def get_entity(
     # the rankings it links to, each a tab of its page ("Most P90 kills", entity/links.py): .../links/{key} ranks one
     identity = _entity_identity(cached, row, target_name)
     payload["links"] = [_link_summary(link) for link in _visible_links(server, viewer, entity_type, *identity)]
+    # ...and every ranking its type gives it, hidden ones too, for the editor that shows or hides each one here
+    hidden = entity_link_specs.hidden_keys(identity[2])
+    payload["type_links"] = [{**_link_summary(link), "hidden": link.key in hidden}
+                             for link in _visible_links(server, viewer, entity_type, *identity, with_hidden=True)
+                             if not link.owned]
     # a country's content is its people: how many, and what they did together, before listing them (?country=)
     await _attach_players(context, repository, server, entity_type, payload, include_hidden)
     if payload.get("group_of"):
@@ -854,13 +859,14 @@ def _entity_identity(cached: Any, row: dict[str, Any] | None, target_name: str) 
 
 
 def _visible_links(server: Any, viewer: Viewer, entity_type: Any, target_name: str, name: str,
-                   data: dict[str, Any]) -> list[Any]:
+                   data: dict[str, Any], with_hidden: bool = False) -> list[Any]:
     """
     The links (entity/links.py) this viewer gets on one entity's page: its own `data.links`, then its type's, each
     worked out for it. A hidden stat, or a type the viewer may not see or list, is no link at all.
     """
     include_hidden = _hidden_allowed(viewer)
-    return [link for link in entity_link_specs.resolve(entity_type, target_name, name, data, server.entity_manager)
+    return [link for link in entity_link_specs.resolve(entity_type, target_name, name, data, server.entity_manager,
+                                                       with_hidden)
             if can_see_type(server, link.entity_type, viewer) and viewer.can(_read_permission(link.entity_type))
             and (include_hidden or link.definition is None or not link.definition.is_hidden)]
 
@@ -1112,7 +1118,18 @@ async def edit_entity_values(
     """
     sent = body.model_dump(exclude_unset=True)
     media = [field for field in ("display_name", "image") if field in sent]
-    if not body.stats and not body.infos and not media:
+    if "links" in sent and sent["links"] is not None:
+        try:
+            entity_link_specs.parse_links(sent["links"], "links")
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    if "hidden_links" in sent and sent["hidden_links"] is not None:
+        try:
+            sent["hidden_links"] = entity_link_specs.check_hidden_keys(sent["hidden_links"])
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    own_links = [field for field in ("links", "hidden_links") if field in sent]
+    if not body.stats and not body.infos and not media and not own_links:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     entity_type = get_entity_type(server, code)
     # a correction, never a creation: edit_values() would create an unknown name of an auto-create type, so a typo
@@ -1128,7 +1145,7 @@ async def edit_entity_values(
         except ValueError as error:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
 
-    if media:
+    if media or own_links:
         # `data` is the one column a flush never writes (it only writes stat and info values), so this UPDATE
         # cannot be overwritten by one; the cached object is changed too, so the next page load agrees with it
         data = dict(entity.data if entity is not None else (row or {}).get("data") or {})
@@ -1148,6 +1165,21 @@ async def edit_entity_values(
             else:
                 data.pop("image_source", None)
                 data.pop("image_checked_at", None)
+        if "links" in sent:
+            # its own rankings (entity/links.py), marked as the panel's so a pack loaded again keeps them
+            # (packs._apply_entity); null hands them back to the pack
+            if sent["links"] is None:
+                data.pop("links", None)
+                data.pop("links_source", None)
+            else:
+                data["links"] = list(sent["links"])
+                data["links_source"] = "manual"
+        if "hidden_links" in sent:
+            # the type's rankings it does not show: every entity shows them unless it says so
+            if sent["hidden_links"]:
+                data["hidden_links"] = sent["hidden_links"]
+            else:
+                data.pop("hidden_links", None)
         entity_id = int(entity.id) if entity is not None else int(row["id"])
         await context.run(repository.set_entity_data, entity_id, data)
         if entity is not None:
@@ -1155,7 +1187,8 @@ async def edit_entity_values(
 
     await context.audit(viewer, "entity.edit", f"server:{server.short_name}/{code}:{target_name}",
                         {"stats": body.stats, "infos": body.infos,
-                         **{field: sent[field] for field in media}, "reason": body.reason}, client_ip(request))
+                         **{field: sent[field] for field in [*media, *own_links]},
+                         "reason": body.reason}, client_ip(request))
     if entity is not None:
         return ser.entity(entity, _hidden_allowed(viewer), entity_manager=server.entity_manager)
     # not cached (a type with keep_in_memory = false): answer with what is stored, like GET does

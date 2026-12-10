@@ -131,6 +131,13 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data["subtype"] = sent["subtype"]
         else:
             data.pop("subtype", None)
+    # the rankings its entities' pages show (entity/links.py): the admin's choice beside the pack's (pack_links),
+    # [] being "none" and null back to the pack's. Checked with the rest of `data` (EntityType.check_data).
+    if "links" in sent:
+        if sent["links"] is None:
+            data.pop("links", None)
+        else:
+            data["links"] = list(sent["links"])
     return data
 
 

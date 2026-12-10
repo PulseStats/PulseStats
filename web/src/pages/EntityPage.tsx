@@ -33,6 +33,7 @@ import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
 import EntityLinks, { EntityLinkRanking } from "../components/EntityLinks";
+import { LinksDialog, readLinks } from "../components/LinksEditor";
 import Favourites from "../components/Favourites";
 import { InfoTile, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
@@ -183,7 +184,14 @@ export default function EntityPage() {
   const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path);
   const isCountry = Boolean(data?.group_of);
-  const tab = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
+  const asked = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
+  // a ranking's tab that is not there any more (hidden or removed since) opens the page's first tab instead
+  const tab: Tab =
+    asked.startsWith("rank:") && data && !(data.links ?? []).some((link) => `rank:${link.key}` === asked)
+      ? isCountry
+        ? "players"
+        : "overview"
+      : asked;
   const setTab = (next: Tab) =>
     setParams(next === (isCountry ? "players" : "overview") ? {} : { tab: next }, { replace: true });
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -191,6 +199,9 @@ export default function EntityPage() {
   const [busy, setBusy] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
   const [editingTiles, setEditingTiles] = useState(false);
+  const [editingLinks, setEditingLinks] = useState(false);
+  // moves with every save of its rankings: the Overview's blocks read their own list, and must read it again
+  const [linksVersion, setLinksVersion] = useState(0);
   // the search is in the URL, so a link carries it (#271)
   const [url, setUrl] = useUrlState(ENTITY_SEARCH);
   const statSearch = url.find;
@@ -468,6 +479,13 @@ export default function EntityPage() {
               </button>
             </Can>
           )}
+          {!isCountry && (
+            <Can permission="entities.manage">
+              <button type="button" className="button ghost small" onClick={() => setEditingLinks(true)}>
+                Rankings
+              </button>
+            </Can>
+          )}
           <Can permission="entities.manage">
             <button type="button" className="button ghost small" onClick={() => setEditingMedia(true)}>
               <IconImage /> Name and image
@@ -480,6 +498,28 @@ export default function EntityPage() {
       </header>
 
       {confirmDialog}
+      {editingLinks && (
+        <LinksDialog
+          serverRef={serverRef}
+          title={`Rankings of ${data.name} itself`}
+          aboutType={code}
+          scope="entity"
+          keepsBreakdown={Boolean(data.breakdown)}
+          initial={readLinks(data.data?.links) ?? []}
+          inherited={data.type_links ?? []}
+          resetLabel={readLinks(data.data?.links) ? "Remove its own" : undefined}
+          onClose={() => setEditingLinks(false)}
+          onSave={async (links, hidden) => {
+            // its own list only when it changed: saving the hidden ones alone must not make a pack's links the panel's
+            const unchanged = JSON.stringify(links) === JSON.stringify(readLinks(data.data?.links) ?? []);
+            await api.patch(path, { ...(unchanged ? {} : { links }), hidden_links: hidden ?? [] });
+            toast.success(links === null ? "Its own rankings removed" : "Rankings saved");
+            setEditingLinks(false);
+            setLinksVersion((version) => version + 1);
+            reload();
+          }}
+        />
+      )}
 
       <div className="toolbar">
         <Tabs value={tab} onChange={setTab} options={TABS} label="What to show" idPrefix="entity" />
@@ -525,7 +565,9 @@ export default function EntityPage() {
             player={data.type === "player" ? data.target_name : undefined}
           />
           {/* who leads in what is about it: "Most FN P90 kills" on the P90, its own players on a map (data.links) */}
-          {!isCountry && <EntityLinks serverRef={serverRef} code={code} targetName={targetName} />}
+          {!isCountry && (
+            <EntityLinks key={linksVersion} serverRef={serverRef} code={code} targetName={targetName} />
+          )}
           <Card
             title={isCountry ? "How its players have been doing" : "How it has been going"}
             action={

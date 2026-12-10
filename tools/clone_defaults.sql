@@ -34,16 +34,17 @@ WHERE server_id = @srv
               WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
                 AND JSON_EXTRACT(d.data, '$.favourites') IS NOT NULL);
 
--- the same for the rankings an entity's page shows (data.links: "Most P90 kills" on the P90, entity/links.py)
+-- the same for the rankings an entity's page shows ("Most P90 kills" on the P90, entity/links.py): the pack's
+-- (pack_links), beside the admin's own choice (data.links) like the three below (EntityType.PACK_DEFAULTS)
 UPDATE pulsestats_entity_types
-SET data = JSON_SET(data, '$.links',
-                    (SELECT JSON_EXTRACT(d.data, '$.links') FROM pulsestats_entity_types_defaults d
+SET data = JSON_SET(data, '$.pack_links',
+                    (SELECT JSON_EXTRACT(d.data, '$.pack_links') FROM pulsestats_entity_types_defaults d
                      WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
 WHERE server_id = @srv
-  AND JSON_EXTRACT(data, '$.links') IS NULL
+  AND JSON_EXTRACT(data, '$.pack_links') IS NULL
   AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
               WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
-                AND JSON_EXTRACT(d.data, '$.links') IS NOT NULL);
+                AND JSON_EXTRACT(d.data, '$.pack_links') IS NOT NULL);
 
 -- the same for the stats of the landing page
 UPDATE pulsestats_entity_types

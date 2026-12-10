@@ -693,9 +693,10 @@ async def _apply_entity(server: Any, row: Any) -> bool:
         parse_links(data["links"], "links")         # the rankings its page shows (entity/links.py)
 
     entity, created = await entity_manager.declare_entity(entity_type, target_name, data)
-    if not created and data.get("links") is not None and entity.data.get("links") != data["links"]:
-        # ...which are the pack's, unlike a name or a picture somebody set in the panel: nothing but a pack writes
-        # them, so a pack loaded again with other links means them
+    if not created and data.get("links") is not None and entity.data.get("links") != data["links"] \
+            and entity.data.get("links_source") != "manual":
+        # ...which are the pack's, so a pack loaded again with other links means them - unless an admin chose this
+        # entity's in the panel (`links_source: manual`), which stays chosen like a picture set by hand
         await entity_manager.declare_entity(entity_type, target_name, {"links": data["links"]}, overwrite=True)
 
     infos = row.get("infos") if isinstance(row.get("infos"), dict) else {}
