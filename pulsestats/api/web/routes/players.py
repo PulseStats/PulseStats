@@ -14,6 +14,7 @@ leaderboards. Both are honoured for everyone without `players.view_sensitive`, w
 """
 from __future__ import annotations
 
+import asyncio
 import functools
 import time
 
@@ -432,8 +433,8 @@ async def _player_entity(context: WebContext, repository: WebRepository, player_
     entity = player_type.get_entity_by_targetname(row["target_name"])
     if entity is not None:
         return entity, None, None
-    stat_rows = await context.run(repository.stat_values, int(row["id"]))
-    info_rows = await context.run(repository.info_values, int(row["id"]))
+    stat_rows, info_rows = await asyncio.gather(context.run(repository.stat_values, int(row["id"])),
+                                                context.run(repository.info_values, int(row["id"])))
     detached = player_type.entity_class(id=int(row["id"]), type=player_type, target_name=row["target_name"],
                                         data=row["data"])
     for definition in player_type.stats.values():
@@ -934,6 +935,33 @@ async def get_player(
         payload = ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager)
         payload["cached"] = False
 
+    # Everything below reads by the player's id alone, so it is read at once: one after the other it was sixteen
+    # round trips to the database, which a database on another host makes a second or two (#652). The rank needs
+    # the main stat's value, which the entity above already gave.
+    entity_id = int(row["id"])
+    sensitive = _sensitive(viewer)
+    main = server.main_stat(player_type)
+    ranked = main is not None and not main.is_derived
+    main_value = next((stat["value"] for stat in payload["stats"] if stat["stat_key"] == main.stat_key), None) \
+        if ranked else None
+    hidden_rank = bool((profile or {}).get("hide_rank")) and not sensitive
+    (player_number, counts, playtime, activity_rows, names, ips, session_rows, (awards, awards_total), position,
+     favourites, _named) = await asyncio.gather(
+        context.run(repository.entity_number, player_type.id, entity_id),
+        context.run(repository.count_entities_by_type, [player_type.id]),
+        context.run(repository.player_playtime_seconds, entity_id),
+        context.run(repository.players_activity, [entity_id], ACTIVITY_DAYS),
+        context.run(repository.player_changes, entity_id, "name", 25),
+        context.run(repository.player_changes, entity_id, "ip", 25) if sensitive else _given([]),
+        context.run(repository.player_sessions, entity_id, sessions) if sessions else _given([]),
+        context.run(repository.list_awards, server.id, entity_id, None, 25, 0),
+        context.run(repository.stat_rank, main.id, main.stat_type.column, main_value, entity_id)
+        if ranked and not hidden_rank else _given(None),
+        breakdowns.player_favourites(context, server, entity_id),
+        # their clan and their country by name, not by the Steam group's id or a code
+        listings.name_entity_infos(context, repository, player_type, payload.get("infos") or []),
+    )
+
     payload["profile"] = {
         "target_name": target_name,
         "name": (profile or {}).get("current_name") or target_name,
@@ -942,12 +970,12 @@ async def get_player(
         "steam_ids": steam_ids(target_name),
         "first_joined": ser.iso((profile or {}).get("first_joined")),
         # the how-manieth player of the server they are (#302), next to how long ago they first joined
-        "player_number": await context.run(repository.entity_number, player_type.id, int(row["id"])),
-        "players_total": (await context.run(repository.count_entities_by_type, [player_type.id])).get(player_type.id, 0),
+        "player_number": player_number,
+        "players_total": counts.get(player_type.id, 0),
         "last_seen": ser.iso((profile or {}).get("last_seen")),
         "hide_rank": bool((profile or {}).get("hide_rank")),
         "hide_profile": bool((profile or {}).get("hide_profile")),
-        "ip": (profile or {}).get("current_ip", "") if _sensitive(viewer) else None,
+        "ip": (profile or {}).get("current_ip", "") if sensitive else None,
         "created_at": ser.iso(row.get("created_at")),
         "updated_at": ser.iso(row.get("updated_at")),
     }
@@ -957,7 +985,7 @@ async def get_player(
     # evening had a profile that said nothing about those three hours and then jumped when they left. The live
     # part comes from the daemon's own PlayerSession - the same `totals()` the online list shows, so the two
     # pages agree - and nothing is counted twice, because the open row contributes nothing to the query.
-    payload["playtime"] = await context.run(repository.player_playtime_seconds, int(row["id"]))
+    payload["playtime"] = playtime
     live = server.player_manager.sessions.get(target_name)
     payload["session"] = None
     if live is not None:
@@ -967,15 +995,12 @@ async def get_player(
         for key, value in current.items():
             payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)
     # how active they are (#339), the same bar and percentage the players listing shows
-    found = (await context.run(repository.players_activity, [int(row["id"])], ACTIVITY_DAYS)).get(int(row["id"])) or {}
+    found = activity_rows.get(entity_id) or {}
     payload["activity"] = activity_percent((profile or {}).get("last_seen"), payload["online"], utcnow())
     payload["active_days"] = int(found.get("active_days") or 0)
     payload["activity_days"] = ACTIVITY_DAYS
-    payload["names"] = [ser.with_iso(change, "first_seen", "last_seen")
-                        for change in await context.run(repository.player_changes, int(row["id"]), "name", 25)]
-    payload["ips"] = ([ser.with_iso(change, "first_seen", "last_seen")
-                       for change in await context.run(repository.player_changes, int(row["id"]), "ip", 25)]
-                      if _sensitive(viewer) else [])
+    payload["names"] = [ser.with_iso(change, "first_seen", "last_seen") for change in names]
+    payload["ips"] = [ser.with_iso(change, "first_seen", "last_seen") for change in ips]
     if sessions:
         payload["sessions"] = [
             {
@@ -988,9 +1013,8 @@ async def get_player(
                             if session["disconnected_at"] is None and payload["session"] is not None
                             else session["session_seconds"]),
             }
-            for session in await context.run(repository.player_sessions, int(row["id"]), sessions)
+            for session in session_rows
         ]
-    awards, awards_total = await context.run(repository.list_awards, server.id, int(row["id"]), None, 25, 0)
     # with the definitions: without them every trophy on a profile was labelled with its raw key and had no
     # picture, because the display name and the image live on the definition and not on the awarded row
     award_definitions = {definition.award_key: definition
@@ -1003,21 +1027,17 @@ async def get_player(
     # the kind but not its name or its nesting, which live on the server's period types
     payload["period_kinds"] = ser.period_kinds(server)
 
-    main = server.main_stat(player_type)
-    if main is not None and not main.is_derived:
-        value = next((stat["value"] for stat in payload["stats"] if stat["stat_key"] == main.stat_key), None)
-        hidden_rank = bool((profile or {}).get("hide_rank")) and not _sensitive(viewer)
+    if ranked:
         payload["rank"] = {
             "stat_key": main.stat_key,
             "display_name": main.display_name,
-            "value": value,
-            "position": None if hidden_rank else await context.run(repository.stat_rank, main.id,
-                                                                   main.stat_type.column, value, int(row["id"])),
+            "value": main_value,
+            "position": position,
         }
     # their favourite map, next to their favourite team and weapon, and the per-map sections the page can open
     payload["favourites"] = breakdown.order_favourites(
         server.entity_manager.player_entity_type,
-        payload["favourites"] + await breakdowns.player_favourites(context, server, int(row["id"])))
+        payload["favourites"] + favourites)
     payload["favourites"] = ser.visible_favourites(server, payload["favourites"], include_hidden,
                                                    restricted_allowed(viewer))
     payload["breakdowns"] = breakdowns.describe_types(server, viewer)
@@ -1040,11 +1060,14 @@ async def get_player(
     # the tiles the profile leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(player_type, "player", include_hidden)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
-    payload["entity_id"] = int(row["id"])
-    # their clan and their country by name, not by the Steam group's id or a code
-    await listings.name_entity_infos(context, repository, player_type, payload.get("infos") or [])
+    payload["entity_id"] = entity_id
     return payload
 
+
+
+async def _given(value: Any) -> Any:
+    """An awaitable of `value`: the place, in a gather, of a read that is not made."""
+    return value
 
 def _signature_stats(player_type: Any, server: Any, requested: str | None, include_hidden: bool) -> list[Any]:
     """
