@@ -667,14 +667,22 @@ export default function AwardsPage() {
                   ))}
                 </div>
               );
-              // one kind of period, nothing to choose between: no heading and nothing to collapse
-              if (wallSections.length === 1) return <section key={section.kind ?? "none"}>{cards}</section>;
+              // one kind of period, nothing to choose between: no heading on screen and nothing to collapse (the
+              // cards' titles are h3, so a screen reader still gets the level between them and the page's h1)
+              if (wallSections.length === 1)
+                return (
+                  <section key={section.kind ?? "none"}>
+                    <h2 className="visually-hidden">{section.label}</h2>
+                    {cards}
+                  </section>
+                );
               return (
                 <AwardKindSection
                   key={section.kind ?? "none"}
                   label={section.label}
                   count={section.items.length}
                   defaultOpen={index === 0}
+                  level={2}
                 >
                   {cards}
                 </AwardKindSection>
@@ -957,6 +965,7 @@ function AwardPeriodKind({
         meta={newest ? `last ${formatAgo(newest.ended_at)}` : undefined}
         open={open}
         onToggle={() => setOpen(!open)}
+        level={2}
       />
       {open &&
         (lazy.error ? (
