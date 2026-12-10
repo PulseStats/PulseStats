@@ -23,7 +23,8 @@
  *                   player on them with their `rank`: read off those plugins' own natives a frame after round_end,
  *                   so nothing is counted twice and the player rewarded is the one they announced. Sent only while
  *                   the plugin is loaded; neither is needed.
- *   chat_message    buffered chat (PulseStats_HookChat), pushed every sm_pulsestats_chat_batch_interval seconds
+ *   chat_message    buffered chat (PulseStats_HookChat), pushed every sm_pulsestats_chat_batch_interval seconds;
+ *                   none with sm_pulsestats_chat 0
  *
  * After player events, affected players see the configured stat changes from the daemon's notifications.
  *

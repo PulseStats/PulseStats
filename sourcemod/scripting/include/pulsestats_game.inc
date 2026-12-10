@@ -289,6 +289,7 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
  * Chat ("chat_message", entity type "chat", pack: games/css_default.json, games/css_default.json). Buffered locally and
  * pushed in one batch every sm_pulsestats_chat_batch_interval seconds (default 5) instead of one push per line, so
  * a chat flood cannot spike the event rate. Call PulseStats_HookChat() once from OnPluginStart to enable it.
+ * sm_pulsestats_chat 0 sends no chat at all: for a community that does not want its chat kept anywhere.
  */
 enum struct PulseStatsChatMessage
 {
@@ -298,6 +299,7 @@ enum struct PulseStatsChatMessage
 
 ArrayList g_alPulseStatsChatBuffer;
 ConVar g_cvPulseStatsChatBatchInterval;
+ConVar g_cvPulseStatsChat;
 int g_iPulseStatsChatCounter;
 
 stock void PulseStats_HookChat()
@@ -305,12 +307,17 @@ stock void PulseStats_HookChat()
 	g_alPulseStatsChatBuffer = new ArrayList(sizeof(PulseStatsChatMessage));
 	g_cvPulseStatsChatBatchInterval = CreateConVar("sm_pulsestats_chat_batch_interval", "5.0",
 		"Seconds between chat-message batches sent to PulseStats.", _, true, 1.0);
+	g_cvPulseStatsChat = CreateConVar("sm_pulsestats_chat", "1",
+		"Send the chat to PulseStats (chat_message). 0 sends none: nothing of the chat leaves the server.", _, true, 0.0, true, 1.0);
 	HookEvent("player_say", PulseStats_Event_PlayerSay);
 	CreateTimer(g_cvPulseStatsChatBatchInterval.FloatValue, PulseStats_Timer_FlushChat);
 }
 
 public void PulseStats_Event_PlayerSay(Event event, const char[] name, bool dontBroadcast)
 {
+	if (!g_cvPulseStatsChat.BoolValue)
+		return;
+
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
@@ -339,6 +346,12 @@ stock void PulseStats_FlushChatBuffer()
 	int count = g_alPulseStatsChatBuffer.Length;
 	if (count <= 0)
 		return;
+	// turned off with lines still waiting: they go nowhere
+	if (!g_cvPulseStatsChat.BoolValue)
+	{
+		g_alPulseStatsChatBuffer.Clear();
+		return;
+	}
 
 	PulseStatsChatMessage message;
 	for (int i = 0; i < count; i++)

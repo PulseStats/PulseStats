@@ -14,6 +14,16 @@ event rate the way `player_hurt` damage would without its own batching. Each mes
 right after, it does not keep every chat message resident the way it does weapons or maps. `get entity chat <id>`
 still finds an evicted one; it is a database read instead of a cache hit.
 
+**Not keeping the chat.** Two switches, for two places:
+
+- `sm_pulsestats_chat 0` on the game server (in the game plugin's config, `cfg/sourcemod/`): the plugin sends no
+  chat line at all, so nothing of the chat leaves the server. Lines still in the buffer when it is turned off are
+  dropped.
+- In the panel, the `chat_message` event of the server turned off (`is_active`): the daemon drops every chat line it
+  receives. It stays off when the pack is loaded again, unless that pack names `is_active` itself.
+
+The chat already kept is the `chat` entities of the server: hide the type in the panel, or delete them.
+
 ## Hits and shots
 
 A burst of a P90 is ten `player_hurt` a second, and each one used to be an event of its own: a seq in the core's
