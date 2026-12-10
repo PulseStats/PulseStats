@@ -2596,9 +2596,7 @@
     ],
     "period_types": [
         {
-            "kind": "round",
-            "scope_role": null,
-            "level": null
+            "kind": "round"
         },
         {
             "kind": "map"

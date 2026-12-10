@@ -36,6 +36,19 @@ class PackFileTests(unittest.TestCase):
                 with self.subTest(pack=name, key=key):
                     self.assertEqual(shared.setdefault(key, value), value)
 
+    def test_every_round_is_a_part_of_its_map(self):
+        """
+        A round is scoped to the map it is played on and nested under it (level 5 under the map's 10), in every
+        pack: the zombie packs had theirs unscoped and unnested, so a ZE round had no map and no super period.
+        """
+        for path in PACKS:
+            with self.subTest(pack=path.name):
+                kinds = {item["kind"]: item for item in imp.load_pack(path).get("period_types") or []}
+                if "round" not in kinds:
+                    continue
+                self.assertEqual((kinds["round"].get("scope_role"), kinds["round"].get("level")), ("map", 5))
+                self.assertLess(kinds["round"]["level"], kinds["map"]["level"])
+
     def test_every_dashboard_stat_exists(self):
         """data.dashboard (#341) is inherited with the player type, and a key the pack has no stat for adds nothing."""
         for path in PACKS:
