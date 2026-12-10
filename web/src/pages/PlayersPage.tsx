@@ -163,8 +163,9 @@ export default function PlayersPage({
   const search = url.q;
   const setSearch = (value: string) => setUrl({ q: value, around: "" });
   const around = url.around;
-  // the ranking is the point of the page; "stat" is the server's own main stat unless one is named
-  const sort: Sort = SORTS.includes(url.sort as Sort) ? (url.sort as Sort) : "stat";
+  // the ranking is the point of the page; "stat" is the server's own main stat unless one is named.
+  // "Go to page" (?around=) only exists in the ranking (#645): a link that also carries another sort opens it anyway
+  const sort: Sort = around ? "stat" : SORTS.includes(url.sort as Sort) ? (url.sort as Sort) : "stat";
   const setSort = (value: Sort) => setUrl({ sort: value });
   // which stat `sort=stat` ranks by. Empty = the server's own main stat, which is what the page opens on.
   const statKey = url.stat;
@@ -219,7 +220,8 @@ export default function PlayersPage({
     // a group's own page (#319): a country's, a clan's, any type whose rule groups players
     group_type: group?.type,
     group: group?.target,
-    search: debounced || undefined,
+    // goToPage empties the search, but the debounced copy keeps the old one for a moment: never send both (#645)
+    search: around ? undefined : debounced || undefined,
     sort,
     stat: sort === "stat" ? statKey || undefined : undefined,
     order: filters.order,
@@ -291,8 +293,9 @@ export default function PlayersPage({
   // a server whose players have no rankable stat cannot be ranked: the API says so, and the page falls back to
   // the listing it used to be instead of showing the visitor an error about a sort they never chose
   useEffect(() => {
-    if (sort === "stat" && error?.status === 400) setSort("last_seen");
-  }, [sort, error]);
+    // not for "Go to page": its 400 is about the player asked for, and last_seen would only add a second error (#645)
+    if (sort === "stat" && !around && error?.status === 400) setSort("last_seen");
+  }, [sort, around, error]);
 
   // another server's days are not this one's - but the day a link opened with is this server's
   const shownServer = useRef(serverRef);
