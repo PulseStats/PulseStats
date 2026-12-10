@@ -138,8 +138,9 @@
   --border-strong: #cbd2de;
   --text: #11151c;
   --text-muted: #596273;
-  --accent: #1f6feb;
-  --accent-strong: #1f6feb;
+  /* #1f6feb was 4.24:1 on --bg and 4.42:1 on --bg-raised, under the 4.5:1 of body text: links are text */
+  --accent: #0969da;
+  --accent-strong: #0969da;
   --accent-text: #ffffff;
   --mark-tint: #a855f7;
   --online: #1a7f37;
@@ -173,8 +174,8 @@
     --border-strong: #cbd2de;
     --text: #11151c;
     --text-muted: #596273;
-    --accent: #1f6feb;
-    --accent-strong: #1f6feb;
+    --accent: #0969da;
+    --accent-strong: #0969da;
     --accent-text: #ffffff;
     --mark-tint: #a855f7;
     --online: #1a7f37;
@@ -1053,8 +1054,10 @@ a.tile:hover,
   background: hsl(var(--tint-hue) var(--tint-saturation) var(--tint-lightness));
 }
 
+/* --text, not --text-muted: the tints are lighter (or darker) than the page, and the muted grey on them went
+   down to 2.8:1 (Nebula) - initials are the only thing that tells two pictureless players apart */
 .thumb-fallback {
-  color: var(--text-muted);
+  color: var(--text);
   font-size: 0.75em;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -1175,7 +1178,8 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
-th {
+th,
+thead td {
   background: var(--bg-elevated);
   color: var(--text-muted);
   font-size: var(--fs-xs);
@@ -4104,6 +4108,12 @@ a + .dot-label {
   font-size: var(--fs-xs);
 }
 
+/* a link inside a line of muted text (the period a trophy was won in) is told apart by its line too, not only
+   by a colour 1.3:1 away from the text around it */
+.award-tile-meta a {
+  text-decoration: underline;
+}
+
 .award-tile-value {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -4741,6 +4751,13 @@ th.center .th-sort {
   margin-left: auto;
 }
 
+/* the head is tinted with the team's colour, and the muted grey on a green or red tint fell to 3.3:1 in the dark
+   themes: on it, the name and the count are plain text */
+.team-list-head h4,
+.team-list-head .team-list-count {
+  color: var(--text);
+}
+
 .team-score {
   background: var(--bg-elevated);
   border-radius: var(--radius-xs);
@@ -4779,6 +4796,12 @@ th.center .th-sort {
 .team-player-name {
   flex: 1 1 auto;
   min-width: 4.5rem;
+}
+
+/* every name in a team's list is a link, its place says so: in the team's colour the accent was 4.2:1 on a
+   green tint (dark theme), the text is readable on all of them */
+a.team-player-name {
+  color: var(--text);
 }
 
 /* Day by day: the gain is the answer, so it leads and carries the sign's colour, and the running total

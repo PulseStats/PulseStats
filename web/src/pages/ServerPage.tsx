@@ -246,9 +246,10 @@ export default function ServerPage() {
                 key={type.id}
                 className="stat count-stat"
                 to={`/servers/${serverRef}/types/${type.code}`}
-                aria-label={`${type.entities_count ?? 0} ${type.display_name}`}
               >
-                <span className="stat-value">{(type.entities_count ?? 0).toLocaleString()}</span>
+                {/* its name is its text, "246 Maps": an aria-label spelling the number differently ("246" for
+                    "1,246") was a name that did not match what a voice-control user reads on it */}
+                <span className="stat-value">{(type.entities_count ?? 0).toLocaleString()}</span>{" "}
                 <span className="stat-label truncate">{type.display_name}</span>
               </Link>
             ))}

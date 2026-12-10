@@ -387,6 +387,11 @@ export function Table({
               // clicking the sorted column flips it; clicking another starts it the way that column reads
               // best — a number high-to-low, a name A-Z — rather than inheriting the last column's direction
               const nextDesc = active ? !sort.desc : (column.numeric ?? true);
+              // a column with no name (the buttons at the end of a row) is a cell, not a header: an empty <th>
+              // is a header a screen reader announces as nothing, on every cell of that column
+              if (!sortable && (column.label === "" || column.label == null)) {
+                return <td key={index} className={alignClass(column.align)} />;
+              }
               return (
                 <th
                   key={index}
