@@ -114,7 +114,7 @@ class Config:
             "RootPath": "",                      # when the API is served under a path prefix by a reverse proxy
             "ImagesPath": "pulsestats_images",   # a folder served as /api/images/ (flags, weapons); "" = none
             "PanelPath": "",                     # the built panel (web/dist) served by the API itself; "" = none
-            "CORSOrigins": ["http://localhost:5173"],   # the panel's dev server; add your website's origin
+            "CORSOrigins": [],                    # only a panel on another origin needs it (npm run dev proxies /api)
             "TrustedProxies": ["127.0.0.1"],     # reverse proxies whose X-Forwarded-For is believed
             "DatabasePoolSize": 4,               # the panel's own MySQL connections (separate from the daemon's)
             "SessionTTLHours": 72,               # how long a panel login stays valid

@@ -1,5 +1,5 @@
 # The daemon needs the MySQL driver and python-dotenv (reads .env). fastapi and uvicorn are for the web API (in progress).
-mysql-connector-python>=8.4
+mysql-connector-python>=9.1.0   # 9.0.0 and older: CVE-2024-21272 (SQL injection)
 fastapi>=0.162.0
 uvicorn>=0.54.0
 python-dotenv>=1.2.4

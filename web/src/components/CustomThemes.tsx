@@ -99,7 +99,7 @@ function labelFromFile(name: string): string {
 
 function ThemeSample({ base }: { base: string }) {
   return (
-    <div className="theme-sample" data-theme={PREVIEW_ID} data-base-theme={base} aria-label="Sample in the theme being edited">
+    <div id="theme-sample" className="theme-sample" data-theme={PREVIEW_ID} data-base-theme={base} aria-label="Sample in the theme being edited">
       <h3>Leaderboard</h3>
       <div className="theme-sample-card">
         <div className="theme-sample-row">
