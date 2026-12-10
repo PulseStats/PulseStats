@@ -171,6 +171,10 @@ class WebContext:
         self._cache[key] = (now, value)
         return value
 
+    async def refreshed(self, key: Any, ttl_seconds: float, function: Callable[..., Any], *args: Any) -> Any:
+        """cached() kept fresh the way refreshed_async() does: one query nobody should wait for twice (a COUNT(*))."""
+        return await self.refreshed_async(key, ttl_seconds, lambda: self.run(function, *args))
+
     async def refreshed_async(self, key: Any, ttl_seconds: float, make: Callable[[], Awaitable[Any]]) -> Any:
         """
         cached_async() for a payload slow enough that nobody should wait for it twice (a ranking by a formula, which

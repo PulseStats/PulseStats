@@ -90,9 +90,10 @@ async def get_server_detail(
             types[type_id]["entities_count"] = count
 
     player_type = server.entity_manager.player_entity_type
-    # COUNT(*) over the events and sessions tables: computed at most once a minute per server, not per page view
-    payload["totals"] = await context.cached(("server_totals", server.id), 60.0, repository.server_totals, server.id,
-                                             player_type.id if player_type else None)
+    # COUNT(*) over the events and sessions tables: computed once a minute per server, not per page view, and in
+    # the background once there is one to answer with (seconds on millions of events)
+    payload["totals"] = await context.refreshed(("server_totals", server.id), 60.0, repository.server_totals, server.id,
+                                                player_type.id if player_type else None)
     return payload
 
 

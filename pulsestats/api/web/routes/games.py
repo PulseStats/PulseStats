@@ -132,9 +132,10 @@ async def overview(
     servers = [ser.server_summary(server) for server in context.servers(include_hidden)]
     server_ids = [server["id"] for server in servers]
     # Every open dashboard polls this, signed in or not: what the database has to say is read at most every
-    # 30 seconds per set of servers (and hidden stats or not), and the live counts above stay live.
-    stored = await context.cached_async(("overview_totals", tuple(server_ids), include_hidden), 30.0,
-                                        lambda: _stored_totals(context, repository, server_ids, include_hidden))
+    # 30 seconds per set of servers (and hidden stats or not), in the background once there is a value to answer
+    # with, and the live counts above stay live.
+    stored = await context.refreshed_async(("overview_totals", tuple(server_ids), include_hidden), 30.0,
+                                           lambda: _stored_totals(context, repository, server_ids, include_hidden))
     return {
         "games": games,
         "servers": servers,
