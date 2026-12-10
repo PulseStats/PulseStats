@@ -187,3 +187,33 @@ class PlayerCountTests(IntegrationBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LostAnswerTests(IntegrationBase):
+    """A game server that goes away before reading its answer (a restart) is a disconnect, not an error."""
+
+    async def lose_the_next_answer(self, error):
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        connection = self.server.connection
+
+        async def send(_data, timeout=10.0):
+            raise error
+
+        connection.send = send
+        exceptions = []
+        self.handler.server.logger.exception = lambda *args, **kwargs: exceptions.append(args)
+        await c.send({"request_id": 99, "method": "get", "get": {"type": "entity", "entity_type": "player",
+                                                                 "target_name": A}})
+        for _ in range(200):
+            if not self.server.is_online:
+                break
+            await asyncio.sleep(0.01)
+        self.assertFalse(self.server.is_online)
+        self.assertEqual(exceptions, [])
+
+    async def test_a_reset_while_answering(self):
+        await self.lose_the_next_answer(ConnectionResetError("Connection lost"))
+
+    async def test_an_answer_nobody_reads(self):
+        await self.lose_the_next_answer(asyncio.TimeoutError())
