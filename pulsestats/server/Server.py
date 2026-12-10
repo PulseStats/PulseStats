@@ -17,6 +17,7 @@ Building a Server has no side effect: ServerManager calls `server.load()` once t
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import logging
 from collections import deque
@@ -200,14 +201,17 @@ class Server:
                 errors.append(f"'{key}' must be a list")
                 continue
             counts[key] = 0
-            for item in items:
-                try:
-                    await handler(item)
-                    counts[key] += 1
-                except ValueError as e:
-                    label = (item.get("code") or item.get("stat_key") or item.get("info_key")
-                             or item.get("event_name")) if isinstance(item, dict) else "?"
-                    errors.append(f"{key}[{label}]: {e}")
+            # the stats' event index and the awards are rebuilt once for all the stats (EntityStatManager.deferred),
+            # and before the events: registering one checks its roles against that index
+            with em.stat_manager.deferred() if key == "stats" else contextlib.nullcontext():
+                for item in items:
+                    try:
+                        await handler(item)
+                        counts[key] += 1
+                    except ValueError as e:
+                        label = (item.get("code") or item.get("stat_key") or item.get("info_key")
+                                 or item.get("event_name")) if isinstance(item, dict) else "?"
+                        errors.append(f"{key}[{label}]: {e}")
         # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
         await em.ensure_builtin_infos()
         return counts, errors
