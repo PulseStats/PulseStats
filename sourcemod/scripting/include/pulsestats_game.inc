@@ -435,11 +435,13 @@ stock void PulseStats_HitKey(int attacker, int victim, int hitgroup, const char[
 
 /**
  * Add one hit to its line. `attacker` 0 is the world (a fall); `weapon` "" sends no weapon.
- * False (nothing added) for negative damage, or a victim or a player attacker who has no PulseStats id.
+ * False (nothing added) for negative damage, a player hurting themselves (their own grenade: no
+ * hit on anybody, and it counted as one in the attacker's hits, damage and accuracy), or a victim or a player
+ * attacker who has no PulseStats id.
  */
 stock bool PulseStats_AddHit(int attacker, int victim, const char[] weapon, int hitgroup, int damage)
 {
-	if (damage < 0 || victim < 1 || victim > MaxClients || !IsClientInGame(victim)
+	if (damage < 0 || victim < 1 || victim > MaxClients || !IsClientInGame(victim) || attacker == victim
 		|| attacker < 0 || attacker > MaxClients || (attacker > 0 && !IsClientInGame(attacker)))
 		return false;
 
