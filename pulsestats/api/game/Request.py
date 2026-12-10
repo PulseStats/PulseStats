@@ -126,7 +126,8 @@ class RegisterRequest(Request):
             if handler is None:
                 raise RequestError(f"Unknown register type: {register_type}")
 
-            ids = [await handler(item) for item in _as_list(payload)]
+            with em.stat_manager.deferred():         # a list of stats: the index once, not once per stat
+                ids = [await handler(item) for item in _as_list(payload)]
         except RequestError:
             raise
         except ValueError as e:

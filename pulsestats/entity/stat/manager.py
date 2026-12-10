@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Mapping, TYPE_CHECKING
+from contextlib import contextmanager
+from typing import Any, Iterator, Mapping, TYPE_CHECKING
 
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.resolvers.ValueResolver import EventValueRule
@@ -26,6 +27,9 @@ class EntityStatManager:
         self.event_index: dict[str, list[tuple[EntityStatDefinition, EventValueRule]]] = {}
         # a formula is read on every profile and every listing: one mistake in it is logged once, not per read
         self._warned_formulas: set[tuple[str, str]] = set()
+        # inside deferred(): how deep, and whether a stat changed since it began
+        self._deferred = 0
+        self._changed_while_deferred = False
 
     # ----------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -119,11 +123,38 @@ class EntityStatManager:
         )
         # memory is modified here, in the event-loop thread (never from the worker thread)
         entity_type.add_or_modify_entity_stat(id=definition_id, stat_key=stat_key, **fields)
-        self.rebuild_index()
-        em.server.period_manager.refresh_awards()       # an award may be waiting for this stat
+        if self._deferred:
+            self._changed_while_deferred = True
+        else:
+            self._stats_changed()
         if fields["is_main"]:
             await self._only_main(entity_type, stat_key, keep_choice=from_pack)
         return definition_id
+
+    def _stats_changed(self) -> None:
+        # the candidate was validated against every other stat just before it was stored: the same set, so the
+        # index is rebuilt without checking it all a second time
+        self.rebuild_index(validate=False)
+        self.entity_manager.server.period_manager.refresh_awards()      # an award may be waiting for this stat
+
+    @contextmanager
+    def deferred(self) -> Iterator[None]:
+        """
+        Register many stats (a pack, a plugin's bundle) and rebuild the event index and the awards ONCE, at the end.
+
+        Each registration rebuilt both from every stat of every type: a pack of 150 stats was 150 of each, which
+        was most of the time it took to apply. Every registration is still validated against every stat already
+        stored, the ones of this pack included, so the set is as checked as before; only the index waits. An event
+        processed meanwhile (the registrations await the database) reads the index as it was before the pack.
+        """
+        self._deferred += 1
+        try:
+            yield
+        finally:
+            self._deferred -= 1
+            if self._deferred == 0 and self._changed_while_deferred:
+                self._changed_while_deferred = False
+                self._stats_changed()
 
     async def _only_main(self, entity_type: Any, stat_key: str, keep_choice: bool = False) -> None:
         """
@@ -288,9 +319,10 @@ class EntityStatManager:
                             raise ValueError(f"Duplicate variable '{operation.variable}' in event '{event_name}'")
                         names.add(operation.variable)
 
-    def rebuild_index(self) -> None:
+    def rebuild_index(self, validate: bool = True) -> None:
         index: dict[str, list[tuple[EntityStatDefinition, EventValueRule]]] = {}
-        self._validate_variable_names()
+        if validate:
+            self._validate_variable_names()
         for entity_type in self.entity_manager.entity_types.values():
             for definition in entity_type.stats.values():
                 for event_name, rules in definition.value_resolver.event_rules.items():
