@@ -485,6 +485,46 @@ export interface ScopePlayers extends Page<{
   columns: BreakdownColumn[];
 }
 
+/**
+ * One ranking an entity's page shows (`data.links`, the daemon's entity/links.py): "Most FN P90 kills" on the P90,
+ * the players ranked by a stat about this entity, or - on a map - by what they did on it (its breakdown).
+ */
+export interface EntityLink {
+  key: string;
+  display_name: string;
+  /** `stat`: the ranked type's leaderboard by that stat; `breakdown`: the map's own players by one of its columns. */
+  source: "stat" | "breakdown";
+  /** The type it ranks (players, most of the time). */
+  entity_type: string;
+  entity_type_display_name: string;
+  is_player: boolean;
+  image_fit?: "contain" | "cover";
+  stat_key: string;
+  stat: { display_name: string; type: string };
+  order: "asc" | "desc";
+  limit: number;
+  /** Declared on this entity itself rather than on its type. */
+  owned: boolean;
+  /** Whether "See all" has more to show than these rows. */
+  more: boolean;
+  items: {
+    position: number;
+    target_name: string;
+    name: string;
+    image?: string | null;
+    online: boolean;
+    value: number | null;
+  }[];
+}
+
+/** GET /entities/{type}/{name}/links: every ranking its page shows, in the pack's order. */
+export interface EntityLinks {
+  entity_type: string;
+  target_name: string;
+  name: string;
+  items: EntityLink[];
+}
+
 /** The same Steam account in the spellings people paste elsewhere. Null for a bot, which has no SteamID. */
 export interface SteamIds {
   steam64: string;

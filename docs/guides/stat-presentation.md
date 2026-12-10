@@ -1,7 +1,7 @@
 # How stats are presented
 
 !!! abstract "In short"
-    - How stats are **shown**: what a stat is about (a weapon, a team...), which is what makes "favourite weapon" work, the columns of the online scoreboard, rankings of infos, and the tiles at the top of a page.
+    - How stats are **shown**: what a stat is about (a weapon, a team...), which is what makes "favourite weapon" work, the rankings an entity's page shows ("Most FN P90 kills" on the P90), the columns of the online scoreboard, rankings of infos, and the tiles at the top of a page.
     - Pure presentation: none of it changes what is counted.
 
 
@@ -104,6 +104,67 @@ formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`.
 
 Before this the only way to write either was the JSON tab, replacing a whole `data` object or a whole
 `value_config` by hand.
+
+## Rankings on an entity's page (`links`)
+
+A player's profile says which weapon is their favourite. The other side of the same stats is the weapon's page
+saying **who uses it most**: "Most FN P90 kills" on the P90, "Most Time as a CT" on the counter-terrorists, "Most
+kills on de_dust2" on the map. A **link** ties an entity to a ranking of another type's entities (players, nearly
+always) by one of their stats, and the entity's page shows it - a block per link on its **Overview**, the first
+rows of the ranking with **See all →** opening it whole.
+
+```json
+{"entity_type": "player", "stat_key": "kills_p90", "display_name": "Most P90 kills"}
+```
+
+- `entity_type` is what is ranked: `player` when it is left out.
+- `stat_key` is the stat it is ranked by, or `category` (below). Exactly one of the two.
+- `display_name` is the block's title. `{name}` is the name of the entity it is shown on, `{target_name}` its target
+  name and `{stat}` the stat's name. Without one it is "Most <stat>" ("Least <stat>" with `"order": "asc"`).
+- `order` is `desc` (the most first, the default) or `asc`; `limit` how many rows the block shows, 1 to 25 (5).
+- A ranking of "the most" leaves out whoever has none of it: the P90's page lists who killed with it, not everybody.
+
+**On one entity, or on all of a type at once.** A link is declared in either place:
+
+- on **one entity**: `links` on its entry in the pack's `entities` (beside `display_name`), stored as its
+  `data.links`. Loading the pack again updates them - they are the pack's, unlike a name or a picture an admin set;
+- on **an entity type**: its `data.links`, and **every** entity of the type shows them. This is how one line covers
+  every weapon a game has, in two ways:
+    - `stat_key` may name the entity it is shown on: `"kills_{target_name}"` is `kills_p90` on the P90's page and
+      `kills_ak47` on the AK-47's (`{target_name_lower}` too);
+    - `category` takes every stat the pack already tagged as being about that entity ([`value_config.category`,
+      above](#what-a-stat-is-about-category-and-the-favourites-it-answers)): `{"category": "weapon"}` on the weapon
+      type lists `kills_p90` and `headshots_p90` on the P90 without naming one. A category group narrows it,
+      `true` takes every group (a team's time **and** its kills).
+
+An entity's own links come first, then its type's; the same ranking twice is shown once (the entity's), which is how
+one weapon names its ranking differently from the rest. A link whose stat this entity has no version of
+(`kills_world`: nobody counts kills with the world), a stat that is hidden from the reader, or a type they may not
+see is simply not shown.
+
+**On a map: its breakdown.** A map is not a category - there is no stat per map, the maps are whatever the server
+plays - so a map's rankings are its [breakdown](periods-and-awards.md#a-players-stats-on-each-map-breakdown), the
+players ranked by what they did **on that map**. `"source": "breakdown"` on a type that keeps one, with a column as
+`stat_key`: `periods` (times played), `seconds` (time played) or a player stat the periods keep (a derived one is
+computed per map, never stored, so it cannot order a ranking). **See all** opens the map's own *Players* tab sorted
+by that column.
+
+```json
+{"code": "map", "data": {"breakdown": {"period": "map"}, "links": [
+  {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},
+  {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills on {name}"}]}}
+```
+
+What the packs ship: every weapon ranks its players by every stat about it (`category: weapon`: its kills and
+headshots, the defending damage dealt with it on the zombie packs), every team by every stat about it (the time on
+it; on `css_default` the kills on it too, `kills_as_ct` and `kills_as_t`), every hit group by its hits, and every map
+by times played, time played and kills there (defending damage, infections and zombie kills on the zombie packs).
+
+The import checks every link: a stat its type does not have, a column a breakdown does not have, a breakdown on a type
+that keeps none, an entity's category link that is about nothing. A type's `category` link may match nothing in the
+pack that declares it - `source_default` declares them for the games built on it. The panel refuses a malformed one
+on a type's `data` (`PATCH .../entity-types/{code}`) and on a new entity's. `GET .../entities/{code}/{target}/links`
+is what the page reads.
 
 ## The online scoreboard's columns (`scoreboard`)
 

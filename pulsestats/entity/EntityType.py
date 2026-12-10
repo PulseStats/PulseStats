@@ -19,6 +19,7 @@ from typing import Any, Callable
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.entity.links import LinkSpec, parse_links
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.entity.subtype import Subtype, parse_subtype
 from pulsestats.utils.common import VersionedDict, is_identifier
@@ -383,6 +384,24 @@ class EntityType:
             raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
         if data.get("subtype") is not None:
             parse_subtype(data["subtype"])
+        # the rankings every entity of the type shows on its page ("Most P90 kills" on the P90, entity/links.py)
+        if data.get("links") is not None:
+            parse_links(data["links"])
+
+    @property
+    def links(self) -> list[LinkSpec]:
+        """
+        The rankings every entity of this type shows on its page (`data.links`, entity/links.py): the players
+        with the most kills with each weapon, the most time on each team. An entity adds its own (its
+        `data.links`) in front of them. A stored value that does not parse is none (the writes refuse one).
+        """
+        raw = self.data.get("links")
+        if raw is None:
+            return []
+        try:
+            return parse_links(raw)
+        except ValueError:
+            return []
 
     @property
     def subtype(self) -> Subtype | None:

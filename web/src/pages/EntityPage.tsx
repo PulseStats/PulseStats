@@ -32,6 +32,7 @@ import { useApi } from "../hooks/useApi";
 import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
+import EntityLinks from "../components/EntityLinks";
 import Favourites from "../components/Favourites";
 import { InfoTile, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
@@ -505,6 +506,8 @@ export default function EntityPage() {
             title={isCountry ? "What they play" : undefined}
             player={data.type === "player" ? data.target_name : undefined}
           />
+          {/* who leads in what is about it: "Most FN P90 kills" on the P90, its own players on a map (data.links) */}
+          {!isCountry && <EntityLinks serverRef={serverRef} code={code} targetName={targetName} />}
           <Card
             title={isCountry ? "How its players have been doing" : "How it has been going"}
             action={
@@ -760,7 +763,14 @@ export default function EntityPage() {
       )}
 
       {tab === "players" && !isCountry && data.breakdown && (
-        <ScopePlayersTable serverRef={serverRef} code={code} targetName={targetName} />
+        <ScopePlayersTable
+          serverRef={serverRef}
+          code={code}
+          targetName={targetName}
+          // a ranking's "See all" opens the tab sorted by its column (data.links)
+          initialSort={params.get("sort") ?? undefined}
+          initialDesc={params.get("order") !== "asc"}
+        />
       )}
 
       {tab === "together" && (

@@ -26,6 +26,8 @@
             "data": {
                 "_comment_overview_tiles": "overview_tiles: the tiles at the top of the page of one of its entities, in order - stats, infos (info:<key>) and the page's own (@rank); an admin changes them from the panel (Overview tiles on the page), and that choice stays when the pack is applied again",
                 "overview_tiles": ["@rank", "kills"],
+                "_comment_links": "links: the rankings every weapon's page shows (entity/links.py) - category takes every player stat the pack tagged as being about that weapon (value_config.category), so the P90's page has 'Most FN P90 kills' and 'Most FN P90 headshots' without naming one",
+                "links": [{"entity_type": "player", "category": "weapon"}],
                 "type_image": "/api/images/types/weapon.svg",
                 "image": "/api/images/games/css/weapons/{target_name_lower}.png",
                 "auto_create": true
@@ -37,6 +39,12 @@
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
                 "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "ts_wins", "kills", "headshots", "bombs_planted", "bombs_defused"],
+                "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
+                "links": [
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "seconds", "display_name": "Most time on {name}"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills on {name}"}
+                ],
                 "type_image": "/api/images/types/map.svg",
                 "image": "/api/images/games/css/maps/{target_name_lower}.jpg",
                 "image_fit": "cover",
@@ -49,6 +57,8 @@
             "display_name": "Teams",
             "data": {
                 "overview_tiles": ["@rank", "round_wins", "team_points"],
+                "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it)",
+                "links": [{"entity_type": "player", "category": true}],
                 "type_image": "/api/images/types/team.svg",
                 "auto_create": true
             }
@@ -89,6 +99,7 @@
             "display_name": "Hit Groups",
             "data": {
                 "overview_tiles": ["@rank", "hits_count"],
+                "links": [{"entity_type": "player", "category": "hitgroup"}],
                 "auto_create": false,
                 "type_image": "/api/images/hitgroups/svg/overview.svg"
             }
@@ -1342,6 +1353,58 @@
                             {
                                 "if": "event.team == 't'",
                                 "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_ct",
+            "display_name": "Kills as a CT",
+            "description": "Kills (suicides don't count) while on the counter-terrorists: what a team's page ranks its players by, beside the time on it (links)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "ct",
+                    "group": "team_kills"
+                },
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_team.target_name == 'ct'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_t",
+            "display_name": "Kills as a T",
+            "description": "Kills (suicides don't count) while on the terrorists: what a team's page ranks its players by, beside the time on it (links)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "t",
+                    "group": "team_kills"
+                },
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_team.target_name == 't'",
+                                "then": 1
                             }
                         ]
                     }

@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pulsestats.entity.EntityType import EntityType, stored_pack_data    # noqa: E402
 from pulsestats.entity.info.info import EntityInfoDefinition             # noqa: E402
+from pulsestats.entity import links as link_specs                         # noqa: E402
 from pulsestats.Constants import ValueType                                # noqa: E402
 from pulsestats.entity.stat.stat import EntityStatDefinition, StatCategory  # noqa: E402
 from pulsestats.event.Event import Event                                  # noqa: E402
@@ -198,7 +199,7 @@ def validate_pack(bundle: dict) -> list[str]:
     for item in bundle.get("entities") or []:
         label = f"entities[{item.get('entity_type')}.{item.get('target_name')}]"
         def check(item=item):
-            unknown = set(item) - {"entity_type", "target_name", "display_name", "data", "infos"}
+            unknown = set(item) - {"entity_type", "target_name", "display_name", "data", "infos", "links"}
             if unknown:
                 raise ValueError(f"unknown fields {sorted(unknown)}")
             entity_type = item.get("entity_type")
@@ -215,6 +216,11 @@ def validate_pack(bundle: dict) -> list[str]:
                 raise ValueError("data must be an object")
             if isinstance(data, dict) and "image" in data and not isinstance(data["image"], str):
                 raise ValueError("data.image must be a path or a URL")
+            if "links" in item and isinstance(data, dict) and "links" in data:
+                raise ValueError("links is given twice: as links and as data.links")
+            links = entity_data(item).get("links")
+            if links is not None:
+                link_specs.parse_links(links, "links")
             key = (entity_type, target_name)
             if key in seen_entities:
                 raise ValueError("duplicate")
@@ -575,6 +581,63 @@ def validate_pack(bundle: dict) -> list[str]:
                                      f"player stat that adds up)")
         guard(f"entity_types[{code}]", check)
 
+    # ---- links (entity/links.py): what a type's or an entity's page ranks must exist, or it is a block that never
+    # shows - a typo in a stat key would otherwise only be noticed as a missing ranking on a page ----------------
+    rankable: dict[str, set[str]] = {}                      # type -> its stats a ranking can order (derived too)
+    about: dict[tuple[str, str], list[tuple[str, str]]] = {}   # (ranked type, type it is about) -> [(group, target)]
+    for item in bundle.get("stats") or []:
+        config = item.get("value_config") if isinstance(item.get("value_config"), dict) else {}
+        if _is_numeric_type(config.get("type")):
+            rankable.setdefault(item.get("entity_type"), set()).add(item.get("stat_key"))
+        try:
+            category = StatCategory.parse(config.get("category"), str(item.get("stat_key")))
+        except (ValueError, TypeError):
+            continue
+        if category is not None and _is_numeric_type(config.get("type")):
+            about.setdefault((item.get("entity_type"), category.entity_type), []).append(
+                (category.group, category.target_name))
+
+    def check_links(code: str, specs: list, target_name: str | None = None) -> None:
+        """Each link of a type's (target_name None) or of one entity's page ranks something that exists."""
+        for index, spec in enumerate(specs):
+            where = f"links[{index}]"
+            if spec.entity_type not in types:
+                raise ValueError(f"{where}: unknown entity type '{spec.entity_type}'")
+            if spec.source == "breakdown":
+                if types[code].breakdown_period is None or types[code].is_player:
+                    raise ValueError(f"{where}: '{code}' keeps no breakdown (data.breakdown), so it has no players to rank")
+                columns = {"periods", "seconds"} | cumulative.get(spec.entity_type, set())
+                what = "a breakdown column (periods, seconds or a player stat that adds up)"
+            else:
+                columns = rankable.get(spec.entity_type, set())
+                what = f"a numeric stat of '{spec.entity_type}'"
+            if spec.category is not None:
+                tagged = [(group, target) for group, target in about.get((spec.entity_type, code), [])
+                          if (spec.category is True or group == spec.category)
+                          and (target_name is None or target == target_name)]
+                # a type's: a base pack (source_default) declares it for the games built on it, which tag the stats
+                if not tagged and target_name is not None:
+                    group = "" if spec.category is True else f" in group '{spec.category}'"
+                    raise ValueError(f"{where}: no stat of '{spec.entity_type}' has a category about "
+                                     f"{'this ' + code if target_name else 'a ' + code}{group}")
+                continue
+            if target_name is not None or not any(mark in spec.stat_key for mark in link_specs.STAT_PLACEHOLDERS):
+                key = link_specs.fill_stat_key(spec.stat_key, target_name or "")
+                if key not in columns:
+                    raise ValueError(f"{where}: '{key}' is not {what}")
+            elif not any(_template_matches(spec.stat_key, key) for key in columns):
+                raise ValueError(f"{where}: no stat of '{spec.entity_type}' is named like '{spec.stat_key}' ({what})")
+
+    for code, entity_type in types.items():
+        if entity_type.data.get("links") is not None:
+            guard(f"entity_types[{code}]", lambda code=code, entity_type=entity_type:
+                  check_links(code, entity_type.links))
+    for item in bundle.get("entities") or []:
+        own = link_specs.own_links(entity_data(item)) if isinstance(item, dict) else []
+        if own and item.get("entity_type") in types:
+            guard(f"entities[{item.get('entity_type')}.{item.get('target_name')}]",
+                  lambda item=item, own=own: check_links(item["entity_type"], own, str(item.get("target_name"))))
+
     # ---- award definitions ---------------------------------------------------------------------------------
     # every numeric value type ranks, a duration (playtime) and a point in time included: the award ranks the
     # period's counters, which are numbers whatever unit the stat is shown in
@@ -635,6 +698,14 @@ def validate_pack(bundle: dict) -> list[str]:
 
     errors.extend(validate_tests(bundle, set(types)))
     return errors
+
+
+def _template_matches(template: str, stat_key: str) -> bool:
+    """Whether a link's `kills_{target_name}` names `stat_key` for some entity: `kills_p90` yes, `kills` no."""
+    import re
+    pattern = "".join("(.+)" if part in link_specs.STAT_PLACEHOLDERS else re.escape(part)
+                      for part in re.split(r"(\{target_name(?:_lower)?\})", template))
+    return re.fullmatch(pattern, stat_key) is not None
 
 
 def _is_numeric_type(raw: object) -> bool:
@@ -854,6 +925,9 @@ def entity_data(item: dict) -> dict:
     data = dict(item.get("data") or {})
     if "display_name" in item:
         data["display_name"] = item["display_name"]
+    # the rankings its page shows ("Most P90 kills", entity/links.py): a field of its own, like the name
+    if item.get("links") is not None:
+        data["links"] = item["links"]
     return data
 
 

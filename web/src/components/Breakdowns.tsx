@@ -155,12 +155,17 @@ export function ScopePlayersTable({
   serverRef,
   code,
   targetName,
+  initialSort = "periods",
+  initialDesc = true,
 }: {
   serverRef: string;
   code: string;
   targetName: string;
+  /** The column it opens sorted by: a ranking's "See all" names one (`?sort=` on the map's page). */
+  initialSort?: string;
+  initialDesc?: boolean;
 }) {
-  const [sort, setSort] = useState<{ by: string; desc: boolean }>({ by: "periods", desc: true });
+  const [sort, setSort] = useState<{ by: string; desc: boolean }>({ by: initialSort, desc: initialDesc });
   const [offset, setOffset] = useState(0);
   const { data, error, loading, reload } = useApi<ScopePlayers>(
     serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/players`),

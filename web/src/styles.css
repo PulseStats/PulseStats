@@ -3242,6 +3242,17 @@ a + .dot-label {
   min-width: 0;
 }
 
+/* an entity's rankings ("Most FN P90 kills", data.links): short tables, several to a row */
+.links-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+.links-grid > * {
+  min-width: 0;
+}
+
 /* ---- a profile's own navigation -------------------------------------------------------- */
 .profile-head {
   align-items: center;

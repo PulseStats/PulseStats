@@ -9,6 +9,7 @@ as entities with stats and infos.
     POST /api/servers/{ref}/entity-types/{code}/entities      add one by hand (a weapon, a map, a team...)
     GET  /api/servers/{ref}/entity-types/{code}/leaderboard   the type's main stat unless ?stat= says otherwise
     GET  /api/servers/{ref}/entities/{code}/{target_name}     one entity, every stat and info, with its rank
+    GET  /api/servers/{ref}/entities/{code}/{target_name}/links   the rankings its page shows ("Most P90 kills")
     GET  /api/servers/{ref}/best                              the #1 of each type, for the server page's card
     PATCH/DELETE on that last one for the panel's corrections
 
@@ -51,6 +52,7 @@ from pulsestats.api.web.dependencies import (
 from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
 from pulsestats.api.web.routes import breakdowns, players as player_routes
 from pulsestats.entity import breakdown
+from pulsestats.entity import links as entity_link_specs
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
 from pulsestats.Constants import ValueType
 from pulsestats.utils.common import valid_target_name
@@ -529,6 +531,12 @@ async def create_entity(
         data["display_name"] = body.display_name
     if body.image:
         data["image"] = body.image
+    if data.get("links") is not None:
+        # the rankings its page shows (entity/links.py): refused here rather than ignored on every view
+        try:
+            entity_link_specs.parse_links(data["links"])
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     entity_id = await context.run(repository.create_entity, server.id, entity_type.id, target_name, data)
 
     entity = entity_type.create_entity(entity_id, target_name, data)
@@ -830,6 +838,94 @@ async def get_entity(
     # an info that points at another entity (a clan, a country, a map) by name, not by its target name
     await listings.name_entity_infos(context, repository, entity_type, payload.get("infos") or [])
     return payload
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/links")
+async def entity_links(
+    code: str,
+    target_name: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The rankings one entity's page shows (entity/links.py): "Most P90 kills" on the P90, "Most time as a CT" on the
+    counter-terrorists, "Most kills on de_dust2" on the map - its own `data.links` and its type's, each with its first
+    rows. A stat ranking is the ranked type's own leaderboard (GET .../entity-types/{code}/leaderboard, bots left out
+    of a ranking of players), and a breakdown one the map's own players (GET .../entities/{code}/{target}/players),
+    so a block can never disagree with the page "See all" opens, and the privacy is theirs: a hidden profile or
+    rank is not in it, a hidden stat or a type this viewer may not see is no block at all.
+
+    A ranking of "the most" leaves out who has none of it: the P90's page lists who killed with it, not everybody.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    cached = entity_type.get_entity_by_targetname(target_name)
+    if cached is not None:
+        name, data = cached.display_name, cached.data
+    else:
+        row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+        data = row.get("data") or {}
+        name = str(data.get("display_name") or row["target_name"])
+        target_name = str(row["target_name"])
+
+    include_hidden = _hidden_allowed(viewer)
+    shown = [link for link in entity_link_specs.resolve(entity_type, target_name, name, data, server.entity_manager)
+             if can_see_type(server, link.entity_type, viewer) and viewer.can(_read_permission(link.entity_type))
+             and (include_hidden or link.definition is None or not link.definition.is_hidden)]
+
+    async def block(link: Any) -> dict[str, Any] | None:
+        spec = link.spec
+        # one more than it shows: whether there is more to see
+        paging = Paging(limit=spec.limit + 1, offset=0)
+        try:
+            if spec.source == "breakdown":
+                payload = await breakdowns.scope_players(code=entity_type.code, target_name=target_name,
+                                                         sort=link.stat_key, order=spec.order, context=context,
+                                                         server=server, viewer=viewer, paging=paging)
+                rows = [{"position": item["position"], "target_name": item["target_name"], "name": item["name"],
+                         "image": item.get("image"), "online": item["online"], "value": item["value"]}
+                        for item in payload["items"]]
+            else:
+                # the route itself, every argument spelled out: a Query() default is not a value outside a request
+                payload = await leaderboard(code=link.entity_type.code, stat=link.stat_key, subtype=None,
+                                            bots="without" if link.entity_type.is_player else "with", trend_days=7,
+                                            order=spec.order, context=context, server=server, viewer=viewer,
+                                            repository=repository, paging=paging)
+                rows = [{"position": item["rank"], "target_name": item["target_name"], "name": item["name"],
+                         "image": item.get("image"), "online": item["online"], "value": item["value"]}
+                        for item in payload["items"]]
+        except HTTPException:
+            return None             # a stat this viewer may not rank by, a type it may not list: no block
+        def counts(row: dict[str, Any]) -> bool:
+            return spec.order == "asc" or (isinstance(row["value"], (int, float)) and row["value"] > 0)
+
+        # the row past the last one shown says whether "See all" has more to show: one with none of it does not
+        more = len(rows) > spec.limit and counts(rows[spec.limit])
+        rows = [row for row in rows[:spec.limit] if counts(row)]
+        return {
+            "key": link.key,
+            "display_name": link.display_name,
+            "source": spec.source,
+            "entity_type": link.entity_type.code,
+            "entity_type_display_name": link.entity_type.display_name,
+            "is_player": link.entity_type.is_player,
+            "image_fit": ser.entity_image_fit(link.entity_type),
+            "stat_key": link.stat_key,
+            "stat": {"display_name": link.stat_display_name, "type": link.stat_type},
+            "order": spec.order,
+            "limit": spec.limit,
+            "owned": link.owned,
+            "more": more,
+            "items": rows,
+        }
+
+    blocks = await asyncio.gather(*(block(link) for link in shown))
+    return {"entity_type": entity_type.code, "target_name": target_name, "name": name,
+            "items": [one for one in blocks if one is not None]}
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}/daily")
