@@ -123,6 +123,7 @@ class WebContext:
         # its cache is shared and a run of signatures for one player is one read or one GET.
         self.avatars = AvatarData(self.settings.get("ImagesPath"))
         self._cache: dict[Any, tuple[float, Any]] = {}        # user changes that check "the last administrator" run one at a time
+        self._refreshing: dict[Any, asyncio.Task[Any]] = {}   # refreshed_async(): the computation under way, per key
 
     # ---- settings ---------------------------------------------------------------------------
     def setting(self, key: str, default: Any = None) -> Any:
@@ -170,12 +171,48 @@ class WebContext:
         self._cache[key] = (now, value)
         return value
 
+    async def refreshed_async(self, key: Any, ttl_seconds: float, make: Callable[[], Awaitable[Any]]) -> Any:
+        """
+        cached_async() for a payload slow enough that nobody should wait for it twice (a ranking by a formula, which
+        computes every player): past `ttl_seconds` the value kept is still answered, and ONE task makes the next
+        one meanwhile. Only a reader who finds nothing kept waits, and readers who arrive while it is being made
+        wait for that same task; one who leaves does not stop it for the others. A failed make() keeps nothing:
+        the next reader tries again.
+        """
+        hit = self._cache.get(key)
+        if hit is not None and time.monotonic() - hit[0] < ttl_seconds:
+            return hit[1]
+        task = self._refreshing.get(key)
+        if task is None:
+            task = asyncio.create_task(self._refresh(key, make))
+            self._refreshing[key] = task
+            # read here, so a failure nobody waited for (the stale value was answered) is not "never retrieved"
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        if hit is not None:
+            return hit[1]
+        return await asyncio.shield(task)
+
+    async def _refresh(self, key: Any, make: Callable[[], Awaitable[Any]]) -> Any:
+        try:
+            value = await make()
+            if len(self._cache) > 1_000:
+                self._cache.clear()
+            self._cache[key] = (time.monotonic(), value)
+            return value
+        except Exception:
+            logger.exception("Refreshing %r failed", key)
+            raise
+        finally:
+            self._refreshing.pop(key, None)
+
     def invalidate(self, key: Any) -> None:
         """Drop a cached() entry because the thing behind it was just written (the website's own settings)."""
         self._cache.pop(key, None)
 
     def close(self) -> None:
         """The app is shutting down: let the panel's threads finish on their own."""
+        for task in list(self._refreshing.values()):
+            task.cancel()
         self._executor.shutdown(wait=False, cancel_futures=True)
 
     # ---- the anonymous viewer ---------------------------------------------------------------
