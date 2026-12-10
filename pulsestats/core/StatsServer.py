@@ -303,8 +303,15 @@ class StatsServer:
                     continue
 
             response = await api.handle_server_request(server, data)
-            if response is not None:
+            if response is None:
+                continue
+            try:
                 await connection.send(response)
+            except ConnectionError:
+                return  # gone before its answer: the game server restarted or changed map, a normal disconnect
+            except asyncio.TimeoutError:
+                self.logger.info("Server %s did not read its answer in time, disconnecting.", server)
+                return
 
     @staticmethod
     async def _send_quietly(connection: Connection, data: dict) -> None:
