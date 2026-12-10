@@ -88,6 +88,12 @@ connect, and the plugins and the game packs change together. Change the map afte
 
 Upgrading does **not** change the definitions of your servers: what a pack loaded is a copy you may have edited. To
 get a newer version of a pack, open the server and **Load a pack** again (see [Game packs](../guides/game-packs.md)).
+
+For example, the zombie packs (`css_zombie`, `css_ze`) used to leave the **round** period without a map: their
+rounds are now scoped to the map they are played on and nested under it, like every other pack's. Loading the pack
+again gives a server the new round (or set the Round period's scope role to `map` and its level to 5 under
+**Periods**). Loading it again also gives your weapons, teams, hit groups and maps their
+[rankings](../website/index.md#rankings-on-an-entitys-page), and it never undoes the rankings you changed yourself.
 The release notes say when a pack changed in a way the plugins depend on.
 
 ### Packs made on the website before `packs/`

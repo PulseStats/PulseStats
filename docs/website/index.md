@@ -95,6 +95,31 @@ to. **Search the changes** narrows both tables together:
 The **only** button beside a row's period (or a group row's player) narrows to it in one click, and a reason's name
 opens its leaderboard for the same time. The search is in the address, so it can be shared as a link.
 
+## Rankings on an entity's page
+
+A weapon's, team's, hit group's or map's page shows **who leads in what is about it**: "Most FN P90 kills" on the
+P90, "Most Time as a CT" and "Most Kills as a CT" on the counter-terrorists, "Most kills on de_dust2" on the map
+(ranked by what each player did on that map). Each ranking appears twice:
+
+- on the page's **Overview**, a block with its first rows and **See all →**;
+- as a **tab of its own** in the page's tab bar, beside Overview and Stats: the whole ranking, paged.
+
+Whoever has none of it is left out (the P90's ranking lists who killed with it, not everybody), and a player who
+hid their profile or their rank is left out as on the leaderboards. The shipped packs give every weapon, team, hit
+group and map its rankings.
+
+**Changing them** needs `definitions.manage` for a type and `entities.manage` for one entity:
+
+- **For every entity of a type**: **Entity types → a type → Definitions → Rankings on its pages**. Add, remove,
+  reorder and edit the rankings: what is ranked (players, most of the time), by one stat or by every stat about the
+  entity, the title, the order and how many rows the Overview shows. Your choice is kept over the pack's, and
+  **Back to the pack's** undoes it.
+- **For one entity**: the **Rankings** button at the top of its page. **From its type** has a switch per ranking
+  every entity of the type shows: switch one off to hide it on this page only. **Its own** adds rankings for this
+  entity alone, shown first.
+
+How a pack declares them is in [How stats are presented](../guides/stat-presentation.md#rankings-on-an-entitys-page-links).
+
 ## Charts
 
 The dashboard and the server pages chart players per period and new players per hour, and an entity's page charts

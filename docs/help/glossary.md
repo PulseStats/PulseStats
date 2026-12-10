@@ -22,6 +22,7 @@
 | **Award** | Given to the best entities of a period when it ends (best killer of the map...). |
 | **Session** | One visit of a player, from connect to disconnect, with its active / AFK / spectator time. |
 | **Breakdown** | A player's stats per map, kept apart from their totals. |
+| **Ranking (link)** | A ranking shown on an entity's page, by a stat about that entity: "Most FN P90 kills" on the P90. A block on its Overview and a tab of its own; set per type or per entity. |
 | **Schedule** | Periodic maintenance: delete inactive entities, reset stats. |
 | **MinPlayers** | The number of players under which no stats are counted: by default the humans who are playing (not AFK, not spectating), see `MinPlayersActive` and `MinPlayersBot`. |
 | **Flush** | The daemon writing what changed in memory to MySQL, every few seconds. |
