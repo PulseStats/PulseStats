@@ -24,6 +24,11 @@ _IDENTIFIER = re.compile(r"^[A-Za-z0-9_]+$")
 # How long a worker thread waits for a free pooled connection before the call fails.
 _ACQUIRE_TIMEOUT = 30.0
 
+# A pooled connection unused for longer than this is pinged (and reconnected) before it is handed out; one used
+# more recently is handed out as it is. Pinging every time was one more round trip per query: with the database on
+# another host (15 ms away), a third of what the reset below had left (measured 10/12/2026).
+_PING_AFTER_IDLE = 30.0
+
 
 class DatabaseError(RuntimeError):
     pass
@@ -79,6 +84,8 @@ class DatabaseHandler:
         # eight servers lost requests, session rows and the opening and closing of map periods that way. This
         # semaphore has one slot per connection: a worker waits for one (at most _ACQUIRE_TIMEOUT seconds).
         self._slots: threading.BoundedSemaphore | None = None
+        # the underlying connection (its id) -> when it went back to the pool (connection()); 0 = ping it first
+        self._returned_at: dict[int, float] = {}
         self._pool_name = pool_name
         self._pool_size = pool_size
         if auto_connect:
@@ -102,6 +109,11 @@ class DatabaseHandler:
             self._pool = pooling.MySQLConnectionPool(
                 pool_name=self._pool_name,
                 pool_size=pool_size,
+                # Not on every return: resetting a session is COM_RESET_CONNECTION and then the charset, the time
+                # zone and autocommit sent again, ~60 ms of the ~110 every query cost against a database 15 ms away
+                # (10/12/2026, MariaDB 10.11). connection() puts back what a reset was for: it rolls an open
+                # transaction back, and resets the session itself after an error or when asked.
+                pool_reset_session=False,
                 charset="utf8mb4",
                 time_zone="+00:00",
                 autocommit=False,
@@ -114,7 +126,13 @@ class DatabaseHandler:
                          settings.get("host"), settings.get("database"))
 
     @contextmanager
-    def connection(self) -> Generator[Any]:
+    def connection(self, reset: bool = False) -> Generator[Any]:
+        """
+        A pooled connection, for the block. It is pinged first only when it sat unused for _PING_AFTER_IDLE or
+        the last use failed. When it goes back: a transaction left open is rolled back (a read opens one, as
+        autocommit is off, and the next user would read that old snapshot), and after an error - or with
+        `reset`, for statements that may change the session, the migrations' `SET @...` - the session is reset.
+        """
         if self._pool is None or self._slots is None:
             raise DatabaseError("Database is not connected")
         if not self._slots.acquire(timeout=_ACQUIRE_TIMEOUT):
@@ -122,13 +140,31 @@ class DatabaseHandler:
                                 f"(pool '{self._pool_name}')")
         try:
             conn = self._pool.get_connection()
+            key = id(getattr(conn, "_cnx", conn))
+            failed = True
             try:
-                conn.ping(reconnect=True, attempts=3, delay=1)
+                if time.monotonic() - self._returned_at.get(key, 0.0) > _PING_AFTER_IDLE:
+                    conn.ping(reconnect=True, attempts=3, delay=1)
                 yield conn
+                failed = False
             finally:
-                conn.close()
+                self._put_back(conn, key, reset or failed)
         finally:
             self._slots.release()
+
+    def _put_back(self, conn: Any, key: int, reset: bool) -> None:
+        returned_at = time.monotonic()
+        try:
+            if reset:
+                conn.reset_session()
+            elif getattr(conn, "in_transaction", False):
+                conn.rollback()
+        except Exception as e:      # a connection that broke: the next one to take it pings and reconnects it
+            self.logger.debug("Database connection not reset (%s), it is pinged before its next use", e)
+            returned_at = 0.0
+        finally:
+            self._returned_at[key] = returned_at
+            conn.close()
 
     @contextmanager
     def transaction(self) -> Generator[Any]:
@@ -216,7 +252,7 @@ class DatabaseHandler:
         self._apply_migrations()
 
     def _run_statements(self, statements: list[str]) -> None:
-        with self.connection() as conn:
+        with self.connection(reset=True) as conn:
             cursor = conn.cursor()
             try:
                 for statement in statements:

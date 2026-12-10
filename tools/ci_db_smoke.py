@@ -118,6 +118,17 @@ async def main() -> int:
     check("event roles cloned", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_roles r JOIN pulsestats_event_types e ON e.id = r.event_type_id WHERE e.server_id = %s", (srv,)))
           == sum(len(e["roles"]) for e in MINI["events"]))
 
+    print("2b. pooled connections go back clean without a session reset on every return")
+    reader = DatabaseHandler(config, pool_name="smoke_reader", pool_size=1)
+    before = int(one(reader, "SELECT COUNT(*) FROM pulsestats_games"))
+    db.execute("INSERT INTO pulsestats_games (name, short_name) VALUES ('Smoke snapshot', 'smokesnap')")
+    after = int(one(reader, "SELECT COUNT(*) FROM pulsestats_games"))
+    check("a read is not served the previous read's snapshot", after == before + 1, (before, after))
+    db.execute("DELETE FROM pulsestats_games WHERE short_name = 'smokesnap'")
+    reader._run_statements(["SET @smoke_session = 1"])
+    check("statements that set the session leave nothing to the next user",
+          one(reader, "SELECT @smoke_session AS v") is None)
+
     print("3. the daemon over TCP")
     repo = Repository(db)
     handler = PulseStatsHandler(config, repository=repo)       # reads (and seeds) pulsestats_settings
