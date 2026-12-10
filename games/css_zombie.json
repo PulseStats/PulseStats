@@ -2666,7 +2666,7 @@
             "display_name": "Zombies",
             "infos": {
                 "name": "Zombies",
-                "color": "olive",
+                "color": "red",
                 "order": 2
             }
         },
@@ -2676,7 +2676,7 @@
             "display_name": "Humans",
             "infos": {
                 "name": "Humans",
-                "color": "lightgreen",
+                "color": "blue",
                 "order": 1
             }
         },
