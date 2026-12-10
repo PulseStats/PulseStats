@@ -32,6 +32,8 @@ import { useApi } from "../hooks/useApi";
 import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
+import EntityLinks, { EntityLinkRanking } from "../components/EntityLinks";
+import { LinksDialog, readLinks } from "../components/LinksEditor";
 import Favourites from "../components/Favourites";
 import { InfoTile, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
@@ -62,7 +64,20 @@ import {
 } from "../components/ui";
 import { useUrlState } from "../hooks/useUrlState";
 
-type Tab = "overview" | "players" | "together" | "stats" | "daily" | "changes" | "awards" | "infos" | "about";
+type Tab =
+  | "overview"
+  | "players"
+  | "together"
+  | "stats"
+  | "daily"
+  | "changes"
+  | "awards"
+  | "infos"
+  | "about"
+  // one of the rankings it links to ("Most FN P90 kills", data.links): `rank:<its key>`
+  | `rank:${string}`;
+
+const RANK_TAB = "rank:";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -169,7 +184,14 @@ export default function EntityPage() {
   const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path);
   const isCountry = Boolean(data?.group_of);
-  const tab = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
+  const asked = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
+  // a ranking's tab that is not there any more (hidden or removed since) opens the page's first tab instead
+  const tab: Tab =
+    asked.startsWith("rank:") && data && !(data.links ?? []).some((link) => `rank:${link.key}` === asked)
+      ? isCountry
+        ? "players"
+        : "overview"
+      : asked;
   const setTab = (next: Tab) =>
     setParams(next === (isCountry ? "players" : "overview") ? {} : { tab: next }, { replace: true });
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -177,6 +199,9 @@ export default function EntityPage() {
   const [busy, setBusy] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
   const [editingTiles, setEditingTiles] = useState(false);
+  const [editingLinks, setEditingLinks] = useState(false);
+  // moves with every save of its rankings: the Overview's blocks read their own list, and must read it again
+  const [linksVersion, setLinksVersion] = useState(0);
   // the search is in the URL, so a link carries it (#271)
   const [url, setUrl] = useUrlState(ENTITY_SEARCH);
   const statSearch = url.find;
@@ -391,6 +416,11 @@ export default function EntityPage() {
     { value: "overview", label: "Overview" },
     // a map keeps what each player did on it (a breakdown): who plays it, ranked by any of those columns
     ...(!isCountry && data.breakdown ? [{ value: "players" as Tab, label: "Players" }] : []),
+    // every ranking it links to is a page of its own, the whole of what its Overview block starts (data.links)
+    ...(!isCountry ? (data.links ?? []) : []).map((link) => ({
+      value: `${RANK_TAB}${link.key}` as Tab,
+      label: link.display_name,
+    })),
     { value: "stats", label: "Stats", count: data.stats.length },
     { value: "daily", label: "Daily" },
     // a group of players: why their main stat is what it is, all of them together (#385)
@@ -449,6 +479,13 @@ export default function EntityPage() {
               </button>
             </Can>
           )}
+          {!isCountry && (
+            <Can permission="entities.manage">
+              <button type="button" className="button ghost small" onClick={() => setEditingLinks(true)}>
+                Rankings
+              </button>
+            </Can>
+          )}
           <Can permission="entities.manage">
             <button type="button" className="button ghost small" onClick={() => setEditingMedia(true)}>
               <IconImage /> Name and image
@@ -461,6 +498,28 @@ export default function EntityPage() {
       </header>
 
       {confirmDialog}
+      {editingLinks && (
+        <LinksDialog
+          serverRef={serverRef}
+          title={`Rankings of ${data.name} itself`}
+          aboutType={code}
+          scope="entity"
+          keepsBreakdown={Boolean(data.breakdown)}
+          initial={readLinks(data.data?.links) ?? []}
+          inherited={data.type_links ?? []}
+          resetLabel={readLinks(data.data?.links) ? "Remove its own" : undefined}
+          onClose={() => setEditingLinks(false)}
+          onSave={async (links, hidden) => {
+            // its own list only when it changed: saving the hidden ones alone must not make a pack's links the panel's
+            const unchanged = JSON.stringify(links) === JSON.stringify(readLinks(data.data?.links) ?? []);
+            await api.patch(path, { ...(unchanged ? {} : { links }), hidden_links: hidden ?? [] });
+            toast.success(links === null ? "Its own rankings removed" : "Rankings saved");
+            setEditingLinks(false);
+            setLinksVersion((version) => version + 1);
+            reload();
+          }}
+        />
+      )}
 
       <div className="toolbar">
         <Tabs value={tab} onChange={setTab} options={TABS} label="What to show" idPrefix="entity" />
@@ -505,6 +564,10 @@ export default function EntityPage() {
             title={isCountry ? "What they play" : undefined}
             player={data.type === "player" ? data.target_name : undefined}
           />
+          {/* who leads in what is about it: "Most FN P90 kills" on the P90, its own players on a map (data.links) */}
+          {!isCountry && (
+            <EntityLinks key={linksVersion} serverRef={serverRef} code={code} targetName={targetName} />
+          )}
           <Card
             title={isCountry ? "How its players have been doing" : "How it has been going"}
             action={
@@ -760,7 +823,24 @@ export default function EntityPage() {
       )}
 
       {tab === "players" && !isCountry && data.breakdown && (
-        <ScopePlayersTable serverRef={serverRef} code={code} targetName={targetName} />
+        <ScopePlayersTable
+          serverRef={serverRef}
+          code={code}
+          targetName={targetName}
+          // a ranking's "See all" opens the tab sorted by its column (data.links)
+          initialSort={params.get("sort") ?? undefined}
+          initialDesc={params.get("order") !== "asc"}
+        />
+      )}
+
+      {tab.startsWith(RANK_TAB) && (
+        <EntityLinkRanking
+          key={tab}
+          serverRef={serverRef}
+          code={code}
+          targetName={targetName}
+          linkKey={tab.slice(RANK_TAB.length)}
+        />
       )}
 
       {tab === "together" && (

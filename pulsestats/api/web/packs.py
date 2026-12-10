@@ -42,6 +42,7 @@ from pulsestats.updater import origin_root
 from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
 from pulsestats.entity.EntityType import PACK_DEFAULTS
+from pulsestats.entity.links import parse_links
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
 logger = logging.getLogger(__name__)
@@ -685,11 +686,18 @@ async def _apply_entity(server: Any, row: Any) -> bool:
         raise ValueError("an entity needs a target_name")
 
     data = dict(row.get("data") or {})
-    for field in ("display_name", "image"):
+    for field in ("display_name", "image", "links"):
         if row.get(field) is not None:
             data[field] = row[field]
+    if data.get("links") is not None:
+        parse_links(data["links"], "links")         # the rankings its page shows (entity/links.py)
 
     entity, created = await entity_manager.declare_entity(entity_type, target_name, data)
+    if not created and data.get("links") is not None and entity.data.get("links") != data["links"] \
+            and entity.data.get("links_source") != "manual":
+        # ...which are the pack's, so a pack loaded again with other links means them - unless an admin chose this
+        # entity's in the panel (`links_source: manual`), which stays chosen like a picture set by hand
+        await entity_manager.declare_entity(entity_type, target_name, {"links": data["links"]}, overwrite=True)
 
     infos = row.get("infos") if isinstance(row.get("infos"), dict) else {}
     stats = row.get("stats") if isinstance(row.get("stats"), dict) else {}

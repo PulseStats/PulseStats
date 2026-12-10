@@ -343,6 +343,9 @@ class EntityTypeUpdateBody(Body):
     image_fit: str | None = Field(None, max_length=16, description="How its entities' pictures sit in their box: contain (letterboxed) or cover (filled and cropped, for screenshots)")
     subtype: dict[str, Any] | None = Field(None, description='What the type is a part of (#319): {"of": "<type>", '
                                                       '"rule": "infos.<key> == entity.target_name"}; null clears it')
+    links: list[dict[str, Any]] | None = Field(
+        None, max_length=32, description='The rankings every one of its entities shows on its page ("Most P90 kills", '
+                                         'data.links): [] for none, null back to the pack\'s')
     data: dict[str, Any] | None = None
 
 
@@ -415,6 +418,12 @@ class EntityValuesBody(Body):
     infos: dict[str, Any] = Field(default_factory=dict, description="info_key -> new value")
     display_name: str | None = Field(None, max_length=128, description="Its `data.display_name`")
     image: str | None = Field(None, max_length=256, description="Its `data.image`; an empty string removes it")
+    links: list[dict[str, Any]] | None = Field(
+        None, max_length=32, description='Its own rankings ("Most P90 kills", `data.links`), shown before its type\'s: '
+                                         '[] for none of its own, null back to what a pack gives it')
+    hidden_links: list[str] | None = Field(
+        None, max_length=256, description="The keys of its type's rankings it does not show on its page ([] shows "
+                                          "them all again)")
     reason: str | None = Field(None, max_length=256, description="Shows up in the audit log")
 
 

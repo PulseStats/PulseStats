@@ -8,7 +8,8 @@
 A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
 `period_types`, `awards` and `server_config` for the defaults (with `server_config_descriptions`, what each of those
 keys is for: `{"SkillMode": "What the victim loses..."}`, shown beside the key on a server's *Configuration* page). Each entry under `entities` names an entity type and
-target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
+target name, with optional `display_name`, an `infos` object whose keys must be defined for that type, and `links`:
+the rankings its page shows ("Most P90 kills", see [Rankings on an entity's page](stat-presentation.md#rankings-on-an-entitys-page-links)).
 
 Three are shipped, one per game plugin:
 

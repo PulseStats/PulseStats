@@ -50,6 +50,8 @@
             "data": {
                 "_comment_overview_tiles": "overview_tiles: the tiles at the top of the page of one of its entities, in order - stats, infos (info:<key>) and the page's own (@rank); an admin changes them from the panel (Overview tiles on the page), and that choice stays when the pack is applied again",
                 "overview_tiles": ["@rank", "kills"],
+                "_comment_links": "links: the rankings every weapon's page shows (entity/links.py) - category takes every player stat the pack tagged as being about that weapon (value_config.category), so the P90's page has 'Most FN P90 kills' and 'Most FN P90 headshots' without naming one",
+                "links": [{"entity_type": "player", "category": "weapon"}],
                 "type_image": "/api/images/types/weapon.svg",
                 "auto_create": true
             }
@@ -60,6 +62,12 @@
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
                 "overview_tiles": ["@rank", "played", "rounds", "kills", "headshots"],
+                "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
+                "links": [
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "seconds", "display_name": "Most time on {name}"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills on {name}"}
+                ],
                 "type_image": "/api/images/types/map.svg",
                 "image_fit": "cover",
                 "auto_create": true,
@@ -73,6 +81,8 @@
             "display_name": "Teams",
             "data": {
                 "overview_tiles": ["@rank", "round_wins", "team_points"],
+                "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it)",
+                "links": [{"entity_type": "player", "category": true}],
                 "type_image": "/api/images/types/team.svg",
                 "auto_create": true
             }
@@ -119,6 +129,7 @@
             "display_name": "Hit Groups",
             "data": {
                 "overview_tiles": ["@rank", "hits_count"],
+                "links": [{"entity_type": "player", "category": "hitgroup"}],
                 "auto_create": false,
                 "type_image": "/api/images/hitgroups/svg/overview.svg"
             }

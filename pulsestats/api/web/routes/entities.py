@@ -9,6 +9,8 @@ as entities with stats and infos.
     POST /api/servers/{ref}/entity-types/{code}/entities      add one by hand (a weapon, a map, a team...)
     GET  /api/servers/{ref}/entity-types/{code}/leaderboard   the type's main stat unless ?stat= says otherwise
     GET  /api/servers/{ref}/entities/{code}/{target_name}     one entity, every stat and info, with its rank
+    GET  /api/servers/{ref}/entities/{code}/{target_name}/links   its rankings' first rows ("Most P90 kills")
+    GET  /api/servers/{ref}/entities/{code}/{target_name}/links/{key}   one of them, ranked and paged (a tab)
     GET  /api/servers/{ref}/best                              the #1 of each type, for the server page's card
     PATCH/DELETE on that last one for the panel's corrections
 
@@ -51,6 +53,7 @@ from pulsestats.api.web.dependencies import (
 from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
 from pulsestats.api.web.routes import breakdowns, players as player_routes
 from pulsestats.entity import breakdown
+from pulsestats.entity import links as entity_link_specs
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
 from pulsestats.Constants import ValueType
 from pulsestats.utils.common import valid_target_name
@@ -529,6 +532,12 @@ async def create_entity(
         data["display_name"] = body.display_name
     if body.image:
         data["image"] = body.image
+    if data.get("links") is not None:
+        # the rankings its page shows (entity/links.py): refused here rather than ignored on every view
+        try:
+            entity_link_specs.parse_links(data["links"])
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     entity_id = await context.run(repository.create_entity, server.id, entity_type.id, target_name, data)
 
     entity = entity_type.create_entity(entity_id, target_name, data)
@@ -817,6 +826,14 @@ async def get_entity(
                             else {"period": entity_type.breakdown_period})
     # the tiles its page leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(entity_type, "entity", include_hidden)
+    # the rankings it links to, each a tab of its page ("Most P90 kills", entity/links.py): .../links/{key} ranks one
+    identity = _entity_identity(cached, row, target_name)
+    payload["links"] = [_link_summary(link) for link in _visible_links(server, viewer, entity_type, *identity)]
+    # ...and every ranking its type gives it, hidden ones too, for the editor that shows or hides each one here
+    hidden = entity_link_specs.hidden_keys(identity[2])
+    payload["type_links"] = [{**_link_summary(link), "hidden": link.key in hidden}
+                             for link in _visible_links(server, viewer, entity_type, *identity, with_hidden=True)
+                             if not link.owned]
     # a country's content is its people: how many, and what they did together, before listing them (?country=)
     await _attach_players(context, repository, server, entity_type, payload, include_hidden)
     if payload.get("group_of"):
@@ -830,6 +847,154 @@ async def get_entity(
     # an info that points at another entity (a clan, a country, a map) by name, not by its target name
     await listings.name_entity_infos(context, repository, entity_type, payload.get("infos") or [])
     return payload
+
+
+def _entity_identity(cached: Any, row: dict[str, Any] | None, target_name: str) -> tuple[str, str, dict[str, Any]]:
+    """(target name, name, data) of an entity, cached or read: what its links are worked out from."""
+    if cached is not None:
+        return cached.target_name, cached.display_name, cached.data
+    data = (row or {}).get("data") or {}
+    target = str((row or {}).get("target_name") or target_name)
+    return target, str(data.get("display_name") or target), data
+
+
+def _visible_links(server: Any, viewer: Viewer, entity_type: Any, target_name: str, name: str,
+                   data: dict[str, Any], with_hidden: bool = False) -> list[Any]:
+    """
+    The links (entity/links.py) this viewer gets on one entity's page: its own `data.links`, then its type's, each
+    worked out for it. A hidden stat, or a type the viewer may not see or list, is no link at all.
+    """
+    include_hidden = _hidden_allowed(viewer)
+    return [link for link in entity_link_specs.resolve(entity_type, target_name, name, data, server.entity_manager,
+                                                       with_hidden)
+            if can_see_type(server, link.entity_type, viewer) and viewer.can(_read_permission(link.entity_type))
+            and (include_hidden or link.definition is None or not link.definition.is_hidden)]
+
+
+def _link_summary(link: Any) -> dict[str, Any]:
+    """One link as a tab of the page names it: what it ranks, by what, and which way."""
+    return {
+        "key": link.key,
+        "display_name": link.display_name,
+        "source": link.spec.source,
+        "entity_type": link.entity_type.code,
+        "entity_type_display_name": link.entity_type.display_name,
+        "is_player": link.entity_type.is_player,
+        "image_fit": ser.entity_image_fit(link.entity_type),
+        "stat_key": link.stat_key,
+        "stat": {"display_name": link.stat_display_name, "type": link.stat_type},
+        "order": link.spec.order,
+        "owned": link.owned,
+    }
+
+
+async def _find_entity(context: WebContext, repository: WebRepository, server: Any, entity_type: Any, code: str,
+                       target_name: str) -> tuple[str, str, dict[str, Any]]:
+    cached = entity_type.get_entity_by_targetname(target_name)
+    row = None if cached is not None else await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if cached is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    return _entity_identity(cached, row, target_name)
+
+
+async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repository: WebRepository, entity_type: Any,
+                     target: str, link: Any, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+    """
+    One page of one ranking: (its rows, how many there are). A stat ranking is the ranked type's own leaderboard (GET
+    .../entity-types/{code}/leaderboard, bots left out of a ranking of players) and a breakdown one the map's own
+    players (GET .../entities/{code}/{target}/players), so the privacy is theirs: a hidden profile or rank is not in it.
+
+    A ranking of "the most" leaves out who has none of it: the P90's lists who killed with it, not everybody. It is
+    sorted, so the first row with none of it ends it, and the total stops there too. HTTPException when the viewer
+    may not rank by it.
+    """
+    spec = link.spec
+    # one more than the page: whether the ranking goes on past it with somebody who has any of it
+    ask = Paging(limit=limit + 1, offset=offset)
+    if spec.source == "breakdown":
+        payload = await breakdowns.scope_players(code=entity_type.code, target_name=target, sort=link.stat_key,
+                                                 order=spec.order, context=context, server=server, viewer=viewer,
+                                                 paging=ask)
+        position = "position"
+    else:
+        # the route itself, every argument spelled out: a Query() default is not a value outside a request
+        payload = await leaderboard(code=link.entity_type.code, stat=link.stat_key, subtype=None,
+                                    bots="without" if link.entity_type.is_player else "with", trend_days=7,
+                                    order=spec.order, context=context, server=server, viewer=viewer,
+                                    repository=repository, paging=ask)
+        position = "rank"
+    rows = [{"position": item[position], "target_name": item["target_name"], "name": item["name"],
+             "image": item.get("image"), "online": item["online"], "value": item["value"]}
+            for item in payload["items"]]
+    counted = []
+    for row in rows:
+        if spec.order == "desc" and not (isinstance(row["value"], (int, float)) and row["value"] > 0):
+            break
+        counted.append(row)
+    total = int(payload.get("total") or 0) if len(counted) == len(rows) else offset + len(counted)
+    return counted[:limit], total
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/links")
+async def entity_links(
+    code: str,
+    target_name: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The rankings one entity links to (entity/links.py), with their first rows: the blocks of its Overview. "Most P90
+    kills" on the P90, "Most Time as a CT" on the counter-terrorists, "Most kills on de_dust2" on the map - its own
+    `data.links` first, then its type's. Each is a tab of the page too: the entity's own payload lists them as
+    `links`, and .../links/{key} is one of them whole, paged.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    target, name, data = await _find_entity(context, repository, server, entity_type, code, target_name)
+
+    async def block(link: Any) -> dict[str, Any] | None:
+        try:
+            rows, total = await _link_rows(context, server, viewer, repository, entity_type, target, link,
+                                           link.spec.limit, 0)
+        except HTTPException:
+            return None             # a stat this viewer may not rank by, a type it may not list: no block
+        return {**_link_summary(link), "limit": link.spec.limit, "more": total > len(rows), "items": rows}
+
+    blocks = await asyncio.gather(*(block(link) for link in _visible_links(server, viewer, entity_type, target,
+                                                                            name, data)))
+    return {"entity_type": entity_type.code, "target_name": target, "name": name,
+            "items": [one for one in blocks if one is not None]}
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/links/{key}")
+async def entity_link_ranking(
+    code: str,
+    target_name: str,
+    key: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    One of an entity's rankings, whole and paged: its tab of the page (the rows are _link_rows').
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    target, name, data = await _find_entity(context, repository, server, entity_type, code, target_name)
+    link = next((one for one in _visible_links(server, viewer, entity_type, target, name, data) if one.key == key),
+                None)
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{code} '{target}' has no ranking '{key}'")
+    rows, total = await _link_rows(context, server, viewer, repository, entity_type, target, link, paging.limit,
+                                   paging.offset)
+    result = ser.page(rows, total, paging.limit, paging.offset)
+    result.update(_link_summary(link))
+    result.update({"target_name": target, "name": name, "of": entity_type.code})
+    return result
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}/daily")
@@ -953,7 +1118,18 @@ async def edit_entity_values(
     """
     sent = body.model_dump(exclude_unset=True)
     media = [field for field in ("display_name", "image") if field in sent]
-    if not body.stats and not body.infos and not media:
+    if "links" in sent and sent["links"] is not None:
+        try:
+            entity_link_specs.parse_links(sent["links"], "links")
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    if "hidden_links" in sent and sent["hidden_links"] is not None:
+        try:
+            sent["hidden_links"] = entity_link_specs.check_hidden_keys(sent["hidden_links"])
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    own_links = [field for field in ("links", "hidden_links") if field in sent]
+    if not body.stats and not body.infos and not media and not own_links:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     entity_type = get_entity_type(server, code)
     # a correction, never a creation: edit_values() would create an unknown name of an auto-create type, so a typo
@@ -969,7 +1145,7 @@ async def edit_entity_values(
         except ValueError as error:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
 
-    if media:
+    if media or own_links:
         # `data` is the one column a flush never writes (it only writes stat and info values), so this UPDATE
         # cannot be overwritten by one; the cached object is changed too, so the next page load agrees with it
         data = dict(entity.data if entity is not None else (row or {}).get("data") or {})
@@ -989,6 +1165,21 @@ async def edit_entity_values(
             else:
                 data.pop("image_source", None)
                 data.pop("image_checked_at", None)
+        if "links" in sent:
+            # its own rankings (entity/links.py), marked as the panel's so a pack loaded again keeps them
+            # (packs._apply_entity); null hands them back to the pack
+            if sent["links"] is None:
+                data.pop("links", None)
+                data.pop("links_source", None)
+            else:
+                data["links"] = list(sent["links"])
+                data["links_source"] = "manual"
+        if "hidden_links" in sent:
+            # the type's rankings it does not show: every entity shows them unless it says so
+            if sent["hidden_links"]:
+                data["hidden_links"] = sent["hidden_links"]
+            else:
+                data.pop("hidden_links", None)
         entity_id = int(entity.id) if entity is not None else int(row["id"])
         await context.run(repository.set_entity_data, entity_id, data)
         if entity is not None:
@@ -996,7 +1187,8 @@ async def edit_entity_values(
 
     await context.audit(viewer, "entity.edit", f"server:{server.short_name}/{code}:{target_name}",
                         {"stats": body.stats, "infos": body.infos,
-                         **{field: sent[field] for field in media}, "reason": body.reason}, client_ip(request))
+                         **{field: sent[field] for field in [*media, *own_links]},
+                         "reason": body.reason}, client_ip(request))
     if entity is not None:
         return ser.entity(entity, _hidden_allowed(viewer), entity_manager=server.entity_manager)
     # not cached (a type with keep_in_memory = false): answer with what is stored, like GET does

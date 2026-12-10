@@ -19,6 +19,7 @@ from typing import Any, Callable
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.entity.links import LinkSpec, parse_links
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.entity.subtype import Subtype, parse_subtype
 from pulsestats.utils.common import VersionedDict, is_identifier
@@ -39,7 +40,7 @@ OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity
 
 # What an admin chooses in the panel and a pack may name too. The pack's value is kept beside the choice, as
 # `data.pack_<key>`, so loading the pack again never undoes it (EntityManager.manage_entity_type_registry).
-PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat")
+PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -383,6 +384,28 @@ class EntityType:
             raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
         if data.get("subtype") is not None:
             parse_subtype(data["subtype"])
+        # the rankings every entity of the type shows on its page ("Most P90 kills" on the P90, entity/links.py)
+        for key in ("links", "pack_links"):
+            if data.get(key) is not None:
+                parse_links(data[key], f"data.{key}")
+
+    @property
+    def links(self) -> list[LinkSpec]:
+        """
+        The rankings every entity of this type shows on its page (entity/links.py): the players with the most
+        kills with each weapon, the most time on each team. What an admin chose (`data.links`, an empty list being
+        "none"), else the pack's (`data.pack_links`, PACK_DEFAULTS: applying the pack again never undoes the
+        choice). An entity adds its own (its `data.links`) in front of them. A stored value that does not parse is
+        skipped (the writes refuse one).
+        """
+        for raw in (self.data.get("links"), self.data.get("pack_links")):
+            if raw is None:
+                continue
+            try:
+                return parse_links(raw)
+            except ValueError:
+                continue
+        return []
 
     @property
     def subtype(self) -> Subtype | None:

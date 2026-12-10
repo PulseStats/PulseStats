@@ -31,6 +31,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
+import LinksEditor from "../components/LinksEditor";
 import {
   RankingColumnsEditor,
   decodeColumn,
@@ -1433,6 +1434,8 @@ export default function EntityTypePage() {
               types={allTypes.data?.items ?? []}
               onSaved={type.reload}
             />
+            {/* the rankings every one of its entities' pages shows ("Most FN P90 kills" on the P90) */}
+            <LinksEditor serverRef={serverRef} detail={detail} onSaved={type.reload} />
             <Card
               title={`Stats (${detail.stats.length})`}
               action={
