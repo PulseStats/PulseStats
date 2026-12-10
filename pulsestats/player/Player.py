@@ -6,7 +6,7 @@ A Player is an Entity of the built-in "player" type plus profile data (name, ip,
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Mapping
+from typing import Any, Collection, Mapping
 
 from pulsestats.entity.Entity import Entity
 from pulsestats.utils.common import is_bot_id
@@ -52,8 +52,8 @@ class Player(Entity):
         self.hide_rank = bool(row.get("hide_rank", self.hide_rank))
         self.hide_profile = bool(row.get("hide_profile", self.hide_profile))
 
-    def _base_context(self) -> dict[str, Any]:
-        context = super()._base_context()
+    def _base_context(self, stat_keys: Collection[str] | None = None) -> dict[str, Any]:
+        context = super()._base_context(stat_keys)
         context["current_name"] = self.current_name or self.target_name
         context["unique_id"] = self.unique_id
         # so any rule or notification with a player role can say `not player.is_bot` / `attacker.is_bot`,

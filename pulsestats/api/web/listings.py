@@ -211,23 +211,43 @@ async def group_members(context: WebContext, repository: WebRepository, server: 
 # formulas are evaluated on the event loop (they read the live entities), which serves the game servers too.
 FORMULA_ORDER_SECONDS = 60.0
 FORMULA_SLICE = 200
+# ...and the stats those formulas read, this many rows a query: one round trip per 200 rows was a tenth of the time
+# on 44,000 players
+FORMULA_READ = 2000
 
 
 async def derived_values(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
-                         rows: Sequence[Any]) -> dict[int, Any]:
-    """entity id -> the value of a derived stat (a KPD) for each row: from memory when cached, else from its stats."""
-    inputs = ser.combined_inputs(entity_type, [definition])
-    ids = [int(row["id"]) for row in rows]
-    stat_rows = await context.run(repository.stat_values_for, ids, [stat.id for stat in inputs]) if inputs and ids else {}
+                         rows: Sequence[Any], stat_rows: Mapping[int, Any] | None = None) -> dict[int, Any]:
+    """
+    entity id -> the value of a derived stat (a KPD) for each row: from memory when cached, else from its stats.
+    `stat_rows` (formula_stat_rows()) when the caller read them already, for more rows than these.
+    """
+    if stat_rows is None:
+        stat_rows = await formula_stat_rows(context, repository, entity_type, definition, rows)
+    # an entity that is not cached is built for the formula alone: only the stats it reads, not the 150 of a zombie
+    # pack's players, which made ranking 44,000 players by KPD take half a minute of the event loop
+    read = definition.formula_stat_keys
     values: dict[int, Any] = {}
     for row in rows:
         entity_id = int(row["id"])
         entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
         if entity is None:
             entity = ser.detached_entity(entity_type, entity_id, row["target_name"], row.get("data"),
-                                         stat_rows.get(entity_id) or {})
-        values[entity_id] = definition.formula_value(entity.to_context())
+                                         stat_rows.get(entity_id) or {}, read)
+            values[entity_id] = definition.formula_value(entity.to_context(read))
+        else:
+            values[entity_id] = definition.formula_value(entity.to_context())
     return values
+
+
+async def formula_stat_rows(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                            rows: Sequence[Any]) -> dict[int, Any]:
+    """The stored values a derived stat's formula reads, for `rows` (stat_values_for)."""
+    inputs = ser.combined_inputs(entity_type, [definition])
+    ids = [int(row["id"]) for row in rows]
+    if not inputs or not ids:
+        return {}
+    return await context.run(repository.stat_values_for, ids, [stat.id for stat in inputs])
 
 
 def _formula_orders(values: Mapping[int, Any]) -> dict[bool, list[int]]:
@@ -248,10 +268,13 @@ async def _formula_order(context: WebContext, repository: WebRepository, entity_
         try:
             rows = await context.run(repository.entities_of_type, entity_type.id)
             values: dict[int, Any] = {}
-            for start in range(0, len(rows), FORMULA_SLICE):
-                values |= await derived_values(context, repository, entity_type, definition,
-                                               rows[start:start + FORMULA_SLICE])
-                await asyncio.sleep(0)
+            for read_start in range(0, len(rows), FORMULA_READ):
+                read = rows[read_start:read_start + FORMULA_READ]
+                stat_rows = await formula_stat_rows(context, repository, entity_type, definition, read)
+                for start in range(0, len(read), FORMULA_SLICE):
+                    values |= await derived_values(context, repository, entity_type, definition,
+                                                   read[start:start + FORMULA_SLICE], stat_rows)
+                    await asyncio.sleep(0)
             return await context.run(_formula_orders, values)
         except Exception:
             context.invalidate(key)

@@ -1351,16 +1351,19 @@ def listed_stats(definitions: Sequence[EntityStatDefinition], entity_id: int,
 
 
 def detached_entity(entity_type: EntityType, entity_id: int, target_name: str, data: Any,
-                    stat_rows: Mapping[int, Any]) -> Entity:
+                    stat_rows: Mapping[int, Any], stat_keys: Collection[str] | None = None) -> Entity:
     """
     A throw-away entity of a type, filled with the stored values of one row: the shape a listing needs when the
     daemon has nothing cached for it, and the only way a derived stat can be computed for an offline player.
+    With `stat_keys`, only those stats are filled (the ones a formula reads, for to_context(stat_keys)).
     """
     # the `data` column as a query hands it over: JSON text from mysql.connector, a dict from anywhere else
     parsed = json_loads_maybe(data, {})
     detached = entity_type.entity_class(id=int(entity_id), type=entity_type, target_name=str(target_name),
                                         data=parsed if isinstance(parsed, dict) else {})
-    for definition in entity_type.stats.values():
+    definitions = entity_type.stats.values() if stat_keys is None else \
+        [entity_type.stats[key] for key in stat_keys if key in entity_type.stats]
+    for definition in definitions:
         if definition.is_derived:
             continue
         stored = stat_rows.get(definition.id)

@@ -3,6 +3,8 @@ entity/stat/stat.py
 """
 from __future__ import annotations
 
+import ast
+import functools
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -289,6 +291,14 @@ class EntityStatDefinition:
         return self.formula is not None
 
     @property
+    def formula_stat_keys(self) -> frozenset[str] | None:
+        """
+        The stats the formula reads (`stats.kills`, `stats.deaths`), or None when it reads `stats` some other way
+        (`stats['kills']`, a function given the whole `stats`) or cannot be parsed: then only every stat will do.
+        """
+        return formula_stat_keys(self.formula) if self.formula is not None else None
+
+    @property
     def tracked_in_periods(self) -> bool:
         """
         Whether the periods keep what this stat gains, as far as the stat itself says (`value_config.period_tracked`).
@@ -395,6 +405,26 @@ class EntityStatDefinition:
 
     def __repr__(self) -> str:
         return f"EntityStatDefinition(#{self.id} {self.stat_key} {self.stat_type.value})"
+
+
+
+@functools.lru_cache(maxsize=256)
+def formula_stat_keys(formula: str) -> frozenset[str] | None:
+    """EntityStatDefinition.formula_stat_keys, once per formula text."""
+    try:
+        tree = ast.parse(formula.strip(), mode="eval")
+    except (SyntaxError, ValueError):
+        return None
+    keys: set[str] = set()
+    read_as_attribute: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "stats":
+            keys.add(node.attr)
+            read_as_attribute.add(id(node.value))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "stats" and id(node) not in read_as_attribute:
+            return None
+    return frozenset(keys)
 
 
 @dataclass
