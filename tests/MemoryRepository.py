@@ -233,6 +233,15 @@ class MemoryRepository:
         with self._lock:
             return [dict(v, stat_id=sid) for (eid, sid), v in self.stat_values.items() if eid == entity_id]
 
+    def load_stat_values_for(self, entity_ids):
+        wanted = {int(one) for one in entity_ids}
+        with self._lock:
+            found = {}
+            for (eid, sid), v in self.stat_values.items():
+                if eid in wanted:
+                    found.setdefault(eid, []).append(dict(v, stat_id=sid))
+            return found
+
     def load_info_values(self, entity_id):
         with self._lock:
             return [{"info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid == entity_id]

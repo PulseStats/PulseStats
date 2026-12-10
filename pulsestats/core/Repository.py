@@ -152,6 +152,8 @@ _BREAKDOWN_PLAYERS_ROLLUP = (
 _EVENTS_INSERT = ("INSERT IGNORE INTO pulsestats_events "
                   "(server_id, event_type_id, server_seq, event_data, occurred_at, received_at) VALUES (%s, %s, %s, %s, %s, %s)")
 _EVENTS_CHUNK = 500       # rows per multi-row statement: well under max_allowed_packet with a few KB of payload each
+# ids per query of load_stat_values_for()
+_STAT_VALUES_CHUNK = 1000
 
 
 def _write_events(cur: Any, events: list[Any]) -> None:
@@ -528,6 +530,21 @@ class Repository:
             "FROM pulsestats_stat_values WHERE entity_id = %s",
             (entity_id,),
         )
+
+    def load_stat_values_for(self, entity_ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
+        """load_stat_values() of many entities, a chunk of ids per query: entity_id -> its rows (none: no key)."""
+        wanted = sorted({int(one) for one in entity_ids})
+        found: dict[int, list[dict[str, Any]]] = {}
+        for start in range(0, len(wanted), _STAT_VALUES_CHUNK):
+            chunk = wanted[start:start + _STAT_VALUES_CHUNK]
+            rows = self.db.fetch_all(
+                "SELECT entity_id, stat_id, value_int, value_real, value_text, updated_at "
+                f"FROM pulsestats_stat_values WHERE entity_id IN ({_placeholders(chunk)})",
+                tuple(chunk),
+            )
+            for row in rows:
+                found.setdefault(int(row.pop("entity_id")), []).append(row)
+        return found
 
     def load_info_values(self, entity_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(

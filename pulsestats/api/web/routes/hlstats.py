@@ -253,24 +253,27 @@ async def _refresh_loaded_meanwhile(context: WebContext, server: Any, before: se
     The entities loaded while the import ran read the database before it was written: what they have not changed
     since is read again, so their next flush does not write the old values back.
     """
-    refreshed = 0
+    loaded: list[tuple[dict[int, str], Any]] = []
     for code in LIVE_TYPES:
         entity_type = server.entity_manager.get_entity_type(code=code)
         if entity_type is None:
             continue
         by_id = {definition.id: key for key, definition in entity_type.stats.items()}
-        for target, entity in list(entity_type.entities.items()):
-            if (code, target) in before:
+        loaded += [(by_id, entity) for target, entity in list(entity_type.entities.items()) if (code, target) not in before]
+    if not loaded:
+        return 0
+    # all of them in one read, not a query per entity
+    values = await context.run(context.repository.load_stat_values_for, [entity.id for _, entity in loaded])
+    refreshed = 0
+    for by_id, entity in loaded:
+        for row in values.get(entity.id, []):
+            key = by_id.get(int(row["stat_id"]))
+            value = next((row.get(column) for column in ("value_int", "value_real", "value_text")
+                          if row.get(column) is not None), None)
+            if key is None or value is None or key in entity.dirty_stats:
                 continue
-            rows = await context.run(context.repository.load_stat_values, entity.id)
-            for row in rows:
-                key = by_id.get(int(row["stat_id"]))
-                value = next((row.get(column) for column in ("value_int", "value_real", "value_text")
-                              if row.get(column) is not None), None)
-                if key is None or value is None or key in entity.dirty_stats:
-                    continue
-                entity.set_stat_value(key, value, mark_dirty=False)
-            refreshed += 1
+            entity.set_stat_value(key, value, mark_dirty=False)
+        refreshed += 1
     return refreshed
 
 
