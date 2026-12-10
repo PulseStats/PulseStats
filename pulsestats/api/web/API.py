@@ -151,6 +151,9 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
         """A ValueError from the daemon (an invalid stat value, an unknown entity type) is the caller's mistake."""
         return JSONResponse(status_code=400, content={"detail": str(error)})
 
+    # added last, so it is the outermost: every route below sees a GET
+    app.add_middleware(_HeadAsGet)
+
     if panel is None:
         @app.get("/", include_in_schema=False)
         async def root() -> dict:
@@ -179,6 +182,35 @@ class _CompressedAnswers(GZipMiddleware):
             await super().__call__(scope, receive, send)
         else:
             await self.app(scope, receive, send)
+
+
+class _HeadAsGet:
+    """
+    HEAD is GET without the body (RFC 9110), and every GET here answers it the same way.
+
+    FastAPI's routes only take the methods they are declared with: a HEAD of the website, of a page, of
+    /api/health or of a signature.svg was "405 Method Not Allowed". HEAD is what an uptime monitor sends by default,
+    what a link checker and a forum checking a remote picture send, and they all reported the site as broken.
+    The answer is the GET's - status, headers, Content-Length - with its body left out; nothing that writes is a
+    GET, so answering it changes nothing either.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope["method"] != "HEAD":
+            await self.app(scope, receive, send)
+            return
+
+        async def headers_only(message: dict) -> None:
+            if message["type"] == "http.response.body":
+                if message.get("more_body", False):
+                    return
+                message = {"type": "http.response.body", "body": b"", "more_body": False}
+            await send(message)
+
+        await self.app({**scope, "method": "GET"}, receive, headers_only)
 
 
 # The panel's hashed bundles never change (a new build has new names); index.html must always be asked again, or
