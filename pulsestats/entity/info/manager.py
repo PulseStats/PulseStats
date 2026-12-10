@@ -92,7 +92,8 @@ class EntityInfoManager:
             "value_type": data["value_type"],
             "default_value": data["default_value"],
             "value_config": dict(value_config),
-            "is_hidden": data.get("is_hidden", False),
+            # kept when the pack or plugin leaves it out, as a stat's (an admin hid it in the panel)
+            "is_hidden": data.get("is_hidden", existing.is_hidden if existing is not None else False),
         }
 
         candidate = EntityInfoDefinition(0, info_key, entity_type=None, **fields)

@@ -81,13 +81,16 @@ class EntityStatManager:
             raise ValueError(f"Unknown entity type '{data['entity_type']}', register it first")
 
         stat_key = data["stat_key"]
+        existing = entity_type.stats.get(stat_key)
         fields = {
             "display_name": data["display_name"],
             "description": data.get("description"),
             "value_config": data["value_config"],
             "is_main": data.get("is_main", False),
             "is_leaderboard": data.get("is_leaderboard", False),
-            "is_hidden": data.get("is_hidden", False),
+            # an admin hiding a stat in the panel must not see the next pack or plugin that leaves the flag out
+            # publish it again; a pack that names it still wins (as a type's `hidden`)
+            "is_hidden": data.get("is_hidden", existing.is_hidden if existing is not None else False),
         }
         chosen = entity_type.main_stat_key if from_pack else None
         if chosen is not None and (chosen == stat_key or chosen in entity_type.stats):
@@ -106,7 +109,6 @@ class EntityStatManager:
             candidate = EntityStatDefinition(0, stat_key, entity_type=None, **fields)
         self._validate_variable_names(candidate, entity_type)
 
-        existing = entity_type.stats.get(stat_key)
         if existing is not None and existing.persisted_fields() == candidate.persisted_fields():
             return existing.id
         if existing is not None:
