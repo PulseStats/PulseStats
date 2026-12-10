@@ -8,6 +8,7 @@ import asyncio
 from datetime import timedelta
 from unittest import mock
 
+from pulsestats.api.web import listings
 from pulsestats.api.web import serializers as ser
 from pulsestats.utils.common import utcnow
 from tests.test_integration import A, B, death
@@ -86,6 +87,32 @@ class FormulaRankingTests(test_web_api.WebBase):
                 self.assertRaises(RuntimeError):
             await self.names()
         self.assertEqual(await self.names(), [A, B])
+
+    async def test_a_minute_old_ranking_is_answered_while_the_next_is_made(self):
+        first = self.add(1, kills=50, deaths=10)
+        self.assertEqual(await self.names(), [first, A, B])
+        key = next(key for key in self.context._cache if isinstance(key, tuple) and key[0] == "formula_order")
+        made, order = self.context._cache[key]
+        self.context._cache[key] = (made - 61, order)                              # a minute later
+        better = self.add(2, kills=90, deaths=10)
+        gate, real = asyncio.Event(), listings.derived_values
+
+        async def held(*args, **kwargs):
+            if len(args) > 5:              # the whole ranking being made again, not the values of the page
+                await gate.wait()
+            return await real(*args, **kwargs)
+
+        with mock.patch.object(listings, "derived_values", held):
+            # nobody waits for the next order: the old one answers, the newcomer last as with any newcomer
+            self.assertEqual(await asyncio.wait_for(self.names(), 5), [first, A, B, better])
+            self.assertEqual(await asyncio.wait_for(self.names(), 5), [first, A, B, better])
+            self.assertEqual(len(self.context._refreshing), 1)                     # one computation for both
+            gate.set()
+            for _ in range(200):
+                if not self.context._refreshing:
+                    break
+                await asyncio.sleep(0.01)
+        self.assertEqual(await self.names(), [better, first, A, B])
 
 
 class FormulaStatKeysTests(test_web_api.WebBase):

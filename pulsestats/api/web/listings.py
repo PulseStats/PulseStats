@@ -261,31 +261,25 @@ def _formula_orders(values: Mapping[int, Any]) -> dict[bool, list[int]]:
 
 async def _formula_order(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
                          descending: bool) -> list[int]:
-    """Every entity of the type ranked by a derived stat, at most FORMULA_ORDER_SECONDS old."""
+    """Every entity of the type ranked by a derived stat, made again every FORMULA_ORDER_SECONDS (refreshed_async)."""
     key = ("formula_order", entity_type.id, definition.id, entity_type.definitions_version)
 
     async def compute() -> dict[bool, list[int]]:
-        try:
-            rows = await context.run(repository.entities_of_type, entity_type.id)
-            values: dict[int, Any] = {}
-            for read_start in range(0, len(rows), FORMULA_READ):
-                read = rows[read_start:read_start + FORMULA_READ]
-                stat_rows = await formula_stat_rows(context, repository, entity_type, definition, read)
-                for start in range(0, len(read), FORMULA_SLICE):
-                    values |= await derived_values(context, repository, entity_type, definition,
-                                                   read[start:start + FORMULA_SLICE], stat_rows)
-                    await asyncio.sleep(0)
-            return await context.run(_formula_orders, values)
-        except Exception:
-            context.invalidate(key)
-            raise
+        rows = await context.run(repository.entities_of_type, entity_type.id)
+        values: dict[int, Any] = {}
+        for read_start in range(0, len(rows), FORMULA_READ):
+            read = rows[read_start:read_start + FORMULA_READ]
+            stat_rows = await formula_stat_rows(context, repository, entity_type, definition, read)
+            for start in range(0, len(read), FORMULA_SLICE):
+                values |= await derived_values(context, repository, entity_type, definition,
+                                               read[start:start + FORMULA_SLICE], stat_rows)
+                await asyncio.sleep(0)
+        return await context.run(_formula_orders, values)
 
-    async def started() -> asyncio.Task[dict[bool, list[int]]]:
-        return asyncio.create_task(compute())
-
-    # the task is what is kept, not its result: requests that arrive meanwhile wait for the same one, and a visitor
-    # who leaves (the shield) does not stop it for the others
-    return (await asyncio.shield(await context.cached_async(key, FORMULA_ORDER_SECONDS, started)))[descending]
+    # a minute old, the order is still answered while the next one is computed: on a server of 44,000 players that
+    # takes seconds, and the visitor who came at the wrong minute used to wait for all of them. Only the first
+    # reader of a ranking (or of a changed definition, a new key) waits.
+    return (await context.refreshed_async(key, FORMULA_ORDER_SECONDS, compute))[descending]
 
 
 def _page_of(order: Sequence[int], found: Collection[int], offset: int, limit: int) -> list[int]:
