@@ -693,11 +693,12 @@ async def server_best(
 
 async def _server_best(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer) -> dict:
     first = Paging(limit=1, offset=0)
-    items: list[dict[str, Any]] = []
-    for entity_type in ser.sorted_types(server, _hidden_allowed(viewer), restricted_allowed(viewer)):
+
+    async def best_of(entity_type: Any) -> dict[str, Any] | None:
+        """One type's tile, or None when it has none."""
         summary = ser.entity_type_summary(entity_type, None, server)
         if summary["is_server"] or summary["is_log"] or not viewer.can(_read_permission(entity_type)):
-            continue
+            return None
         tile = {"code": entity_type.code, "display_name": entity_type.display_name,
                 "is_player": entity_type.is_player}
         try:
@@ -711,7 +712,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                                             paging=first)
                 row = (payload.get("items") or [None])[0]
                 if row is None:
-                    continue
+                    return None
                 value, unit = row["value"], summary["main_stat_display_name"] or summary["main_stat"]
             elif summary["players_main_stat"]:
                 # a country or a clan has no stat of its own: its #1 is the first row of its listing, ranked by
@@ -727,15 +728,20 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 combined = next((stat for stat in (row or {}).get("players_stats") or []
                                  if stat.get("stat_key") == by), None)
                 if row is None or combined is None or not combined.get("value"):
-                    continue
+                    return None
                 value, unit = combined["value"], combined.get("display_name") or by
             else:
-                continue
+                return None
         except HTTPException:
-            continue        # nothing to rank it by, or a stat this viewer may not see: no tile, as before
-        items.append({**tile, "target_name": row["target_name"], "name": row["name"], "image": row.get("image"),
-                      "value": value, "unit": unit})
-    return {"items": items}
+            return None     # nothing to rank it by, or a stat this viewer may not see: no tile, as before
+        return {**tile, "target_name": row["target_name"], "name": row["name"], "image": row.get("image"),
+                "value": value, "unit": unit}
+
+    # every type's ranking at once, in the order of the types: one after the other it was a dozen round trips to
+    # the database for a zombie pack (WebContext.run still holds them to the panel's pool)
+    tiles = await asyncio.gather(*(best_of(entity_type) for entity_type in
+                                   ser.sorted_types(server, _hidden_allowed(viewer), restricted_allowed(viewer))))
+    return {"items": [tile for tile in tiles if tile is not None]}
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}")
