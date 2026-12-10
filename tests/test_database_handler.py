@@ -21,6 +21,9 @@ class FakeConnection:
     def ping(self, **kwargs):
         pass
 
+    def reset_session(self):
+        pass
+
     def close(self):
         FakePool.busy -= 1
 
@@ -42,6 +45,8 @@ def handler_with_fake_pool(size=2):
     handler._pool = FakePool()
     handler._pool_name = "test"
     handler._slots = threading.BoundedSemaphore(size)
+    handler._returned_at = {}
+    handler.logger = database_module.logging.getLogger("test")
     FakePool.busy, FakePool.size = 0, size
     return handler
 
@@ -124,3 +129,87 @@ class LockConflictRetryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CountingConnection:
+    """One pooled connection that counts what connection() sends it."""
+    def __init__(self):
+        self.pings = self.rollbacks = self.resets = 0
+        self.in_transaction = False
+        self.broken = False
+
+    def ping(self, **kwargs):
+        self.pings += 1
+        self.broken = False
+
+    def rollback(self):
+        self.rollbacks += 1
+        self.in_transaction = False
+
+    def reset_session(self):
+        if self.broken:
+            raise RuntimeError("Lost connection to MySQL server")
+        self.resets += 1
+
+    def close(self):
+        pass
+
+
+class OneConnectionPool:
+    def __init__(self):
+        self.conn = CountingConnection()
+
+    def get_connection(self):
+        return self.conn
+
+
+class ConnectionReuseTests(unittest.TestCase):
+    """A connection goes back to the pool clean, without a reset and a ping on every query (10/12/2026)."""
+
+    def setUp(self):
+        self.handler = DatabaseHandler.__new__(DatabaseHandler)
+        self.handler._pool = OneConnectionPool()
+        self.handler._pool_name = "test"
+        self.handler._slots = threading.BoundedSemaphore(1)
+        self.handler._returned_at = {}
+        self.handler.logger = database_module.logging.getLogger("test")
+        self.conn = self.handler._pool.conn
+
+    def use(self, read=True, reset=False):
+        with self.handler.connection(reset=reset):
+            self.conn.in_transaction = read          # a SELECT with autocommit off opens a transaction
+
+    def test_pinged_first_then_not_while_in_use(self):
+        for _ in range(5):
+            self.use()
+        self.assertEqual((self.conn.pings, self.conn.resets), (1, 0))
+
+    def test_pinged_again_after_sitting_idle(self):
+        self.use()
+        key = id(self.conn)
+        self.handler._returned_at[key] -= database_module._PING_AFTER_IDLE + 1
+        self.use()
+        self.assertEqual(self.conn.pings, 2)
+
+    def test_a_read_does_not_leave_its_snapshot_to_the_next_user(self):
+        self.use(read=True)
+        self.assertEqual(self.conn.rollbacks, 1)
+        self.assertFalse(self.conn.in_transaction)
+        self.use(read=False)                         # committed already: nothing to roll back
+        self.assertEqual(self.conn.rollbacks, 1)
+
+    def test_an_error_resets_the_session(self):
+        with self.assertRaises(ValueError), self.handler.connection():
+            raise ValueError("bad query")
+        self.assertEqual(self.conn.resets, 1)
+        self.use(reset=True)
+        self.assertEqual(self.conn.resets, 2)
+
+    def test_a_connection_that_broke_is_pinged_before_its_next_use(self):
+        self.use()
+        self.conn.broken = True
+        with self.assertRaises(ValueError), self.handler.connection():
+            raise ValueError("Lost connection")
+        self.use()
+        self.assertEqual(self.conn.pings, 2)
+        self.assertFalse(self.conn.broken)
