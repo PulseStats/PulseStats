@@ -14,8 +14,15 @@ on:
 permissions:
   contents: read
 
+# One run per PR, a newer one cancelling the older. But every label added to a PR and every review is an event
+# here, and the job of most of them is skipped: in the PR's group, adding `performance` or `area: web` next to
+# `run-tests` cancelled the real run a second later. Those events get a group of their own (their run id).
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    tests-${{ github.event.pull_request.number || github.ref }}-${{
+    ((github.event_name == 'pull_request' && github.event.label.name != 'run-tests')
+    || (github.event_name == 'pull_request_review' && github.event.review.state != 'approved'))
+    && github.run_id || 'run' }}
   cancel-in-progress: true
 
 jobs:
