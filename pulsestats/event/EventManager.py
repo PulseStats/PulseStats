@@ -708,6 +708,11 @@ class EventManager:
         name = data.get("event_name") if isinstance(data, Mapping) else None
         if isinstance(name, str) and name in BUILTIN_EVENT_NAMES and name in self._events_by_name:
             return await self.set_builtin_listeners(name, data)
+        # an event an admin turned off (the chat log) stays off when a pack or plugin registers it again without
+        # naming is_active: the pack's own default would otherwise switch it back on. A pack that names it still wins.
+        known = self._events_by_name.get(name) if isinstance(name, str) else None
+        if known is not None and isinstance(data, Mapping) and "is_active" not in data:
+            data = {**data, "is_active": known.is_active}
         prepared = self._prepare(data)
         name, fields, roles = prepared["name"], prepared["fields"], prepared["roles"]
         event_entity_type = prepared["event_entity_type"]
