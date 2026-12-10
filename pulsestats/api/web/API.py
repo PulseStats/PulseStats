@@ -60,7 +60,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "RootPath": "",
     "ImagesPath": "",
     "PanelPath": "",
-    "CORSOrigins": ["http://localhost:5173"],
+    "CORSOrigins": [],
     "TrustedProxies": ["127.0.0.1"],
 }
 

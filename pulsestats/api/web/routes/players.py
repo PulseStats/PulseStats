@@ -653,12 +653,10 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
     if not isinstance(subject, int):
         ids = sorted({int(change["entity_id"]) for change in rows})
         names = await context.run(repository.entity_rows_by_ids, ids)
+        # the page's rows already say whose profile is hidden: no get_player() per member
         hidden: set[int] = set()
         if viewer is None or not _sensitive(viewer):
-            for entity_id in ids:
-                profile = await context.run(repository.get_player, entity_id)
-                if profile and profile.get("hide_profile"):
-                    hidden.add(entity_id)
+            hidden = {entity_id for entity_id, found in names.items() if found.get("hide_profile")}
         for item, change in zip(items, rows, strict=True):
             entity_id = int(change["entity_id"])
             found = names.get(entity_id)

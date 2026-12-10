@@ -41,7 +41,7 @@ Settings (`pulsestats_settings`):
 | `Steam.Avatars` / `Steam.AvatarSize` / `Steam.AvatarRefreshDays` | `true` / `full` / `14` | Look a player's avatar up when they connect (`full` = 184px, `medium` = 64px, `small` = 32px) and keep it this many days before asking again (0 = only once). A picture set by hand in the panel is marked `manual` and never overwritten; clearing it hands it back to Steam, and `POST .../players/{id}/avatar` fetches one right now. |
 | `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](web-api.md)). |
 | `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
-| `WebAPI.CORSOrigins` | `["http://localhost:5173"]` | Origins the panel may call the API from; not needed when both are served from one host name. |
+| `WebAPI.CORSOrigins` | `[]` | Origins the panel may call the API from; not needed when both are served from one host name. |
 | `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. The cookie is `Secure` by itself on a request that came over HTTPS (directly, or with `X-Forwarded-Proto: https` from a trusted proxy); `SessionCookieSecure` forces it for a proxy that does not send that header. |
 | `WebAPI.AnonymousRole` | `Viewer` | Role given to visitors who are not signed in (`""` = everything needs a login). |
 | `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and written to `PULSESTATS_WEB_ADMIN_PASSWORD_FILE`, `updates/admin-password.txt`, never to the log). |
