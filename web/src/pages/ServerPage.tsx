@@ -863,9 +863,9 @@ function TeamList({
     >
       <header className="team-list-head">
         <span className="team-swatch" aria-hidden="true" />
-        <h4 className="truncate" title={team?.target_name ?? undefined}>
+        <h3 className="truncate" title={team?.target_name ?? undefined}>
           {team?.display_name ?? "No team"}
-        </h4>
+        </h3>
         <span className="muted team-list-count">
           {players.length} {players.length === 1 ? "player" : "players"}
         </span>

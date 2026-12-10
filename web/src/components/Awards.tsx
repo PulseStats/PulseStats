@@ -78,6 +78,7 @@ export function AwardPeriodHead({
   meta,
   open,
   onToggle,
+  level = 3,
 }: {
   label: string;
   count?: number;
@@ -85,7 +86,10 @@ export function AwardPeriodHead({
   meta?: ReactNode;
   open?: boolean;
   onToggle?: () => void;
+  /** 2 right under a page's title (the awards page), 3 inside a card: a heading level is not skipped. */
+  level?: 2 | 3;
 }) {
+  const Heading = level === 2 ? "h2" : "h3";
   const inside = (
     <>
       <span className="award-period-label">{label}</span>
@@ -93,14 +97,14 @@ export function AwardPeriodHead({
       {meta && <span className="muted award-period-count">{meta}</span>}
     </>
   );
-  if (!onToggle) return <h3 className="award-period-head">{inside}</h3>;
+  if (!onToggle) return <Heading className="award-period-head">{inside}</Heading>;
   return (
-    <h3 className="award-period-head">
+    <Heading className="award-period-head">
       <button type="button" className="award-period-toggle" aria-expanded={open} onClick={onToggle}>
         <IconChevronDown className={open ? "chevron open" : "chevron"} />
         {inside}
       </button>
-    </h3>
+    </Heading>
   );
 }
 
@@ -116,18 +120,27 @@ export function AwardKindSection({
   count,
   meta,
   defaultOpen = false,
+  level,
   children,
 }: {
   label: string;
   count?: number;
   meta?: ReactNode;
   defaultOpen?: boolean;
+  level?: 2 | 3;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="award-kind-section">
-      <AwardPeriodHead label={label} count={count} meta={meta} open={open} onToggle={() => setOpen(!open)} />
+      <AwardPeriodHead
+        label={label}
+        count={count}
+        meta={meta}
+        open={open}
+        onToggle={() => setOpen(!open)}
+        level={level}
+      />
       {open && children}
     </section>
   );

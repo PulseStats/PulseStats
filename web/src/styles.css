@@ -3329,6 +3329,7 @@ a + .dot-label {
 .award-period-head {
   align-items: center;
   display: flex;
+  font-family: inherit;
   font-size: 0.72rem;
   font-weight: 650;
   gap: 0.6rem;
@@ -4729,7 +4730,7 @@ th.center .th-sort {
   border-bottom-color: var(--border);
 }
 
-.team-list-head h4 {
+.team-list-head h3 {
   font-size: var(--fs-sm);
   letter-spacing: 0.02em;
   margin: 0;
@@ -4753,7 +4754,7 @@ th.center .th-sort {
 
 /* the head is tinted with the team's colour, and the muted grey on a green or red tint fell to 3.3:1 in the dark
    themes: on it, the name and the count are plain text */
-.team-list-head h4,
+.team-list-head h3,
 .team-list-head .team-list-count {
   color: var(--text);
 }
@@ -5997,7 +5998,7 @@ td.compare-best {
   line-height: 1.1;
 }
 
-:root:is([data-theme="armory"], [data-base-theme="armory"]) h2 {
+:root:is([data-theme="armory"], [data-base-theme="armory"]) h2:not(.award-period-head) {
   font-size: 1.02rem;
   font-stretch: 87.5%;
   font-weight: 600;
@@ -6007,7 +6008,8 @@ td.compare-best {
 :root:is([data-theme="armory"], [data-base-theme="armory"]) .side-label,
 :root:is([data-theme="armory"], [data-base-theme="armory"]) th,
 :root:is([data-theme="armory"], [data-base-theme="armory"]) .stat-label,
-:root:is([data-theme="armory"], [data-base-theme="armory"]) h4 {
+:root:is([data-theme="armory"], [data-base-theme="armory"]) h4,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .team-list-head h3 {
   font-family: var(--font-heading);
   font-size: 0.8rem;
   font-stretch: 87.5%;
