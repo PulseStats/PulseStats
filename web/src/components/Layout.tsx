@@ -12,7 +12,7 @@
  * servers are now nav entries like everything else: one click, the current one highlighted, and only the ones
  * of the game the visitor is in (another game's servers are one click away on Games).
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
 import { serverPath } from "../api/client";
@@ -497,7 +497,10 @@ export default function Layout() {
           </div>
         )}
         <PageErrorBoundary key={location.pathname}>
-          <Outlet />
+          {/* the pages are loaded when first opened (App.tsx) */}
+          <Suspense fallback={<Spinner />}>
+            <Outlet />
+          </Suspense>
         </PageErrorBoundary>
         <Footer />
       </main>

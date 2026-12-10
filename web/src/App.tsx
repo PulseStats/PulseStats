@@ -8,40 +8,69 @@
  * only replaced it once the API answered 403. `RequirePermission` is what makes "you cannot see this" true of
  * the page and not only of the menu — the API checks every request regardless.
  */
+import { lazy, type ComponentType, type ReactElement } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import type { ReactElement } from "react";
 
 import Layout from "./components/Layout";
 import { SignInRoute } from "./components/SignInDialog";
 import RequirePermission from "./components/RequirePermission";
-import AuditPage from "./pages/AuditPage";
-import AwardPage from "./pages/AwardPage";
-import AwardsPage from "./pages/AwardsPage";
-import ComparePage from "./pages/ComparePage";
-import ConfigPage from "./pages/ConfigPage";
 import DashboardPage from "./pages/DashboardPage";
-import EntityPage from "./pages/EntityPage";
-import EntityTypePage from "./pages/EntityTypePage";
-import EntityTypesPage from "./pages/EntityTypesPage";
-import FavouritePage from "./pages/FavouritePage";
-import EventsPage from "./pages/EventsPage";
-import GamesPage from "./pages/GamesPage";
-import HlstatsImportPage from "./pages/HlstatsImportPage";
-import PacksPage from "./pages/PacksPage";
-import PeriodPage from "./pages/PeriodPage";
-import PeriodsPage from "./pages/PeriodsPage";
-import PlayerPage from "./pages/PlayerPage";
-import PlayersPage from "./pages/PlayersPage";
-import RolesPage from "./pages/RolesPage";
-import SearchPage from "./pages/SearchPage";
-import CountdownsPage from "./pages/CountdownsPage";
-import WebhooksPage from "./pages/WebhooksPage";
-import SchedulesPage from "./pages/SchedulesPage";
-import ServerPage from "./pages/ServerPage";
-import SettingsPage from "./pages/SettingsPage";
-import StatChangeRankingPage from "./pages/StatChangeRankingPage";
-import UsersPage from "./pages/UsersPage";
-import WebsitePage from "./pages/WebsitePage";
+
+/**
+ * Every page but the front one is its own bundle, loaded the first time it is opened: a visitor reading the
+ * rankings no longer downloads the configuration editor, the pack editor and the rest of the staff pages with
+ * them (one bundle of 776 kB before). Layout draws the Suspense fallback while one loads.
+ *
+ * An update replaces the bundles, and their names with them: a tab opened before it asks for a file that is gone.
+ * It reloads, once, to get the new ones; a second failure in a row is shown as the error it is.
+ */
+const RELOADED = "pulsestats.chunk-reload";
+function page(load: () => Promise<{ default: ComponentType }>) {
+  return lazy(() =>
+    load().then(
+      (module) => {
+        sessionStorage.removeItem(RELOADED);
+        return module;
+      },
+      (error: unknown) => {
+        if (!sessionStorage.getItem(RELOADED)) {
+          sessionStorage.setItem(RELOADED, "1");
+          window.location.reload();
+          return new Promise<never>(() => {});
+        }
+        throw error;
+      },
+    ),
+  );
+}
+
+const AuditPage = page(() => import("./pages/AuditPage"));
+const AwardPage = page(() => import("./pages/AwardPage"));
+const AwardsPage = page(() => import("./pages/AwardsPage"));
+const ComparePage = page(() => import("./pages/ComparePage"));
+const ConfigPage = page(() => import("./pages/ConfigPage"));
+const EntityPage = page(() => import("./pages/EntityPage"));
+const EntityTypePage = page(() => import("./pages/EntityTypePage"));
+const EntityTypesPage = page(() => import("./pages/EntityTypesPage"));
+const FavouritePage = page(() => import("./pages/FavouritePage"));
+const EventsPage = page(() => import("./pages/EventsPage"));
+const GamesPage = page(() => import("./pages/GamesPage"));
+const HlstatsImportPage = page(() => import("./pages/HlstatsImportPage"));
+const PacksPage = page(() => import("./pages/PacksPage"));
+const PeriodPage = page(() => import("./pages/PeriodPage"));
+const PeriodsPage = page(() => import("./pages/PeriodsPage"));
+const PlayerPage = page(() => import("./pages/PlayerPage"));
+const PlayersPage = page(() => import("./pages/PlayersPage"));
+const RolesPage = page(() => import("./pages/RolesPage"));
+const SearchPage = page(() => import("./pages/SearchPage"));
+const CountdownsPage = page(() => import("./pages/CountdownsPage"));
+const WebhooksPage = page(() => import("./pages/WebhooksPage"));
+const SchedulesPage = page(() => import("./pages/SchedulesPage"));
+const ServerPage = page(() => import("./pages/ServerPage"));
+const SettingsPage = page(() => import("./pages/SettingsPage"));
+const StatChangeRankingPage = page(() => import("./pages/StatChangeRankingPage"));
+const UsersPage = page(() => import("./pages/UsersPage"));
+const WebsitePage = page(() => import("./pages/WebsitePage"));
 
 /** `guarded(["servers.manage"], <ConfigPage />)` — the permission belongs next to the route, not inside the page. */
 function guarded(anyOf: string[], element: ReactElement): ReactElement {
