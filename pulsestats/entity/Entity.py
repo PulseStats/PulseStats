@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Any, TYPE_CHECKING
+from typing import Any, Collection, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
 from pulsestats.entity.info.info import EntityInfo, EntityInfoDefinition
@@ -134,15 +134,22 @@ class Entity:
     # ----------------------------------------------------------------------------------
     # Expression context
     # ----------------------------------------------------------------------------------
-    def _base_context(self) -> dict[str, Any]:
+    def _base_context(self, stat_keys: Collection[str] | None = None) -> dict[str, Any]:
         """
-        Build this entity's context without expanding entity-valued infos.
+        Build this entity's context without expanding entity-valued infos. With `stat_keys`, `stats` holds only
+        those (to_context()).
 
         `type.context_callback` adds what the entity cannot know by itself: for a player, the live session
         (`session`, `is_alive`, `is_online` - PlayerManager.entity_context). It is injected by the owner rather
         than looked up here, because an Entity has no path back to the server and most types have no session.
         """
-        stats, infos = self._values()
+        if stat_keys is None:
+            stats, infos = self._values()
+        else:
+            definitions = self.type.stats
+            stats = {stat_key: self.get_stat_value(stat_key) for stat_key in stat_keys
+                     if stat_key in definitions and not definitions[stat_key].is_derived}
+            infos = {info_key: self.get_info_value(info_key) for info_key in self.type.infos}
         context = {
             "id": self.id,
             "type": self.type.code,
@@ -175,19 +182,21 @@ class Entity:
             cached = self._values_context = (key, stats, infos)
         return cached[1], cached[2]
 
-    def to_context(self) -> dict[str, Any]:
+    def to_context(self, stat_keys: Collection[str] | None = None) -> dict[str, Any]:
         """
         The plain dict the Evaluator reads (`attacker.stats.kills`, `weapon.infos.slot`).
         Every non-derived stat of the type is present (value or initial value), so an
         expression never fails just because this entity has no row yet.
         Derived stats are excluded on purpose: they are computed from this very dict.
+        `stat_keys` keeps only those stats in `stats`, the rest being the same: what a formula that reads nothing
+        else needs (EntityStatDefinition.formula_stat_keys), without building every stat of the type for it.
         Entity-valued infos always expand to an object with "target_name" and "type" so
         a rule can rely on `.target_name` regardless of cache state; "id", "stats" and
         "infos" are added on top when the referenced entity happens to be loaded. That
         entity's own infos remain target names so shared references cannot recursively
         rebuild the graph.
         """
-        context = self._base_context()
+        context = self._base_context(stat_keys)
         infos = context["infos"]
         for info_key, definition in self.type.infos.items():
             if definition.value_type is not ValueType.ENTITY:

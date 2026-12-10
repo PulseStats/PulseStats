@@ -86,3 +86,32 @@ class FormulaRankingTests(test_web_api.WebBase):
                 self.assertRaises(RuntimeError):
             await self.names()
         self.assertEqual(await self.names(), [A, B])
+
+
+class FormulaStatKeysTests(test_web_api.WebBase):
+    """An entity that is not cached is built for a formula with only the stats it reads, and gives the same value."""
+
+    def test_the_stats_a_formula_reads(self):
+        from pulsestats.entity.stat.stat import formula_stat_keys
+        self.assertEqual(formula_stat_keys("round(stats.kills / stats.deaths, 2) if stats.deaths else stats.kills"),
+                         {"kills", "deaths"})
+        self.assertEqual(formula_stat_keys("1 + 2"), frozenset())
+        # `stats` read any other way: only every stat will do
+        self.assertIsNone(formula_stat_keys("stats['kills']"))
+        self.assertIsNone(formula_stat_keys("len(stats)"))
+        self.assertIsNone(formula_stat_keys("stats.kills +"))
+
+    async def test_a_detached_entity_gives_the_value_of_the_full_context(self):
+        players = self.server.entity_manager.player_entity_type
+        kpd = players.stats["kpd"]
+        read = kpd.formula_stat_keys
+        self.assertEqual(read, {"kills", "deaths"})
+        for kills, deaths in ((0, 0), (7, 0), (9, 4), (3, 12)):
+            rows = {players.stats["kills"].id: {"value_int": kills, "value_real": None, "value_text": None},
+                    players.stats["deaths"].id: {"value_int": deaths, "value_real": None, "value_text": None}}
+            full = ser.detached_entity(players, 1, "76561199000000001", "{}", rows)
+            light = ser.detached_entity(players, 1, "76561199000000001", "{}", rows, read)
+            self.assertEqual(kpd.formula_value(light.to_context(read)), kpd.formula_value(full.to_context()))
+            context = light.to_context(read)
+            self.assertEqual(set(context["stats"]), {"kills", "deaths"})
+            self.assertEqual(set(context) - {"stats"}, set(full.to_context()) - {"stats"})
