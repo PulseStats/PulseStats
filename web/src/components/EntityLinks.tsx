@@ -13,10 +13,18 @@
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { EntityLink, EntityLinks as EntityLinksPayload } from "../api/types";
+import type {
+  EntityLink,
+  EntityLinkPage,
+  EntityLinkRow,
+  EntityLinkSummary,
+  EntityLinks as EntityLinksPayload,
+} from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { useState } from "react";
+
 import { useApi } from "../hooks/useApi";
-import { Card, Empty, ErrorBox, OnlineDot, Table, Thumb, formatTypedValue } from "./ui";
+import { Card, Empty, ErrorBox, OnlineDot, Pager, Spinner, Table, Thumb, formatTypedValue } from "./ui";
 
 /**
  * Where a ranking is shown whole. A stat ranking opens the ranked type's Ranking tab, which shows the stat as its
@@ -42,7 +50,7 @@ export function linkHref(
   return `/servers/${serverRef}/types/${encodeURIComponent(link.entity_type)}?stat=${encodeURIComponent(link.stat_key)}${order}`;
 }
 
-function rowHref(serverRef: string, link: EntityLink, targetName: string): string {
+function rowHref(serverRef: string, link: EntityLinkSummary, targetName: string): string {
   return link.is_player
     ? `/servers/${serverRef}/players/${encodeURIComponent(targetName)}`
     : `/servers/${serverRef}/types/${encodeURIComponent(link.entity_type)}/${encodeURIComponent(targetName)}`;
@@ -84,37 +92,86 @@ export default function EntityLinks({
             {link.items.length === 0 ? (
               <Empty>Nobody yet.</Empty>
             ) : (
-              <Table
-                align={["right", undefined, "right"]}
-                head={["#", link.entity_type_display_name, link.stat.display_name]}
-                headHidden
-              >
-                {link.items.map((row) => (
-                  <tr key={row.target_name}>
-                    <td className="numeric muted">{row.position}</td>
-                    <td>
-                      <span className="cell-main">
-                        {link.is_player && <OnlineDot online={row.online} label="" />}
-                        <Thumb
-                          src={row.image}
-                          name={row.name}
-                          size="xs"
-                          rounded={link.is_player}
-                          fit={link.image_fit}
-                        />
-                        <Link className="truncate" to={rowHref(serverRef, link, row.target_name)}>
-                          {row.name}
-                        </Link>
-                      </span>
-                    </td>
-                    <td className="numeric">{formatTypedValue(row.value, link.stat.type)}</td>
-                  </tr>
-                ))}
-              </Table>
+              <RankingRows serverRef={serverRef} link={link} rows={link.items} headHidden />
             )}
           </Card>
         ))}
       </div>
     </section>
+  );
+}
+
+/** The rows of one ranking: its position, who (linked to their page) and their value. */
+function RankingRows({
+  serverRef,
+  link,
+  rows,
+  headHidden = false,
+}: {
+  serverRef: string;
+  link: EntityLinkSummary;
+  rows: EntityLinkRow[];
+  headHidden?: boolean;
+}) {
+  return (
+    <Table
+      align={["right", undefined, "right"]}
+      head={["#", link.entity_type_display_name, link.stat.display_name]}
+      headHidden={headHidden}
+    >
+      {rows.map((row) => (
+        <tr key={row.target_name}>
+          <td className="numeric muted">{row.position}</td>
+          <td>
+            <span className="cell-main">
+              {link.is_player && <OnlineDot online={row.online} label="" />}
+              <Thumb src={row.image} name={row.name} size="xs" rounded={link.is_player} fit={link.image_fit} />
+              <Link className="truncate" to={rowHref(serverRef, link, row.target_name)}>
+                {row.name}
+              </Link>
+            </span>
+          </td>
+          <td className="numeric">{formatTypedValue(row.value, link.stat.type)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+/**
+ * One ranking whole, paged: the entity page's own tab for it, beside Overview and Stats. The block on the Overview
+ * is its first rows; this is everybody in it.
+ */
+export function EntityLinkRanking({
+  serverRef,
+  code,
+  targetName,
+  linkKey,
+}: {
+  serverRef: string;
+  code: string;
+  targetName: string;
+  linkKey: string;
+}) {
+  const [offset, setOffset] = useState(0);
+  const { data, error, loading, reload } = useApi<EntityLinkPage>(
+    serverPath(
+      serverRef,
+      `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/links/${encodeURIComponent(linkKey)}`,
+    ),
+    { offset, limit: 50 },
+  );
+  if (loading && !data) return <Spinner />;
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Empty />;
+  return (
+    <Card title={data.display_name} bodyClassName="flush">
+      {data.items.length === 0 ? (
+        <Empty>Nobody yet.</Empty>
+      ) : (
+        <RankingRows serverRef={serverRef} link={data} rows={data.items} />
+      )}
+      <Pager total={data.total} limit={data.limit} offset={data.offset} onChange={setOffset} />
+    </Card>
   );
 }

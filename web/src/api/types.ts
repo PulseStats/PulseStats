@@ -356,6 +356,8 @@ export interface EntityDetail {
   }[];
   /** The tiles its page leads with, in order: an admin's choice (data.overview_tiles, #545) or the defaults. */
   tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
+  /** The rankings it links to ("Most FN P90 kills", data.links): each is a tab of its page. */
+  links?: EntityLinkSummary[];
   /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
   favourites: Favourite[];
   /**
@@ -489,7 +491,7 @@ export interface ScopePlayers extends Page<{
  * One ranking an entity's page shows (`data.links`, the daemon's entity/links.py): "Most FN P90 kills" on the P90,
  * the players ranked by a stat about this entity, or - on a map - by what they did on it (its breakdown).
  */
-export interface EntityLink {
+export interface EntityLinkSummary {
   key: string;
   display_name: string;
   /** `stat`: the ranked type's leaderboard by that stat; `breakdown`: the map's own players by one of its columns. */
@@ -502,20 +504,30 @@ export interface EntityLink {
   stat_key: string;
   stat: { display_name: string; type: string };
   order: "asc" | "desc";
-  limit: number;
   /** Declared on this entity itself rather than on its type. */
   owned: boolean;
+}
+
+/** One row of a ranking an entity links to. */
+export interface EntityLinkRow {
+  position: number;
+  target_name: string;
+  name: string;
+  image?: string | null;
+  online: boolean;
+  value: number | null;
+}
+
+/** A block of an entity's Overview: the link with its first rows. */
+export interface EntityLink extends EntityLinkSummary {
+  limit: number;
   /** Whether "See all" has more to show than these rows. */
   more: boolean;
-  items: {
-    position: number;
-    target_name: string;
-    name: string;
-    image?: string | null;
-    online: boolean;
-    value: number | null;
-  }[];
+  items: EntityLinkRow[];
 }
+
+/** One ranking whole, paged - the entity page's tab for it: GET /entities/{type}/{name}/links/{key}. */
+export type EntityLinkPage = Page<EntityLinkRow> & EntityLinkSummary & { target_name: string; name: string };
 
 /** GET /entities/{type}/{name}/links: every ranking its page shows, in the pack's order. */
 export interface EntityLinks {

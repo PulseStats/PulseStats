@@ -154,6 +154,25 @@ class LinkWebTests(BreakdownBase):
         self.assertEqual(self.rows((await self.links("weapon", "ak47", admin))["Most Kalashnikov AK-47 kills"]),
                          [(B, 3), (A, 2)])
 
+    async def test_each_ranking_is_a_tab_of_the_page_whole_and_paged(self):
+        entity = (await self.web.get("/api/servers/test1/entities/weapon/ak47")).json()
+        tabs = {link["display_name"]: link["key"] for link in entity["links"]}
+        self.assertEqual(list(tabs), ["Most Kalashnikov AK-47 kills", "Most Kalashnikov AK-47 headshots"])
+        path = f"/api/servers/test1/entities/weapon/ak47/links/{tabs['Most Kalashnikov AK-47 kills']}"
+        first = (await self.web.get(path, limit=1)).json()
+        self.assertEqual((self.rows(first), first["total"], first["stat_key"]), ([(B, 3)], 2, "kills_ak47"))
+        second = (await self.web.get(path, limit=1, offset=1)).json()
+        self.assertEqual((self.rows(second), second["items"][0]["position"]), ([(A, 2)], 2))
+        empty = (await self.web.get(f"/api/servers/test1/entities/weapon/ak47/links/"
+                                    f"{tabs['Most Kalashnikov AK-47 headshots']}")).json()
+        self.assertEqual((empty["items"], empty["total"]), ([], 0))      # nobody has any: nobody is ranked
+        on_map = {link["display_name"]: link["key"]
+                  for link in (await self.web.get("/api/servers/test1/entities/map/ze_a")).json()["links"]}
+        ranked = (await self.web.get(f"/api/servers/test1/entities/map/ze_a/links/{on_map['Most kills on ze_a']}"))
+        self.assertEqual(self.rows(ranked.json()), [(A, 2), (B, 2)])
+        response = await self.web.get("/api/servers/test1/entities/weapon/ak47/links/stat:player:nope:desc")
+        self.assertEqual(response.status, 404)
+
     async def test_an_unknown_entity_is_a_404(self):
         response = await self.web.get("/api/servers/test1/entities/weapon/nothing_like_it/links")
         self.assertEqual(response.status, 404)

@@ -110,8 +110,9 @@ Before this the only way to write either was the JSON tab, replacing a whole `da
 A player's profile says which weapon is their favourite. The other side of the same stats is the weapon's page
 saying **who uses it most**: "Most FN P90 kills" on the P90, "Most Time as a CT" on the counter-terrorists, "Most
 kills on de_dust2" on the map. A **link** ties an entity to a ranking of another type's entities (players, nearly
-always) by one of their stats, and the entity's page shows it - a block per link on its **Overview**, the first
-rows of the ranking with **See all →** opening it whole.
+always) by one of their stats, and the entity's page shows it twice: a block per link on its **Overview**, the first
+rows of the ranking with **See all →** opening it whole, and a **tab** per link in the page's own tab bar ("Most FN
+P90 kills" beside Overview and Stats), the whole ranking, paged.
 
 ```json
 {"entity_type": "player", "stat_key": "kills_p90", "display_name": "Most P90 kills"}
@@ -121,7 +122,8 @@ rows of the ranking with **See all →** opening it whole.
 - `stat_key` is the stat it is ranked by, or `category` (below). Exactly one of the two.
 - `display_name` is the block's title. `{name}` is the name of the entity it is shown on, `{target_name}` its target
   name and `{stat}` the stat's name. Without one it is "Most <stat>" ("Least <stat>" with `"order": "asc"`).
-- `order` is `desc` (the most first, the default) or `asc`; `limit` how many rows the block shows, 1 to 25 (5).
+- `order` is `desc` (the most first, the default) or `asc`; `limit` how many rows the Overview block shows, 1 to 25
+  (5). Its tab shows everybody.
 - A ranking of "the most" leaves out whoever has none of it: the P90's page lists who killed with it, not everybody.
 
 **On one entity, or on all of a type at once.** A link is declared in either place:
@@ -163,8 +165,8 @@ by times played, time played and kills there (defending damage, infections and z
 The import checks every link: a stat its type does not have, a column a breakdown does not have, a breakdown on a type
 that keeps none, an entity's category link that is about nothing. A type's `category` link may match nothing in the
 pack that declares it - `source_default` declares them for the games built on it. The panel refuses a malformed one
-on a type's `data` (`PATCH .../entity-types/{code}`) and on a new entity's. `GET .../entities/{code}/{target}/links`
-is what the page reads.
+on a type's `data` (`PATCH .../entity-types/{code}`) and on a new entity's. An entity's payload lists its links as
+`links` (its tabs), `GET .../entities/{code}/{target}/links` is the Overview's blocks and `.../links/{key}` one tab.
 
 ## The online scoreboard's columns (`scoreboard`)
 

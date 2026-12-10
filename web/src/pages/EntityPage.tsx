@@ -32,7 +32,7 @@ import { useApi } from "../hooks/useApi";
 import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
-import EntityLinks from "../components/EntityLinks";
+import EntityLinks, { EntityLinkRanking } from "../components/EntityLinks";
 import Favourites from "../components/Favourites";
 import { InfoTile, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
@@ -63,7 +63,20 @@ import {
 } from "../components/ui";
 import { useUrlState } from "../hooks/useUrlState";
 
-type Tab = "overview" | "players" | "together" | "stats" | "daily" | "changes" | "awards" | "infos" | "about";
+type Tab =
+  | "overview"
+  | "players"
+  | "together"
+  | "stats"
+  | "daily"
+  | "changes"
+  | "awards"
+  | "infos"
+  | "about"
+  // one of the rankings it links to ("Most FN P90 kills", data.links): `rank:<its key>`
+  | `rank:${string}`;
+
+const RANK_TAB = "rank:";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -392,6 +405,11 @@ export default function EntityPage() {
     { value: "overview", label: "Overview" },
     // a map keeps what each player did on it (a breakdown): who plays it, ranked by any of those columns
     ...(!isCountry && data.breakdown ? [{ value: "players" as Tab, label: "Players" }] : []),
+    // every ranking it links to is a page of its own, the whole of what its Overview block starts (data.links)
+    ...(!isCountry ? (data.links ?? []) : []).map((link) => ({
+      value: `${RANK_TAB}${link.key}` as Tab,
+      label: link.display_name,
+    })),
     { value: "stats", label: "Stats", count: data.stats.length },
     { value: "daily", label: "Daily" },
     // a group of players: why their main stat is what it is, all of them together (#385)
@@ -770,6 +788,16 @@ export default function EntityPage() {
           // a ranking's "See all" opens the tab sorted by its column (data.links)
           initialSort={params.get("sort") ?? undefined}
           initialDesc={params.get("order") !== "asc"}
+        />
+      )}
+
+      {tab.startsWith(RANK_TAB) && (
+        <EntityLinkRanking
+          key={tab}
+          serverRef={serverRef}
+          code={code}
+          targetName={targetName}
+          linkKey={tab.slice(RANK_TAB.length)}
         />
       )}
 
