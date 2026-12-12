@@ -124,6 +124,23 @@ class CountryCombinedStatsTests(WebBase):
         payload = (await self.web.get(COUNTRIES)).json()
         self.assertEqual((payload["players_sorted_by"], payload["players_sorted_how"]), ("skill", "average"))
 
+    async def test_an_admin_chooses_the_columns_of_the_countries_table(self):
+        """data.ranking_columns of a group: its head count and its members' stats ("member:<key>"), like any column."""
+        default = (await self.web.get(COUNTRIES)).json()
+        self.assertIn({"kind": "builtin", "key": "players"}, default["columns"])
+        self.assertTrue(any(column["kind"] == "member" for column in default["columns"]))
+        admin = await self.as_admin()
+        saved = await admin.patch("/api/servers/test1/entity-types/country",
+                                  {"ranking_columns": ["@image", "@name", "member:kills", "@players"]})
+        self.assertEqual(saved.status, 200, saved.text)
+        payload = (await self.web.get(COUNTRIES)).json()
+        self.assertEqual(payload["columns"], [{"kind": "builtin", "key": "image"}, {"kind": "builtin", "key": "name"},
+                                              {"kind": "member", "key": "kills"}, {"kind": "builtin", "key": "players"}])
+        # the table's member stat, and the one the page is ranked by (skill) for its order and the best of card
+        self.assertEqual([stat["stat_key"] for stat in payload["players_stats"]], ["kills", "skill"])
+        bad = await admin.patch("/api/servers/test1/entity-types/country", {"ranking_columns": ["member:"]})
+        self.assertEqual(bad.status, 400, bad.text)
+
     async def test_the_default_follows_the_servers_choice_of_player_stat(self):
         """Not hard-coded: it is whatever Server.main_stat answers for players (#207, #208)."""
         self.server.main_player_stat = "deaths"
