@@ -230,6 +230,23 @@ class ClanTests(WebBase):
             self.assertEqual(clan["value"], GID)
             self.assertEqual((clan["entity_type"], clan["display"]), ("clan", f"Group {GID[-4:]}"))
 
+    async def test_the_game_ranks_clans_the_way_the_website_does(self):
+        """data.group_ranking (#680): the members' average by default, their total when the type says so."""
+        main = self.server.main_stat(self.server.entity_manager.player_entity_type)
+        members = [self.server.entity_manager.player_entity_type.get_entity_by_targetname(one) for one in (A, B)]
+        values = [member.get_stat_value(main.stat_key) for member in members]
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "player": A}})
+        self.assertEqual(reply["data"]["ranking"], "average")
+        self.assertAlmostEqual(reply["data"]["value"], round(sum(values) / 2, 2))
+        clan = self.server.entity_manager.get_entity_type_by_code("clan")
+        clan.data["group_ranking"] = {"how": "total"}
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "groups", "entity_type": "clan", "limit": 10}})
+        self.assertEqual(reply["data"]["ranking"], "total")
+        mine = next(row for row in reply["data"]["rows"] if row["target_name"] == GID)
+        self.assertEqual(mine["value"], sum(values))
+
     async def test_get_groups_is_a_leaderboard_of_clans(self):
         reply = await self.game_client.request({"method": "get", "get": {
             "type": "groups", "entity_type": "clan", "limit": 10}})

@@ -1160,7 +1160,8 @@ def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, 
 TABLE_BUILTINS = {
     "players": ("rank", "image", "name", "target_name", "created", "last_seen", "playtime", "active_playtime",
                 "activity", "sessions", "ip"),
-    "entities": ("image", "name", "target_name", "created", "updated", "last_seen"),
+    # "players": a group's head count (a country, a clan), the column its members' stats come after
+    "entities": ("image", "name", "target_name", "created", "updated", "last_seen", "players"),
     "leaderboard": ("rank", "image", "name", "target_name", "created", "updated", "last_seen"),
 }
 _IDENTITY = ("image", "name", "target_name")
@@ -1192,6 +1193,15 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
     # the target name (an entity's id: a weapon's "ak47", a clan's SteamID64) is not shown by default: the name
     # says what the row is; an admin who wants it picks the column
     identity = builtin("rank", "image", "name") if table != "entities" else builtin("image", "name")
+    # A group (a country, a clan) counts nothing of its own: its listing's columns are its head count and what
+    # its members did, all of them together ("member:<their stat>"), chosen like any other column.
+    link = group_link(server.entity_manager, entity_type) if server is not None and table == "entities" else None
+
+    def member(key: str) -> bool:
+        definition = link[0].stats.get(key) if link is not None else None
+        return definition is not None and (include_hidden or not definition.is_hidden) \
+            and combined_aggregate(definition) is not None
+
     chosen = entity_type.ranking_columns
     if chosen is None:
         stats = main_stat_definitions(entity_type, server, include_hidden)
@@ -1208,7 +1218,12 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         elif table == "leaderboard":
             columns = [*identity, *stat_refs, *info_refs, *builtin("last_seen")]
         else:
-            columns = [*identity, *stat_refs, *info_refs, *builtin("created", "updated")]
+            # a group's members' main stats, as the players page leads with them, after its head count
+            members = [] if link is None else [
+                {"kind": "member", "key": definition.stat_key}
+                for definition in listing_columns(link[0], server, include_hidden)[0] if member(definition.stat_key)]
+            group = [*builtin("players"), *members] if link is not None else []
+            columns = [*identity, *stat_refs, *info_refs, *group, *builtin("created", "updated")]
         return stats, infos, columns
     stats, infos, columns = [], [], []
     for kind, key in chosen:
@@ -1222,7 +1237,10 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
             if info is None or (info.is_hidden and not include_hidden):
                 continue
             infos.append(info)
-        elif key not in allowed:
+        elif kind == "member":
+            if not member(key):
+                continue
+        elif key not in allowed or (key == "players" and link is None):
             continue
         columns.append({"kind": kind, "key": key})
     if not any(column["kind"] == "builtin" and column["key"] in _IDENTITY for column in columns):

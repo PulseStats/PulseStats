@@ -482,10 +482,9 @@ async def list_entities(
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
     if country_definition is not None:
-        # the players' main stats, as the players page shows them, plus the one the page is ranked by
-        player_stats = [definition for definition in
-                        ser.listing_columns(player_type, server, _hidden_allowed(viewer))[0]
-                        if ser.combined_aggregate(definition) is not None]
+        # its members' stats the table shows (its "member:" columns: by default the players' main stats, as the
+        # players page leads with them), plus the one the page is ranked by
+        player_stats = [player_type.stats[column["key"]] for column in columns if column["kind"] == "member"]
         if ranked_by_players is not None and ranked_by_players not in player_stats:
             player_stats.append(ranked_by_players)
         await listings.attach_players_stats(context, repository, country_definition, player_type, player_stats,

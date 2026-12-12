@@ -225,6 +225,12 @@ export default function EntityTypePage() {
     part ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`) : null,
   );
   const type = part ? superType : own;
+  // a group's (a country, a clan) members' type, while its table's columns are edited: their stats are columns too
+  const membersType = useApi<EntityTypeDetail>(
+    editingColumns && own.data?.subtype?.groups
+      ? serverPath(serverRef, `/entity-types/${encodeURIComponent(own.data.subtype.of)}`)
+      : null,
+  );
   const subtypeFilter = part ? part.code : url.subtype;
 
   /**
@@ -477,11 +483,18 @@ export default function EntityTypePage() {
   const datesAt = listingPlan.findIndex(
     (column) => column.kind === "builtin" && (column.key === "created" || column.key === "updated"),
   );
-  const entityPlan: (PlannedColumn | { kind: "group"; key: "group" })[] = [
-    ...listingPlan.slice(0, datesAt < 0 ? listingPlan.length : datesAt),
-    { kind: "group", key: "group" },
-    ...(datesAt < 0 ? [] : listingPlan.slice(datesAt)),
-  ];
+  // a group's head count and members' columns are where its columns put them (data.ranking_columns: "@players",
+  // "member:<stat>"); an API that does not send them gets them as one block before the dates, as it always was
+  const groupPlaced = listingPlan.some(
+    (column) => column.kind === "member" || (column.kind === "builtin" && column.key === "players"),
+  );
+  const entityPlan: (PlannedColumn | { kind: "group"; key: "group" })[] = groupPlaced
+    ? listingPlan
+    : [
+        ...listingPlan.slice(0, datesAt < 0 ? listingPlan.length : datesAt),
+        { kind: "group", key: "group" },
+        ...(datesAt < 0 ? [] : listingPlan.slice(datesAt)),
+      ];
   const entityHeads: Column[] = entityPlan.flatMap((column): Column[] => {
     if (column.kind === "group")
       return [
@@ -499,7 +512,18 @@ export default function EntityTypePage() {
       ];
     if (column.kind === "stat") return [{ label: column.stat.display_name, align: "right", sort: column.key }];
     if (column.kind === "info") return [{ label: column.info.display_name }];
+    if (column.kind === "member")
+      return [
+        {
+          // a counter is shown per member while the groups are ranked by their average
+          label: averaged && !column.stat.is_derived ? `Avg. ${column.stat.display_name}` : column.stat.display_name,
+          align: "right",
+          sort: column.stat.is_derived ? undefined : `${PLAYERS_SORT}${column.key}`,
+        },
+      ];
     switch (column.key) {
+      case "players":
+        return [{ label: "Players", align: "right", sort: PLAYERS_COUNT_SORT }];
       case "name":
         return [{ label: "Name" }];
       case "image":
@@ -747,6 +771,14 @@ export default function EntityTypePage() {
           isPlayer={detail.is_player}
           stats={detail.stats}
           infos={detail.infos}
+          // a group: its members' stats that add up (or are computed from ones that do), all of them together
+          members={
+            isCountry
+              ? (membersType.data?.stats ?? []).filter(
+                  (one) => one.is_derived || ["int", "float", "duration", "time"].includes(one.type),
+                )
+              : []
+          }
           // what was saved, every column of it: the Ranking tab and the Entities tab each show the ones they have,
           // and starting from one of them dropped the other's on the next save (a Rank added on the Ranking tab
           // was gone after a save from the Entities tab). Nothing saved yet: what the table on screen shows, its
@@ -1135,6 +1167,8 @@ export default function EntityTypePage() {
                             </td>
                           );
                         }
+                        // a group's members' columns are its Entities tab's: a Ranking has none
+                        if (ordered.kind === "member") return null;
                         const column = ordered.info;
                         const info = (row.infos ?? []).find((one) => one.info_key === column.info_key);
                         const href = infoHref(column, info?.value);
@@ -1307,6 +1341,24 @@ export default function EntityTypePage() {
                                 );
                               }),
                             ];
+                          }
+                          if (ordered.kind === "member") {
+                            const combined = (row.players_stats ?? []).find((one) => one.stat_key === ordered.key);
+                            const shown = averaged && combined?.average != null ? combined.average : combined?.value;
+                            return (
+                              <td key={`member-${ordered.key}`} className="numeric" title={combinedTitle(combined)}>
+                                {combined ? formatTypedValue(shown, combined.type) : "—"}
+                              </td>
+                            );
+                          }
+                          if (ordered.kind === "builtin" && ordered.key === "players") {
+                            return (
+                              <td key="players-count" className="numeric">
+                                <Link to={`${entityHref(row.target_name)}?tab=players`}>
+                                  {(row.players_count ?? 0).toLocaleString()}
+                                </Link>
+                              </td>
+                            );
                           }
                           if (ordered.kind === "builtin") {
                             switch (ordered.key) {

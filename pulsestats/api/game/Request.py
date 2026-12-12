@@ -969,7 +969,13 @@ class GetRequest(Request):
     # Groups of players: a clan, a country (#304)
     # ----------------------------------------------------------------------------------
     async def _group_rows(self, get: dict[str, Any]) -> tuple[Any, Any, Any, list[dict[str, Any]]]:
-        """(group type, the player info linking to it, the main stat or None, every group best first)."""
+        """
+        (group type, the player info linking to it, the stat it is ranked by or None, every group best first).
+
+        Ranked the way the website ranks it (data.group_ranking, #680): the members' stat the type names, else
+        their main one, as what one member holds on average (the default) or all of it added up. A point in time
+        is always its latest. `self._group_how` says which, for the answer.
+        """
         em = self.server.entity_manager
         code = get.get("entity_type", "clan")
         # any type whose data.subtype groups another one's entities (#319): a clan, a country, a pack's own
@@ -978,16 +984,30 @@ class GetRequest(Request):
         if group_type is None:
             raise RequestError("'entity_type' must be one of: " + ", ".join(sorted(groups)))
         player_type, link = em.subtype_link(group_type)
-        main = self.server.main_stat(player_type)
-        aggregate = None
-        if main is not None and not main.is_derived:
-            aggregate = ("sum" if main.stat_type.is_cumulative
-                         else "max" if main.stat_type is ValueType.TIME else None)
-        stat = main if aggregate else None
+        chosen_key, how = group_type.group_ranking
+
+        def rankable(definition: Any) -> bool:
+            return definition is not None and not definition.is_derived and not definition.is_hidden and (
+                definition.stat_type.is_cumulative or definition.stat_type is ValueType.TIME)
+
+        chosen = player_type.stats.get(chosen_key) if chosen_key else None
+        stat = chosen if rankable(chosen) else self.server.main_stat(player_type)
+        if stat is not None and (stat.is_derived or not (stat.stat_type.is_cumulative
+                                                          or stat.stat_type is ValueType.TIME)):
+            stat = None
+        aggregate = "sum"
+        if stat is not None:
+            aggregate = "max" if stat.stat_type is ValueType.TIME else "avg" if how == "average" else "sum"
+        self._group_how = "average" if aggregate == "avg" else "total"
         await self.server.flush()                 # what has not been written yet counts too
         rows = await asyncio.to_thread(self.handler.repository.group_totals, link.id,
                                        stat.id if stat else None, stat.stat_type if stat else None,
-                                       aggregate or "sum")
+                                       aggregate, stat.initial_value if stat else None)
+        if aggregate == "avg":
+            # an average of whole numbers is not one: two decimals, like the website prints it
+            for row in rows:
+                if row.get("value") is not None:
+                    row["value"] = round(float(row["value"]), 2)
         return group_type, link, stat, rows
 
     async def _group_entry(self, group_type: Any, stat: Any, row: dict[str, Any]) -> dict[str, Any]:
@@ -1033,7 +1053,7 @@ class GetRequest(Request):
         members_type, _link = self.server.entity_manager.subtype_link(group_type)
         members = await self._group_members(group_type, target, members_limit, viewer_id)
         return self.ok({"entity_type": group_type.code, "group": True, "type_name": group_type.display_name,
-                        **entry, "position": position, "total": len(rows),
+                        **entry, "position": position, "total": len(rows), "ranking": self._group_how,
                         "stat_key": stat.stat_key if stat else None,
                         "display_name": stat.display_name if stat else "Members",
                         # what the members are, named the way their own type is ("Players"), so a plugin labels
@@ -1167,7 +1187,7 @@ class GetRequest(Request):
         return self.ok({"entity_type": group_type.code, "group": True, "type_name": group_type.display_name,
                         "stat_key": stat.stat_key if stat else None,
                         "display_name": stat.display_name if stat else "Members", "rows": page,
-                        "total": len(rows)})
+                        "total": len(rows), "ranking": self._group_how})
 
     async def _get_server(self, get: dict[str, Any]) -> Response:
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)

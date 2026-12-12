@@ -751,10 +751,11 @@ class Repository:
         return [int(row["entity_id"]) for row in rows]
 
     def group_totals(self, info_id: int, stat_id: int | None, value_type: ValueType | None,
-                     aggregate: str = "sum") -> list[dict[str, Any]]:
+                     aggregate: str = "sum", initial: Any = None) -> list[dict[str, Any]]:
         """
         Every value of one player info (a clan, a country) with how many players hold it and what they did
-        together in one stat - summed, or the latest one for a point in time - best first (#304). What the
+        together in one stat - summed, what one of them holds on average ("avg": a member with no row counts its
+        `initial`, as on the website), or the latest one for a point in time - best first (#304, #680). What the
         in-game `get group` / `get groups` read. Never one query per group. Grouped by `value_key` (see
         holders_stat_totals): its index walks the info's values in order, without reading the rows.
         """
@@ -765,16 +766,18 @@ class Repository:
                 "GROUP BY iv.value_key ORDER BY members DESC", (int(info_id),))
             return [dict(row) for row in rows]
         column = value_type.column              # from an enum: safe in the statement
-        function = "MAX" if aggregate == "max" else "SUM"
+        if aggregate == "avg":
+            value, params = f"AVG(COALESCE(sv.{column}, %s))", [initial if initial is not None else 0]
+        else:
+            value, params = f"{'MAX' if aggregate == 'max' else 'SUM'}(sv.{column})", []
         rows = self.db.fetch_all(
-            f"SELECT iv.value_key AS target_name, COUNT(*) AS members, "
-            f"{function}(sv.{column}) AS value "
+            f"SELECT iv.value_key AS target_name, COUNT(*) AS members, {value} AS value "
             f"FROM pulsestats_info_values iv "
             f"LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id AND sv.stat_id = %s "
             f"WHERE iv.info_id = %s AND iv.value_key <> '' "
             f"GROUP BY iv.value_key "
-            f"ORDER BY {function}(sv.{column}) IS NULL, {function}(sv.{column}) DESC, COUNT(*) DESC",
-            (int(stat_id), int(info_id)))
+            f"ORDER BY {value} IS NULL, {value} DESC, COUNT(*) DESC",
+            (*params, int(stat_id), int(info_id), *params, *params))
         return [dict(row) for row in rows]
 
     # ======================================================================================

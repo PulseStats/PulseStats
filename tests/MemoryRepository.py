@@ -397,7 +397,7 @@ class MemoryRepository:
             rows.sort(key=lambda r: r["value"], reverse=True)
             return rows[offset: offset + limit]
 
-    def group_totals(self, info_id, stat_id, value_type, aggregate="sum"):
+    def group_totals(self, info_id, stat_id, value_type, aggregate="sum", initial=None):
         with self._lock:
             groups: dict[str, dict] = {}
             for (entity_id, iid), value in self.info_values.items():
@@ -408,10 +408,18 @@ class MemoryRepository:
                 if stat_id is None:
                     continue
                 stored = (self.stat_values.get((entity_id, int(stat_id))) or {}).get(value_type.column)
+                if aggregate == "avg":
+                    # like the SQL: every member counts, one with no row as its initial value
+                    row.setdefault("_values", []).append(stored if stored is not None else (initial or 0))
+                    continue
                 if stored is not None:
                     row["value"] = stored if row["value"] is None else (
                         max(row["value"], stored) if aggregate == "max" else row["value"] + stored)
             rows = list(groups.values())
+            for row in rows:
+                values = row.pop("_values", None)
+                if values:
+                    row["value"] = sum(values) / len(values)
             rows.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0), -r["members"]))
             return rows
 

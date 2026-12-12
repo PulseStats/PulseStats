@@ -274,7 +274,17 @@ and for players the ranked stat, playtime, activity, the other stats, last seen.
 The columns are only what a table *shows*: the ranking itself is still by the stat the type is ranked by
 (`main_stat`, the server's main player stat), and a column header sorts by its stat - a derived one too, computed
 for everybody of the type at most once a minute, so a position can be a minute behind the value. A clan's or a
-country's page leads with the same columns of its players, added up. A stat or an info that is deleted later is simply left out. A child pack that does not want its
+country's page leads with the same columns of its players, added up. A stat or an info that is deleted later is simply left out.
+
+**A group's table** (a country, a clan, any type that groups another one's entities) has no stats of its own: its
+columns are its head count, `"@players"`, and its **members'** stats, all of them together, `"member:<stat>"` -
+`"member:kills"` is the kills of all its players, shown per member while the groups are ranked by their average.
+Without a choice they are the head count and the members' main stats, before the dates, as always; with one they go
+where the choice puts them. **Ranking table** on the group's page offers them as *Their members' stats*.
+
+```json
+{"code": "clan", "data": {"ranking_columns": ["@image", "@name", "@players", "member:skill", "member:kills", "member:kpd", "info:tag"]}}
+``` A child pack that does not want its
 parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).
 
 ## The tiles of an overview (`overview_tiles`)
