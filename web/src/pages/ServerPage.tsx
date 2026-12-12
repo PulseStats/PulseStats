@@ -42,11 +42,11 @@ import {
   Card,
   ConnectButton,
   CountryFlag,
+  Disclosure,
   Empty,
   ErrorBox,
   LiveDuration,
   isBrowsableType,
-  OnlineDot,
   Spinner,
   Stat,
   Table,
@@ -190,7 +190,13 @@ export default function ServerPage() {
    * They are appended as they come, so a pack that tracks the next map or the gamemode gets those columns here
    * without the panel knowing they exist.
    */
-  const serverInfos = (detail.entity?.infos ?? []).filter((info) => info.value !== null && info.value !== "");
+  const serverInfos = (detail.entity?.infos ?? []).filter(
+    (info) =>
+      info.value !== null &&
+      info.value !== "" &&
+      // the map is already its own line
+      !(detail.current_map && info.info_key === "current_map"),
+  );
 
   return (
     <>
@@ -223,128 +229,137 @@ export default function ServerPage() {
 
       <CountdownRow items={countdowns.data?.items ?? []} serverRef={serverRef} />
 
-      <div className="stats-row">
-        <Stat
-          label="Players online"
-          value={detail.is_online ? detail.players_online : "—"}
-          hint={detail.max_players ? `of ${detail.max_players} slots` : undefined}
-        />
-        <Stat label="Total players" value={(totals.players ?? 0).toLocaleString()} hint="people who have played here" />
-        <Stat label="Total bots" value={(totals.bots ?? 0).toLocaleString()} hint="bot player entities" />
-        <Stat label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} hint="visits, all time" />
-        <Stat label="Events logged" value={(totals.events ?? 0).toLocaleString()} hint="all time" />
-      </div>
-
-      {/* One count per type — 3 MAPS, 29 WEAPONS, 4 TEAMS — instead of one "entities" figure. The sum of every
-          type added together is a number with no meaning: nobody wants to know that a server holds 75 "things",
-          they want to know it has three maps and twenty-nine weapons. Each tile is a link to that type. */}
-      <Can permission="definitions.view">
-        {trackedTypes.length > 0 && (
-          <div className="stats-row count-row">
-            {trackedTypes.map((type) => (
-              <Link
-                key={type.id}
-                className="stat count-stat"
-                to={`/servers/${serverRef}/types/${type.code}`}
-              >
-                {/* its name is its text, "246 Maps": an aria-label spelling the number differently ("246" for
-                    "1,246") was a name that did not match what a voice-control user reads on it */}
-                <span className="stat-value">{(type.entities_count ?? 0).toLocaleString()}</span>{" "}
-                <span className="stat-label truncate">{type.display_name}</span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </Can>
-
-      <Card bodyClassName="flush" className="spaced">
-        <Table
-          head={[
-            "Server",
-            "Status",
-            "Uptime",
-            "Players",
-            "IP",
-            "Port",
-            ...serverInfos.map((info) => info.display_name),
-            "",
-          ]}
-          align={[undefined, undefined, undefined, "right", undefined, "right"]}
-        >
-          <tr>
-            <td>
-              <span className="cell-main">
-                <Thumb src={detail.thumbnail ?? detail.image} name={detail.name} size="sm" />
-                <span className="truncate">{detail.name}</span>
-                {detail.disabled && <Badge tone="warn">disabled</Badge>}
-                {detail.hidden && <Badge>hidden</Badge>}
-              </span>
-            </td>
-            <td>
-              <OnlineDot online={detail.is_online} />
-            </td>
-            {/* the seconds tick locally: the payload is the count as of when it arrived, and a figure that only
-                moves every 15s when the page polls does not read as an uptime (#236) */}
-            <td className="mono">
-              {detail.uptime_seconds === null ? (
-                <span className="muted">—</span>
-              ) : (
-                <LiveDuration seconds={detail.uptime_seconds} live={detail.is_online} withSeconds />
-              )}
-            </td>
-            <td className="numeric">
-              {detail.is_online ? detail.players_online : "—"}
-              {detail.max_players ? <span className="muted">/{detail.max_players}</span> : null}
-            </td>
-            <td className="mono">{detail.ip || "—"}</td>
-            <td className="numeric mono">{detail.port}</td>
-            {serverInfos.map((info) => (
-              <td key={info.info_key} className="muted">
-                {formatTypedValue(info.value, info.type)}
-              </td>
-            ))}
-            <td className="shrink">
-              <ConnectButton address={detail.address} name={detail.name} className="button small" />
-            </td>
-          </tr>
-        </Table>
-      </Card>
-
-      {allServerStats.length > 0 && (
-        <Card
-          title="What this server counts about itself"
-          action={
-            <div className="row">
-              <Can permission="definitions.manage">
-                {/* the server type is not in the menu (see isBrowsableType), so its schema is reachable from
-                    the one page where it is relevant rather than from nowhere at all */}
-                <Link className="button ghost small" to={`/servers/${serverRef}/types/server`}>
-                  Its stats and rules
-                </Link>
-              </Can>
-              <Link
-                className="button ghost small"
-                to={`/servers/${serverRef}/types/server/${encodeURIComponent(detail.entity!.target_name)}`}
-              >
-                All of them
-              </Link>
-            </div>
-          }
-        >
-          {serverStats.length > 0 && (
-            <div className="stats-row flush">
-              {serverStats.map((stat) => (
-                <Stat
-                  key={stat.stat_key}
-                  label={stat.display_name}
-                  value={formatTypedValue(stat.value, stat.type)}
-                  hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
-                />
-              ))}
+      {/* What somebody opens a server's page to find out, and nothing else: how full it is, what is on, how to join.
+          The all-time totals and the counts per type used to sit here as two rows of tiles above a one-row table
+          that repeated half of them; a first visit read as a wall of numbers. They are further down now, behind
+          a title that opens them (Disclosure). */}
+      <section className="card server-live" aria-label="Right now">
+        <div className="server-live-players">
+          <span className="server-live-count">
+            {detail.is_online ? detail.players_online : "—"}
+            {detail.is_online && detail.max_players ? <span className="muted"> / {detail.max_players}</span> : null}
+          </span>
+          <span className="muted">{detail.is_online ? "players online" : "The server is offline"}</span>
+          {detail.is_online && detail.max_players ? (
+            <span
+              className="server-live-bar"
+              style={{ "--fill": Math.min(1, detail.players_online / detail.max_players) } as CSSProperties}
+              aria-hidden="true"
+            >
+              <span />
+            </span>
+          ) : null}
+        </div>
+        <dl className="server-live-facts">
+          {detail.current_map && (
+            <div>
+              <dt>Map</dt>
+              <dd className="truncate" title={detail.current_map}>
+                {detail.current_map}
+              </dd>
             </div>
           )}
-          {/* every other stat of the server entity, on the page rather than one page away (#242) */}
-          <ServerStats stats={otherServerStats} tiles={serverStats.length} />
+          {/* the seconds tick locally: the payload is the count as of when it arrived, and a figure that only
+              moves every 15s when the page polls does not read as an uptime (#236) */}
+          {detail.uptime_seconds !== null && (
+            <div>
+              <dt>Up for</dt>
+              <dd>
+                <LiveDuration seconds={detail.uptime_seconds} live={detail.is_online} withSeconds />
+              </dd>
+            </div>
+          )}
+          {/* what a server is doing is the pack's to say (an info on its entity: the next map, the gamemode), so
+              its infos are listed as they come, without the panel knowing what they are */}
+          {serverInfos.map((info) => (
+            <div key={info.info_key}>
+              <dt>{info.display_name}</dt>
+              <dd className="truncate">{formatTypedValue(info.value, info.type)}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Address</dt>
+            <dd className="mono">{detail.address}</dd>
+          </div>
+        </dl>
+        <div className="server-live-join">
+          <ConnectButton address={detail.address} name={detail.name} className="button" />
+        </div>
+      </section>
+
+      {canSeePlayers && (
+        <Card
+          title="Online now"
+          action={
+            <span className="muted">
+              {/* plain words: "live from the daemon" told a visitor about our plumbing (#224) */}
+              {online.data?.source === "database" ? "the server is offline — last known" : "live"}
+            </span>
+          }
+          bodyClassName={(online.data?.teams ?? []).length > 0 ? "" : "flush"}
+        >
+          {online.error ? (
+            <ErrorBox error={online.error} onRetry={online.reload} />
+          ) : (online.data?.teams ?? []).length > 0 ? (
+            /* The pack has teams, so "who is online" is not one list: it is the scoreboard the players are
+               looking at. One block per team — the sides of the game first, in their own order and at the
+               same size — each in that team's own colour, which is the same colour the game's chat uses, so
+               the page and the server agree. */
+            <OnlineTeams
+              teams={online.data?.teams ?? []}
+              players={online.data?.items ?? []}
+              columns={online.data?.scoreboard ?? []}
+              serverRef={serverRef}
+              // the last known sessions of a server the daemon has lost are not running any more
+              live={online.data?.source === "daemon"}
+            />
+          ) : (
+            <Table
+              align={[undefined, ...valueColumns.map(() => "right" as const), undefined, "right"]}
+              head={["Player", ...valueColumns.map((column) => column.display_name), "State", "Session"]}
+              empty={(online.data?.items ?? []).length === 0}
+            >
+              {(online.data?.items ?? []).map((player) => (
+                <tr key={player.target_name}>
+                  <td>
+                    <span className="cell-main">
+                      <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
+                      <Link
+                        to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
+                        className="truncate"
+                        title={player.target_name}
+                      >
+                        {player.name}
+                      </Link>
+                      <CountryFlag country={player.country} />
+              {player.clan && (
+                <Link
+                  to={`/servers/${serverRef}/types/clan/${encodeURIComponent(player.clan.target_name)}`}
+                  className="badge neutral"
+                  title={`Clan: ${player.clan.name}`}
+                >
+                  {player.clan.tag || player.clan.name}
+                </Link>
+              )}
+                      {player.is_bot && <Badge>bot</Badge>}
+                      <ScoreboardBadges columns={badgeColumns} player={player} />
+                    </span>
+                  </td>
+                  {valueColumns.map((column) => (
+                    <td key={column.key} className="numeric">
+                      <ScoreboardValue column={column} player={player} />
+                    </td>
+                  ))}
+                  <td>
+                    <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
+                  </td>
+                  <td className="numeric">
+                    <LiveDuration seconds={player.seconds?.total} live={online.data?.source === "daemon"} />
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )}
         </Card>
       )}
 
@@ -447,121 +462,6 @@ export default function ServerPage() {
         </div>
       )}
 
-      {canSeePlayers && (
-        <Card
-          title="Online now"
-          action={
-            <span className="muted">
-              {/* plain words: "live from the daemon" told a visitor about our plumbing (#224) */}
-              {online.data?.source === "database" ? "the server is offline — last known" : "live"}
-            </span>
-          }
-          bodyClassName={(online.data?.teams ?? []).length > 0 ? "" : "flush"}
-        >
-          {online.error ? (
-            <ErrorBox error={online.error} onRetry={online.reload} />
-          ) : (online.data?.teams ?? []).length > 0 ? (
-            /* The pack has teams, so "who is online" is not one list: it is the scoreboard the players are
-               looking at. One block per team — the sides of the game first, in their own order and at the
-               same size — each in that team's own colour, which is the same colour the game's chat uses, so
-               the page and the server agree. */
-            <OnlineTeams
-              teams={online.data?.teams ?? []}
-              players={online.data?.items ?? []}
-              columns={online.data?.scoreboard ?? []}
-              serverRef={serverRef}
-              // the last known sessions of a server the daemon has lost are not running any more
-              live={online.data?.source === "daemon"}
-            />
-          ) : (
-            <Table
-              align={[undefined, ...valueColumns.map(() => "right" as const), undefined, "right"]}
-              head={["Player", ...valueColumns.map((column) => column.display_name), "State", "Session"]}
-              empty={(online.data?.items ?? []).length === 0}
-            >
-              {(online.data?.items ?? []).map((player) => (
-                <tr key={player.target_name}>
-                  <td>
-                    <span className="cell-main">
-                      <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
-                      <Link
-                        to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
-                        className="truncate"
-                        title={player.target_name}
-                      >
-                        {player.name}
-                      </Link>
-                      <CountryFlag country={player.country} />
-              {player.clan && (
-                <Link
-                  to={`/servers/${serverRef}/types/clan/${encodeURIComponent(player.clan.target_name)}`}
-                  className="badge neutral"
-                  title={`Clan: ${player.clan.name}`}
-                >
-                  {player.clan.tag || player.clan.name}
-                </Link>
-              )}
-                      {player.is_bot && <Badge>bot</Badge>}
-                      <ScoreboardBadges columns={badgeColumns} player={player} />
-                    </span>
-                  </td>
-                  {valueColumns.map((column) => (
-                    <td key={column.key} className="numeric">
-                      <ScoreboardValue column={column} player={player} />
-                    </td>
-                  ))}
-                  <td>
-                    <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
-                  </td>
-                  <td className="numeric">
-                    <LiveDuration seconds={player.seconds?.total} live={online.data?.source === "daemon"} />
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Card>
-      )}
-
-      <Can permission="definitions.view">
-        <div className="row between" style={{ marginBottom: "0.75rem" }}>
-          <h3 className="flush">What this server tracks</h3>
-          <Link className="button ghost small" to={`/servers/${serverRef}/types`}>
-            All types
-          </Link>
-        </div>
-        {trackedTypes.length === 0 ? (
-          <Empty>This server has no entity type yet. The plugin registers them when it connects.</Empty>
-        ) : (
-          <div className="grid narrow">
-            {trackedTypes.map((type) => (
-              <Tile key={type.id}>
-                <div className="tile-head">
-                  <Thumb src={type.type_image} name={type.display_name} size="sm" />
-                  <div style={{ minWidth: 0 }}>
-                    <div className="tile-title">
-                      <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>
-                    </div>
-                    <code className="muted">{type.code}</code>
-                  </div>
-                </div>
-                <div className="tile-foot">
-                  {/* the stored count, which is what "how many weapons are there" means. The cached count was
-                      the old fallback and answered a different question - how many the daemon happens to be
-                      holding in memory right now - which for a type like chat messages is almost always zero. */}
-                  <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
-                  <span className="muted">{type.entities_count === 1 ? "entity" : "entities"}</span>
-                  <span className="spacer" />
-                  <span>
-                    {type.stats_count} stat(s) · {type.infos_count} info(s)
-                  </span>
-                </div>
-              </Tile>
-            ))}
-          </div>
-        )}
-      </Can>
-
       <div className="grid wide" style={{ marginTop: "1rem" }}>
         <ServerBest serverRef={serverRef} />
 
@@ -628,6 +528,104 @@ export default function ServerPage() {
           </Card>
         </Can>
       </div>
+
+
+      <Disclosure
+        id="server-numbers"
+        title="All-time numbers"
+        summary="Totals since the server was added, and everything it counts about itself"
+        action={
+          detail.entity ? (
+            <div className="row">
+              <Can permission="definitions.manage">
+                {/* the server type is not in the menu (see isBrowsableType), so its schema is reachable from
+                    the one page where it is relevant rather than from nowhere at all */}
+                <Link className="button ghost small" to={`/servers/${serverRef}/types/server`}>
+                  Its stats and rules
+                </Link>
+              </Can>
+              <Link
+                className="button ghost small"
+                to={`/servers/${serverRef}/types/server/${encodeURIComponent(detail.entity.target_name)}`}
+              >
+                Full page
+              </Link>
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="stats-row">
+          <Stat label="Players" value={(totals.players ?? 0).toLocaleString()} hint="everybody who has played here" />
+          <Stat label="Visits" value={(totals.sessions ?? 0).toLocaleString()} hint="times somebody joined" />
+          {(totals.bots ?? 0) > 0 && <Stat label="Bots" value={(totals.bots ?? 0).toLocaleString()} />}
+          <Stat label="Events recorded" value={(totals.events ?? 0).toLocaleString()} hint="kills, rounds, chat…" />
+        </div>
+        {serverStats.length > 0 && (
+          <div className="stats-row">
+            {serverStats.map((stat) => (
+              <Stat
+                key={stat.stat_key}
+                label={stat.display_name}
+                value={formatTypedValue(stat.value, stat.type)}
+                hint={stat.is_derived ? undefined : stat.updated_at ? `changed ${formatAgo(stat.updated_at)}` : undefined}
+              />
+            ))}
+          </div>
+        )}
+        {/* every other stat of the server entity, on the page rather than one page away (#242) */}
+        <ServerStats stats={otherServerStats} tiles={serverStats.length} />
+      </Disclosure>
+
+      <Can permission="definitions.view">
+        {trackedTypes.length > 0 && (
+          <Disclosure
+            id="server-tracks"
+            title="What this server tracks"
+            summary={trackedTypes
+              .slice(0, 5)
+              .map((type) => type.display_name)
+              .join(", ") + (trackedTypes.length > 5 ? ` and ${trackedTypes.length - 5} more` : "")}
+            action={
+              <Link className="button ghost small" to={`/servers/${serverRef}/types`}>
+                All types
+              </Link>
+            }
+          >
+            <div className="grid narrow">
+              {trackedTypes.map((type) => (
+                <Tile key={type.id}>
+                  <div className="tile-head">
+                    <Thumb src={type.type_image} name={type.display_name} size="sm" />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="tile-title">
+                        <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>
+                      </div>
+                      {schemaEditor && <code className="muted">{type.code}</code>}
+                    </div>
+                  </div>
+                  <div className="tile-foot">
+                    {/* the stored count, which is what "how many weapons are there" means, not how many the daemon
+                        happens to hold in memory right now */}
+                    <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
+                    <span className="muted">{type.entities_count === 1 ? "entry" : "entries"}</span>
+                    {schemaEditor && (
+                      <>
+                        <span className="spacer" />
+                        <span>
+                          {type.stats_count} stat(s) · {type.infos_count} info(s)
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </Tile>
+              ))}
+            </div>
+          </Disclosure>
+        )}
+        {trackedTypes.length === 0 && schemaEditor && (
+          <Empty>This server has no entity type yet. The plugin registers them when it connects.</Empty>
+        )}
+      </Can>
 
       {confirmDialog}
       {editing && (

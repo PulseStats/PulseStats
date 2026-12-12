@@ -21,6 +21,8 @@ import { IconRefresh } from "../components/icons";
 import {
   Badge,
   Card,
+  ConnectButton,
+  Disclosure,
   Empty,
   ErrorBox,
   OnlineDot,
@@ -89,48 +91,60 @@ export default function DashboardPage() {
         </p>
       )}
 
+      {/* Three figures lead: who is on now and how busy the day was. The rest of the day's numbers (new players,
+          time played, the pack's highlights) are one click away rather than another row of tiles a first visit
+          has to read past to reach the servers. */}
       <div className="stats-row">
         <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
-        <Stat label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
-        <Stat
-          label="New players today"
-          value={(totals.new_players_24h ?? 0).toLocaleString()}
-          hint="first seen in the last 24 hours"
-        />
-        {totals.active_players_24h !== undefined && (
-          <Stat
-            label="Players today"
-            value={totals.active_players_24h.toLocaleString()}
-            hint={`in ${plural(totals.sessions_24h ?? 0, "session")}, the last 24 hours`}
-          />
-        )}
-        {totals.playtime_24h !== undefined && (
-          <Stat label="Played today" value={formatDuration(totals.playtime_24h)} hint="all of them, the last 24 hours" />
-        )}
-        {/* what the pack puts here (data.dashboard): "Recorded N headshots in the last 24 hours" */}
-        {highlights.map((highlight) => (
-          <Stat
-            key={highlight.stat_key}
-            label={highlight.display_name}
-            value={formatTypedValue(highlight.value, highlight.type)}
-            hint="recorded in the last 24 hours"
-          />
-        ))}
-        {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
-            only sends it to an operator and the tile is simply not there for anybody else (#224). */}
-        {totals.entities_cached !== undefined && (
-          <Stat
-            label="Entities cached"
-            value={totals.entities_cached.toLocaleString()}
-            hint="in the daemon's memory"
-          />
+        <Stat label="Servers online" value={`${totals.servers_online ?? 0} of ${totals.servers ?? 0}`} />
+        {totals.active_players_24h !== undefined ? (
+          <Stat label="Players today" value={totals.active_players_24h.toLocaleString()} hint="the last 24 hours" />
+        ) : (
+          <Stat label="New players today" value={(totals.new_players_24h ?? 0).toLocaleString()} hint="the last 24 hours" />
         )}
       </div>
+
+      {(totals.active_players_24h !== undefined ||
+        totals.sessions_24h !== undefined ||
+        totals.playtime_24h !== undefined ||
+        highlights.length > 0 ||
+        totals.entities_cached !== undefined) && (
+      <Disclosure id="dashboard-today" title="The last 24 hours" summary="New players, time played and what was recorded">
+        <div className="stats-row flush">
+          {totals.active_players_24h !== undefined && (
+            <Stat
+              label="New players"
+              value={(totals.new_players_24h ?? 0).toLocaleString()}
+              hint="playing here for the first time"
+            />
+          )}
+          {totals.sessions_24h !== undefined && (
+            <Stat label="Visits" value={totals.sessions_24h.toLocaleString()} hint="times somebody joined" />
+          )}
+          {totals.playtime_24h !== undefined && (
+            <Stat label="Time played" value={formatDuration(totals.playtime_24h)} hint="everybody together" />
+          )}
+          {/* what the pack puts here (data.dashboard): "Recorded N headshots in the last 24 hours" */}
+          {highlights.map((highlight) => (
+            <Stat
+              key={highlight.stat_key}
+              label={highlight.display_name}
+              value={formatTypedValue(highlight.value, highlight.type)}
+            />
+          ))}
+          {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
+              only sends it to an operator and the tile is simply not there for anybody else (#224). */}
+          {totals.entities_cached !== undefined && (
+            <Stat label="Entities cached" value={totals.entities_cached.toLocaleString()} hint="in the daemon's memory" />
+          )}
+        </div>
+      </Disclosure>
+      )}
 
       <Card title="Servers" bodyClassName="flush">
         <Table
           align={[undefined, undefined, undefined, "right"]}
-          head={["Server", "Game", "Status", "Players", "Map", "Address"]}
+          head={["Server", "Game", "Status", "Players", "Map", "Address", ""]}
           empty={data.servers.length === 0}
         >
           {data.servers.map((server) => (
@@ -156,6 +170,9 @@ export default function DashboardPage() {
               </td>
               <td className="muted">{server.current_map ?? "—"}</td>
               <td className="muted mono">{server.address}</td>
+              <td className="shrink">
+                <ConnectButton address={server.address} name={server.name} />
+              </td>
             </tr>
           ))}
         </Table>
@@ -165,56 +182,61 @@ export default function DashboardPage() {
         <ErrorBox error={charts.error} onRetry={charts.reload} />
       ) : (
         (charts.data?.servers ?? []).map((server) => (
-          <section key={server.short_name} style={{ marginTop: "1.25rem" }}>
-            <div className="row between" style={{ marginBottom: "0.6rem" }}>
-              <h3 className="flush">
-                <span className="cell-main">
-                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
-                  <Link to={`/servers/${server.short_name}`}>{server.name}</Link>
-                  <OnlineDot online={server.is_online} label="" />
-                </span>
-              </h3>
-              <span className="muted">
-                {server.is_online ? `${server.players_online} online` : "offline"} ·{" "}
-                {server.new_players.total.toLocaleString()} new in 24h
+          <Disclosure
+            key={server.short_name}
+            id={`dashboard-charts-${server.short_name}`}
+            className="spaced"
+            // one server's graphs are the page; with several, each opens on demand rather than as a long scroll
+            defaultOpen={(charts.data?.servers ?? []).length === 1}
+            title={
+              <span className="cell-main">
+                <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
+                {server.name}
               </span>
-            </div>
-            <div className="chart-grid-layout">
-              <Card title={`Players per ${server.kind ?? "session"}`}>
-                <Chart
-                  points={server.points.map(
-                    (point): ChartPoint => ({
-                      key: point.period_id,
-                      label: point.label,
-                      value: point.players,
-                      hint: point.started_at ? formatDate(point.started_at) : undefined,
-                    }),
-                  )}
-                  valueLabel="Players"
-                  axisLabel={server.kind ?? "Session"}
-                  caption={`Players per ${server.kind ?? "session"} on ${server.name}`}
-                  empty="This server has no closed period to chart yet."
-                />
-              </Card>
-              <Card title="New players, last 24 hours">
-                <Chart
-                  kind="bar"
-                  points={server.new_players.points.map(
-                    (point): ChartPoint => ({
-                      key: point.hour,
-                      label: new Date(point.hour).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                      value: point.players,
-                      hint: formatDate(point.hour),
-                    }),
-                  )}
-                  valueLabel="New players"
-                  axisLabel="Hour"
-                  caption={`Players who joined ${server.name} for the first time, per hour`}
-                  empty="Nobody has joined for the first time in the last day."
-                />
-              </Card>
-            </div>
-          </section>
+            }
+            summary={`${server.is_online ? `${server.players_online} online` : "Offline"}, ${server.new_players.total.toLocaleString()} new in the last 24 hours`}
+            action={
+              <Link className="button ghost small" to={`/servers/${server.short_name}`}>
+                Open the server
+              </Link>
+            }
+          >
+          <div className="chart-grid-layout">
+            <Card title={`Players per ${server.kind ?? "session"}`}>
+              <Chart
+                points={server.points.map(
+                  (point): ChartPoint => ({
+                    key: point.period_id,
+                    label: point.label,
+                    value: point.players,
+                    hint: point.started_at ? formatDate(point.started_at) : undefined,
+                  }),
+                )}
+                valueLabel="Players"
+                axisLabel={server.kind ?? "Session"}
+                caption={`Players per ${server.kind ?? "session"} on ${server.name}`}
+                empty="This server has no closed period to chart yet."
+              />
+            </Card>
+            <Card title="New players, last 24 hours">
+              <Chart
+                kind="bar"
+                points={server.new_players.points.map(
+                  (point): ChartPoint => ({
+                    key: point.hour,
+                    label: new Date(point.hour).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                    value: point.players,
+                    hint: formatDate(point.hour),
+                  }),
+                )}
+                valueLabel="New players"
+                axisLabel="Hour"
+                caption={`Players who joined ${server.name} for the first time, per hour`}
+                empty="Nobody has joined for the first time in the last day."
+              />
+            </Card>
+          </div>
+          </Disclosure>
         ))
       ))}
 

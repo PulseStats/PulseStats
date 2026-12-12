@@ -142,7 +142,11 @@ class ThemeRegistryTests(unittest.TestCase):
     def setUp(self):
         from pulsestats.api.web.schemas import WEBSITE_THEMES
         self.daemon = set(WEBSITE_THEMES)
-        self.panel = set(re.findall(r'\{ id: "([a-z0-9-]+)"', THEMES_TS.read_text(encoding="utf-8")))
+        # the THEMES list only: THEME_GROUPS above it has ids too, of the families the pickers group themes in
+        source = THEMES_TS.read_text(encoding="utf-8")
+        themes = source[source.index("export const THEMES"):]
+        themes = themes[:themes.index("\n];")]
+        self.panel = set(re.findall(r'\{ id: "([a-z0-9-]+)"', themes))
         css, _unclosed = strip_comments(STYLESHEET.read_text(encoding="utf-8"))
         self.blocks = theme_blocks(css)
 

@@ -762,6 +762,166 @@ textarea:focus-visible,
   padding: 0;
 }
 
+/* ---- a server's "right now" (ServerPage.tsx) --------------------------------------------------------------
+   How full it is leads, as the one big figure of the page with a bar under it; the facts follow as short
+   label/value pairs, and joining is the button at the end. On a phone the three stack. */
+.server-live {
+  align-items: center;
+  display: grid;
+  gap: var(--space-4) var(--space-6, 2rem);
+  grid-template-columns: minmax(9rem, auto) minmax(0, 1fr) auto;
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) var(--space-5, 1.25rem);
+}
+
+.server-live-players {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.server-live-count {
+  font-size: 2.1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.server-live-count .muted {
+  font-size: 1.1rem;
+  font-weight: 500;
+}
+
+.server-live-bar {
+  background: var(--bg-raised);
+  border-radius: 999px;
+  display: block;
+  height: 5px;
+  margin-top: 0.35rem;
+  max-width: 11rem;
+  overflow: hidden;
+}
+
+.server-live-bar > span {
+  background: var(--online, var(--accent));
+  display: block;
+  height: 100%;
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left;
+}
+
+.server-live-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6, 2rem);
+  margin: 0;
+  min-width: 0;
+}
+
+.server-live-facts > div {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.server-live-facts dt {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.server-live-facts dd {
+  font-weight: 600;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .server-live {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .server-live-join .button {
+    justify-content: center;
+    width: 100%;
+  }
+}
+
+/* ---- the games page: a game's servers behind "Show servers" (GamesPage.tsx) ------------------------------ */
+.game-servers-toggle {
+  margin-top: var(--space-2);
+}
+
+.game-servers-caret {
+  transition: transform 140ms ease;
+}
+
+.game-servers-toggle.open .game-servers-caret {
+  transform: rotate(180deg);
+}
+
+/* ---- a card that opens (ui.tsx, Disclosure) ------------------------------------------------------------
+   The whole title is the button; the caret turns as it opens, and a closed one is only its head. */
+.disclosure:not(.open) > .card-head {
+  border-bottom: 0;
+}
+
+.disclosure-toggle {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  border-radius: var(--radius-xs);
+}
+
+.disclosure-toggle:hover .disclosure-title > span:first-child {
+  color: var(--accent);
+}
+
+.disclosure-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.disclosure-caret {
+  color: var(--text-muted);
+  flex: none;
+  transform: rotate(-90deg);
+  transition: transform 140ms ease;
+}
+
+.disclosure.open .disclosure-caret {
+  transform: none;
+}
+
+.disclosure-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.disclosure-summary {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-caret,
+  .theme-picker-caret {
+    transition: none;
+  }
+}
+
 .grid {
   display: grid;
   gap: var(--space-4);
@@ -2541,6 +2701,7 @@ a + .dot-label {
 .mh-themes {
   border-bottom: 1px solid var(--border);
   margin-bottom: 4px;
+  min-width: 15rem;
   padding: 0.5rem 0.2rem 0.7rem;
 }
 
@@ -3916,59 +4077,142 @@ a + .dot-label {
 }
 
 /* ---- the theme picker (ThemePicker.tsx, #217) -----------------------------------------------------------
-   Each chip is painted by its own theme's variables (it carries data-theme), so this is the only place a theme
-   is previewed and there is nothing to keep in sync with the palettes above. */
+   A button with the theme that is on, opening the themes in place, grouped: the palettes, then each theme that
+   changes the site itself. Each swatch is painted by its own theme's variables (it carries data-theme), so this
+   is the only place a theme is previewed and there is nothing to keep in sync with the palettes above. */
 .theme-picker {
-  border: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: 0;
   min-width: 0;
-  padding: 0;
 }
 
-.theme-picker legend {
+.theme-picker-button {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
   display: flex;
-  justify-content: space-between;
-  margin-bottom: var(--space-2);
-  padding: 0 0.6rem;
+  font: inherit;
+  font-size: var(--fs-sm);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
   width: 100%;
 }
 
-.theme-picker-current {
-  color: var(--text);
-  letter-spacing: 0.02em;
-  text-transform: none;
-}
-
-.theme-picker-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: 0 0.35rem;
-}
-
-.theme-chip {
-  border: 2px solid transparent;
-  border-radius: 50%;
-  cursor: pointer;
-  display: inline-flex;
-  padding: 2px;
-  position: relative;
-}
-
-.theme-chip:hover {
+.theme-picker-button:hover {
   border-color: var(--border-strong);
 }
 
-.theme-chip:has(input:checked) {
-  border-color: var(--accent);
-}
-
-.theme-chip:has(input:focus-visible) {
+.theme-picker-button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+.theme-picker-button .truncate {
+  flex: 1;
+  min-width: 0;
+}
+
+.theme-picker-button .theme-swatch {
+  flex: none;
+  height: 20px;
+  width: 20px;
+}
+
+.theme-picker-caret {
+  color: var(--text-muted);
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+.theme-picker.open .theme-picker-caret {
+  transform: rotate(180deg);
+}
+
+.theme-picker-list {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  max-height: min(60vh, 26rem);
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0.3rem;
+}
+
+.theme-picker-group {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 0.25rem;
+  padding-top: 0.35rem;
+}
+
+.theme-picker-group-head {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  padding: 0.1rem 0.4rem 0.25rem;
+}
+
+.theme-picker-group-head strong {
+  font-size: var(--fs-xs);
+}
+
+.theme-picker-group-head .muted {
+  font-size: 0.7rem;
+}
+
+.theme-row {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--fs-sm);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+}
+
+.theme-row:hover {
+  background: var(--bg-elevated);
+}
+
+.theme-row:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.theme-row:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.theme-row .theme-swatch {
+  flex: none;
+  height: 20px;
+  width: 20px;
+}
+
+.theme-row-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.theme-row-text .muted {
+  font-size: 0.7rem;
 }
 
 /* the theme in miniature: its page, and a dot of its accent on it */
@@ -4018,6 +4262,22 @@ a + .dot-label {
 .theme-field > legend {
   margin-bottom: 0.3rem;
   padding: 0;
+}
+
+.theme-group {
+  margin-top: var(--space-3);
+}
+
+.theme-group-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.theme-group-head .muted {
+  font-size: var(--fs-sm);
 }
 
 .theme-options {

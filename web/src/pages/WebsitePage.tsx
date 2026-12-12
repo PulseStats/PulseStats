@@ -21,7 +21,7 @@ import { DEFAULT_ICON, onlySiteFields, useSite } from "../site/SiteContext";
 import { ImageInput } from "../components/ImageInput";
 import CustomThemes from "../components/CustomThemes";
 import { ThemeSwatch } from "../components/ThemePicker";
-import { SYSTEM_THEME } from "../site/themes";
+import { groupThemes, SYSTEM_THEME } from "../site/themes";
 import {
   Can,
   Card,
@@ -36,6 +36,7 @@ import {
 /** "Follow the system", first of the choices for the default; every theme follows it, imported ones included. */
 const SYSTEM_CHOICE = {
   id: SYSTEM_THEME,
+  group: "colours" as const,
   label: "Follow the device",
   description: "Dark or Light, whichever the visitor's device asks for.",
 };
@@ -51,7 +52,10 @@ const SUGGESTED = ["#4c8dff", "#1baf7a", "#eb6834", "#9085e9", "#e34948", "#eda1
 
 export default function WebsitePage() {
   const { site, loading, apply, themes } = useSite();
-  const themeChoices = [SYSTEM_CHOICE, ...themes];
+  // the same families as the visitors' picker, "follow the device" leading the palettes it chooses between
+  const themeGroups = groupThemes(themes).map((group) =>
+    group.id === "colours" ? { ...group, themes: [SYSTEM_CHOICE, ...group.themes] } : group,
+  );
   const [draft, setDraft] = useState<WebsiteSettings>(site);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -193,25 +197,34 @@ export default function WebsitePage() {
         <Card title="Appearance">
           <fieldset className="field theme-field">
             <legend className="field-label">Default theme</legend>
-            <div className="theme-options">
-              {themeChoices.map((choice) => (
-                <label key={choice.id} className="theme-option">
-                  <input
-                    type="radio"
-                    className="visually-hidden"
-                    name="site-theme"
-                    value={choice.id}
-                    checked={draft.theme === choice.id}
-                    onChange={() => set("theme", choice.id)}
-                  />
-                  <ThemeSwatch theme={choice.id} />
-                  <span className="theme-option-text">
-                    <strong>{choice.label}</strong>
-                    <span className="muted">{choice.description}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            <p className="field-hint flush">Where every visitor starts. Palettes only recolour the site; the other two change how it looks.</p>
+            {themeGroups.map((group) => (
+              <div key={group.id} className="theme-group" role="group" aria-labelledby={`theme-group-${group.id}`}>
+                <div className="theme-group-head">
+                  <strong id={`theme-group-${group.id}`}>{group.label}</strong>
+                  <span className="muted">{group.description}</span>
+                </div>
+                <div className="theme-options">
+                  {group.themes.map((choice) => (
+                    <label key={choice.id} className="theme-option">
+                      <input
+                        type="radio"
+                        className="visually-hidden"
+                        name="site-theme"
+                        value={choice.id}
+                        checked={draft.theme === choice.id}
+                        onChange={() => set("theme", choice.id)}
+                      />
+                      <ThemeSwatch theme={choice.id} />
+                      <span className="theme-option-text">
+                        <strong>{choice.label}</strong>
+                        <span className="muted">{choice.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
           </fieldset>
           <SwitchRow
             label="Force this theme for everybody"

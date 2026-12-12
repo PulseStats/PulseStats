@@ -21,6 +21,11 @@ PulseStats ships **six themes**, four dark and two light. A new site is in **Arm
 default above. A visitor can pick their own with the theme picker, unless you force the theme. The picker is at the
 foot of the sidebar, or in the account menu at the top right in Horizon. Their choice is kept in their browser.
 
+Both the picker and the Website page list the themes in three groups, so nobody mistakes a new layout for a new
+colour: **Colours** (Dark, Light, Nebula, Sandstone: the usual layout in another palette), **Armory style** (restyles
+every panel) and **Horizon layout** (moves the menu to a header across the top). An imported theme is listed in its
+base's group.
+
 | Theme | |
 |---|---|
 | **Armory** (the default) | Dark. Gunmetal and brass, panels cut square with a brass edge on the cut, condensed headings and numbers. |

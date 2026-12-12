@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api } from "../api/client";
 import type { CustomThemeSource } from "../api/types";
 import { useSite } from "../site/SiteContext";
-import { applyTheme, CUSTOM_STYLE_ID, findTheme, THEMES } from "../site/themes";
+import { applyTheme, CUSTOM_STYLE_ID, findTheme, groupThemes, THEMES } from "../site/themes";
 import { ThemeSwatch } from "./ThemePicker";
 import { Badge, Can, Card, Field, errorText, useConfirm, useToast } from "./ui";
 
@@ -179,7 +179,7 @@ function Editor({ initial, onClose }: { initial: Draft; onClose: (saved: boolean
   // the whole page in the edited theme, only while "Try it on this page" is on
   useEffect(() => {
     if (!onPage) return;
-    applyTheme({ id: PREVIEW_ID, label: "", scheme: "dark", description: "", base: draft.base });
+    applyTheme({ id: PREVIEW_ID, label: "", scheme: "dark", group: "colours", description: "", base: draft.base });
     return () => applyTheme(findTheme(pageTheme, themes));
   }, [onPage, draft.base, pageTheme, themes]);
   useEffect(() => () => document.getElementById(PREVIEW_STYLE_ID)?.remove(), []);
@@ -249,10 +249,15 @@ function Editor({ initial, onClose }: { initial: Draft; onClose: (saved: boolean
               value={draft.base}
               onChange={(event) => set("base", event.target.value)}
             >
-              {THEMES.map((theme) => (
-                <option key={theme.id} value={theme.id}>
-                  {theme.label}
-                </option>
+              {/* grouped like the pickers: basing a theme on Armory or Horizon also takes its shapes or its layout */}
+              {groupThemes(THEMES).map((group) => (
+                <optgroup key={group.id} label={group.label}>
+                  {group.themes.map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </Field>
