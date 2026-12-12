@@ -20,6 +20,7 @@ import type { WebsiteSettings } from "../api/types";
 import { DEFAULT_ICON, onlySiteFields, useSite } from "../site/SiteContext";
 import { ImageInput } from "../components/ImageInput";
 import CustomThemes from "../components/CustomThemes";
+import SectionsEditor from "../components/SectionsEditor";
 import { ThemeSwatch } from "../components/ThemePicker";
 import { groupThemes, SYSTEM_THEME } from "../site/themes";
 import {
@@ -40,20 +41,6 @@ const SYSTEM_CHOICE = {
   label: "Follow the device",
   description: "Dark or Light, whichever the visitor's device asks for.",
 };
-
-/** The dashboard's and a server overview's two layouts (Website.PageLayout). */
-const LAYOUTS: { id: WebsiteSettings["page_layout"]; label: string; description: string }[] = [
-  {
-    id: "detailed",
-    label: "Detailed",
-    description: "Every figure on the page, the all-time numbers gathered at the bottom.",
-  },
-  {
-    id: "compact",
-    label: "Compact",
-    description: "Who is playing and how to join first; the numbers behind sections a visitor opens.",
-  },
-];
 
 const TONES: { value: WebsiteSettings["message_tone"]; label: string }[] = [
   { value: "info", label: "Information" },
@@ -81,7 +68,9 @@ export default function WebsitePage() {
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
-  const dirty = (Object.keys(draft) as (keyof WebsiteSettings)[]).filter((key) => draft[key] !== site[key]);
+  // an object (the page sections) is compared by what it holds, not by which copy it is
+  const same = (a: unknown, b: unknown) => (typeof a === "object" ? JSON.stringify(a) === JSON.stringify(b) : a === b);
+  const dirty = (Object.keys(draft) as (keyof WebsiteSettings)[]).filter((key) => !same(draft[key], site[key]));
   const badAccent = Boolean(draft.accent) && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(draft.accent);
 
   async function save() {
@@ -340,58 +329,7 @@ export default function WebsitePage() {
       </Card>
 
       <Card title="Dashboard and server pages">
-        <fieldset className="field theme-field">
-          <legend className="field-label">Layout</legend>
-          <div className="layout-options">
-            {LAYOUTS.map((layout) => (
-              <label key={layout.id} className="theme-option layout-option">
-                <input
-                  type="radio"
-                  className="visually-hidden"
-                  name="site-layout"
-                  value={layout.id}
-                  checked={draft.page_layout === layout.id}
-                  onChange={() => set("page_layout", layout.id)}
-                />
-                {/* the page in miniature: what leads it, and where the numbers are */}
-                <span className={`layout-sketch ${layout.id}`} aria-hidden="true">
-                  {layout.id === "compact" ? (
-                    <>
-                      <span className="lead" />
-                      <span className="block" />
-                      <span className="pair" />
-                      <span className="fold" />
-                      <span className="fold" />
-                    </>
-                  ) : (
-                    <>
-                      <span className="row-bar" />
-                      <span className="pair" />
-                      <span className="block" />
-                      <span className="tiles" />
-                    </>
-                  )}
-                </span>
-                <span className="theme-option-text">
-                  <strong>{layout.label}</strong>
-                  <span className="muted">{layout.description}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <SwitchRow
-          label="The games section"
-          hint="The grid of games under the servers. Worth turning off with a single game."
-          checked={draft.show_games}
-          onChange={(value) => set("show_games", value)}
-        />
-        <SwitchRow
-          label="The per-server graphs"
-          hint="Players per session and new players, one pair per server."
-          checked={draft.show_charts}
-          onChange={(value) => set("show_charts", value)}
-        />
+        <SectionsEditor draft={draft} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
       </Card>
     </>
   );

@@ -266,9 +266,9 @@ class WebsiteSettingsBody(Body):
     message_tone: str | None = Field(None, pattern="^(info|warn|danger)$")
     show_games: bool | None = None
     show_charts: bool | None = None
-    page_layout: str | None = Field(None, pattern="^(detailed|compact)$",
-                                    description="The dashboard and server overview: every figure shown, or the "
-                                                "live state first and the rest behind sections that open")
+    page_sections: dict[str, list[dict[str, str]]] | None = Field(
+        None, description='The sections of the dashboard and a server page, in order: {"dashboard": [{"id": '
+                          '"servers", "mode": "shown" | "folded" | "hidden"}, ...], "server": [...]}. {} is the default')
 
 
 class CustomThemeBody(Body):

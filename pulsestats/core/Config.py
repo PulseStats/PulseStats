@@ -105,7 +105,7 @@ class Config:
             "MessageTone": "info",               # info | warn | danger
             "ShowGames": True,                   # the games section of the dashboard
             "ShowCharts": True,                  # the per-server graphs of the dashboard
-            "PageLayout": "detailed",            # detailed | compact: the dashboard's and a server overview's
+            "PageSections": {},                  # the dashboard's and a server page's sections: order, shown/folded/hidden
         },
         # The website's API (pulsestats/api/web/), started by PulseStatsHandler as a background task.
         "WebAPI": {
@@ -187,9 +187,10 @@ class Config:
         "Website.MessageTone": "How the dashboard message reads: info, warn or danger.",
         "Website.ShowGames": "Show the games section on the dashboard.",
         "Website.ShowCharts": "Show the per-server graphs on the dashboard.",
-        "Website.PageLayout": "How the dashboard and a server's overview lay out their figures: detailed (every "
-                              "figure on the page, the totals at the bottom) or compact (the live state first, "
-                              "the rest behind sections a visitor opens).",
+        "Website.PageSections": "The sections of the dashboard and of a server's page, in order, each shown, folded "
+                                "(behind its title, opened with a click) or hidden: "
+                                '{"dashboard": [{"id": "servers", "mode": "shown"}, ...], "server": [...]}. '
+                                "Empty is the default: every section shown, the numbers at the bottom.",
         "WebAPI.Enabled": "Run the website API (pulsestats/api/web) with the daemon.",
         "WebAPI.host": "Address the web API listens on (0.0.0.0 for all interfaces, behind a reverse proxy).",
         "WebAPI.port": "TCP port of the web API.",

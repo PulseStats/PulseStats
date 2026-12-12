@@ -56,8 +56,47 @@ _FIELDS: dict[str, str] = {
     "message_tone": "Website.MessageTone",
     "show_games": "Website.ShowGames",
     "show_charts": "Website.ShowCharts",
-    "page_layout": "Website.PageLayout",
+    "page_sections": "Website.PageSections",
 }
+
+# The pages whose sections an operator arranges, and how each section can be shown. Which sections exist is the
+# panel's business (it draws them): the daemon only checks the shape, so a panel with a new section needs no
+# daemon change, and the panel drops an id it does not know.
+_SECTION_PAGES = ("dashboard", "server")
+_SECTION_MODES = ("shown", "folded", "hidden")
+_SECTION_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+def _page_sections(raw: Any) -> dict[str, list[dict[str, str]]]:
+    """`Website.PageSections` as the panel reads it; anything else (a row written by hand) is {}."""
+    try:
+        return _check_page_sections(raw)
+    except ValueError:
+        return {}
+
+
+def _check_page_sections(raw: Any) -> dict[str, list[dict[str, str]]]:
+    if raw in (None, ""):
+        return {}
+    if not isinstance(raw, dict) or not set(raw) <= set(_SECTION_PAGES):
+        raise ValueError(f"page_sections is an object of {', '.join(_SECTION_PAGES)}")
+    checked: dict[str, list[dict[str, str]]] = {}
+    for page, sections in raw.items():
+        if not isinstance(sections, list) or len(sections) > 40:
+            raise ValueError(f"page_sections.{page} is a list of at most 40 sections")
+        seen: set[str] = set()
+        rows = []
+        for section in sections:
+            if not isinstance(section, dict) or set(section) != {"id", "mode"} \
+                    or not isinstance(section["id"], str) or not _SECTION_ID.match(section["id"]) \
+                    or section["mode"] not in _SECTION_MODES or section["id"] in seen:
+                raise ValueError(f'page_sections.{page}: each section is {{"id": "<id>", "mode": '
+                                 f'"{"|".join(_SECTION_MODES)}"}}, once each')
+            seen.add(section["id"])
+            rows.append({"id": section["id"], "mode": section["mode"]})
+        checked[page] = rows
+    return checked
+
 
 _HEX_COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -87,8 +126,8 @@ def _payload(stored: dict[str, Any]) -> dict[str, Any]:
         "message_tone": str(value("Website.MessageTone") or "info"),
         "show_games": bool(value("Website.ShowGames")),
         "show_charts": bool(value("Website.ShowCharts")),
-        # a value written by hand that is neither reads as the default rather than as a layout nobody drew
-        "page_layout": "compact" if value("Website.PageLayout") == "compact" else "detailed",
+        # which sections the dashboard and a server page show, in what order, folded or not; {} = the panel's defaults
+        "page_sections": _page_sections(value("Website.PageSections")),
         # the imported themes (#229): what the picker and the Website page list; their CSS is themes.css, and
         # the version tells the panel whether the copy it cached is still that
         "custom_themes": [custom_themes.summary(entry) for entry in imported],
@@ -150,6 +189,12 @@ async def update_website(
     if accent not in (None, "") and not _HEX_COLOUR.match(str(accent).strip()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "The accent colour is a hex colour like #4c8dff, or empty for the built-in one")
+
+    if "page_sections" in fields:
+        try:
+            fields["page_sections"] = _check_page_sections(fields["page_sections"])
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
 
     changed: dict[str, Any] = {}
     for field, raw in fields.items():

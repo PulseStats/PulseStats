@@ -13,8 +13,7 @@ the other settings, these take effect **immediately**, with no restart.
 | **Force the theme** | Everyone gets the theme above and the visitors' theme picker is hidden. |
 | **Accent** | A colour (`#4c8dff`) for links, buttons and charts. |
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
-| **Show games / Show charts** | Whether the dashboard has its games section and its per-server charts. |
-| **Layout** | How the dashboard and a server's overview are laid out. **Detailed** (the default) shows every figure, with the all-time numbers gathered at the bottom. **Compact** leads with who is playing and how to join, and puts the numbers in sections a visitor clicks to open. |
+| **Dashboard and server pages** | Every section of the dashboard and of a server's page, in order. Drag a section (or use its arrows) to move it, and set each to **Shown**, **Folded** (only its title shows, and a visitor opens it with a click) or **Hidden**. **Detailed** (the default) shows every figure, with the all-time numbers at the bottom; **Compact** leads with who is playing and how to join, and folds the numbers. Start from either and change anything. Hiding *Games* or *Graphs per server* also turns off the older Show games / Show charts settings. |
 
 ## Themes
 

@@ -3810,14 +3810,19 @@ class WebsiteSettingsTests(WebBase):
         admin = await self.as_admin()
         self.assertEqual((await admin.put("/api/website", {"accent": ""})).status, 200)
 
-    async def test_the_page_layout_is_detailed_until_the_operator_picks_compact(self):
-        """The dashboard's and a server overview's layout: every figure (the default), or the compact one."""
-        self.assertEqual((await self.web.get("/api/website")).json()["page_layout"], "detailed")
+    async def test_the_operator_arranges_the_sections_of_the_pages(self):
+        """Website.PageSections: the order of the dashboard's and a server page's sections, each shown/folded/hidden."""
+        self.assertEqual((await self.web.get("/api/website")).json()["page_sections"], {})     # the panel's defaults
         admin = await self.as_admin()
-        saved = await admin.put("/api/website", {"page_layout": "compact"})
+        sections = {"dashboard": [{"id": "servers", "mode": "shown"}, {"id": "today", "mode": "folded"}],
+                    "server": [{"id": "online", "mode": "shown"}, {"id": "totals", "mode": "hidden"}]}
+        saved = await admin.put("/api/website", {"page_sections": sections})
         self.assertEqual(saved.status, 200, saved.text)
-        self.assertEqual((await WebClient(self.app).get("/api/website")).json()["page_layout"], "compact")
-        self.assertEqual((await admin.put("/api/website", {"page_layout": "tiny"})).status, 422)
+        self.assertEqual((await WebClient(self.app).get("/api/website")).json()["page_sections"], sections)
+        for bad in ({"other": []}, {"server": [{"id": "online", "mode": "sideways"}]},
+                    {"server": [{"id": "online", "mode": "shown"}, {"id": "online", "mode": "hidden"}]}):
+            with self.subTest(bad=bad):
+                self.assertEqual((await admin.put("/api/website", {"page_sections": bad})).status, 400)
 
     async def test_a_bad_theme_is_refused(self):
         admin = await self.as_admin()
