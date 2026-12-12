@@ -13,15 +13,18 @@ import type { InfoColumn, StatColumn } from "../api/types";
 import { Badge, Modal, errorText } from "./ui";
 
 export interface ColumnRef {
-  /** "member": a group's (a country, a clan) members' stat, all of them together ("member:kills") */
-  kind: "stat" | "info" | "builtin" | "member";
+  /**
+   * A group's (a country, a clan) members' stat: all of them added up, "member" ("member:kills"), or what one of
+   * them holds on average, "member_avg" ("member_avg:kills"). Each is that figure, whatever the group is ranked by.
+   */
+  kind: "stat" | "info" | "builtin" | "member" | "member_avg";
   key: string;
 }
 
 export type OrderedColumn =
   | { kind: "stat"; key: string; stat: StatColumn }
   | { kind: "info"; key: string; info: InfoColumn }
-  | { kind: "member"; key: string; stat: StatColumn }
+  | { kind: "member"; key: string; stat: StatColumn; average: boolean }
   | { kind: "builtin"; key: string };
 
 /** The listing's columns in their order: its `columns` when it sends them, else its stats then its infos. */
@@ -47,9 +50,9 @@ export function orderedColumns(payload?: {
     } else if (ref.kind === "info") {
       const info = infos.get(ref.key);
       if (info) ordered.push({ kind: "info", key: ref.key, info });
-    } else if (ref.kind === "member") {
+    } else if (ref.kind === "member" || ref.kind === "member_avg") {
       const stat = members.get(ref.key);
-      if (stat) ordered.push({ kind: "member", key: ref.key, stat });
+      if (stat) ordered.push({ kind: "member", key: ref.key, stat, average: ref.kind === "member_avg" });
     } else {
       ordered.push({ kind: "builtin", key: ref.key });
     }
@@ -118,6 +121,8 @@ function encode(ref: ColumnRef): string {
     ? `info:${ref.key}`
     : ref.kind === "member"
       ? `member:${ref.key}`
+      : ref.kind === "member_avg"
+        ? `member_avg:${ref.key}`
       : ref.kind === "builtin"
         ? `@${ref.key}`
         : ref.key;
@@ -127,6 +132,7 @@ export function decodeColumn(value: string): ColumnRef {
   if (value.startsWith("@")) return { kind: "builtin", key: value.slice(1) };
   if (value.startsWith("info:")) return { kind: "info", key: value.slice(5) };
   if (value.startsWith("member:")) return { kind: "member", key: value.slice(7) };
+  if (value.startsWith("member_avg:")) return { kind: "member_avg", key: value.slice(11) };
   return { kind: "stat", key: value.startsWith("stat:") ? value.slice(5) : value };
 }
 
@@ -184,7 +190,7 @@ export function ChoiceEditor({
   /** whether an admin (or the pack) chose them, rather than the defaults */
   chosen: boolean;
   /** a group's (a country, a clan) members' stats, each a column of all of them together */
-  members?: { stat_key: string; display_name: string; is_derived?: boolean; is_hidden?: boolean }[];
+  members?: { stat_key: string; display_name: string; type?: string; is_derived?: boolean; is_hidden?: boolean }[];
 }) {
   const [columns, setColumns] = useState<ColumnRef[]>(current);
   const [adding, setAdding] = useState("");
@@ -213,11 +219,17 @@ export function ChoiceEditor({
       label: info.display_name,
       note: info.is_hidden ? "hidden" : "",
     })),
-    ...members.map((stat) => ({
-      ref: { kind: "member" as const, key: stat.stat_key },
-      label: stat.display_name,
-      note: [stat.is_derived ? "computed" : "", stat.is_hidden ? "hidden" : ""].filter(Boolean).join(", "),
-    })),
+    // a stat that adds up is two columns: per member and all of them; a point in time or a computed one is one
+    ...members.flatMap((stat) => {
+      const note = [stat.is_derived ? "computed" : "", stat.is_hidden ? "hidden" : ""].filter(Boolean).join(", ");
+      const sums = !stat.is_derived && ["int", "float", "duration"].includes(stat.type ?? "");
+      return sums
+        ? [
+            { ref: { kind: "member_avg" as const, key: stat.stat_key }, label: `Average ${stat.display_name}`, note },
+            { ref: { kind: "member" as const, key: stat.stat_key }, label: `Total ${stat.display_name}`, note },
+          ]
+        : [{ ref: { kind: "member" as const, key: stat.stat_key }, label: stat.display_name, note }];
+    }),
     ...builtins.map((builtin) => ({
       ref: { kind: "builtin" as const, key: builtin.key },
       label: builtin.label,
@@ -284,8 +296,18 @@ export function ChoiceEditor({
         {columns.map((ref, index) => (
           <li key={encode(ref)} className="row">
             <span className="cell-main truncate">{labelOf(ref)}</span>
-            <Badge tone={ref.kind === "stat" || ref.kind === "member" ? "info" : ref.kind === "info" ? "neutral" : "warn"}>
-              {ref.kind === "builtin" ? "page" : ref.kind === "member" ? "members" : ref.kind}
+            <Badge
+              tone={ref.kind === "stat" || ref.kind === "member" || ref.kind === "member_avg" ? "info" : ref.kind === "info" ? "neutral" : "warn"}
+            >
+              {ref.kind === "builtin"
+                ? "page"
+                : ref.kind === "member"
+                  ? labelOf(ref).startsWith("Total ")
+                    ? "members' total"
+                    : "members"
+                  : ref.kind === "member_avg"
+                    ? "members' average"
+                    : ref.kind}
             </Badge>
             <span className="spacer" />
             <button type="button" className="button ghost small" aria-label={`Move ${labelOf(ref)} left`} disabled={index === 0}
@@ -307,7 +329,9 @@ export function ChoiceEditor({
         <select className="input" aria-label={`A ${noun} to add`} value={adding} onChange={(e) => setAdding(e.target.value)}>
           <option value="">Add a {noun}…</option>
           {(["stat", "member", "info", "builtin"] as const).map((kind) => {
-            const options = addable.filter((choice) => choice.ref.kind === kind);
+            const options = addable.filter(
+              (choice) => choice.ref.kind === kind || (kind === "member" && choice.ref.kind === "member_avg"),
+            );
             if (options.length === 0) return null;
             const label =
               kind === "stat" ? "Stats" : kind === "member" ? "Their members' stats" : kind === "info" ? "Infos" : builtinsLabel;
@@ -364,7 +388,7 @@ export function RankingColumnsEditor({
           The columns of the {typeName.toLowerCase()}'s ranking tables, left to right. Any stat (computed ones too) or
           info can be one, and so can the row's own: its picture, its name, its target name, its rank, when it was
           first seen{isPlayer ? ", and the players page's playtime, activity, sessions and IP" : ""}
-          {isGroup ? ". A group's own are its head count and its members' stats, all of them together" : ""}.
+          {isGroup ? ". A group's own are its head count and its members' stats, each as their average or their total" : ""}.
         </>
       }
     />

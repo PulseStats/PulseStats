@@ -128,16 +128,24 @@ class CountryCombinedStatsTests(WebBase):
         """data.ranking_columns of a group: its head count and its members' stats ("member:<key>"), like any column."""
         default = (await self.web.get(COUNTRIES)).json()
         self.assertIn({"kind": "builtin", "key": "players"}, default["columns"])
-        self.assertTrue(any(column["kind"] == "member" for column in default["columns"]))
+        # the members' main stats, per member: the type ranks its groups by their average (the default)
+        self.assertIn({"kind": "member_avg", "key": "skill"}, default["columns"])
         admin = await self.as_admin()
         saved = await admin.patch("/api/servers/test1/entity-types/country",
-                                  {"ranking_columns": ["@image", "@name", "member:kills", "@players"]})
+                                  {"ranking_columns": ["@image", "@name", "member:kills", "member_avg:skill",
+                                                       "@players"]})
         self.assertEqual(saved.status, 200, saved.text)
         payload = (await self.web.get(COUNTRIES)).json()
+        # each column is the figure it names (kills added up, skill per member), whatever the page is ranked by
         self.assertEqual(payload["columns"], [{"kind": "builtin", "key": "image"}, {"kind": "builtin", "key": "name"},
-                                              {"kind": "member", "key": "kills"}, {"kind": "builtin", "key": "players"}])
-        # the table's member stat, and the one the page is ranked by (skill) for its order and the best of card
+                                              {"kind": "member", "key": "kills"}, {"kind": "member_avg", "key": "skill"},
+                                              {"kind": "builtin", "key": "players"}])
         self.assertEqual([stat["stat_key"] for stat in payload["players_stats"]], ["kills", "skill"])
+        # a type ranked by the total shows its default columns as totals
+        await admin.patch("/api/servers/test1/entity-types/country", {"ranking_columns": [], "group_ranking": {"how": "total"}})
+        totals = (await self.web.get(COUNTRIES)).json()
+        self.assertIn({"kind": "member", "key": "skill"}, totals["columns"])
+        self.assertFalse(any(column["kind"] == "member_avg" for column in totals["columns"]))
         bad = await admin.patch("/api/servers/test1/entity-types/country", {"ranking_columns": ["member:"]})
         self.assertEqual(bad.status, 400, bad.text)
 

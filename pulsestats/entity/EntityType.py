@@ -32,7 +32,8 @@ MAX_RANKING_COLUMNS = 24      # columns of a type's ranking table an admin can c
 # sessions and IP are the players page's.
 RANKING_BUILTINS = ("rank", "image", "name", "target_name", "created", "updated", "last_seen",
                     "playtime", "active_playtime", "activity", "sessions", "ip", "players")
-# A group's (a country, a clan) table also shows its members' stats, all of them together: "member:kills".
+# A group's (a country, a clan) table also shows its members' stats: all of them added up, "member:kills", or what
+# one member holds on average, "member_avg:kills". Each column is the figure it names, whatever the group is ranked by.
 
 MAX_OVERVIEW_TILES = 16       # tiles at the top of an entity's page an admin can choose (#545)
 # the page's own tiles, not stats or infos: what `data.overview_tiles` names them with ("@playtime"). Which page has
@@ -148,6 +149,8 @@ def _parse_choice(raw: Any, setting: str, noun: str, limit: int, builtins: tuple
             kind, key = "stat", text[5:]
         elif text.startswith("member:") and setting.endswith("ranking_columns"):
             kind, key = "member", text[7:]
+        elif text.startswith("member_avg:") and setting.endswith("ranking_columns"):
+            kind, key = "member_avg", text[11:]
         else:
             kind, key = "stat", text
         if not is_identifier(key):

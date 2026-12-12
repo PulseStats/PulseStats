@@ -233,7 +233,7 @@ starts at 1000 does not rank a country of newcomers at 0; `average` is what read
 country of three regulars is not out-ranked by forty newcomers just by being forty - or by **all of it added up**,
 the type's `data.group_ranking` (`{"stat": "<member stat>" | null, "how": "average" | "total"}`, the type editor's
 *Ranked by its members'*) or `?players_how=` for one listing. The game's `get group` / `get groups` rank the same
-way. Which members' stats are the listing's columns is its `ranking_columns` (`"@players"`, `"member:<stat>"`).
+way. Which members' stats are the listing's columns, and whether each is their total or their average, is its `ranking_columns` (`"@players"`, `"member:<stat>"`, `"member_avg:<stat>"`): each column shows its own figure, and the panel ranks by a column's figure when its header is clicked.
 The sums are one `GROUP BY` over the player -> country link and the stored values
 (`WebRepository.holders_stat_totals`, and a derived table in the listing's ranking), never a query per player,
 so they are the stored values - a flush behind the live ones of the players online. A derived stat has no stored

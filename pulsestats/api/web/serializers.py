@@ -1197,10 +1197,13 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
     # its members did, all of them together ("member:<their stat>"), chosen like any other column.
     link = group_link(server.entity_manager, entity_type) if server is not None and table == "entities" else None
 
-    def member(key: str) -> bool:
+    def member(key: str, average: bool = False) -> bool:
         definition = link[0].stats.get(key) if link is not None else None
-        return definition is not None and (include_hidden or not definition.is_hidden) \
-            and combined_aggregate(definition) is not None
+        if definition is None or (definition.is_hidden and not include_hidden):
+            return False
+        how = combined_aggregate(definition)
+        # an average is only one of a stat that adds up: a point in time or a formula has none
+        return how == "sum" if average else how is not None
 
     chosen = entity_type.ranking_columns
     if chosen is None:
@@ -1218,9 +1221,12 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         elif table == "leaderboard":
             columns = [*identity, *stat_refs, *info_refs, *builtin("last_seen")]
         else:
-            # a group's members' main stats, as the players page leads with them, after its head count
+            # a group's members' main stats, as the players page leads with them, after its head count: each one per
+            # member when the type ranks its groups by their average (the default), else all of them added up
+            averaged = players_ranking_how(entity_type, None) == "average"
             members = [] if link is None else [
-                {"kind": "member", "key": definition.stat_key}
+                {"kind": "member_avg" if averaged and member(definition.stat_key, True) else "member",
+                 "key": definition.stat_key}
                 for definition in listing_columns(link[0], server, include_hidden)[0] if member(definition.stat_key)]
             group = [*builtin("players"), *members] if link is not None else []
             columns = [*identity, *stat_refs, *info_refs, *group, *builtin("created", "updated")]
@@ -1237,8 +1243,8 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
             if info is None or (info.is_hidden and not include_hidden):
                 continue
             infos.append(info)
-        elif kind == "member":
-            if not member(key):
+        elif kind in ("member", "member_avg"):
+            if not member(key, kind == "member_avg"):
                 continue
         elif key not in allowed or (key == "players" and link is None):
             continue

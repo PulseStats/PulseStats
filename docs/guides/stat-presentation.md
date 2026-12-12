@@ -277,13 +277,16 @@ for everybody of the type at most once a minute, so a position can be a minute b
 country's page leads with the same columns of its players, added up. A stat or an info that is deleted later is simply left out.
 
 **A group's table** (a country, a clan, any type that groups another one's entities) has no stats of its own: its
-columns are its head count, `"@players"`, and its **members'** stats, all of them together, `"member:<stat>"` -
-`"member:kills"` is the kills of all its players, shown per member while the groups are ranked by their average.
-Without a choice they are the head count and the members' main stats, before the dates, as always; with one they go
-where the choice puts them. **Ranking table** on the group's page offers them as *Their members' stats*.
+columns are its head count, `"@players"`, and its **members'** stats: all of them added up, `"member:<stat>"`
+(`"member:kills"` is the kills of all its players), or what one member holds on average, `"member_avg:<stat>"`
+(a point in time or a computed stat has only the first). Each column is the figure it names, whatever the groups are
+ranked by, and clicking its header ranks them by that figure. Without a choice they are the head count and the
+members' main stats - per member when the type ranks its groups by their average (the default), all of them added up
+when it ranks by the total - before the dates; with one they go where the choice puts them. **Ranking table** on the
+group's page offers them as *Their members' stats*: an *Average* and a *Total* of each.
 
 ```json
-{"code": "clan", "data": {"ranking_columns": ["@image", "@name", "@players", "member:skill", "member:kills", "member:kpd", "info:tag"]}}
+{"code": "clan", "data": {"ranking_columns": ["@image", "@name", "@players", "member_avg:skill", "member:kills", "member:kpd", "info:tag"]}}
 ``` A child pack that does not want its
 parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).
 
