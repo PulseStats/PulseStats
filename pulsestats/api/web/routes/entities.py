@@ -484,7 +484,8 @@ async def list_entities(
     if country_definition is not None:
         # its members' stats the table shows (its "member:" columns: by default the players' main stats, as the
         # players page leads with them), plus the one the page is ranked by
-        player_stats = [player_type.stats[column["key"]] for column in columns if column["kind"] == "member"]
+        player_stats = list({column["key"]: player_type.stats[column["key"]] for column in columns
+                             if column["kind"] in ("member", "member_avg")}.values())
         if ranked_by_players is not None and ranked_by_players not in player_stats:
             player_stats.append(ranked_by_players)
         await listings.attach_players_stats(context, repository, country_definition, player_type, player_stats,

@@ -12,7 +12,7 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 | `/servers/<server>` | A server: who is online, what it tracks, the periods running now, totals. |
 | `/servers/<server>/players` | The players, ranked; click one for their profile (stats, sessions, awards). |
 | `/servers/<server>/compare?players=a,b` | Two to four players side by side: every stat with the leader of each row marked, their ranks, playtime and awards, and how many times they killed each other. A profile's **Compare** button opens it with that player picked. |
-| `/servers/<server>/types` | Every kind of thing with stats: players, maps, weapons, teams, countries... Clans and countries are ranked by what their players did: their **average** by default (an **Average / Total** switch on the list), and staff choose the stat, average or total, and the table's columns (including the members' stats) on the type's page. |
+| `/servers/<server>/types` | Every kind of thing with stats: players, maps, weapons, teams, countries... Clans and countries are ranked by what their players did: their **average** by default. Each column says whether it is an average or a total, and clicking its header ranks by it. Staff choose the default ranking and the table's columns (an *Average* or a *Total* of any of the members' stats) on the type's page. |
 | `/servers/<server>/periods` | Maps, days and weeks, with their own rankings (the open ones are live). |
 | `/servers/<server>/awards` | Who holds which award, and every award given. |
 | `/servers/<server>/events` | The event log (staff only). |

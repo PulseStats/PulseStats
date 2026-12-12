@@ -354,11 +354,17 @@ export default function EntityTypePage() {
   // a log narrowed by a search or a filter: each row it found can be opened among what was said around it
   const searchNarrowed = Boolean(debounced) || activeFilters > 0;
 
-  function setStat(next: string, nextPlayersStat = "", nextByPlayersCount = false) {
+  function setStat(next: string, nextPlayersStat = "", nextByPlayersCount = false, nextPlayersHow = "") {
     // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up, or (a
     // country) its head count. Written with the search's own hook, so a header click that also flips the order
     // is one URL change and not two that undo each other.
-    setUrl({ stat: next, players_stat: nextPlayersStat, by_players_count: nextByPlayersCount ? "1" : "" });
+    setUrl({
+      stat: next,
+      players_stat: nextPlayersStat,
+      by_players_count: nextByPlayersCount ? "1" : "",
+      // a group's member column is its average or its total: clicking it ranks by that figure
+      players_how: nextPlayersHow,
+    });
     setOffset(0);
   }
 
@@ -515,10 +521,10 @@ export default function EntityTypePage() {
     if (column.kind === "member")
       return [
         {
-          // a counter is shown per member while the groups are ranked by their average
-          label: averaged && !column.stat.is_derived ? `Avg. ${column.stat.display_name}` : column.stat.display_name,
+          // the figure the admin chose for the column, whatever the groups are ranked by
+          label: column.average ? `Avg. ${column.stat.display_name}` : column.stat.display_name,
           align: "right",
-          sort: column.stat.is_derived ? undefined : `${PLAYERS_SORT}${column.key}`,
+          sort: column.stat.is_derived ? undefined : `${PLAYERS_SORT}${column.average ? "avg" : "total"}:${column.key}`,
         },
       ];
     switch (column.key) {
@@ -644,12 +650,19 @@ export default function EntityTypePage() {
     by: byPlayersCount
       ? PLAYERS_COUNT_SORT
       : sortedByPlayersStat
-        ? `${PLAYERS_SORT}${sortedByPlayersStat}`
+        ? groupPlaced
+          ? `${PLAYERS_SORT}${averaged ? "avg" : "total"}:${sortedByPlayersStat}`
+          : `${PLAYERS_SORT}${sortedByPlayersStat}`
         : stat || "created",
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
       if (by === PLAYERS_COUNT_SORT) setStat("", "", true);
-      else if (by?.startsWith(PLAYERS_SORT)) setStat("", by.slice(PLAYERS_SORT.length));
+      else if (by?.startsWith(PLAYERS_SORT)) {
+        // "players.avg:kills" / "players.total:kills" from a group's member columns, "players.kills" otherwise
+        const [how, key] = by.slice(PLAYERS_SORT.length).split(":");
+        if (key) setStat("", key, false, how === "avg" ? "average" : "total");
+        else setStat("", how);
+      }
       else setStat(by && by !== "created" ? by : "");
       setFilters({ ...filters, order: desc ? "desc" : "asc" });
       setOffset(0);
@@ -859,23 +872,6 @@ export default function EntityTypePage() {
               </option>
             ))}
           </select>
-        )}
-
-        {/* a group (a country, a clan) ranked by its members: per member on average, or all of them together */}
-        {tab === "entities" && isCountry && sortedByPlayersStat && !byPlayersCount && (
-          <Tabs
-            label="Rank the groups by their members'"
-            asSwitch
-            value={averaged ? "average" : "total"}
-            onChange={(next) => {
-              setUrl({ players_how: next });
-              setOffset(0);
-            }}
-            options={[
-              { value: "average", label: "Average" },
-              { value: "total", label: "Total" },
-            ]}
-          />
         )}
 
         {tab === "ranking" && sortable.length > 0 && (
@@ -1344,7 +1340,7 @@ export default function EntityTypePage() {
                           }
                           if (ordered.kind === "member") {
                             const combined = (row.players_stats ?? []).find((one) => one.stat_key === ordered.key);
-                            const shown = averaged && combined?.average != null ? combined.average : combined?.value;
+                            const shown = ordered.average && combined?.average != null ? combined.average : combined?.value;
                             return (
                               <td key={`member-${ordered.key}`} className="numeric" title={combinedTitle(combined)}>
                                 {combined ? formatTypedValue(shown, combined.type) : "—"}
