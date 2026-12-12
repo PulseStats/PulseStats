@@ -138,6 +138,14 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data.pop("links", None)
         else:
             data["links"] = list(sent["links"])
+    # how a group (a country, a clan) is ranked by its members: their average (the default) or their total, of
+    # their main stat or another one. Empty goes back to the default; the shape is checked with the rest of data.
+    if "group_ranking" in sent:
+        choice = {key: value for key, value in (sent["group_ranking"] or {}).items() if value not in (None, "")}
+        if choice and choice != {"how": "average"}:
+            data["group_ranking"] = choice
+        else:
+            data.pop("group_ranking", None)
     return data
 
 

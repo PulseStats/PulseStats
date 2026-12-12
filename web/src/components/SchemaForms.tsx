@@ -118,6 +118,11 @@ export function EntityTypeDialog({
   // ...or a stat of its members compared with a value (#329): the maps played 50 times
   const [partSource, setPartSource] = useState<"info" | "stat">(existing?.subtype?.source === "stat" ? "stat" : "info");
   const [partOp, setPartOp] = useState(existing?.subtype?.op ?? ">=");
+  // a group (a country, a clan): how it is ranked by its members - "<average|total>:<stat key or empty>", or ""
+  // for the default, their main stat on average (data.group_ranking)
+  const [groupRanking, setGroupRanking] = useState(
+    existing?.group_ranking ? `${existing.group_ranking.how ?? "average"}:${existing.group_ranking.stat ?? ""}` : "",
+  );
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
 
@@ -146,6 +151,10 @@ export function EntityTypeDialog({
       ? (superDetail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived)
       : ownRankable;
   const superStats = (superDetail.data?.stats ?? []).filter((stat) => !stat.is_derived);
+  // a group of its members (a country of players, a clan): ranked by what they did, not by a stat of its own
+  const isGroup = Boolean(existing) && partSource === "info" && partGroups && Boolean(partOf);
+  // the members' stats a group can be ranked by: the ones that add up (a counter, an amount, a duration)
+  const memberRankable = superStats.filter((stat) => ["int", "float", "duration"].includes(stat.type));
   const subtype =
     partOf && partInfo
       ? {
@@ -174,10 +183,15 @@ export function EntityTypeDialog({
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const { code: _code, ...fields } = body;
+    const [how, rankStat] = groupRanking.split(":");
+    const ranking = isGroup ? { group_ranking: groupRanking ? { how, stat: rankStat || null } : {} } : {};
     void save(
       () =>
         existing
-          ? api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(existing.code)}`), fields)
+          ? api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(existing.code)}`), {
+              ...fields,
+              ...ranking,
+            })
           : api.post(serverPath(serverRef, "/entity-types"), body),
       existing ? `${displayName} saved` : `${displayName} added`,
     );
@@ -295,6 +309,40 @@ export function EntityTypeDialog({
                 previewName={displayName || code}
               />
             </Field>
+
+            {isGroup && (
+              <Field
+                label="Ranked by its members'"
+                htmlFor="type-group-ranking"
+                hint="A group has no stat of its own: it is ranked by what its members did. Their average (the default) is what one of them holds on average, so a few regulars are not out-ranked by many newcomers; their total adds everybody up."
+              >
+                <select
+                  id="type-group-ranking"
+                  className="input"
+                  value={groupRanking}
+                  onChange={(event) => setGroupRanking(event.target.value)}
+                >
+                  <option value="">
+                    Default: average {existing?.players_main_stat_display_name ?? "main stat"}
+                  </option>
+                  <option value="total:">Total main stat (every member added up)</option>
+                  <optgroup label="Average of">
+                    {memberRankable.map((stat) => (
+                      <option key={`a-${stat.stat_key}`} value={`average:${stat.stat_key}`}>
+                        Average {stat.display_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Total of">
+                    {memberRankable.map((stat) => (
+                      <option key={`t-${stat.stat_key}`} value={`total:${stat.stat_key}`}>
+                        Total {stat.display_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </Field>
+            )}
 
             {existing && (
               <Field

@@ -220,6 +220,10 @@ async def list_entities(
                                                        "together in this player stat"),
     by_players_count: bool = Query(False, description="Countries only: rank them by how many players are from "
                                                       "each (#269), the way any stat ranks them"),
+    players_how: str | None = Query(None, pattern="^(average|total)$",
+                                    description="Groups only: rank by what one of their members holds on average "
+                                                "in the players stat, or by all of it added up. Default: the "
+                                                "type's choice (data.group_ranking), else the average"),
     subtype: str | None = Query(None, max_length=64,
                                 description="Only the entities of this filter sub-type of the type (#319): the "
                                             "maps a 'nemesis_map' type's rule (infos.type == 'Nemesis') holds"),
@@ -409,8 +413,11 @@ async def list_entities(
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{players_stat}' has no stored total to rank by (a derived stat is computed "
                                 "from the totals, a bool or a string does not add up)")
-        holders_sort = (ranked_by_players.id, ranked_by_players.stat_type.column,
-                        ranked_by_players.initial_value, aggregate.upper())
+        # their average (the default, data.group_ranking) or their total; a point in time is always its latest
+        players_how = players_how if aggregate == "sum" and players_how else \
+            ser.players_ranking_how(entity_type, ranked_by_players)
+        holders_sort = (ranked_by_players.id, ranked_by_players.stat_type.column, ranked_by_players.initial_value,
+                        "AVG" if players_how == "average" else aggregate.upper())
     # "Go to message" (#272): the page of the whole log that holds one row, so what was said around it can be
     # read. It is the unfiltered listing on purpose - a search is what found the message, and the point is to
     # leave it - so it refuses to be combined with one rather than answering a page of something else.
@@ -485,6 +492,7 @@ async def list_entities(
                                             items)
         payload["players_stats"] = listings.stat_columns(player_stats)
         payload["players_sorted_by"] = players_stat
+        payload["players_sorted_how"] = players_how if players_stat else None
         payload["sorted_by_players_count"] = by_players_count
     return payload
 
@@ -729,7 +737,8 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 payload = await list_entities(
                     code=entity_type.code, search=None, stat=None, info=None, info_value=None, order="desc",
                     text=None, text_match="contains", min_value=None, max_value=None, created_since=None,
-                    created_before=None, players_stat=None, by_players_count=False, subtype=None, period=None,
+                    created_before=None, players_stat=None, by_players_count=False, players_how=None,
+                    subtype=None, period=None,
                     around=None, trend_days=7, context=context, server=server, viewer=viewer,
                     repository=repository, paging=first)
                 row = (payload.get("items") or [None])[0]
@@ -738,7 +747,11 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                                  if stat.get("stat_key") == by), None)
                 if row is None or combined is None or not combined.get("value"):
                     return None
-                value, unit = combined["value"], combined.get("display_name") or by
+                # ranked by their average (the default) or their total: the tile says the figure it was ranked by
+                if payload.get("players_sorted_how") == "average" and combined.get("average") is not None:
+                    value, unit = combined["average"], f"average {combined.get('display_name') or by}"
+                else:
+                    value, unit = combined["value"], combined.get("display_name") or by
             else:
                 return None
         except HTTPException:

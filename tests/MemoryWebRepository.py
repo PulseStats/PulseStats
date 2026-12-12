@@ -291,7 +291,8 @@ class MemoryWebRepository:
                     stat_id, column, initial, aggregate = holders_sort
                     values = [(self.repository.stat_values.get((eid, int(stat_id))) or {}).get(column) for eid in holders]
                     values = [initial if value is None else value for value in values]
-                    row["holders_total"] = (sum(values) if aggregate == "SUM" else max(values)) if values else 0
+                    row["holders_total"] = ((sum(values) if aggregate == "SUM" else sum(values) / len(values)
+                                              if aggregate == "AVG" else max(values)) if values else 0)
             if sort_stat_id is not None and sort_column:
                 value = (self.repository.stat_values.get((entity_id, int(sort_stat_id))) or {}).get(sort_column)
                 row[sort_column] = value

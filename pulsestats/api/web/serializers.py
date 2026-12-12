@@ -657,6 +657,9 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # A country or a clan has no stat of its own: it is ranked by what its players did together in the stat
         # this server ranks players by (#318) - the default order of its listing. Null for every other type.
         "players_main_stat": by_players.stat_key if by_players else None,
+        # ...as their average (the default) or their total (data.group_ranking, #318), and what an admin chose
+        "players_ranking_how": players_ranking_how(entity_type, by_players) if by_players else None,
+        "group_ranking": entity_type.data.get("group_ranking") or None,
         # what this type is a part of (#319): {"of", "rule", "info_key", "value", "groups"}, or null
         "subtype": entity_type.subtype.to_json() if entity_type.subtype is not None else None,
         "players_main_stat_display_name": by_players.display_name if by_players else None,
@@ -675,10 +678,27 @@ def players_ranking_stat(entity_type: EntityType, server: Server | None) -> Enti
     link = group_link(server.entity_manager, entity_type)
     if link is None:
         return None
+    # the admin's choice (data.group_ranking.stat) when it names a stat of the members that adds up, else theirs
+    chosen_key, _how = entity_type.group_ranking
+    chosen = link[0].stats.get(chosen_key) if chosen_key else None
+    if chosen is not None and not chosen.is_hidden and combined_aggregate(chosen) in ("sum", "max"):
+        return chosen
     main = server.main_stat(link[0])
     if main is None or combined_aggregate(main) not in ("sum", "max"):
         return None
     return main
+
+
+def players_ranking_how(entity_type: EntityType, stat: EntityStatDefinition | None) -> str:
+    """
+    How a group is ranked by `stat` of its members (data.group_ranking.how): "average" - the default, what one of
+    them holds on average, so forty newcomers do not out-rank three regulars - or "total", all of it added up.
+    A point in time has no average (the average of last-seen dates is nobody's), so it is always "total": its latest.
+    """
+    _stat, how = entity_type.group_ranking
+    if stat is not None and combined_aggregate(stat) != "sum":
+        return "total"
+    return how
 
 
 def entity_type_detail(entity_type: EntityType, entities_count: int | None = None,
