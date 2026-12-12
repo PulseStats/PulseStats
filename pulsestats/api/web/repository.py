@@ -503,9 +503,9 @@ class WebRepository:
         and puts the number in `holders`. It is how the listing of countries is ranked: a country counts no
         stat of its own, so the only thing there is to rank it by is how many players are from it.
 
-        `holders_sort` = `(stat_id, column, initial, "SUM" | "MAX")` ranks those rows by what their holders did
-        together instead: the players of each country, one of their stats added up (or the latest of a point in
-        time), in `holders_total`. One GROUP BY over the player -> country link, joined to the page - a holder
+        `holders_sort` = `(stat_id, column, initial, "SUM" | "AVG" | "MAX")` ranks those rows by what their holders did
+        together instead: the players of each country, one of their stats added up, what one of them holds on
+        average (data.group_ranking), or the latest of a point in time, in `holders_total`. One GROUP BY over the player -> country link, joined to the page - a holder
         with no row for the stat counts its `initial`, the value they have before anything happened to them.
 
         A ranking by a formula sorts outside SQL (listings.page_by_formula): `ids_only` gives the `id` of every
@@ -611,7 +611,7 @@ class WebRepository:
             total, total_join, total_params = "", "", []
             direction = "DESC" if descending else "ASC"
             order = f"holders {direction}, e.id"
-            if holders_sort is not None and holders_sort[1] in _VALUE_COLUMNS and holders_sort[3] in ("SUM", "MAX"):
+            if holders_sort is not None and holders_sort[1] in _VALUE_COLUMNS and holders_sort[3] in ("SUM", "AVG", "MAX"):
                 stat_id, column, initial, aggregate = holders_sort
                 # what they did together, in the same derived table. A LEFT JOIN on the values, so a holder with no
                 # row still counts its initial value (and still counts as one: the key is (entity_id, stat_id)).

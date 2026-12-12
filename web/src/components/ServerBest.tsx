@@ -3,8 +3,8 @@
  * the pack tracks. Each is the first row of that type's own ranking (its main stat, the one its leaderboard opens
  * on), so the card says nothing the leaderboards do not, it only puts the tops of them side by side.
  *
- * A country or a clan has no stat of its own: its #1 is the one whose players together have the most of the stat
- * the server ranks players by (`players_main_stat`, #318), the first row of its own listing.
+ * A country or a clan has no stat of its own: its #1 is the first row of its own listing, ranked by its players'
+ * stat (`players_main_stat`, #318) on average or added up, as the type says (`players_ranking_how`).
  *
  * A type with nothing to rank by, a log (chat) and the server itself are left out; a type the viewer may not
  * read, or with nobody ranked yet, simply has no tile.

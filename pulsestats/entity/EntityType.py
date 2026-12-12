@@ -82,6 +82,28 @@ def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
     return _parse_choice(raw, "ranking_columns", "column", MAX_RANKING_COLUMNS, RANKING_BUILTINS)
 
 
+# how a group of entities is ranked by its members' stat (data.group_ranking): their average, or all of it added up
+GROUP_RANKINGS = ("average", "total")
+GROUP_RANKING_DEFAULT = "average"
+
+
+def parse_group_ranking(raw: Any) -> tuple[str | None, str]:
+    """
+    `data.group_ranking`: `{"stat": "<a member stat key>" | null, "how": "average" | "total"}`, either key left out
+    for its default (the members' main stat, their average). None is the defaults.
+    """
+    if raw is None:
+        return None, GROUP_RANKING_DEFAULT
+    if not isinstance(raw, dict) or not set(raw) <= {"stat", "how"}:
+        raise ValueError('data.group_ranking must be {"stat": "<stat key>" | null, "how": "average" | "total"}')
+    stat, how = raw.get("stat"), raw.get("how", GROUP_RANKING_DEFAULT)
+    if stat is not None and (not isinstance(stat, str) or not is_identifier(stat)):
+        raise ValueError("data.group_ranking.stat must be a stat key, or null for the members' main stat")
+    if how not in GROUP_RANKINGS:
+        raise ValueError(f"data.group_ranking.how must be one of {', '.join(GROUP_RANKINGS)}")
+    return stat or None, how
+
+
 def parse_overview_tiles(raw: Any) -> list[tuple[str, str]]:
     """
     `data.overview_tiles` (#545): the tiles at the top of the page of one entity of the type, in their order - a
@@ -322,6 +344,19 @@ class EntityType:
         return None
 
     @property
+    def group_ranking(self) -> tuple[str | None, str]:
+        """
+        How a group of other entities (a country, a clan: #319) is ranked: `data.group_ranking`, as
+        `(stat_key, how)`. `stat_key` is a stat of its members, None for their main one; `how` is "average" (the
+        default: a clan of three good players is not out-ranked by forty newcomers) or "total" (every member's
+        value added up, the ranking groups always had before). A value that does not parse is the default.
+        """
+        try:
+            return parse_group_ranking(self.data.get("group_ranking"))
+        except ValueError:
+            return None, GROUP_RANKING_DEFAULT
+
+    @property
     def keep_in_memory(self) -> bool:
         """
         Whether entities of this type are worth keeping cached. True for everything by default (weapons, maps,
@@ -384,6 +419,8 @@ class EntityType:
             raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
         if data.get("subtype") is not None:
             parse_subtype(data["subtype"])
+        if data.get("group_ranking") is not None:
+            parse_group_ranking(data["group_ranking"])
         # the rankings every entity of the type shows on its page ("Most P90 kills" on the P90, entity/links.py)
         for key in ("links", "pack_links"):
             if data.get(key) is not None:

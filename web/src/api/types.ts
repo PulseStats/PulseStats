@@ -165,6 +165,10 @@ export interface EntityTypeSummary {
    */
   players_main_stat?: string | null;
   players_main_stat_display_name?: string | null;
+  /** ...as what one member holds on average (the default) or all of them added up (`data.group_ranking`). */
+  players_ranking_how?: "average" | "total" | null;
+  /** The admin's choice of how the groups are ranked, or null for the default. */
+  group_ranking?: { stat?: string | null; how?: "average" | "total" } | null;
   /** What this type is a part of, by its `data.subtype` rule (#319), or null. */
   subtype?: Subtype | null;
 }

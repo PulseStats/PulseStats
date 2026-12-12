@@ -86,20 +86,43 @@ class CountryCombinedStatsTests(WebBase):
         """
         default = (await self.web.get(COUNTRIES)).json()
         self.assertEqual(default["players_sorted_by"], "skill")       # the pack's MainPlayerStat (#207)
-        # France leads on combined skill, which is what "all combined" means for a stat that starts at 1000:
-        # two players at 1009 and 1000 against one at 1018. Ranking by kills puts Germany first instead - see
-        # the next test, and ?players_stat= is how a reader asks that question.
-        self.assertEqual([row["target_name"] for row in default["items"]][:2], ["FR", "DE"])
+        self.assertEqual(default["players_sorted_how"], "average")
+        # By their average skill, the default: Germany's one player at 1018 against France's two at 1009 and
+        # 1000. Forty newcomers must not out-rank three regulars just by being forty.
+        self.assertEqual([row["target_name"] for row in default["items"]][:2], ["DE", "FR"])
         rows = {row["target_name"]: row for row in default["items"]}
         self.assertEqual(self.combined(rows["FR"]["players_stats"], "skill")["value"],
                          self.together("skill", A, B))
+        # ...and all of it added up, the way groups were ranked before: France, two players' worth of 1000s
+        total = (await self.web.get(COUNTRIES, players_how="total")).json()
+        self.assertEqual(total["players_sorted_how"], "total")
+        self.assertEqual([row["target_name"] for row in total["items"]][:2], ["FR", "DE"])
 
-        payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()
+        payload = (await self.web.get(COUNTRIES, players_stat="kills", players_how="total")).json()
         self.assertEqual(payload["players_sorted_by"], "kills")
         self.assertEqual([row["target_name"] for row in payload["items"]][:2], ["DE", "FR"])
         payload = (await self.web.get(COUNTRIES, players_stat="kills", order="asc")).json()
         ranked = [row["target_name"] for row in payload["items"] if row["target_name"] in ("FR", "DE")]
         self.assertEqual(ranked, ["FR", "DE"])
+
+    async def test_an_admin_chooses_how_the_type_is_ranked(self):
+        """data.group_ranking: another stat of the members, and their total instead of their average."""
+        admin = await self.as_admin()
+        saved = await admin.patch("/api/servers/test1/entity-types/country",
+                                {"group_ranking": {"stat": "kills", "how": "total"}})
+        self.assertEqual(saved.status, 200, saved.text)
+        payload = (await self.web.get(COUNTRIES)).json()
+        self.assertEqual((payload["players_sorted_by"], payload["players_sorted_how"]), ("kills", "total"))
+        self.assertEqual([row["target_name"] for row in payload["items"]][:2], ["DE", "FR"])
+        summary = next(row for row in (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
+                       if row["code"] == "country")
+        self.assertEqual((summary["players_main_stat"], summary["players_ranking_how"]), ("kills", "total"))
+        # a shape the daemon could not read is refused, and {} goes back to the default
+        bad = await admin.patch("/api/servers/test1/entity-types/country", {"group_ranking": {"how": "median"}})
+        self.assertEqual(bad.status, 400, bad.text)
+        await admin.patch("/api/servers/test1/entity-types/country", {"group_ranking": {}})
+        payload = (await self.web.get(COUNTRIES)).json()
+        self.assertEqual((payload["players_sorted_by"], payload["players_sorted_how"]), ("skill", "average"))
 
     async def test_the_default_follows_the_servers_choice_of_player_stat(self):
         """Not hard-coded: it is whatever Server.main_stat answers for players (#207, #208)."""

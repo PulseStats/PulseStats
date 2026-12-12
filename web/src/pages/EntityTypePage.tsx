@@ -197,6 +197,8 @@ export default function EntityTypePage() {
   const playersStat = params.get("players_stat") ?? "";
   // countries only: ranked by how many players are from each, the Players column's own sort (#269)
   const byPlayersCount = params.get("by_players_count") === "1";
+  // groups only: ranked by what one of their members holds on average (the default) or by all of it added up
+  const playersHow = params.get("players_how") ?? "";
 
   const [editingStat, setEditingStat] = useState<StatDefinition | null>(null);
   const [addingStat, setAddingStat] = useState(false);
@@ -272,6 +274,8 @@ export default function EntityTypePage() {
       players_stats?: StatColumn[];
       /** The player stat the countries are ranked by, chosen or defaulted by the daemon (#208). */
       players_sorted_by?: string | null;
+      /** ...as their average or their total (data.group_ranking, or ?players_how=). */
+      players_sorted_how?: "average" | "total" | null;
       /** The period the listing is narrowed to with `?period=` (#273), null without one. */
       period?: Period | null;
     }
@@ -282,6 +286,7 @@ export default function EntityTypePage() {
       stat: stat || undefined,
       players_stat: playersStat || undefined,
       by_players_count: byPlayersCount || undefined,
+      players_how: playersHow || undefined,
       order: filters.order,
       min_value: stat ? filters.minValue || undefined : undefined,
       max_value: stat ? filters.maxValue || undefined : undefined,
@@ -445,6 +450,8 @@ export default function EntityTypePage() {
   // ...and a clan, whose members are what it has the same way (#304)
   // ...any type whose data.subtype groups another one's entities (#319), not a list of codes
   const isCountry = Boolean(detail.subtype?.groups);
+  // a group ranked per member (the default) or all of them together: the columns show the figure it is ranked by
+  const averaged = entities.data?.players_sorted_how === "average";
   // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
   const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
   const sortable = detail.stats;
@@ -483,7 +490,8 @@ export default function EntityTypePage() {
         ...(isCountry ? [{ label: "Players", align: "right" as const, sort: PLAYERS_COUNT_SORT }] : []),
         ...(entities.data?.players_stats ?? []).map(
           (stat): Column => ({
-            label: stat.display_name,
+            // a counter is shown per member while the groups are ranked by their average
+            label: averaged && !stat.is_derived ? `Avg. ${stat.display_name}` : stat.display_name,
             align: "right",
             sort: stat.is_derived ? undefined : `${PLAYERS_SORT}${stat.stat_key}`,
           }),
@@ -819,6 +827,23 @@ export default function EntityTypePage() {
               </option>
             ))}
           </select>
+        )}
+
+        {/* a group (a country, a clan) ranked by its members: per member on average, or all of them together */}
+        {tab === "entities" && isCountry && sortedByPlayersStat && !byPlayersCount && (
+          <Tabs
+            label="Rank the groups by their members'"
+            asSwitch
+            value={averaged ? "average" : "total"}
+            onChange={(next) => {
+              setUrl({ players_how: next });
+              setOffset(0);
+            }}
+            options={[
+              { value: "average", label: "Average" },
+              { value: "total", label: "Total" },
+            ]}
+          />
         )}
 
         {tab === "ranking" && sortable.length > 0 && (
@@ -1274,9 +1299,10 @@ export default function EntityTypePage() {
                                 : []),
                               ...(entities.data?.players_stats ?? []).map((column) => {
                                 const combined = (row.players_stats ?? []).find((one) => one.stat_key === column.stat_key);
+                                const shown = averaged && combined?.average != null ? combined.average : combined?.value;
                                 return (
                                   <td key={`players-${column.stat_key}`} className="numeric" title={combinedTitle(combined)}>
-                                    {combined ? formatTypedValue(combined.value, combined.type) : "—"}
+                                    {combined ? formatTypedValue(shown, combined.type) : "—"}
                                   </td>
                                 );
                               }),
