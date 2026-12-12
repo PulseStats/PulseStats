@@ -13,13 +13,20 @@ the other settings, these take effect **immediately**, with no restart.
 | **Force the theme** | Everyone gets the theme above and the visitors' theme picker is hidden. |
 | **Accent** | A colour (`#4c8dff`) for links, buttons and charts. |
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
-| **Show games / Show charts** | Whether the dashboard has its games section and its per-server charts. |
+| **Dashboard and server pages** | Every section of the dashboard and of a server's page, in order. Drag a section (or use its arrows) to move it, and set each to **Shown**, **Folded** (only its title shows, and a visitor opens it with a click) or **Hidden**. **Original** (the default) is the pages as they have always been; **Numbers at the bottom** keeps every figure and gathers the all-time numbers last; **Compact** leads with who is playing and how to join, and folds the numbers. Start from any of them and change anything. Hiding *Games* or *Graphs per server* also turns off the older Show games / Show charts settings. |
+| **Games page: fold each game's servers** | Off by default (every game lists its servers). On, each game has a **Show servers** button instead; a single game, or one a search matched, starts open. |
 
 ## Themes
 
 PulseStats ships **six themes**, four dark and two light. A new site is in **Armory** until you choose another
 default above. A visitor can pick their own with the theme picker, unless you force the theme. The picker is at the
 foot of the sidebar, or in the account menu at the top right in Horizon. Their choice is kept in their browser.
+
+The picker opens as a panel over the page with a small preview of each theme, and the new theme spreads over the
+old one from the preview you clicked. Both the picker and the Website page list the themes in three groups, so nobody mistakes a new layout for a new
+colour: **Colours** (Dark, Light, Nebula, Sandstone: the usual layout in another palette), **Armory style** (restyles
+every panel) and **Horizon layout** (moves the menu to a header across the top). An imported theme is listed in its
+base's group.
 
 | Theme | |
 |---|---|

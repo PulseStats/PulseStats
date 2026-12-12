@@ -1,0 +1,138 @@
+/**
+ * The sections of the dashboard and of a server's page, and how an operator arranges them (Website page,
+ * `Website.PageSections`): their order, and each one shown, folded (behind its title, opened with a click) or
+ * hidden.
+ *
+ * Which sections exist is decided here, where they are drawn: the daemon only checks the shape of the setting.
+ * A stored list is read in its order; an id this build no longer has is dropped, and a section it added since is
+ * put where its default puts it, so a new section appears on its own without anybody re-saving the page.
+ *
+ * The default is the pages exactly as they always were (ORIGINAL): an operator who never opens the editor sees no
+ * change. The other presets are a click away: the same with the numbers gathered at the bottom, and COMPACT, what
+ * is happening now first with the numbers folded away.
+ */
+import type { SectionMode, SectionPage, SectionSetting, WebsiteSettings } from "../api/types";
+
+export interface SectionDefinition {
+  id: string;
+  label: string;
+  /** One line for the Website page's editor. */
+  description: string;
+  /** A figure about the past, not what is happening now: these sit under a heading of their own when shown. */
+  numbers?: boolean;
+  /** Half the width of the page: consecutive ones share a row. */
+  half?: boolean;
+  /** Only some viewers ever see it (staff), whatever it is set to. */
+  staff?: boolean;
+}
+
+export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
+  dashboard: [
+    { id: "notice", label: "Notice", description: "The message set below, when there is one." },
+    { id: "servers", label: "Servers", description: "Every server: status, players, map, address and Connect." },
+    { id: "charts", label: "Graphs per server", description: "Players per session and new players, for each server." },
+    { id: "games", label: "Games", description: "The grid of games (only with more than one)." },
+    { id: "summary", label: "Tracking line", description: "“Tracking 1,234 players in 2 games on 4 servers.”", numbers: true },
+    { id: "now", label: "Online now", description: "Players online and servers online.", numbers: true },
+    {
+      id: "today",
+      label: "The last 24 hours",
+      description: "New players, players and time played today, and the pack's highlights. Right after Online now, the two are one row.",
+      numbers: true,
+    },
+  ],
+  server: [
+    { id: "countdowns", label: "Countdowns", description: "The countdowns set to show on the server's page." },
+    { id: "live", label: "Right now", description: "Players online with a bar, map, uptime, address and a big Connect." },
+    { id: "status", label: "Server row", description: "The server as one table row: status, uptime, players, IP, port." },
+    { id: "charts", label: "Graphs", description: "Players per session and new players." },
+    { id: "online", label: "Online now", description: "Who is playing, by team." },
+    { id: "best", label: "The best of this server", description: "Its top player, map, weapon, clan…", half: true },
+    { id: "periods", label: "Periods", description: "The periods running now.", half: true },
+    { id: "events", label: "Events", description: "The events the server knows (staff only).", half: true, staff: true },
+    { id: "totals", label: "All-time totals", description: "Players, bots, sessions and events, all time.", numbers: true },
+    { id: "type_counts", label: "Counts per type", description: "“3 Maps · 29 Weapons”, each a link.", numbers: true },
+    { id: "own_stats", label: "What the server counts", description: "The server's own stats, by category.", numbers: true },
+    { id: "tracks", label: "What the server tracks", description: "A tile per type it tracks.", numbers: true },
+  ],
+};
+
+type Preset = Record<SectionPage, SectionSetting[]>;
+const all = (page: SectionPage, modes: Record<string, SectionMode> = {}): SectionSetting[] =>
+  SECTIONS[page].map((section) => ({ id: section.id, mode: modes[section.id] ?? "shown" }));
+
+const ordered = (ids: string[], modes: Record<string, SectionMode> = {}): SectionSetting[] =>
+  ids.map((id) => ({ id, mode: modes[id] ?? "shown" }));
+
+/** The pages exactly as they always were: the default, so nothing changes until an operator says so. */
+export const ORIGINAL: Preset = {
+  dashboard: ordered(["notice", "summary", "now", "today", "servers", "charts", "games"]),
+  server: ordered(
+    ["countdowns", "totals", "type_counts", "status", "own_stats", "charts", "online", "tracks", "best", "periods",
+      "events", "live"],
+    { live: "hidden" },
+  ),
+};
+
+/** Every figure still on the page, the numbers gathered at the bottom under a heading of their own. */
+export const NUMBERS_LAST: Preset = {
+  dashboard: all("dashboard"),
+  server: all("server", { live: "hidden" }),
+};
+
+/** What is happening now first, the numbers folded behind their titles. */
+export const COMPACT: Preset = {
+  dashboard: [
+    ...["notice", "summary", "now"].map((id) => ({ id, mode: "shown" as const })),
+    { id: "today", mode: "folded" },
+    { id: "servers", mode: "shown" },
+    { id: "charts", mode: "folded" },
+    { id: "games", mode: "shown" },
+  ],
+  server: [
+    ...["countdowns", "live", "online", "charts", "best", "periods", "events"].map((id) => ({ id, mode: "shown" as const })),
+    { id: "totals", mode: "folded" },
+    { id: "own_stats", mode: "folded" },
+    { id: "tracks", mode: "folded" },
+    { id: "status", mode: "hidden" },
+    { id: "type_counts", mode: "hidden" },
+  ],
+};
+
+export const PRESETS = { original: ORIGINAL, numbers_last: NUMBERS_LAST, compact: COMPACT } as const;
+
+export const PRESET_LABELS: Record<keyof typeof PRESETS, string> = {
+  original: "Original",
+  numbers_last: "Numbers at the bottom",
+  compact: "Compact",
+};
+
+/**
+ * One page's sections as they are drawn: the stored order, without the ids this build does not know, and every
+ * section it knows but the stored list lacks put back where the defaults have it. The dashboard's games and
+ * graphs also answer to the older Show games / Show charts switches, so turning one off before these existed
+ * still holds.
+ */
+export function resolveSections(site: WebsiteSettings, page: SectionPage): (SectionSetting & SectionDefinition)[] {
+  const known = new Map(SECTIONS[page].map((section) => [section.id, section]));
+  const stored = (site.page_sections?.[page] ?? []).filter((row) => known.has(row.id));
+  const order = stored.length ? [...stored] : [...ORIGINAL[page]];
+  ORIGINAL[page].forEach((fallback, index) => {
+    if (!order.some((row) => row.id === fallback.id)) order.splice(Math.min(index, order.length), 0, fallback);
+  });
+  return order.map((row) => {
+    let mode = row.mode;
+    if (page === "dashboard" && ((row.id === "games" && !site.show_games) || (row.id === "charts" && !site.show_charts)))
+      mode = "hidden";
+    return { ...known.get(row.id)!, ...row, mode };
+  });
+}
+
+/** Which preset a list is, when it is one, for the editor to say so. */
+export function presetOf(page: SectionPage, rows: SectionSetting[]): keyof typeof PRESETS | null {
+  for (const [name, preset] of Object.entries(PRESETS) as [keyof typeof PRESETS, Preset][]) {
+    if (preset[page].length === rows.length && preset[page].every((row, i) => rows[i].id === row.id && rows[i].mode === row.mode))
+      return name;
+  }
+  return null;
+}

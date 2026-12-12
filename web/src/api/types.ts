@@ -1508,6 +1508,14 @@ export interface Setting {
   restart_required: boolean;
 }
 
+/** A page whose sections an operator arranges (Website page), and one section of it as stored. */
+export type SectionPage = "dashboard" | "server";
+export type SectionMode = "shown" | "folded" | "hidden";
+export interface SectionSetting {
+  id: string;
+  mode: SectionMode;
+}
+
 /** `GET /api/website`: what the site calls itself and how it looks. Public, so a visitor gets it too. */
 export interface WebsiteSettings {
   title: string;
@@ -1526,6 +1534,10 @@ export interface WebsiteSettings {
   message_tone: "info" | "warn" | "danger";
   show_games: boolean;
   show_charts: boolean;
+  /** The sections of the dashboard and of a server page, in order, each shown, folded or hidden; {} = defaults. */
+  page_sections: Partial<Record<SectionPage, SectionSetting[]>>;
+  /** The games page: each game's servers behind "Show servers" (off: every server listed, as always). */
+  fold_game_servers: boolean;
 }
 
 /** A theme an operator imported on the Website page (#229), as every visitor is told about it. */

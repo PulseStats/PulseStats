@@ -20,8 +20,9 @@ import type { WebsiteSettings } from "../api/types";
 import { DEFAULT_ICON, onlySiteFields, useSite } from "../site/SiteContext";
 import { ImageInput } from "../components/ImageInput";
 import CustomThemes from "../components/CustomThemes";
+import SectionsEditor from "../components/SectionsEditor";
 import { ThemeSwatch } from "../components/ThemePicker";
-import { SYSTEM_THEME } from "../site/themes";
+import { groupThemes, SYSTEM_THEME } from "../site/themes";
 import {
   Can,
   Card,
@@ -36,6 +37,7 @@ import {
 /** "Follow the system", first of the choices for the default; every theme follows it, imported ones included. */
 const SYSTEM_CHOICE = {
   id: SYSTEM_THEME,
+  group: "colours" as const,
   label: "Follow the device",
   description: "Dark or Light, whichever the visitor's device asks for.",
 };
@@ -51,7 +53,10 @@ const SUGGESTED = ["#4c8dff", "#1baf7a", "#eb6834", "#9085e9", "#e34948", "#eda1
 
 export default function WebsitePage() {
   const { site, loading, apply, themes } = useSite();
-  const themeChoices = [SYSTEM_CHOICE, ...themes];
+  // the same families as the visitors' picker, "follow the device" leading the palettes it chooses between
+  const themeGroups = groupThemes(themes).map((group) =>
+    group.id === "colours" ? { ...group, themes: [SYSTEM_CHOICE, ...group.themes] } : group,
+  );
   const [draft, setDraft] = useState<WebsiteSettings>(site);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +68,9 @@ export default function WebsitePage() {
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
-  const dirty = (Object.keys(draft) as (keyof WebsiteSettings)[]).filter((key) => draft[key] !== site[key]);
+  // an object (the page sections) is compared by what it holds, not by which copy it is
+  const same = (a: unknown, b: unknown) => (typeof a === "object" ? JSON.stringify(a) === JSON.stringify(b) : a === b);
+  const dirty = (Object.keys(draft) as (keyof WebsiteSettings)[]).filter((key) => !same(draft[key], site[key]));
   const badAccent = Boolean(draft.accent) && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(draft.accent);
 
   async function save() {
@@ -193,25 +200,34 @@ export default function WebsitePage() {
         <Card title="Appearance">
           <fieldset className="field theme-field">
             <legend className="field-label">Default theme</legend>
-            <div className="theme-options">
-              {themeChoices.map((choice) => (
-                <label key={choice.id} className="theme-option">
-                  <input
-                    type="radio"
-                    className="visually-hidden"
-                    name="site-theme"
-                    value={choice.id}
-                    checked={draft.theme === choice.id}
-                    onChange={() => set("theme", choice.id)}
-                  />
-                  <ThemeSwatch theme={choice.id} />
-                  <span className="theme-option-text">
-                    <strong>{choice.label}</strong>
-                    <span className="muted">{choice.description}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            <p className="field-hint flush">Where every visitor starts. Palettes only recolour the site; the other two change how it looks.</p>
+            {themeGroups.map((group) => (
+              <div key={group.id} className="theme-group" role="group" aria-labelledby={`theme-group-${group.id}`}>
+                <div className="theme-group-head">
+                  <strong id={`theme-group-${group.id}`}>{group.label}</strong>
+                  <span className="muted">{group.description}</span>
+                </div>
+                <div className="theme-options">
+                  {group.themes.map((choice) => (
+                    <label key={choice.id} className="theme-option">
+                      <input
+                        type="radio"
+                        className="visually-hidden"
+                        name="site-theme"
+                        value={choice.id}
+                        checked={draft.theme === choice.id}
+                        onChange={() => set("theme", choice.id)}
+                      />
+                      <ThemeSwatch theme={choice.id} />
+                      <span className="theme-option-text">
+                        <strong>{choice.label}</strong>
+                        <span className="muted">{choice.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
           </fieldset>
           <SwitchRow
             label="Force this theme for everybody"
@@ -312,18 +328,17 @@ export default function WebsitePage() {
         )}
       </Card>
 
-      <Card title="What the dashboard shows">
+      <Card title="Dashboard and server pages">
+        <SectionsEditor draft={draft} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
         <SwitchRow
-          label="The games section"
-          hint="The grid of games under the servers. Worth turning off with a single game."
-          checked={draft.show_games}
-          onChange={(value) => set("show_games", value)}
-        />
-        <SwitchRow
-          label="The per-server graphs"
-          hint="Players per session and new players, one pair per server."
-          checked={draft.show_charts}
-          onChange={(value) => set("show_charts", value)}
+          label="Games page: fold each game's servers"
+          hint={
+            draft.fold_game_servers
+              ? "Each game shows a Show servers button, and its servers open with a click (a single game, or one a search matched, starts open)."
+              : "Off: every game lists all of its servers, as it always has."
+          }
+          checked={draft.fold_game_servers}
+          onChange={(value) => set("fold_game_servers", value)}
         />
       </Card>
     </>

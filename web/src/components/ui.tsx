@@ -204,6 +204,75 @@ export function Card({
 }
 
 /**
+ * A card whose body is behind its title: the detail a first-time visitor does not need, one click away instead of
+ * one more wall of numbers. The title stays a heading (the button is inside it, the accordion pattern), the
+ * `summary` line says what is inside while it is closed, and the `action` only shows once it is open.
+ *
+ * Whether it is open is remembered per `id` in this browser: somebody who always wants the numbers opens them
+ * once. Without a stored choice it starts as `defaultOpen` says.
+ */
+export function Disclosure({
+  id,
+  title,
+  summary,
+  action,
+  defaultOpen = false,
+  className = "",
+  bodyClassName = "",
+  children,
+}: {
+  id: string;
+  title: ReactNode;
+  summary?: ReactNode;
+  action?: ReactNode;
+  defaultOpen?: boolean;
+  className?: string;
+  bodyClassName?: string;
+  children: ReactNode;
+}) {
+  const key = `pulsestats.open.${id}`;
+  const bodyId = useId();
+  const [open, setOpen] = useState(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      return stored === null ? defaultOpen : stored === "1";
+    } catch {
+      return defaultOpen;
+    }
+  });
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(key, next ? "1" : "0");
+    } catch {
+      /* not remembered, nothing worse */
+    }
+  };
+  return (
+    <section className={`card disclosure${open ? " open" : ""} ${className}`}>
+      <header className="card-head">
+        <h2>
+          <button type="button" className="disclosure-toggle" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+            <IconChevronDown className="disclosure-caret" />
+            <span className="disclosure-title">
+              <span>{title}</span>
+              {summary && <span className="disclosure-summary muted">{summary}</span>}
+            </span>
+          </button>
+        </h2>
+        {open && action}
+      </header>
+      {open && (
+        <div id={bodyId} className={`card-body ${bodyClassName}`}>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
  * A card that is a link to somewhere: an entity type, a game, a server. The whole tile is the hit area, which is
  * what a grid of them should be — not a title that happens to be a link.
  */

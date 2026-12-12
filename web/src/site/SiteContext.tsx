@@ -50,6 +50,8 @@ const DEFAULT_SITE: WebsiteSettings = {
   message_tone: "info",
   show_games: true,
   show_charts: true,
+  page_sections: {},
+  fold_game_servers: false,
 };
 
 interface SiteValue {

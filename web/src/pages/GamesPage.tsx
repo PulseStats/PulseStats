@@ -7,14 +7,15 @@
  *
  * With `games.manage` it is also where a game is added or edited, and where a server is added to one.
  */
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { Game, ServerSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useSite } from "../site/SiteContext";
 import { GameDialog, ServerDialog } from "../components/AdminForms";
-import { IconEdit, IconPlus, IconTrash } from "../components/icons";
+import { IconChevronDown, IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
   Badge,
   Banner,
@@ -119,6 +120,8 @@ export default function GamesPage() {
       <>
         <GameCard
           game={single.data}
+          startOpen
+          collapsible={false}
           onEdit={() => setEditing(single.data)}
           onDelete={() => void remove(single.data!)}
           onAddServer={() => setAddingServerTo(single.data)}
@@ -178,6 +181,11 @@ export default function GamesPage() {
           <GameCard
             key={game.id}
             game={game}
+            // one game has nothing to fold away, and a search that matched a server should show it
+            startOpen={
+              visible.length === 1 ||
+              (needle !== "" && (game.servers ?? []).some((server) => server.name.toLowerCase().includes(needle)))
+            }
             onEdit={() => setEditing(game)}
             onDelete={() => void remove(game)}
             onAddServer={() => setAddingServerTo(game)}
@@ -189,18 +197,36 @@ export default function GamesPage() {
   );
 }
 
+/**
+ * One game: its banner, and its servers. When the operator chose it (Website page, Website.FoldGameServers) they
+ * are behind "Show servers": a community with several games opens this page to pick one, and a table per game
+ * is a long scroll of rows before any choice is made. One game alone (or a game a search matched by one of its
+ * servers) starts open. Off, the default, every game lists its servers as it always did.
+ */
 function GameCard({
   game,
+  startOpen = false,
+  collapsible = true,
   onEdit,
   onDelete,
   onAddServer,
 }: {
   game: Game;
+  startOpen?: boolean;
+  /** false on the game's own page: its servers are the page, nothing to fold. */
+  collapsible?: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onAddServer: () => void;
 }) {
   const servers = game.servers ?? [];
+  // folded only when the operator asked for it: otherwise every server is listed, as it always was
+  const folds = useSite().site.fold_game_servers && collapsible;
+  const [open, setOpen] = useState(startOpen || !folds);
+  const listId = useId();
+  useEffect(() => {
+    if (startOpen || !folds) setOpen(true);
+  }, [startOpen, folds]);
   return (
     <section style={{ marginBottom: "1.5rem" }}>
       <Banner src={game.image}>
@@ -213,6 +239,18 @@ function GameCard({
           <p className="muted flush">
             {game.servers_online}/{game.servers_count} online · {game.players_online} player(s)
           </p>
+          {folds && servers.length > 0 && (
+            <button
+              type="button"
+              className={`button ghost small game-servers-toggle${open ? " open" : ""}`}
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? "Hide servers" : `Show servers (${servers.length})`}
+              <IconChevronDown className="game-servers-caret" />
+            </button>
+          )}
         </div>
         <Can permission="games.manage">
           <div className="row" style={{ alignItems: "flex-start" }}>
@@ -234,39 +272,43 @@ function GameCard({
         </Can>
       </Banner>
 
-      <Card bodyClassName="flush">
-        <Table
-          align={[undefined, undefined, "right"]}
-          head={["Server", "Status", "Players", "Map", "Address", ""]}
-          empty={servers.length === 0}
-        >
-          {servers.map((server: ServerSummary) => (
-            <tr key={server.id}>
-              <td>
-                <span className="cell-main">
-                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
-                  <Link to={`/servers/${server.short_name}`} className="truncate">
-                    {server.name}
-                  </Link>
-                  {server.disabled && <Badge tone="warn">disabled</Badge>}
-                  {server.hidden && <Badge>hidden</Badge>}
-                </span>
-              </td>
-              <td>
-                <OnlineDot online={server.is_online} />
-              </td>
-              <td className="numeric">{server.is_online ? server.players_online : "—"}</td>
-              <td className="muted">{server.current_map ?? "—"}</td>
-              <td className="muted mono">{server.address}</td>
-              <td className="shrink">
-                {/* the address was already here as text to copy by hand, which is the one thing a stats site
-                    exists to make unnecessary */}
-                <ConnectButton address={server.address} name={server.name} />
-              </td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
+      {(open || servers.length === 0) && (
+        <Card bodyClassName="flush" className={folds ? "game-servers" : ""}>
+          <div id={listId}>
+            <Table
+              align={[undefined, undefined, "right"]}
+              head={["Server", "Status", "Players", "Map", "Address", ""]}
+              empty={servers.length === 0}
+            >
+              {servers.map((server: ServerSummary) => (
+                <tr key={server.id}>
+                  <td>
+                    <span className="cell-main">
+                      <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
+                      <Link to={`/servers/${server.short_name}`} className="truncate">
+                        {server.name}
+                      </Link>
+                      {server.disabled && <Badge tone="warn">disabled</Badge>}
+                      {server.hidden && <Badge>hidden</Badge>}
+                    </span>
+                  </td>
+                  <td>
+                    <OnlineDot online={server.is_online} />
+                  </td>
+                  <td className="numeric">{server.is_online ? server.players_online : "—"}</td>
+                  <td className="muted">{server.current_map ?? "—"}</td>
+                  <td className="muted mono">{server.address}</td>
+                  <td className="shrink">
+                    {/* the address was already here as text to copy by hand, which is the one thing a stats site
+                        exists to make unnecessary */}
+                    <ConnectButton address={server.address} name={server.name} />
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        </Card>
+        )}
     </section>
   );
 }

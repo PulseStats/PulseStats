@@ -40,21 +40,52 @@ export interface ThemeDefinition {
   /** Imported themes only (#229): the built-in theme whatever the imported file does not set comes from. */
   base?: string;
   /**
+   * Which family of themes it belongs to (THEME_GROUPS): a palette over the usual layout, or a theme that restyles
+   * the site itself. An imported theme is in its base's group.
+   */
+  group: ThemeGroupId;
+  /**
    * "top": the theme's navigation is a header across the top of the page (Masthead.tsx) rather than the sidebar,
    * on a computer. An imported theme is laid out like its base.
    */
   layout?: "top";
 }
 
+export type ThemeGroupId = "colours" | "armory" | "horizon";
+
+/**
+ * The families of themes, in the order the pickers show them. Two of the built-in themes change far more than
+ * the colours - Armory reshapes every panel, Horizon moves the menu to the top - and listed beside the palettes
+ * they read as one more colour to try, which they are not. So both pickers group them: the palettes first, then
+ * each theme that is a different site, under a line that says what changes.
+ */
+export const THEME_GROUPS: readonly { id: ThemeGroupId; label: string; description: string }[] = [
+  { id: "colours", label: "Colours", description: "The usual layout in another palette." },
+  { id: "armory", label: "Armory style", description: "Restyles every panel: cut corners, condensed numbers." },
+  { id: "horizon", label: "Horizon layout", description: "Moves the menu to a header across the top." },
+];
+
 export const THEMES: readonly ThemeDefinition[] = [
-  { id: "dark", label: "Dark", scheme: "dark", description: "The original: blue on near-black." },
-  { id: "light", label: "Light", scheme: "light", description: "Blue on white, for bright rooms." },
-  { id: "nebula", label: "Nebula", scheme: "dark", description: "Deep violet with a cyan edge and a soft glow." },
-  { id: "sandstone", label: "Sandstone", scheme: "light", description: "Warm paper, terracotta links, serif headings." },
-  { id: "armory", label: "Armory", scheme: "dark", description: "Gunmetal and brass, cut panels, condensed numbers." },
-  { id: "horizon", label: "Horizon", scheme: "dark", layout: "top",
+  { id: "dark", label: "Dark", scheme: "dark", group: "colours", description: "The original: blue on near-black." },
+  { id: "light", label: "Light", scheme: "light", group: "colours", description: "Blue on white, for bright rooms." },
+  { id: "nebula", label: "Nebula", scheme: "dark", group: "colours",
+    description: "Deep violet with a cyan edge and a soft glow." },
+  { id: "sandstone", label: "Sandstone", scheme: "light", group: "colours",
+    description: "Warm paper, terracotta links, serif headings." },
+  { id: "armory", label: "Armory", scheme: "dark", group: "armory",
+    description: "Gunmetal and brass, cut panels, condensed numbers." },
+  { id: "horizon", label: "Horizon", scheme: "dark", group: "horizon", layout: "top",
     description: "A different site: the menu across the top, open panels, big type." },
 ];
+
+/** The themes of each group, in order, leaving out the groups with none (a list of imported themes included). */
+export function groupThemes<T extends { group: ThemeGroupId }>(
+  themes: readonly T[],
+): { id: ThemeGroupId; label: string; description: string; themes: T[] }[] {
+  return THEME_GROUPS.map((group) => ({ ...group, themes: themes.filter((theme) => theme.group === group.id) })).filter(
+    (group) => group.themes.length > 0,
+  );
+}
 
 /** The theme a site is in until its operator picks another (Website.Theme's default, pulsestats/core/Config.py). */
 export const DEFAULT_THEME = "armory";
@@ -92,6 +123,7 @@ export function withImported(imported: readonly CustomThemeInfo[]): ThemeDefinit
         scheme: base.scheme,
         description: theme.description || `Imported, based on ${base.label}.`,
         base: base.id,
+        group: base.group,
         layout: base.layout,
       };
     }),

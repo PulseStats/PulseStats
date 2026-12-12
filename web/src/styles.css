@@ -762,6 +762,393 @@ textarea:focus-visible,
   padding: 0;
 }
 
+/* ---- a server's "right now" (ServerPage.tsx) --------------------------------------------------------------
+   How full it is leads, as the one big figure of the page with a bar under it; the facts follow as short
+   label/value pairs, and joining is the button at the end. On a phone the three stack. */
+.server-live {
+  align-items: center;
+  display: grid;
+  gap: var(--space-4) var(--space-6, 2rem);
+  grid-template-columns: minmax(9rem, auto) minmax(0, 1fr) auto;
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) var(--space-5, 1.25rem);
+}
+
+.server-live-players {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.server-live-count {
+  font-size: 2.1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.server-live-count .muted {
+  font-size: 1.1rem;
+  font-weight: 500;
+}
+
+.server-live-bar {
+  background: var(--bg-raised);
+  border-radius: 999px;
+  display: block;
+  height: 5px;
+  margin-top: 0.35rem;
+  max-width: 11rem;
+  overflow: hidden;
+}
+
+.server-live-bar > span {
+  background: var(--online, var(--accent));
+  display: block;
+  height: 100%;
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left;
+}
+
+.server-live-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6, 2rem);
+  margin: 0;
+  min-width: 0;
+}
+
+.server-live-facts > div {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.server-live-facts dt {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.server-live-facts dd {
+  font-weight: 600;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .server-live {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .server-live-join .button {
+    justify-content: center;
+    width: 100%;
+  }
+}
+
+/* ---- the games page: a game's servers behind "Show servers" (GamesPage.tsx) ------------------------------ */
+.game-servers-toggle {
+  margin-top: var(--space-2);
+}
+
+.game-servers-caret {
+  transition: transform 140ms ease;
+}
+
+.game-servers-toggle.open .game-servers-caret {
+  transform: rotate(180deg);
+}
+
+/* ---- a card that opens (ui.tsx, Disclosure) ------------------------------------------------------------
+   The whole title is the button; the caret turns as it opens, and a closed one is only its head. */
+.disclosure:not(.open) > .card-head {
+  border-bottom: 0;
+}
+
+.disclosure-toggle {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  border-radius: var(--radius-xs);
+}
+
+.disclosure-toggle:hover .disclosure-title > span:first-child {
+  color: var(--accent);
+}
+
+.disclosure-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.disclosure-caret {
+  color: var(--text-muted);
+  flex: none;
+  transform: rotate(-90deg);
+  transition: transform 140ms ease;
+}
+
+.disclosure.open .disclosure-caret {
+  transform: none;
+}
+
+.disclosure-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.disclosure-summary {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-caret,
+  .theme-picker-caret {
+    transition: none;
+  }
+}
+
+/* What a click opens unfolds into place: a section's body, a game's servers, a category of stats. The motion
+   answers the click and shows what changed; it is left out for anybody who asked for less. */
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure.open > .card-body,
+  .card.game-servers,
+  .stat-group[open] > .stat-group-body,
+  .nav-children {
+    animation: unfold 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform-origin: top;
+  }
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(0.98);
+  }
+}
+
+/* ---- the Website page's layout choice: each layout as a sketch of the page -------------------------------- */
+.layout-options {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+}
+
+.layout-option {
+  align-items: flex-start;
+}
+
+.layout-sketch {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  display: grid;
+  flex: none;
+  gap: 3px;
+  grid-auto-rows: 7px;
+  padding: 5px;
+  width: 4.2rem;
+}
+
+.layout-sketch > span {
+  background: var(--border-strong);
+  border-radius: 2px;
+}
+
+.layout-sketch .lead {
+  background: var(--accent);
+  grid-row: span 2;
+}
+
+.layout-sketch .block {
+  grid-row: span 2;
+}
+
+.layout-sketch .pair {
+  background: linear-gradient(90deg, var(--border-strong) 48%, transparent 48% 52%, var(--border-strong) 52%);
+}
+
+.layout-sketch .fold {
+  background: none;
+  border: 1px dashed var(--border-strong);
+  height: 5px;
+}
+
+.layout-sketch .row-bar {
+  background: var(--accent);
+  height: 5px;
+}
+
+.layout-sketch .tiles {
+  background: repeating-linear-gradient(90deg, var(--text-muted) 0 22%, transparent 22% 26%);
+  opacity: 0.6;
+}
+
+/* a section folded by the operator (PageSections.tsx): what it holds is already a card, so inside the fold it
+   loses its own frame rather than drawing a card in a card */
+.folded-section > .card-body > .card,
+.folded-section > .card-body > .stats-row:last-child {
+  margin-bottom: 0;
+}
+
+.folded-section > .card-body > .card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: calc(-1 * var(--space-4));
+}
+
+/* half-width sections next to each other (the best of the server, its periods), spaced as they always were */
+.section-row {
+  margin-top: var(--space-4);
+}
+
+/* ---- the Website page's arrangement of the pages (SectionsEditor.tsx) ---------------------------------------
+   One row per section, dragged into place; a hidden one is dimmed, and where a dragged row lands is a line. */
+.sections-editor-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.sections-editor-presets {
+  gap: var(--space-2);
+}
+
+.sections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sections-row {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  padding: 0.45rem 0.6rem;
+  position: relative;
+  transition: opacity 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.sections-row[draggable="true"] {
+  cursor: grab;
+}
+
+.sections-row.hidden .sections-text,
+.sections-row.hidden .sections-position {
+  opacity: 0.5;
+}
+
+.sections-row.folded .sections-text strong::after {
+  color: var(--text-muted);
+  content: " (folded)";
+  font-weight: 400;
+}
+
+.sections-row.dragging {
+  opacity: 0.45;
+  transform: scale(0.99);
+}
+
+.sections-row.drop-before::before,
+.sections-row.drop-after::after {
+  background: var(--accent);
+  border-radius: 2px;
+  content: "";
+  height: 3px;
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+
+.sections-row.drop-before::before {
+  top: -5px;
+}
+
+.sections-row.drop-after::after {
+  bottom: -5px;
+}
+
+/* two columns of dots: a handle you can grab */
+.sections-grip {
+  background-image: radial-gradient(var(--text-muted) 1.2px, transparent 1.4px);
+  background-size: 5px 5px;
+  height: 18px;
+  opacity: 0.7;
+  width: 10px;
+}
+
+.sections-position {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.2em;
+  text-align: right;
+}
+
+.sections-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.sections-text .muted {
+  font-size: var(--fs-xs);
+}
+
+.sections-arrows {
+  display: flex;
+  gap: 2px;
+}
+
+@media (max-width: 760px) {
+  .sections-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .sections-row .sections-position {
+    display: none;
+  }
+
+  .sections-row > [role="radiogroup"],
+  .sections-row > .tabs {
+    grid-column: 2 / -1;
+  }
+}
+
+/* a heading over the numbers gathered at the bottom of the detailed layout */
+.page-section-title {
+  border-top: 1px solid var(--border);
+  font-size: 1.05rem;
+  margin: var(--space-6) 0 var(--space-3);
+  padding-top: var(--space-4);
+}
+
 .grid {
   display: grid;
   gap: var(--space-4);
@@ -2541,6 +2928,7 @@ a + .dot-label {
 .mh-themes {
   border-bottom: 1px solid var(--border);
   margin-bottom: 4px;
+  min-width: 15rem;
   padding: 0.5rem 0.2rem 0.7rem;
 }
 
@@ -3916,59 +4304,316 @@ a + .dot-label {
 }
 
 /* ---- the theme picker (ThemePicker.tsx, #217) -----------------------------------------------------------
-   Each chip is painted by its own theme's variables (it carries data-theme), so this is the only place a theme
-   is previewed and there is nothing to keep in sync with the palettes above. */
+   A button with the theme that is on, opening the themes in place, grouped: the palettes, then each theme that
+   changes the site itself. Each swatch is painted by its own theme's variables (it carries data-theme), so this
+   is the only place a theme is previewed and there is nothing to keep in sync with the palettes above. */
 .theme-picker {
-  border: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: 0;
   min-width: 0;
-  padding: 0;
 }
 
-.theme-picker legend {
+.theme-picker-button {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
   display: flex;
-  justify-content: space-between;
-  margin-bottom: var(--space-2);
-  padding: 0 0.6rem;
+  font: inherit;
+  font-size: var(--fs-sm);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
   width: 100%;
 }
 
-.theme-picker-current {
-  color: var(--text);
-  letter-spacing: 0.02em;
-  text-transform: none;
-}
-
-.theme-picker-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: 0 0.35rem;
-}
-
-.theme-chip {
-  border: 2px solid transparent;
-  border-radius: 50%;
-  cursor: pointer;
-  display: inline-flex;
-  padding: 2px;
-  position: relative;
-}
-
-.theme-chip:hover {
+.theme-picker-button:hover {
   border-color: var(--border-strong);
 }
 
-.theme-chip:has(input:checked) {
-  border-color: var(--accent);
-}
-
-.theme-chip:has(input:focus-visible) {
+.theme-picker-button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+.theme-picker-button .truncate {
+  flex: 1;
+  min-width: 0;
+}
+
+.theme-picker-button .theme-swatch {
+  flex: none;
+  height: 20px;
+  width: 20px;
+}
+
+.theme-picker-caret {
+  color: var(--text-muted);
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+.theme-picker.open .theme-picker-caret {
+  transform: rotate(180deg);
+}
+
+/* the panel, portalled to <body> and placed by ThemePicker.tsx: over the button or under it, never past the
+   window's edge. It grows out of the side it is anchored to, and its tiles follow one after another. */
+.theme-pop {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.38), 0 2px 8px rgb(0 0 0 / 0.2);
+  color: var(--text);
+  overflow-y: auto;
+  position: fixed;
+  width: min(34rem, calc(100vw - 16px));
+  z-index: 200;
+}
+
+.theme-pop.measuring {
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+
+.theme-pop.up {
+  transform-origin: 12% 100%;
+}
+
+.theme-pop.down {
+  transform-origin: 12% 0;
+}
+
+.theme-pop-body {
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.theme-pop-default .theme-tile {
+  align-items: center;
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: var(--space-3);
+}
+
+.theme-pop-default .theme-preview {
+  grid-row: span 2;
+  height: 2.6rem;
+}
+
+.theme-pop-groups {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+
+/* the palettes take the left column; the themes that change the site stack on the right */
+.theme-pop-group.colours {
+  grid-row: span 2;
+}
+
+.theme-pop-group-head {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  margin-bottom: var(--space-2);
+}
+
+.theme-pop-group-head strong {
+  font-size: var(--fs-sm);
+}
+
+.theme-pop-group-head .muted {
+  font-size: var(--fs-xs);
+}
+
+.theme-pop-tiles {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+}
+
+.theme-tile {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.4rem;
+  position: relative;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.theme-tile:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.theme-tile.chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.theme-tile:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.theme-tile-label {
+  align-items: center;
+  display: flex;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  gap: var(--space-1);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.theme-tile-check {
+  color: var(--accent);
+  flex: none;
+}
+
+.theme-tile-hint {
+  font-size: var(--fs-xs);
+  margin-top: -0.25rem;
+}
+
+/* the theme in miniature, in its own variables: a page, its menu, a panel with a line of text and the accent */
+.theme-preview {
+  background: var(--bg-image, none), var(--bg);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-sm) - 2px);
+  display: grid;
+  gap: 3px;
+  grid-template-columns: 22% 1fr;
+  height: 3.1rem;
+  overflow: hidden;
+  padding: 4px;
+}
+
+.theme-preview-nav {
+  background: var(--bg-elevated);
+  border-radius: 2px;
+}
+
+/* Horizon: the menu across the top instead of down the side */
+.theme-preview.top {
+  grid-template-columns: 1fr;
+  grid-template-rows: 22% 1fr;
+}
+
+.theme-preview-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: center;
+  padding: 3px 5px;
+}
+
+.theme-preview-text {
+  background: var(--text);
+  border-radius: 1px;
+  height: 3px;
+  opacity: 0.7;
+  width: 70%;
+}
+
+.theme-preview-accent {
+  background: var(--accent);
+  border-radius: 1px;
+  height: 5px;
+  width: 42%;
+}
+
+.theme-preview.split {
+  background: none;
+  border: 0;
+  gap: 0;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+}
+
+.theme-preview.split > .theme-preview {
+  border-radius: 0;
+  height: 100%;
+}
+
+@media (max-width: 560px) {
+  .theme-pop-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theme-pop-group.colours {
+    grid-row: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-pop.up,
+  .theme-pop.down {
+    animation: pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .theme-pop.up {
+    --pop-from: 8px;
+  }
+
+  .theme-pop .theme-tile {
+    animation: tile-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(40ms + var(--i, 0) * 22ms);
+  }
+
+  /* a new theme grows over the old one in a circle from the preview that was clicked (ThemePicker.tsx) */
+  .theme-revealing::view-transition-old(root),
+  .theme-revealing::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  .theme-revealing::view-transition-new(root) {
+    animation: theme-reveal 560ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pop-from, -8px)) scale(0.96);
+  }
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--reveal-x, 50%) var(--reveal-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--reveal-r, 150vmax) at var(--reveal-x, 50%) var(--reveal-y, 50%));
+  }
 }
 
 /* the theme in miniature: its page, and a dot of its accent on it */
@@ -4018,6 +4663,22 @@ a + .dot-label {
 .theme-field > legend {
   margin-bottom: 0.3rem;
   padding: 0;
+}
+
+.theme-group {
+  margin-top: var(--space-3);
+}
+
+.theme-group-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.theme-group-head .muted {
+  font-size: var(--fs-sm);
 }
 
 .theme-options {
