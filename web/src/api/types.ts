@@ -1526,6 +1526,8 @@ export interface WebsiteSettings {
   message_tone: "info" | "warn" | "danger";
   show_games: boolean;
   show_charts: boolean;
+  /** The dashboard and a server's overview: every figure on the page (the default), or the live state first. */
+  page_layout: "detailed" | "compact";
 }
 
 /** A theme an operator imported on the Website page (#229), as every visitor is told about it. */

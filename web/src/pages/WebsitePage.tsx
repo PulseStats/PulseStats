@@ -41,6 +41,20 @@ const SYSTEM_CHOICE = {
   description: "Dark or Light, whichever the visitor's device asks for.",
 };
 
+/** The dashboard's and a server overview's two layouts (Website.PageLayout). */
+const LAYOUTS: { id: WebsiteSettings["page_layout"]; label: string; description: string }[] = [
+  {
+    id: "detailed",
+    label: "Detailed",
+    description: "Every figure on the page, the all-time numbers gathered at the bottom.",
+  },
+  {
+    id: "compact",
+    label: "Compact",
+    description: "Who is playing and how to join first; the numbers behind sections a visitor opens.",
+  },
+];
+
 const TONES: { value: WebsiteSettings["message_tone"]; label: string }[] = [
   { value: "info", label: "Information" },
   { value: "warn", label: "Warning" },
@@ -325,7 +339,47 @@ export default function WebsitePage() {
         )}
       </Card>
 
-      <Card title="What the dashboard shows">
+      <Card title="Dashboard and server pages">
+        <fieldset className="field theme-field">
+          <legend className="field-label">Layout</legend>
+          <div className="layout-options">
+            {LAYOUTS.map((layout) => (
+              <label key={layout.id} className="theme-option layout-option">
+                <input
+                  type="radio"
+                  className="visually-hidden"
+                  name="site-layout"
+                  value={layout.id}
+                  checked={draft.page_layout === layout.id}
+                  onChange={() => set("page_layout", layout.id)}
+                />
+                {/* the page in miniature: what leads it, and where the numbers are */}
+                <span className={`layout-sketch ${layout.id}`} aria-hidden="true">
+                  {layout.id === "compact" ? (
+                    <>
+                      <span className="lead" />
+                      <span className="block" />
+                      <span className="pair" />
+                      <span className="fold" />
+                      <span className="fold" />
+                    </>
+                  ) : (
+                    <>
+                      <span className="row-bar" />
+                      <span className="pair" />
+                      <span className="block" />
+                      <span className="tiles" />
+                    </>
+                  )}
+                </span>
+                <span className="theme-option-text">
+                  <strong>{layout.label}</strong>
+                  <span className="muted">{layout.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <SwitchRow
           label="The games section"
           hint="The grid of games under the servers. Worth turning off with a single game."

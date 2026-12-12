@@ -14,6 +14,7 @@ the other settings, these take effect **immediately**, with no restart.
 | **Accent** | A colour (`#4c8dff`) for links, buttons and charts. |
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
 | **Show games / Show charts** | Whether the dashboard has its games section and its per-server charts. |
+| **Layout** | How the dashboard and a server's overview are laid out. **Detailed** (the default) shows every figure, with the all-time numbers gathered at the bottom. **Compact** leads with who is playing and how to join, and puts the numbers in sections a visitor clicks to open. |
 
 ## Themes
 
@@ -21,7 +22,8 @@ PulseStats ships **six themes**, four dark and two light. A new site is in **Arm
 default above. A visitor can pick their own with the theme picker, unless you force the theme. The picker is at the
 foot of the sidebar, or in the account menu at the top right in Horizon. Their choice is kept in their browser.
 
-Both the picker and the Website page list the themes in three groups, so nobody mistakes a new layout for a new
+The picker opens as a panel over the page with a small preview of each theme, and the new theme spreads over the
+old one from the preview you clicked. Both the picker and the Website page list the themes in three groups, so nobody mistakes a new layout for a new
 colour: **Colours** (Dark, Light, Nebula, Sandstone: the usual layout in another palette), **Armory style** (restyles
 every panel) and **Horizon layout** (moves the menu to a header across the top). An imported theme is listed in its
 base's group.

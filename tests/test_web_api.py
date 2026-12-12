@@ -3810,6 +3810,15 @@ class WebsiteSettingsTests(WebBase):
         admin = await self.as_admin()
         self.assertEqual((await admin.put("/api/website", {"accent": ""})).status, 200)
 
+    async def test_the_page_layout_is_detailed_until_the_operator_picks_compact(self):
+        """The dashboard's and a server overview's layout: every figure (the default), or the compact one."""
+        self.assertEqual((await self.web.get("/api/website")).json()["page_layout"], "detailed")
+        admin = await self.as_admin()
+        saved = await admin.put("/api/website", {"page_layout": "compact"})
+        self.assertEqual(saved.status, 200, saved.text)
+        self.assertEqual((await WebClient(self.app).get("/api/website")).json()["page_layout"], "compact")
+        self.assertEqual((await admin.put("/api/website", {"page_layout": "tiny"})).status, 422)
+
     async def test_a_bad_theme_is_refused(self):
         admin = await self.as_admin()
         self.assertEqual((await admin.put("/api/website", {"theme": "neon"})).status, 422)

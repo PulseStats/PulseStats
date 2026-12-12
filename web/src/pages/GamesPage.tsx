@@ -272,7 +272,7 @@ function GameCard({
       </Banner>
 
       {(open || servers.length === 0) && (
-        <Card bodyClassName="flush">
+        <Card bodyClassName="flush" className={collapsible ? "game-servers" : ""}>
           <div id={listId}>
             <Table
               align={[undefined, undefined, "right"]}
