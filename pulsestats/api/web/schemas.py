@@ -266,6 +266,7 @@ class WebsiteSettingsBody(Body):
     message_tone: str | None = Field(None, pattern="^(info|warn|danger)$")
     show_games: bool | None = None
     show_charts: bool | None = None
+    fold_game_servers: bool | None = Field(None, description="The games page: each game's servers behind Show servers")
     page_sections: dict[str, list[dict[str, str]]] | None = Field(
         None, description='The sections of the dashboard and a server page, in order: {"dashboard": [{"id": '
                           '"servers", "mode": "shown" | "folded" | "hidden"}, ...], "server": [...]}. {} is the default')

@@ -20,10 +20,10 @@ import { useSite } from "../site/SiteContext";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { IconRefresh } from "../components/icons";
 import PageSections from "../components/PageSections";
+import { resolveSections } from "../site/pageSections";
 import {
   Badge,
   Card,
-  ConnectButton,
   Disclosure,
   Empty,
   ErrorBox,
@@ -58,6 +58,46 @@ export default function DashboardPage() {
   const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
 
+  const nowTiles = (
+    <>
+      <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
+      <Stat label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
+    </>
+  );
+  const todayTiles = (
+    <>
+      <Stat
+        label="New players today"
+        value={(totals.new_players_24h ?? 0).toLocaleString()}
+        hint="first seen in the last 24 hours"
+      />
+      {totals.active_players_24h !== undefined && (
+        <Stat
+          label="Players today"
+          value={totals.active_players_24h.toLocaleString()}
+          hint={`in ${plural(totals.sessions_24h ?? 0, "session")}, the last 24 hours`}
+        />
+      )}
+      {totals.playtime_24h !== undefined && (
+        <Stat label="Played today" value={formatDuration(totals.playtime_24h)} hint="all of them, the last 24 hours" />
+      )}
+      {/* what the pack puts here (data.dashboard): "Recorded N headshots in the last 24 hours" */}
+      {highlights.map((highlight) => (
+        <Stat
+          key={highlight.stat_key}
+          label={highlight.display_name}
+          value={formatTypedValue(highlight.value, highlight.type)}
+          hint="recorded in the last 24 hours"
+        />
+      ))}
+      {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
+          only sends it to an operator and the tile is simply not there for anybody else (#224). */}
+      {totals.entities_cached !== undefined && (
+        <Stat label="Entities cached" value={totals.entities_cached.toLocaleString()} hint="in the daemon's memory" />
+      )}
+    </>
+  );
+
   // Every section of the dashboard, by its id: what the operator's arrangement (Website page,
   // site/pageSections.ts) puts in order, folds or leaves out. Nothing here knows where it sits.
   const sections: Record<string, ReactNode> = {
@@ -74,56 +114,15 @@ export default function DashboardPage() {
           {plural(totals.servers ?? 0, "server")}.
         </p>
       ) : null,
-    now: (
-      <div className="stats-row">
-        <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
-        <Stat label="Servers online" value={`${totals.servers_online ?? 0} of ${totals.servers ?? 0}`} />
-        {totals.active_players_24h !== undefined ? (
-          <Stat
-            label="Players today"
-            value={totals.active_players_24h.toLocaleString()}
-            hint={`in ${plural(totals.sessions_24h ?? 0, "session")}, the last 24 hours`}
-          />
-        ) : (
-          <Stat label="New players today" value={(totals.new_players_24h ?? 0).toLocaleString()} hint="the last 24 hours" />
-        )}
-      </div>
-    ),
-    today: (
-      <div className="stats-row">
-        {totals.active_players_24h !== undefined && (
-          <Stat
-            label="New players"
-            value={(totals.new_players_24h ?? 0).toLocaleString()}
-            hint="playing here for the first time"
-          />
-        )}
-        {totals.sessions_24h !== undefined && (
-          <Stat label="Visits" value={totals.sessions_24h.toLocaleString()} hint="times somebody joined" />
-        )}
-        {totals.playtime_24h !== undefined && (
-          <Stat label="Time played" value={formatDuration(totals.playtime_24h)} hint="everybody together" />
-        )}
-        {/* what the pack puts here (data.dashboard): "Recorded N headshots in the last 24 hours" */}
-        {highlights.map((highlight) => (
-          <Stat
-            key={highlight.stat_key}
-            label={highlight.display_name}
-            value={formatTypedValue(highlight.value, highlight.type)}
-          />
-        ))}
-        {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
-            only sends it to an operator and the tile is simply not there for anybody else (#224). */}
-        {totals.entities_cached !== undefined && (
-          <Stat label="Entities cached" value={totals.entities_cached.toLocaleString()} hint="in the daemon's memory" />
-        )}
-      </div>
-    ),
+    // the figures as they always were, in one row (#341): "now" and "today" are two sections an operator can
+    // move apart or fold, and next to each other, both shown, they are that one row again (below)
+    now: <div className="stats-row">{nowTiles}</div>,
+    today: <div className="stats-row">{todayTiles}</div>,
     servers: (
       <Card title="Servers" bodyClassName="flush">
         <Table
           align={[undefined, undefined, undefined, "right"]}
-          head={["Server", "Game", "Status", "Players", "Map", "Address", ""]}
+          head={["Server", "Game", "Status", "Players", "Map", "Address"]}
           empty={data.servers.length === 0}
         >
           {data.servers.map((server) => (
@@ -149,9 +148,6 @@ export default function DashboardPage() {
               </td>
               <td className="muted">{server.current_map ?? "—"}</td>
               <td className="muted mono">{server.address}</td>
-              <td className="shrink">
-                <ConnectButton address={server.address} name={server.name} />
-              </td>
             </tr>
           ))}
         </Table>
@@ -189,6 +185,18 @@ export default function DashboardPage() {
         </>
       ) : null,
   };
+  // "now" right before "today", both shown - the original order - is the one row the dashboard always had
+  const arranged = resolveSections(site, "dashboard").filter((section) => section.mode !== "hidden");
+  const nowAt = arranged.findIndex((section) => section.id === "now");
+  if (nowAt >= 0 && arranged[nowAt].mode === "shown" && arranged[nowAt + 1]?.id === "today" && arranged[nowAt + 1].mode === "shown") {
+    sections.now = (
+      <div className="stats-row">
+        {nowTiles}
+        {todayTiles}
+      </div>
+    );
+    sections.today = null;
+  }
   // the graphs are one fold per server when folded: one server's are the page, several are opened one by one
   const renderCharts = (folded: boolean): ReactNode =>
     charts.error ? (

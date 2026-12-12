@@ -3,9 +3,11 @@
  * section of each, in its order, each shown, folded behind its title, or hidden.
  *
  * A row is dragged to where it goes (or moved with its arrows, which is also how a keyboard does it), and its
- * switch says how it shows. The two presets fill the list in one click: Detailed, the pages as they always were,
- * and Compact, what is happening now first with the numbers folded away. Anything after that is the operator's
- * own, and the editor says so.
+ * switch says how it shows. The presets fill the list in one click: Original, the pages as they always were;
+ * Numbers at the bottom, the same figures with the totals gathered last; and Compact, what is happening now
+ * first with the numbers folded away. Anything after that is the operator's
+ * own, and the editor says so. Original - the pages as they always were - is what a site that never saved this
+ * gets.
  *
  * The dashboard's games and graphs were two switches before this existed (Show games / Show charts); they are
  * these rows now, and saving writes those two settings to match, so nothing reading them disagrees.
@@ -13,7 +15,7 @@
 import { useState } from "react";
 
 import type { SectionMode, SectionPage, SectionSetting, WebsiteSettings } from "../api/types";
-import { PRESETS, presetOf, resolveSections } from "../site/pageSections";
+import { PRESET_LABELS, PRESETS, presetOf, resolveSections } from "../site/pageSections";
 import { IconChevronDown } from "./icons";
 import { Badge, Tabs } from "./ui";
 
@@ -77,7 +79,7 @@ export default function SectionsEditor({
               disabled={disabled}
               onClick={() => save(PRESETS[name][page])}
             >
-              {name === "detailed" ? "Detailed" : "Compact"}
+              {PRESET_LABELS[name]}
             </button>
           ))}
           {!preset && <Badge tone="info">custom</Badge>}

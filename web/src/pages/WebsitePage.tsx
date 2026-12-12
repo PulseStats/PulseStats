@@ -330,6 +330,16 @@ export default function WebsitePage() {
 
       <Card title="Dashboard and server pages">
         <SectionsEditor draft={draft} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
+        <SwitchRow
+          label="Games page: fold each game's servers"
+          hint={
+            draft.fold_game_servers
+              ? "Each game shows a Show servers button, and its servers open with a click (a single game, or one a search matched, starts open)."
+              : "Off: every game lists all of its servers, as it always has."
+          }
+          checked={draft.fold_game_servers}
+          onChange={(value) => set("fold_game_servers", value)}
+        />
       </Card>
     </>
   );

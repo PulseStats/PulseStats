@@ -1536,6 +1536,8 @@ export interface WebsiteSettings {
   show_charts: boolean;
   /** The sections of the dashboard and of a server page, in order, each shown, folded or hidden; {} = defaults. */
   page_sections: Partial<Record<SectionPage, SectionSetting[]>>;
+  /** The games page: each game's servers behind "Show servers" (off: every server listed, as always). */
+  fold_game_servers: boolean;
 }
 
 /** A theme an operator imported on the Website page (#229), as every visitor is told about it. */

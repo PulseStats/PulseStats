@@ -3810,6 +3810,12 @@ class WebsiteSettingsTests(WebBase):
         admin = await self.as_admin()
         self.assertEqual((await admin.put("/api/website", {"accent": ""})).status, 200)
 
+    async def test_the_games_page_folds_its_servers_only_when_asked(self):
+        self.assertIs((await self.web.get("/api/website")).json()["fold_game_servers"], False)
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {"fold_game_servers": True})).status, 200)
+        self.assertIs((await WebClient(self.app).get("/api/website")).json()["fold_game_servers"], True)
+
     async def test_the_operator_arranges_the_sections_of_the_pages(self):
         """Website.PageSections: the order of the dashboard's and a server page's sections, each shown/folded/hidden."""
         self.assertEqual((await self.web.get("/api/website")).json()["page_sections"], {})     # the panel's defaults

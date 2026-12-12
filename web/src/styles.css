@@ -1012,9 +1012,9 @@ textarea:focus-visible,
   margin: calc(-1 * var(--space-4));
 }
 
-/* half-width sections next to each other (the best of the server, its periods) */
+/* half-width sections next to each other (the best of the server, its periods), spaced as they always were */
 .section-row {
-  margin-bottom: var(--space-4);
+  margin-top: var(--space-4);
 }
 
 /* ---- the Website page's arrangement of the pages (SectionsEditor.tsx) ---------------------------------------

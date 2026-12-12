@@ -13,6 +13,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Game, ServerSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useSite } from "../site/SiteContext";
 import { GameDialog, ServerDialog } from "../components/AdminForms";
 import { IconChevronDown, IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
@@ -152,8 +153,7 @@ export default function GamesPage() {
         <div>
           <h1>Games</h1>
           <p>
-            {payload.servers_online} {payload.servers_online === 1 ? "server" : "servers"} online,{" "}
-            {payload.players_online} {payload.players_online === 1 ? "player" : "players"} playing
+            {payload.servers_online} server(s) online · {payload.players_online} player(s) playing
           </p>
         </div>
         <Can permission="games.manage">
@@ -198,10 +198,10 @@ export default function GamesPage() {
 }
 
 /**
- * One game: its banner, and its servers behind "Show servers". A community with several games opens this page to
- * pick one, and a table per game, each with its addresses and ports, was a long scroll of rows before any choice
- * was made; the banner already says how many are up and how many are playing. One game alone (or a game a
- * search matched by one of its servers) starts open.
+ * One game: its banner, and its servers. When the operator chose it (Website page, Website.FoldGameServers) they
+ * are behind "Show servers": a community with several games opens this page to pick one, and a table per game
+ * is a long scroll of rows before any choice is made. One game alone (or a game a search matched by one of its
+ * servers) starts open. Off, the default, every game lists its servers as it always did.
  */
 function GameCard({
   game,
@@ -220,11 +220,13 @@ function GameCard({
   onAddServer: () => void;
 }) {
   const servers = game.servers ?? [];
-  const [open, setOpen] = useState(startOpen);
+  // folded only when the operator asked for it: otherwise every server is listed, as it always was
+  const folds = useSite().site.fold_game_servers && collapsible;
+  const [open, setOpen] = useState(startOpen || !folds);
   const listId = useId();
   useEffect(() => {
-    if (startOpen) setOpen(true);
-  }, [startOpen]);
+    if (startOpen || !folds) setOpen(true);
+  }, [startOpen, folds]);
   return (
     <section style={{ marginBottom: "1.5rem" }}>
       <Banner src={game.image}>
@@ -235,10 +237,9 @@ function GameCard({
             {game.hidden && <Badge tone="warn">hidden</Badge>}
           </h2>
           <p className="muted flush">
-            {game.servers_online} of {game.servers_count} {game.servers_count === 1 ? "server" : "servers"} online,{" "}
-            {game.players_online} {game.players_online === 1 ? "player" : "players"} playing
+            {game.servers_online}/{game.servers_count} online · {game.players_online} player(s)
           </p>
-          {collapsible && servers.length > 0 && (
+          {folds && servers.length > 0 && (
             <button
               type="button"
               className={`button ghost small game-servers-toggle${open ? " open" : ""}`}
@@ -272,7 +273,7 @@ function GameCard({
       </Banner>
 
       {(open || servers.length === 0) && (
-        <Card bodyClassName="flush" className={collapsible ? "game-servers" : ""}>
+        <Card bodyClassName="flush" className={folds ? "game-servers" : ""}>
           <div id={listId}>
             <Table
               align={[undefined, undefined, "right"]}

@@ -7,8 +7,9 @@
  * A stored list is read in its order; an id this build no longer has is dropped, and a section it added since is
  * put where its default puts it, so a new section appears on its own without anybody re-saving the page.
  *
- * The defaults are the pages as they always were, every figure shown, with the numbers gathered at the bottom.
- * COMPACT is the other preset: what is happening now first, the numbers folded away.
+ * The default is the pages exactly as they always were (ORIGINAL): an operator who never opens the editor sees no
+ * change. The other presets are a click away: the same with the numbers gathered at the bottom, and COMPACT, what
+ * is happening now first with the numbers folded away.
  */
 import type { SectionMode, SectionPage, SectionSetting, WebsiteSettings } from "../api/types";
 
@@ -32,11 +33,11 @@ export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
     { id: "charts", label: "Graphs per server", description: "Players per session and new players, for each server." },
     { id: "games", label: "Games", description: "The grid of games (only with more than one)." },
     { id: "summary", label: "Tracking line", description: "“Tracking 1,234 players in 2 games on 4 servers.”", numbers: true },
-    { id: "now", label: "Right now", description: "Players online, servers online, players today.", numbers: true },
+    { id: "now", label: "Online now", description: "Players online and servers online.", numbers: true },
     {
       id: "today",
       label: "The last 24 hours",
-      description: "New players, visits, time played and the pack's highlights.",
+      description: "New players, players and time played today, and the pack's highlights. Right after Online now, the two are one row.",
       numbers: true,
     },
   ],
@@ -60,8 +61,21 @@ type Preset = Record<SectionPage, SectionSetting[]>;
 const all = (page: SectionPage, modes: Record<string, SectionMode> = {}): SectionSetting[] =>
   SECTIONS[page].map((section) => ({ id: section.id, mode: modes[section.id] ?? "shown" }));
 
-/** The pages as they always were: every figure, the numbers at the bottom. The "Right now" strip is the extra. */
-export const DETAILED: Preset = {
+const ordered = (ids: string[], modes: Record<string, SectionMode> = {}): SectionSetting[] =>
+  ids.map((id) => ({ id, mode: modes[id] ?? "shown" }));
+
+/** The pages exactly as they always were: the default, so nothing changes until an operator says so. */
+export const ORIGINAL: Preset = {
+  dashboard: ordered(["notice", "summary", "now", "today", "servers", "charts", "games"]),
+  server: ordered(
+    ["countdowns", "totals", "type_counts", "status", "own_stats", "charts", "online", "tracks", "best", "periods",
+      "events", "live"],
+    { live: "hidden" },
+  ),
+};
+
+/** Every figure still on the page, the numbers gathered at the bottom under a heading of their own. */
+export const NUMBERS_LAST: Preset = {
   dashboard: all("dashboard"),
   server: all("server", { live: "hidden" }),
 };
@@ -85,7 +99,13 @@ export const COMPACT: Preset = {
   ],
 };
 
-export const PRESETS = { detailed: DETAILED, compact: COMPACT } as const;
+export const PRESETS = { original: ORIGINAL, numbers_last: NUMBERS_LAST, compact: COMPACT } as const;
+
+export const PRESET_LABELS: Record<keyof typeof PRESETS, string> = {
+  original: "Original",
+  numbers_last: "Numbers at the bottom",
+  compact: "Compact",
+};
 
 /**
  * One page's sections as they are drawn: the stored order, without the ids this build does not know, and every
@@ -96,8 +116,8 @@ export const PRESETS = { detailed: DETAILED, compact: COMPACT } as const;
 export function resolveSections(site: WebsiteSettings, page: SectionPage): (SectionSetting & SectionDefinition)[] {
   const known = new Map(SECTIONS[page].map((section) => [section.id, section]));
   const stored = (site.page_sections?.[page] ?? []).filter((row) => known.has(row.id));
-  const order = stored.length ? [...stored] : [...DETAILED[page]];
-  DETAILED[page].forEach((fallback, index) => {
+  const order = stored.length ? [...stored] : [...ORIGINAL[page]];
+  ORIGINAL[page].forEach((fallback, index) => {
     if (!order.some((row) => row.id === fallback.id)) order.splice(Math.min(index, order.length), 0, fallback);
   });
   return order.map((row) => {

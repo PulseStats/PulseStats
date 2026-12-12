@@ -57,6 +57,7 @@ _FIELDS: dict[str, str] = {
     "show_games": "Website.ShowGames",
     "show_charts": "Website.ShowCharts",
     "page_sections": "Website.PageSections",
+    "fold_game_servers": "Website.FoldGameServers",
 }
 
 # The pages whose sections an operator arranges, and how each section can be shown. Which sections exist is the
@@ -128,6 +129,7 @@ def _payload(stored: dict[str, Any]) -> dict[str, Any]:
         "show_charts": bool(value("Website.ShowCharts")),
         # which sections the dashboard and a server page show, in what order, folded or not; {} = the panel's defaults
         "page_sections": _page_sections(value("Website.PageSections")),
+        "fold_game_servers": bool(value("Website.FoldGameServers")),
         # the imported themes (#229): what the picker and the Website page list; their CSS is themes.css, and
         # the version tells the panel whether the copy it cached is still that
         "custom_themes": [custom_themes.summary(entry) for entry in imported],
