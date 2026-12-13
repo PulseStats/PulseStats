@@ -43,7 +43,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_SCAN_MAX, HEAD_TO_HEAD_VICTIM,
                                           WebRepository)
-from pulsestats.api.web.routes import breakdowns
+from pulsestats.api.web.routes import breakdowns, website
 from pulsestats.api.web.routes.events import with_server_roles, without_unseen_types
 from pulsestats.entity import breakdown
 from pulsestats.period.PeriodManager import is_part
@@ -67,14 +67,18 @@ ACTIVITY_GRACE_DAYS = 2
 ACTIVITY_DECAY_PER_DAY = 5
 
 
-def activity_percent(last_seen: datetime | None, online: bool, now: datetime) -> int:
-    """How active a player is, from how long ago they were last here (#315)."""
+def activity_percent(last_seen: datetime | None, online: bool, now: datetime, grace_days: int = ACTIVITY_GRACE_DAYS,
+                     decay_per_day: int = ACTIVITY_DECAY_PER_DAY) -> int:
+    """
+    How active a player is, from how long ago they were last here (#315). The grace days and the fall per day are the
+    Website page's (Website.ActivityGraceDays, Website.ActivityDecayPerDay); these defaults are theirs.
+    """
     if online:
         return 100
     if last_seen is None:
         return 0
     away = max(0, (now - last_seen).days)
-    return max(0, min(100, 100 - ACTIVITY_DECAY_PER_DAY * max(0, away - ACTIVITY_GRACE_DAYS)))
+    return max(0, min(100, 100 - decay_per_day * max(0, away - grace_days)))
 
 
 def _group_filter(server: Any, viewer: Viewer, country: str | None, clan: str | None, group_type: str | None = None,
@@ -223,7 +227,9 @@ async def list_players(
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
     # playtime and how active they have been (#296): the closed sessions from one query for the page, plus the
     # sitting an online player is in right now (its seconds are only written on disconnect)
-    activity = await context.run(repository.players_activity, [item["id"] for item in items], ACTIVITY_DAYS)
+    # the Activity bar's numbers, as the Website page set them
+    activity_days, grace_days, decay_per_day = await website.activity(context, repository)
+    activity = await context.run(repository.players_activity, [item["id"] for item in items], activity_days)
     now = time.monotonic()
     last_seen = {int(row["id"]): row.get("last_seen") for row in rows}
     today = utcnow()
@@ -236,7 +242,8 @@ async def list_players(
         item["active_playtime"] = int(found.get("active_playtime") or 0) + int(totals.get("active") or 0)
         active_days = int(found.get("active_days") or 0)
         item["active_days"] = active_days
-        item["activity"] = activity_percent(last_seen.get(item["id"]), bool(item["is_online"]), today)
+        item["activity"] = activity_percent(last_seen.get(item["id"]), bool(item["is_online"]), today, grace_days,
+                                            decay_per_day)
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
@@ -253,7 +260,7 @@ async def list_players(
     payload["clan"] = clan
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
-    payload["activity_days"] = ACTIVITY_DAYS
+    payload["activity_days"] = activity_days
     return payload
 
 @router.get("/{server_ref}/players/online")
@@ -378,6 +385,7 @@ async def daily_ranking(
         raise HTTPException(status.HTTP_404_NOT_FOUND if stat else status.HTTP_400_BAD_REQUEST,
                             f"'{stat}' is not a stored stat of this server's players" if stat
                             else "These players have no stat to rank by")
+    activity_days, grace_days, decay_per_day = await website.activity(context, repository)
     # the table is the all-time one's: the admin's columns (data.ranking_columns) or the defaults, in their order -
     # every stat being what it gained that day, and the playtime, sessions and the rest being that day's
     definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden)
@@ -397,7 +405,7 @@ async def daily_ranking(
     selected = next((entry for entry in days if entry["day"] == chosen), None)
     payload = {**empty, "days": days, "day": chosen, "ranked_by": ranked.stat_key,
                "stat": ser.stat_definition(ranked), "stats": listings.stat_columns(definitions),
-               "infos": ser.info_columns(shown_infos), "columns": columns, "activity_days": ACTIVITY_DAYS}
+               "infos": ser.info_columns(shown_infos), "columns": columns, "activity_days": activity_days}
     if selected is None:
         if day is not None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no day {day} to rank")
@@ -417,7 +425,7 @@ async def daily_ranking(
     day_start = datetime.strptime(str(chosen), "%Y-%m-%d")
     day_end = day_start + timedelta(days=1)
     spent = await context.run(repository.players_day_activity, entity_ids, day_start, day_end)
-    activity = await context.run(repository.players_activity, entity_ids, ACTIVITY_DAYS)
+    activity = await context.run(repository.players_activity, entity_ids, activity_days)
     now, wall = time.monotonic(), utcnow()
     items = []
     for index, row in enumerate(rows):
@@ -459,7 +467,7 @@ async def daily_ranking(
             "active_playtime": int(day_spent.get("active_playtime") or 0),
             "sessions_count": int(day_spent.get("sessions") or 0),
             "active_days": int((activity.get(entity_id) or {}).get("active_days") or 0),
-            "activity": activity_percent(row.get("last_seen"), online, wall),
+            "activity": activity_percent(row.get("last_seen"), online, wall, grace_days, decay_per_day),
             "stats": [{**entry, "trend": None} for entry in stats],
         }
         if _sensitive(viewer):
@@ -1001,12 +1009,14 @@ async def get_player(
     main_value = next((stat["value"] for stat in payload["stats"] if stat["stat_key"] == main.stat_key), None) \
         if ranked else None
     hidden_rank = bool((profile or {}).get("hide_rank")) and not sensitive
+    # the Activity bar's numbers, as the Website page set them
+    activity_days, grace_days, decay_per_day = await website.activity(context, repository)
     (player_number, counts, playtime, activity_rows, names, ips, session_rows, (awards, awards_total), position,
      favourites, _named) = await asyncio.gather(
         context.run(repository.entity_number, player_type.id, entity_id),
         context.run(repository.count_entities_by_type, [player_type.id]),
         context.run(repository.player_playtime_seconds, entity_id),
-        context.run(repository.players_activity, [entity_id], ACTIVITY_DAYS),
+        context.run(repository.players_activity, [entity_id], activity_days),
         context.run(repository.player_changes, entity_id, "name", 25),
         context.run(repository.player_changes, entity_id, "ip", 25) if sensitive else _given([]),
         context.run(repository.player_sessions, entity_id, sessions) if sessions else _given([]),
@@ -1052,9 +1062,10 @@ async def get_player(
             payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)
     # how active they are (#339), the same bar and percentage the players listing shows
     found = activity_rows.get(entity_id) or {}
-    payload["activity"] = activity_percent((profile or {}).get("last_seen"), payload["online"], utcnow())
+    payload["activity"] = activity_percent((profile or {}).get("last_seen"), payload["online"], utcnow(), grace_days,
+                                           decay_per_day)
     payload["active_days"] = int(found.get("active_days") or 0)
-    payload["activity_days"] = ACTIVITY_DAYS
+    payload["activity_days"] = activity_days
     payload["names"] = [ser.with_iso(change, "first_seen", "last_seen") for change in names]
     payload["ips"] = [ser.with_iso(change, "first_seen", "last_seen") for change in ips]
     if sessions:

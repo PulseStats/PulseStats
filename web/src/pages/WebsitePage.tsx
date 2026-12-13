@@ -341,6 +341,54 @@ export default function WebsitePage() {
           onChange={(value) => set("fold_game_servers", value)}
         />
       </Card>
+
+      <Card title="Players' Activity bar">
+        <p className="muted">
+          The Activity bar of the players page and of every profile: full while they play and for the grace days after
+          they were last here, then a little emptier every day they stay away. A bar chosen for the Activity column
+          (Ranking table → Bar) replaces it.
+        </p>
+        <div className="field-row">
+          <Field label="Full for … days" hint="After they were last here." htmlFor="site-activity-grace">
+            <input
+              id="site-activity-grace"
+              className="input input-narrow"
+              type="number"
+              min={0}
+              max={365}
+              value={draft.activity_grace_days}
+              onChange={(event) => set("activity_grace_days", Number(event.target.value))}
+            />
+          </Field>
+          <Field label="Then loses … % a day" hint="0 never empties it." htmlFor="site-activity-decay">
+            <input
+              id="site-activity-decay"
+              className="input input-narrow"
+              type="number"
+              min={0}
+              max={100}
+              value={draft.activity_decay_per_day}
+              onChange={(event) => set("activity_decay_per_day", Number(event.target.value))}
+            />
+          </Field>
+          <Field label="Counts the days played of the last …" hint="Its tooltip: played on N of the last … days." htmlFor="site-activity-days">
+            <input
+              id="site-activity-days"
+              className="input input-narrow"
+              type="number"
+              min={1}
+              max={365}
+              value={draft.activity_days}
+              onChange={(event) => set("activity_days", Number(event.target.value))}
+            />
+          </Field>
+        </div>
+        <p className="field-hint">
+          {draft.activity_decay_per_day > 0
+            ? `Empty after ${draft.activity_grace_days + Math.ceil(100 / draft.activity_decay_per_day)} days away.`
+            : "It never empties: anybody seen once stays full."}
+        </p>
+      </Card>
     </>
   );
 }

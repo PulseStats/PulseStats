@@ -267,6 +267,12 @@ class WebsiteSettingsBody(Body):
     show_games: bool | None = None
     show_charts: bool | None = None
     fold_game_servers: bool | None = Field(None, description="The games page: each game's servers behind Show servers")
+    activity_days: int | None = Field(None, ge=1, le=365,
+                                      description="The players' Activity bar: the days it counts the ones they played of")
+    activity_grace_days: int | None = Field(None, ge=0, le=365,
+                                            description="The Activity bar stays full this many days after they were here")
+    activity_decay_per_day: int | None = Field(None, ge=0, le=100,
+                                               description="What the Activity bar loses, in percent, every day after that")
     page_sections: dict[str, list[dict[str, str]]] | None = Field(
         None, description='The sections of the dashboard and a server page, in order: {"dashboard": [{"id": '
                           '"servers", "mode": "shown" | "folded" | "hidden"}, ...], "server": [...]}. {} is the default')

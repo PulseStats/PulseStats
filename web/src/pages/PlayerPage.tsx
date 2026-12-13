@@ -189,7 +189,7 @@ export default function PlayerPage() {
               value={`${data.activity}%`}
               hint={
                 <>
-                  <ActivityBar percent={data.activity} days={data.active_days ?? 0} /> played on {data.active_days ?? 0}{" "}
+                  <ActivityBar percent={data.activity} days={data.active_days ?? 0} window={data.activity_days ?? 14} /> played on {data.active_days ?? 0}{" "}
                   of the last {data.activity_days ?? 14} days
                 </>
               }

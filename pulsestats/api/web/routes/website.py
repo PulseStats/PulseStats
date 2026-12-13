@@ -58,7 +58,36 @@ _FIELDS: dict[str, str] = {
     "show_charts": "Website.ShowCharts",
     "page_sections": "Website.PageSections",
     "fold_game_servers": "Website.FoldGameServers",
+    "activity_days": "Website.ActivityDays",
+    "activity_grace_days": "Website.ActivityGraceDays",
+    "activity_decay_per_day": "Website.ActivityDecayPerDay",
 }
+
+# the Activity bar's numbers (#315), each within what makes a bar: a window of at least a day, a grace of none to a
+# year, and a fall of 0 (never empties) to 100 percent a day
+ACTIVITY_LIMITS = {"activity_days": (1, 365), "activity_grace_days": (0, 365), "activity_decay_per_day": (0, 100)}
+
+
+def _bounded(value: Any, default: int, low: int, high: int) -> int:
+    """A stored number of the Activity bar, or its default when the row holds something else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return int(max(low, min(high, value)))
+
+
+def activity_settings(stored: dict[str, Any]) -> tuple[int, int, int]:
+    """(days, grace days, percent lost per day away) of the players' Activity bar, from the Website.* rows."""
+    defaults = Config.flat_defaults()
+    out = []
+    for field, (low, high) in ACTIVITY_LIMITS.items():
+        key = _FIELDS[field]
+        out.append(_bounded(stored.get(key, defaults.get(key)), int(defaults.get(key) or 0), low, high))
+    return out[0], out[1], out[2]
+
+
+async def activity(context: WebContext, repository: WebRepository) -> tuple[int, int, int]:
+    """The Activity bar's numbers as the admin set them (Website page), read with the site's other settings."""
+    return activity_settings(await context.cached(("website_settings",), 5.0, _sync_stored, repository))
 
 # The pages whose sections an operator arranges, and how each section can be shown. Which sections exist is the
 # panel's business (it draws them): the daemon only checks the shape, so a panel with a new section needs no
@@ -130,6 +159,8 @@ def _payload(stored: dict[str, Any]) -> dict[str, Any]:
         # which sections the dashboard and a server page show, in what order, folded or not; {} = the panel's defaults
         "page_sections": _page_sections(value("Website.PageSections")),
         "fold_game_servers": bool(value("Website.FoldGameServers")),
+        # the players' Activity bar (#315): its window, its grace days and what it loses every day away
+        **dict(zip(ACTIVITY_LIMITS, activity_settings(stored), strict=True)),
         # the imported themes (#229): what the picker and the Website page list; their CSS is themes.css, and
         # the version tells the panel whether the copy it cached is still that
         "custom_themes": [custom_themes.summary(entry) for entry in imported],
@@ -191,6 +222,10 @@ async def update_website(
     if accent not in (None, "") and not _HEX_COLOUR.match(str(accent).strip()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "The accent colour is a hex colour like #4c8dff, or empty for the built-in one")
+
+    for field, (low, high) in ACTIVITY_LIMITS.items():
+        if field in fields and fields[field] is not None and not low <= fields[field] <= high:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{field} is a whole number from {low} to {high}")
 
     if "page_sections" in fields:
         try:
