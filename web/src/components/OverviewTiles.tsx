@@ -99,7 +99,14 @@ export function InfoTile({ info, serverRef }: { info: Info; serverRef: string })
 }
 
 export function RankTile({ rank }: { rank: EntityDetail["rank"] }) {
-  return <Stat label="Rank" value={rank?.position ? `#${rank.position}` : "—"} hint={rank && `by ${rank.display_name}`} />;
+  return (
+    <Stat
+      label="Rank"
+      value={rank?.position ? `#${rank.position}` : "—"}
+      // left out by the server's ranking (a bot, not seen for too long): why there is no number
+      hint={rank && (rank.not_ranked ? "not ranked: a bot, or away for too long" : `by ${rank.display_name}`)}
+    />
+  );
 }
 
 /** "Overview tiles": mounted while it is open, it reads the type to know what can be added and what was saved. */

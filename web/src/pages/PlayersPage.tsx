@@ -69,8 +69,8 @@ import {
 
 interface Filters {
   online: "" | "true" | "false";
-  /** #300: "" is everybody, bots included */
-  bots: "" | "without" | "only";
+  /** #300: "" is the server's choice (RankingShowBots: no bots by default), or with / without / only them */
+  bots: "" | "with" | "without" | "only";
   minSessions: string;
   seenSince: string;
   seenBefore: string;
@@ -121,6 +121,8 @@ interface PlayersPayload extends Page<PlayerRow> {
   trend_days?: number | null;
   /** the columns an admin drew with a bar (data.ranking_bars), and how */
   bars?: Record<string, BarStyle>;
+  /** what the server's ranking leaves out (RankingShowBots, RankingInactiveDays; 0 days = nobody) */
+  ranking_rules?: { hide_bots: boolean; inactive_days: number };
 }
 
 type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "active_playtime" | "activity";
@@ -182,7 +184,7 @@ export default function PlayersPage({
   const setStatKey = (value: string) => setUrl({ stat: value });
   const filters: Filters = {
     online: url.online === "true" || url.online === "false" ? url.online : "",
-    bots: url.bots === "without" || url.bots === "only" ? url.bots : "",
+    bots: url.bots === "with" || url.bots === "without" || url.bots === "only" ? url.bots : "",
     minSessions: url.sessions,
     seenSince: url.seen_since,
     seenBefore: url.seen_before,
@@ -482,8 +484,12 @@ export default function PlayersPage({
               {player.is_online && <OnlineDot online label="" />}
               {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
               {player.hide_rank && <Badge>unranked</Badge>}
+              {/* left out by the server's ranking (a bot, not seen for months): a search still finds them */}
+              {player.ranked === false && !player.hide_rank && (
+                <Badge>{/^bot/i.test(player.target_name) ? "bot · not ranked" : "inactive · not ranked"}</Badge>
+              )}
               {/* a search's row, read among its neighbours in the whole ranking (#342) */}
-              {searching && !day && (
+              {searching && !day && player.ranked !== false && (
                 <button
                   type="button"
                   className="button ghost small"
@@ -606,6 +612,14 @@ export default function PlayersPage({
                     <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
                   </>
                 )}
+                {/* who the ranking leaves out, and that a search still finds them (RankingInactiveDays) */}
+                {!debounced && (data?.ranking_rules?.inactive_days ?? 0) > 0 && (
+                  <span className="muted">
+                    {" · not seen for "}
+                    {data!.ranking_rules!.inactive_days}
+                    {" days: search for them"}
+                  </span>
+                )}
               </p>
             )}
           </div>
@@ -710,7 +724,8 @@ export default function PlayersPage({
             </Field>
             <Field label="Bots">
               <select className="input" value={filters.bots} onChange={(event) => change("bots", event.target.value as Filters["bots"])}>
-                <option value="">With bots</option>
+                <option value="">Default ({data?.ranking_rules?.hide_bots === false ? "with bots" : "without bots"})</option>
+                <option value="with">With bots</option>
                 <option value="without">Without bots</option>
                 <option value="only">Only bots</option>
               </select>

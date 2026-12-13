@@ -45,6 +45,7 @@ from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_S
                                           WebRepository)
 from pulsestats.api.web.routes import breakdowns, website
 from pulsestats.api.web.routes.events import with_server_roles, without_unseen_types
+from pulsestats.core.Repository import RankingRules
 from pulsestats.entity import breakdown
 from pulsestats.period.PeriodManager import is_part
 from pulsestats.utils.common import parse_steam_id, steam_ids, utcnow
@@ -79,6 +80,16 @@ def activity_percent(last_seen: datetime | None, online: bool, now: datetime, gr
         return 0
     away = max(0, (now - last_seen).days)
     return max(0, min(100, 100 - decay_per_day * max(0, away - grace_days)))
+
+
+def ranking_rules_summary(server: Any) -> dict[str, Any]:
+    """The server's ranking rules as a page says them: whether bots are left out, after how many days away."""
+    rules = server.ranking_rules()
+    try:
+        days = int(server.config.get("RankingInactiveDays", 90) or 0)
+    except (TypeError, ValueError):
+        days = 90
+    return {"hide_bots": rules.hide_bots, "inactive_days": days if rules.active_since is not None else 0}
 
 
 def _group_filter(server: Any, viewer: Viewer, country: str | None, clan: str | None, group_type: str | None = None,
@@ -136,8 +147,9 @@ async def list_players(
                                description="Open the ranking (sort=stat, no search or filter) at the page that "
                                            "holds this player, by target name: a search's \"Go to page\" (#342). "
                                            "Answers that page's offset"),
-    bots: str = Query("with", pattern="^(with|without|only)$",
-                      description="with: everybody; without: no bots; only: only the bots (#300)"),
+    bots: str | None = Query(None, pattern="^(with|without|only)$",
+                             description="with: everybody; without: no bots; only: only the bots (#300). Unset: "
+                                         "the server's RankingShowBots (no bots by default)"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
     group_type: str | None = Query(None, max_length=64,
@@ -186,13 +198,21 @@ async def list_players(
         if ranked.is_hidden and not include_hidden:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of this server's players")
 
+    # The server's ranking rules (RankingShowBots, RankingInactiveDays): no bots unless the visitor asked about
+    # them, and nobody away for too long - unless the visitor is looking for somebody: a search finds anyone, and a
+    # date filter is its own question about who was here when
+    server_rules = server.ranking_rules()
+    looking = bool(search) or any(value is not None for value in (seen_since, seen_before, joined_since,
+                                                                  joined_before))
+    rules = RankingRules(hide_bots=bots is None and server_rules.hide_bots,
+                         active_since=None if looking else server_rules.active_since)
     offset = paging.offset
     if around is not None:
         narrowed = [name for name, value in (("search", search), ("seen_since", seen_since),
                                              ("seen_before", seen_before), ("online", online),
                                              ("min_sessions", min_sessions), ("joined_since", joined_since),
                                              ("joined_before", joined_before)) if value not in (None, "")]
-        if bots != "with":
+        if bots not in (None, "with"):
             narrowed.append("bots")
         if narrowed or ranked is None or ranked.is_derived:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -201,9 +221,10 @@ async def list_players(
         found = await context.run(repository.get_entity_row, player_type.id, around.strip())
         position = None if found is None else await context.run(
             repository.player_position, server.id, player_type.id, int(found["id"]), ranked.id,
-            ranked.stat_type.column, order == "desc", _sensitive(viewer), group_id, group_value)
+            ranked.stat_type.column, order == "desc", _sensitive(viewer), group_id, group_value, rules)
         if position is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not a player of this listing")
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                f"{around} is not in this ranking (a bot, or not seen for too long, are not ranked)")
         offset = position // paging.limit * paging.limit
     # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
     by_formula = ranked is not None and ranked.is_derived
@@ -215,14 +236,17 @@ async def list_players(
                                 sort_stat_id=stored.id if stored else None,
                                 sort_column=stored.stat_type.column if stored else None,
                                 info_id=group_id, info_value=group_value,
-                                bots={"with": None, "without": False, "only": True}[bots],
-                                joined_since=joined_since, joined_before=joined_before)
+                                bots={None: None, "with": None, "without": False, "only": True}[bots],
+                                joined_since=joined_since, joined_before=joined_before, rules=rules)
     if by_formula:
         rows, total = await listings.page_by_formula(context, repository, player_type, ranked, listing,
                                                      order == "desc", offset, paging.limit)
     else:
         rows, total = await context.run(listing, limit=paging.limit, offset=offset)
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
+    # who the server's ranking leaves out (a search still lists them): the page marks them and offers no place
+    for row, item in zip(rows, items, strict=False):
+        item["ranked"] = server_rules.keeps(row["target_name"], row.get("last_seen"))
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
     # playtime and how active they have been (#296): the closed sessions from one query for the page, plus the
@@ -261,6 +285,8 @@ async def list_players(
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
     payload["activity_days"] = activity_days
+    # what the server's ranking leaves out, so the page can say so
+    payload["ranking_rules"] = ranking_rules_summary(server)
     return payload
 
 @router.get("/{server_ref}/players/online")
@@ -412,9 +438,11 @@ async def daily_ranking(
         return payload
 
     period_ids = selected["period_ids"]
+    # the server's ranking rules: no bots unless shown (nobody away for months gained anything today anyway)
     rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
                                     paging.limit, paging.offset, not _sensitive(viewer), search,
-                                    group_id, group_value)
+                                    group_id, group_value,
+                                    RankingRules(hide_bots=server.ranking_rules().hide_bots))
     entity_ids = [int(row["id"]) for row in rows]
     # a formula column (a KPD) is worked out from the day's own gains, so every stored stat it could read is asked for
     derived = any(definition.is_derived for definition in definitions)
@@ -875,9 +903,12 @@ async def compare_players(
         if main is not None and not main.is_derived:
             value = values.get(main.stat_key, {}).get(target_name)
             hidden_rank = bool((profile or {}).get("hide_rank")) and not sensitive
+            # the server's ranking rules: a bot or a player away too long has no place, and takes nobody's
+            rules = server.ranking_rules()
+            hidden_rank = hidden_rank or not rules.keeps(row["target_name"], (profile or {}).get("last_seen"))
             rank = {"stat_key": main.stat_key, "display_name": main.display_name, "value": value,
                     "position": None if hidden_rank else await context.run(
-                        repository.stat_rank, main.id, main.stat_type.column, value, int(row["id"]))}
+                        repository.stat_rank, main.id, main.stat_type.column, value, int(row["id"]), True, rules)}
         _awards, awards_total = await context.run(repository.list_awards, server.id, int(row["id"]), None, 1, 0)
         _firsts, awards_first = await context.run(repository.list_awards, server.id, int(row["id"]), None, 1, 0,
                                                   rank=1)
@@ -1009,6 +1040,10 @@ async def get_player(
     main_value = next((stat["value"] for stat in payload["stats"] if stat["stat_key"] == main.stat_key), None) \
         if ranked else None
     hidden_rank = bool((profile or {}).get("hide_rank")) and not sensitive
+    # the server's ranking rules (RankingShowBots, RankingInactiveDays): a bot or a player away for too long is not
+    # ranked - their profile says so - and nobody counts them in front of them
+    rules = server.ranking_rules()
+    not_ranked = not rules.keeps(target_name, (profile or {}).get("last_seen"))
     # the Activity bar's numbers, as the Website page set them
     activity_days, grace_days, decay_per_day = await website.activity(context, repository)
     (player_number, counts, playtime, activity_rows, names, ips, session_rows, (awards, awards_total), position,
@@ -1021,8 +1056,8 @@ async def get_player(
         context.run(repository.player_changes, entity_id, "ip", 25) if sensitive else _given([]),
         context.run(repository.player_sessions, entity_id, sessions) if sessions else _given([]),
         context.run(repository.list_awards, server.id, entity_id, None, 25, 0),
-        context.run(repository.stat_rank, main.id, main.stat_type.column, main_value, entity_id)
-        if ranked and not hidden_rank else _given(None),
+        context.run(repository.stat_rank, main.id, main.stat_type.column, main_value, entity_id, True, rules)
+        if ranked and not hidden_rank and not not_ranked else _given(None),
         breakdowns.player_favourites(context, server, entity_id),
         # their clan and their country by name, not by the Steam group's id or a code
         listings.name_entity_infos(context, repository, player_type, payload.get("infos") or []),
@@ -1100,6 +1135,8 @@ async def get_player(
             "display_name": main.display_name,
             "value": main_value,
             "position": position,
+            # left out by the server's ranking rules (a bot, not seen for too long): why there is no position
+            "not_ranked": not_ranked,
         }
     # their favourite map, next to their favourite team and weapon, and the per-map sections the page can open
     payload["favourites"] = breakdown.order_favourites(
@@ -1239,9 +1276,12 @@ async def player_signature(
     rank_label: str | None = None
     main = server.main_stat(player_type)
     hidden_rank = bool((profile or {}).get("hide_rank")) and not _sensitive(viewer)
+    rules = server.ranking_rules()
+    hidden_rank = hidden_rank or not rules.keeps(row["target_name"], (profile or {}).get("last_seen"))
     if main is not None and not main.is_derived and not hidden_rank:
         value = (by_key.get(main.stat_key) or {}).get("value")
-        position = await context.run(repository.stat_rank, main.id, main.stat_type.column, value, int(row["id"]))
+        position = await context.run(repository.stat_rank, main.id, main.stat_type.column, value, int(row["id"]),
+                                     True, rules)
         if position:
             rank, rank_label = int(position), main.display_name
 

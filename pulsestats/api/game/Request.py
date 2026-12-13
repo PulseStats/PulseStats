@@ -555,11 +555,16 @@ class GetRequest(Request):
         hidden = bool(entity_type.is_player and getattr(entity, "hide_rank", False)
                       and viewer_id != entity.target_name and not is_admin)
         position = None
+        # the server's ranking rules (RankingShowBots, RankingInactiveDays): a bot or a player away too long is
+        # not ranked, and nobody counts them in front of them
+        rules = self.server.ranking_rules() if entity_type.is_player else None
+        if rules is not None and not rules.keeps(entity.target_name, getattr(entity, "last_seen", None)):
+            hidden = True
         total = await asyncio.to_thread(self.handler.repository.stat_ranked_count,
-                                        definition.id, definition.stat_type)
+                                        definition.id, definition.stat_type, True, rules)
         if value is not None and not hidden:
             position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
-                                               definition.stat_type, value, entity.id)
+                                               definition.stat_type, value, entity.id, True, rules)
         return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
                         "name": entity.display_name, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "value": value,
@@ -675,9 +680,10 @@ class GetRequest(Request):
         value = self.server.entity_manager.stat_manager.read_value(
             entity, definition.stat_key, self.server.config.to_context())
         position = None
-        if value is not None:
+        rules = self.server.ranking_rules() if entity_type.is_player else None
+        if value is not None and (rules is None or rules.keeps(entity.target_name, None)):
             position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
-                                               definition.stat_type, value, entity.id)
+                                               definition.stat_type, value, entity.id, True, rules)
         start = session.start_rank or None
         return {
             "stat_key": definition.stat_key, "display_name": definition.display_name, "value": value,
@@ -685,7 +691,7 @@ class GetRequest(Request):
             "position": position, "start": start,
             "moved": None if (position is None or start is None) else start - position,
             "total": await asyncio.to_thread(self.handler.repository.stat_ranked_count,
-                                             definition.id, definition.stat_type),
+                                             definition.id, definition.stat_type, True, rules),
         }
 
     async def _get_period(self, get: dict[str, Any]) -> Response:
@@ -933,6 +939,7 @@ class GetRequest(Request):
             self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset,
             viewer_id.strip() if isinstance(viewer_id, str) else None,
             entity_type.is_player and not viewer_is_admin, info_filter, stat_filter,
+            self.server.ranking_rules() if entity_type.is_player else None,
         )
         for row in rows:
             row.update(_display(definition.stat_type, row.get("value")))
@@ -1076,7 +1083,8 @@ class GetRequest(Request):
         if main is None or main.is_derived or limit == 0:
             return {"members_stat": None, "members_list": []}
         rows = await asyncio.to_thread(self.handler.repository.get_leaderboard, main.id, main.stat_type, limit, 0,
-                                       viewer_id, members_type.is_player, (link.id, target))
+                                       viewer_id, members_type.is_player, (link.id, target), None,
+                                       self.server.ranking_rules() if members_type.is_player else None)
         listed = []
         for row in rows:
             name = row.get("name")

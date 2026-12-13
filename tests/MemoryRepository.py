@@ -315,14 +315,21 @@ class MemoryRepository:
             k = (entity_id, key, value)
             self.changes[k] = self.changes.get(k, 0) + 1
 
-    def stat_rank(self, stat_id, value_type, value, entity_id=None, exclude_hidden_players=True):
+    def _ruled_out(self, eid, rules):
+        """Like RankingRules.clause(): a player the server's ranking leaves out (a bot, one away too long)."""
+        if rules is None or not rules.active:
+            return False
+        target = next((name for (_type, name), entity in self.entities.items() if entity == eid), None)
+        return not rules.keeps(target, (self.players.get(eid) or {}).get("last_seen"))
+
+    def stat_rank(self, stat_id, value_type, value, entity_id=None, exclude_hidden_players=True, rules=None):
         with self._lock:
             if value is None:
                 return 0
             column = value_type.column
             above = 0
             for (eid, sid), row in self.stat_values.items():
-                if sid != stat_id or row.get(column) is None:
+                if sid != stat_id or row.get(column) is None or self._ruled_out(eid, rules):
                     continue
                 if exclude_hidden_players:
                     player = self.players.get(eid) or {}
@@ -332,11 +339,11 @@ class MemoryRepository:
                     above += 1
             return above + 1
 
-    def stat_ranked_count(self, stat_id, value_type, exclude_hidden_players=True):
+    def stat_ranked_count(self, stat_id, value_type, exclude_hidden_players=True, rules=None):
         with self._lock:
             total = 0
             for (eid, sid), row in self.stat_values.items():
-                if sid != stat_id or row.get(value_type.column) is None:
+                if sid != stat_id or row.get(value_type.column) is None or self._ruled_out(eid, rules):
                     continue
                 if exclude_hidden_players:
                     player = self.players.get(eid) or {}
@@ -370,7 +377,7 @@ class MemoryRepository:
             return sum(1 for (_p, _k, eid, _r, _v) in self.awards if eid == int(entity_id))
 
     def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False,
-                        info_filter=None, stat_filter=None):
+                        info_filter=None, stat_filter=None, rules=None):
         def held(eid):
             if info_filter is not None and self.info_values.get((eid, int(info_filter[0]))) != info_filter[1]:
                 return False
@@ -392,7 +399,7 @@ class MemoryRepository:
                 and (not exclude_hidden_players or (
                     not (self.players.get(eid) or {}).get("hide_rank", False)
                     and not (self.players.get(eid) or {}).get("hide_profile", False)
-                ) or names.get(eid) == viewer_id) and held(eid)
+                ) or names.get(eid) == viewer_id) and held(eid) and not self._ruled_out(eid, rules)
             ]
             rows.sort(key=lambda r: r["value"], reverse=True)
             return rows[offset: offset + limit]

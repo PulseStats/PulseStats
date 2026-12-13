@@ -79,6 +79,10 @@ class Config:
             # keep EVERY countable stat in the periods, as every server did before a stat could choose
             # (value_config.period_tracked); a stat that says `false` is still left out
             "PeriodTrackAllStats": False,
+            # the players' ranking and the rank numbers: the bots left out unless shown, and the players not seen
+            # for RankingInactiveDays days left out too (0 keeps everybody) - a search still finds them
+            "RankingShowBots": False,
+            "RankingInactiveDays": 90,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
         # A player's own Steam picture as their picture on the website. Needs a Steam Web API key
@@ -166,6 +170,13 @@ class Config:
                                               "with bots still needs MinPlayers humans before anything counts.",
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
+        "ServerConfig_Default.RankingShowBots": "Show the bots in the players' ranking and count them in the rank "
+                                                "numbers (the players page, a profile's rank, !rank and !top). Off "
+                                                "(the default): they are left out of both.",
+        "ServerConfig_Default.RankingInactiveDays": "Players not seen for this many days are left out of the "
+                                                    "players' ranking and of the rank numbers (the players page, a "
+                                                    "profile's rank, !rank and !top); a search still finds them. 0 "
+                                                    "keeps everybody.",
         "ServerConfig_Default.PeriodTrackAllStats": "Keep every stat that can be counted in the map, day and week "
                                                     "periods, instead of only the main, rankable and award stats. "
                                                     "What every server did before a stat could choose with "

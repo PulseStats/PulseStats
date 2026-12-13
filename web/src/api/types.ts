@@ -380,7 +380,14 @@ export interface EntityDetail {
   players_main?: string[];
   /** How long its players played, all of them together, in seconds (#330). Groups of players only. */
   players_playtime?: number;
-  rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
+  rank?: {
+    stat_key: string;
+    display_name: string;
+    position: number | null;
+    value: unknown;
+    /** left out by the server's ranking rules (a bot, not seen for RankingInactiveDays): no position */
+    not_ranked?: boolean;
+  };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;
   /** How active the player is (#339): the listing's bar, 0-100, and on how many of the last activity_days. */
@@ -725,6 +732,8 @@ export interface BarSpec {
 }
 
 export interface PlayerRow {
+  /** false: the server's ranking leaves them out (a bot, not seen for RankingInactiveDays); a search lists them */
+  ranked?: boolean;
   /** column -> its bar's percentage (data.ranking_bars) */
   bars?: Record<string, number | null>;
   id: number;

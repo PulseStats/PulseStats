@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.core.DatabaseHandler import DatabaseHandler
-from pulsestats.core.Repository import VALUE_COLUMNS, holders_stat_totals, stat_filter_clause
+from pulsestats.core.Repository import VALUE_COLUMNS, RankingRules, holders_stat_totals, stat_filter_clause
 from pulsestats.utils.common import json_loads_maybe, utcnow
 
 # Columns of a stat value, by ValueType.column; a caller may only ask to sort by one of these.
@@ -818,7 +818,7 @@ class WebRepository:
         return {int(row["info_id"]): json_loads_maybe(row["info_value"]) for row in rows}
 
     def stat_rank(self, stat_id: int, column: str, value: Any, entity_id: int | None = None,
-                  exclude_hidden_players: bool = True) -> int | None:
+                  exclude_hidden_players: bool = True, rules: RankingRules | None = None) -> int | None:
         """
         1-based position of `value` in the leaderboard of that stat, counted the way leaderboard() orders it: the
         entities strictly above, plus the ties with a smaller id; players hidden from the ranking do not count.
@@ -828,11 +828,14 @@ class WebRepository:
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
         tie = f" OR (v.{column} = %s AND v.entity_id < %s)" if entity_id is not None else ""
         params: tuple = (stat_id, value, value, entity_id) if entity_id is not None else (stat_id, value)
+        # the server's ranking rules (Server.ranking_rules): a bot or a player away too long is above nobody
+        ruled, ruled_params = (rules or RankingRules()).clause()
         row = self.db.fetch_one(
             f"SELECT COUNT(*) AS above FROM pulsestats_stat_values v "
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = v.entity_id "
-            f"WHERE v.stat_id = %s AND (v.{column} > %s{tie}) {visibility}",
-            params,
+            f"WHERE v.stat_id = %s AND (v.{column} > %s{tie}) {visibility}{ruled}",
+            (*params, *ruled_params),
         )
         return int(row["above"]) + 1 if row else None
 
@@ -840,7 +843,8 @@ class WebRepository:
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None,
                     stat_filter: tuple[int, str, str, Any] | None = None,
-                    bots: bool | None = None, descending: bool = True) -> tuple[list[dict[str, Any]], int]:
+                    bots: bool | None = None, descending: bool = True,
+                    rules: RankingRules | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
         the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
@@ -862,6 +866,10 @@ class WebRepository:
             # a bot's target name is "BOT..." (utils.common.is_bot_id), as in list_players
             visibility += f" AND e.target_name {'' if bots else 'NOT '}LIKE %s "
             params = (*params, "BOT%")
+        # the server's ranking rules (Server.ranking_rules): no bots unless shown, nobody away for too long
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        visibility += ruled
+        params = (*params, *ruled_params)
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
@@ -900,7 +908,7 @@ class WebRepository:
                      joined_since: datetime | None = None,
                      joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
                      entity_ids: Collection[int] | None = None,
-                     ids_only: bool = False) -> tuple[list[dict[str, Any]], int]:
+                     ids_only: bool = False, rules: RankingRules | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
@@ -956,6 +964,12 @@ class WebRepository:
             conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
                               "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
             params += [int(info_id), str(info_value)]
+        # the server's ranking rules (Server.ranking_rules), as the route applies them: the bots, the players away
+        # for too long
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        if ruled:
+            conditions.append(ruled.removeprefix("AND ").strip())
+            params += ruled_params
         where = " AND ".join(conditions)
         if ids_only:
             found = self._ids(f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
@@ -1064,7 +1078,7 @@ class WebRepository:
 
     def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
                         descending: bool = True, include_hidden: bool = False, info_id: int | None = None,
-                        info_value: str | None = None) -> int | None:
+                        info_value: str | None = None, rules: RankingRules | None = None) -> int | None:
         """
         How many players come before `entity_id` in list_players() ranked by one stat, with no search - the
         order of that listing: a value first, best first, ties by id (#342). "Go to page" turns it into the offset
@@ -1080,6 +1094,11 @@ class WebRepository:
             conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
                               "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
             params += [int(info_id), str(info_value)]
+        # the listing's own rules (list_players): a player it leaves out has no place in it
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        if ruled:
+            conditions.append(ruled.removeprefix("AND ").strip())
+            params += ruled_params
         where = " AND ".join(conditions)
         base = (f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
                 f"LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s WHERE {where}")
@@ -2769,7 +2788,8 @@ class WebRepository:
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
-                       info_value: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                       info_value: str | None = None,
+                       rules: RankingRules | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of a type ranked by what one stat GAINED over those periods - the leaderboard of a day.
 
@@ -2796,6 +2816,10 @@ class WebRepository:
             conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
                               "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
             params += [int(info_id), str(info_value)]
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        if ruled:
+            conditions.append(ruled.removeprefix("AND ").strip())
+            params += ruled_params
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
         gained = (f"SELECT ps.entity_id, SUM(ps.value) AS value FROM pulsestats_period_stats ps "
                   f"WHERE ps.stat_id = %s AND ps.period_id IN ({_placeholders(period_ids)}) GROUP BY ps.entity_id")

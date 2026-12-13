@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import bars, listings, serializers as ser
+from pulsestats.core.Repository import RankingRules
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
@@ -574,9 +575,10 @@ async def leaderboard(
     subtype: str | None = Query(None, max_length=64,
                                 description="Only the entities of this filter sub-type of the type (#331): the "
                                             "ranking of the maps a 'nemesis_map' type's rule holds"),
-    bots: str = Query("with", pattern="^(with|without|only)$",
-                      description="Players only: with bots, without them (the server's best player is a person), "
-                                  "or only them"),
+    bots: str | None = Query(None, pattern="^(with|without|only)$",
+                             description="Players only: with bots, without them (the server's best player is a "
+                                         "person), or only them. Unset: the server's RankingShowBots (no bots by "
+                                         "default)"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     order: str = Query("desc", pattern="^(desc|asc)$",
                        description="desc: the highest first (the ranking), asc: the lowest first"),
@@ -615,7 +617,12 @@ async def leaderboard(
 
     hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     by_info, by_stat = _filter_subtype(server, code, subtype, viewer) if subtype else (None, None)
-    bot_filter = {"with": None, "without": False, "only": True}[bots] if entity_type.is_player else None
+    bot_filter = {None: None, "with": None, "without": False, "only": True}[bots] if entity_type.is_player else None
+    # the server's ranking rules (RankingShowBots, RankingInactiveDays): no bots unless asked about, and nobody
+    # away for too long - a ranking is of the players who play here
+    server_rules = server.ranking_rules()
+    rules = (RankingRules(hide_bots=bots is None and server_rules.hide_bots, active_since=server_rules.active_since)
+             if entity_type.is_player else None)
     if definition.is_derived:
         # a computed stat (a KPD) has no column to rank by: the order is worked out apart from the listing
         if entity_type.is_player:
@@ -624,7 +631,8 @@ async def leaderboard(
                                     f"'{definition.stat_key}' is computed: a sub-type's players cannot be ranked by it")
             listing = functools.partial(repository.list_players, server.id, entity_type.id,
                                         include_hidden=not hide_privately, bots=bot_filter,
-                                        exclude_hidden_ranks=hide_privately)      # a hidden rank is not ranked
+                                        exclude_hidden_ranks=hide_privately,      # a hidden rank is not ranked
+                                        rules=rules)
         else:
             listing = functools.partial(repository.list_entities, entity_type.id,
                                         exclude_hidden_profiles=hide_privately,
@@ -636,7 +644,7 @@ async def leaderboard(
         rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                         paging.limit, paging.offset, hide_privately,
                                         by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
-                                        bot_filter, order == "desc")
+                                        bot_filter, order == "desc", rules)
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
@@ -825,14 +833,18 @@ async def get_entity(
 
     main = server.main_stat(entity_type)
     rank_hidden = bool(profile and (profile.get("hide_rank") or profile.get("hide_profile")))
+    # a player: the server's ranking rules too (a bot, not seen for too long: no place, and in nobody's way)
+    rules = server.ranking_rules() if entity_type.is_player else None
+    not_ranked = rules is not None and not rules.keeps(target_name, (profile or {}).get("last_seen"))
     if main is not None and not main.is_derived:
         value = next((s["value"] for s in payload["stats"] if s["stat_key"] == main.stat_key), None)
         payload["rank"] = {
             "stat_key": main.stat_key,
             "display_name": main.display_name,
-            "position": None if rank_hidden else await context.run(
-                repository.stat_rank, main.id, main.stat_type.column, value, int(entity_id)),
+            "position": None if rank_hidden or not_ranked else await context.run(
+                repository.stat_rank, main.id, main.stat_type.column, value, int(entity_id), True, rules),
             "value": value,
+            "not_ranked": not_ranked,
         }
     payload["online"] = entity_type.is_player and server.player_manager.is_online(target_name)
     if entity_type.is_player:
