@@ -135,6 +135,35 @@ class ZombieEscapeRoundWinsTests(PackBase):
         self.assertEqual(self.stat("server", self.server.short_name, "small_team_winners"), 1 + 2 + 3)
         self.assertEqual(len(self.logged("round_end")), 4)
 
+    async def test_below_min_players_nobody_gets_a_solo_duo_or_trio_win(self):
+        """
+        MinPlayers pauses the stats, and round_end is not one of the events that ignore it (only the boss fights
+        are, #254): on a server below the minimum a round still ends, is still logged, and gives no win - a solo,
+        duo or trio win least of all. At the minimum they count again.
+        """
+        for player in (A, B, C, D):
+            await self.join(player, "humans")
+        await self.join(E, "zombies")
+        self.assertFalse(self.server.event_manager.get_event_by_name("round_end").ignore_min_players)
+        self.server.config.set_override("MinPlayers", 10)
+        self.assertEqual(self.server.min_players_state(), (False, 5, 10))
+        for alive in ((A,), (A, B), (A, B, C)):
+            for player in (A, B, C, D):
+                await self.set_alive(player, player in alive)
+            await self.push("round_end", winner="humans", team="humans")
+        for player in (A, B, C, D):
+            await self.set_alive(player, False)
+        await self.push("round_end", winner="zombies", team="zombies")      # E, the only zombie alive: a solo
+        self.assertEqual(self.wins(A, B, C, D, E), {player: {} for player in (A, B, C, D, E)})
+        self.assertEqual(self.stat("server", self.server.short_name, "small_team_winners"), 0)
+        self.assertEqual(len(self.logged("round_end")), 4)                    # logged all the same
+
+        self.server.config.set_override("MinPlayers", 5)
+        for player in (A, B, C, D):
+            await self.set_alive(player, player == A)
+        await self.push("round_end", winner="humans", team="humans")
+        self.assertEqual(self.wins(A), {A: {"human_wins": 1, "human_solo_wins": 1}})
+
     async def test_zombies_win_the_same_way(self):
         await self.join(A, "zombies")
         await self.join(B, "zombies")
