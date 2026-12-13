@@ -440,6 +440,13 @@ a:hover {
   text-decoration: underline;
 }
 
+/* a link that is a whole tile - a best-of tile, a badge on the ladder, a count of a type, a favourite, a countdown - is
+   never underlined: its border answers the pointer, and an underline ran under its name, its numbers and its picture */
+a:is(.best-tile, .badge-step, .count-stat, .favourite-step, .countdown-link, .stat):hover,
+a:is(.best-tile, .badge-step, .count-stat, .favourite-step, .countdown-link, .stat):focus-visible {
+  text-decoration: none;
+}
+
 h1 {
   font-family: var(--font-heading);
   font-size: 1.45rem;
