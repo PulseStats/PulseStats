@@ -981,6 +981,22 @@
             "code": "map",
             "data": {
                 "overview_tiles": ["@rank", "played"],
+                "_comment_ranking_bars": "each map's sessions against the server's map sessions. css_default's round and kill bars are gone with those stats",
+                "ranking_bars": {
+                    "played": {"mode": "ratio", "max": "server.stats.sessions_played", "high": 10, "low": 3},
+                    "rounds": null,
+                    "ct_wins": null,
+                    "ts_wins": null,
+                    "kills": null,
+                    "suicides": null,
+                    "headshots": null,
+                    "bombs_planted": null,
+                    "bombs_defused": null,
+                    "ct_shots": null,
+                    "ct_hits": null,
+                    "ts_shots": null,
+                    "ts_hits": null
+                },
                 "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
                 "links": [
                     {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},

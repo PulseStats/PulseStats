@@ -348,6 +348,7 @@ export function ChoiceEditor({
   const [bars, setBars] = useState<Record<string, BarSpec>>(savedBars ?? {});
   const [editingBar, setEditingBar] = useState<string | null>(null);
   const withBars = savedBars !== undefined;
+  const barsChanged = (next: Record<string, BarSpec>) => JSON.stringify(next) !== JSON.stringify(savedBars ?? {});
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -415,7 +416,10 @@ export function ChoiceEditor({
       const kept = new Set((value.length ? value : current).map(encode));
       await api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`), {
         [field]: value.map(encode),
-        ...(withBars ? { ranking_bars: Object.fromEntries(Object.entries(bars).filter(([key]) => kept.has(key))) } : {}),
+        // only when they changed: the pack's bars stay the pack's (and follow its updates) until an admin edits them
+        ...(withBars && barsChanged(Object.fromEntries(Object.entries(bars).filter(([key]) => kept.has(key))))
+          ? { ranking_bars: Object.fromEntries(Object.entries(bars).filter(([key]) => kept.has(key))) }
+          : {}),
       });
       onSaved();
       onClose();

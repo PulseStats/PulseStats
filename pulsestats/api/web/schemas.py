@@ -335,7 +335,7 @@ class EntityTypeUpdateBody(Body):
                           '{"mode": "ratio", "max": <operand>, "min"?: <operand>} (value / max * 100), '
                           '{"mode": "active_playtime", "target": <seconds operand>, "days"?: 14} or '
                           '{"mode": "formula", "value": <percent operand>}, plus "show_value", "high" and "low". '
-                          'An operand is anything a value_config takes. {} or null removes them')
+                          'An operand is anything a value_config takes. {} is none, null back to the pack\'s')
     overview_tiles: list[str] | None = Field(
         None, max_length=16, description='The tiles at the top of the page of one of its entities, in order (#545): stat '
                                          'keys (a group\'s are its members\', added up), "info:<key>" and the page\'s own '

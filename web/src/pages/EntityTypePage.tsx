@@ -819,7 +819,8 @@ export default function EntityTypePage() {
                 )
           }
           chosen={Array.isArray(detail.data?.ranking_columns)}
-          bars={(detail.data?.ranking_bars as Record<string, BarSpec> | undefined) ?? {}}
+          // the admin's bars, else the pack's (pack_ranking_bars): saving makes them the admin's
+          bars={((detail.data?.ranking_bars ?? detail.data?.pack_ranking_bars) as Record<string, BarSpec> | undefined) ?? {}}
         />
       )}
 
