@@ -21,6 +21,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import { Badge, Can, Card, ErrorBox, Spinner, Table, Tabs, errorText, formatAgo, useConfirm } from "../components/ui";
+import { SearchMultiPicker, statOptions } from "../components/SearchPicker";
 
 type ScheduleShape = Pick<
   Schedule,
@@ -586,22 +587,13 @@ function ActionForm({
           {form.action === "reset_stats" && (
             <div className="field">
               <label htmlFor="action-stats">Stats (none selected = every resettable stat)</label>
-              <select
+              <SearchMultiPicker
                 id="action-stats"
-                className="input"
-                multiple
-                size={Math.min(8, Math.max(3, resettable.length))}
-                value={form.stat_keys}
-                onChange={(event) =>
-                  setForm({ ...form, stat_keys: Array.from(event.target.selectedOptions, (option) => option.value) })
-                }
-              >
-                {resettable.map((stat) => (
-                  <option key={stat.stat_key} value={stat.stat_key}>
-                    {stat.display_name} ({stat.stat_key})
-                  </option>
-                ))}
-              </select>
+                placeholder="Add a stat…"
+                values={form.stat_keys}
+                onChange={(stat_keys) => setForm({ ...form, stat_keys })}
+                options={statOptions(resettable)}
+              />
             </div>
           )}
         </div>

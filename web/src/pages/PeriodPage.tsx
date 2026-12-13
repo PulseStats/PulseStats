@@ -20,6 +20,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { AwardGivenCard, groupGivenAwards } from "../components/Awards";
 import { awardLogHref } from "../components/AwardSearch";
+import { SearchPicker } from "../components/SearchPicker";
 import {
   Badge,
   Card,
@@ -156,19 +157,14 @@ export default function PeriodPage() {
       <Card
         title="What was gained"
         action={
-          <select
-            className="input input-filter"
-            aria-label="Stat"
+          <SearchPicker
+            className="input-filter"
+            ariaLabel="Stat"
             value={stat}
-            onChange={(event) => setStat(event.target.value)}
-          >
-            <option value="">All stats</option>
-            {statKeys.map((key) => (
-              <option key={key} value={key}>
-                {key}
-              </option>
-            ))}
-          </select>
+            onChange={setStat}
+            emptyLabel="All stats"
+            options={statKeys.map((key) => ({ value: key, label: key }))}
+          />
         }
         bodyClassName={shown.length > 0 ? "flush" : ""}
       >

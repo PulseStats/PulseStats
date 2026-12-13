@@ -12,6 +12,7 @@ import { api, serverPath } from "../api/client";
 import type { BarSpec, BarStyle, InfoColumn, StatColumn } from "../api/types";
 import { Badge, Field, Modal, errorText } from "./ui";
 
+import { SearchPicker } from "./SearchPicker";
 export interface ColumnRef {
   /**
    * A group's (a country, a clan) members' stat: all of them added up, "member" ("member:kills"), or what one of
@@ -522,27 +523,24 @@ export function ChoiceEditor({
         ])}
       </ol>
       <div className="row">
-        <select className="input" aria-label={`A ${noun} to add`} value={adding} onChange={(e) => setAdding(e.target.value)}>
-          <option value="">Add a {noun}…</option>
-          {(["stat", "member", "info", "builtin"] as const).map((kind) => {
-            const options = addable.filter(
-              (choice) => choice.ref.kind === kind || (kind === "member" && choice.ref.kind === "member_avg"),
-            );
-            if (options.length === 0) return null;
-            const label =
-              kind === "stat" ? "Stats" : kind === "member" ? "Their members' stats" : kind === "info" ? "Infos" : builtinsLabel;
-            return (
-              <optgroup key={kind} label={label}>
-                {options.map((choice) => (
-                  <option key={encode(choice.ref)} value={encode(choice.ref)}>
-                    {choice.label}
-                    {choice.note ? ` (${choice.note})` : ""}
-                  </option>
-                ))}
-              </optgroup>
-            );
-          })}
-        </select>
+        <SearchPicker
+          ariaLabel={`A ${noun} to add`}
+          value={adding}
+          onChange={setAdding}
+          placeholder={`Add a ${noun}…`}
+          options={(["stat", "member", "info", "builtin"] as const).flatMap((kind) =>
+            addable
+              .filter((choice) => choice.ref.kind === kind || (kind === "member" && choice.ref.kind === "member_avg"))
+              .map((choice) => ({
+                value: encode(choice.ref),
+                label: choice.label,
+                key: choice.ref.key,
+                note: choice.note || undefined,
+                group:
+                  kind === "stat" ? "Stats" : kind === "member" ? "Their members' stats" : kind === "info" ? "Infos" : builtinsLabel,
+              })),
+          )}
+        />
         <button
           type="button"
           className="button ghost"

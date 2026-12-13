@@ -14,7 +14,8 @@
 import { useMemo, useState } from "react";
 
 import { api, serverPath } from "../api/client";
-import type { AwardDefinition, PeriodKind } from "../api/types";
+import type { AwardDefinition, EntityTypeDetail, PeriodKind } from "../api/types";
+import { useApi } from "../hooks/useApi";
 import { ImageInput } from "./ImageInput";
 import JsonEditor from "./JsonEditor";
 import { AwardMark } from "./Awards";
@@ -31,6 +32,7 @@ import {
   useToast,
 } from "./ui";
 
+import { SearchPicker, statOptions } from "./SearchPicker";
 const EMPTY: AwardDefinition = {
   period_kind: "",
   award_key: "",
@@ -225,6 +227,10 @@ function AwardDefinitionDialog({
   const [topN, setTopN] = useState(String(award.top_n));
   const [scopeTarget, setScopeTarget] = useState(award.scope_target || "");
   const [isActive, setIsActive] = useState(award.is_active);
+  // the stats of the type it ranks, to insert into "By" by searching their names instead of remembering keys
+  const rankedType = useApi<EntityTypeDetail>(
+    entityType ? serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType)}`) : null,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -390,15 +396,27 @@ function AwardDefinitionDialog({
               }
             />
           ) : (
-            <input
-              id="award-definition-value"
-              className="input mono"
-              required
-              maxLength={512}
-              placeholder="kills + headshots"
-              value={expression}
-              onChange={(event) => setExpression(event.target.value)}
-            />
+            <div className="row nowrap" style={{ alignItems: "stretch" }}>
+              <input
+                id="award-definition-value"
+                className="input mono"
+                required
+                maxLength={512}
+                placeholder="kills + headshots"
+                value={expression}
+                onChange={(event) => setExpression(event.target.value)}
+              />
+              <SearchPicker
+                className="search-picker-insert"
+                ariaLabel="Insert a stat into By"
+                value=""
+                placeholder="Insert a stat…"
+                onChange={(key) =>
+                  key && setExpression((current) => (current.trim() ? `${current.trimEnd()} + ${key}` : key))
+                }
+                options={statOptions(rankedType.data?.stats ?? [])}
+              />
+            </div>
           )}
         </Field>
 
