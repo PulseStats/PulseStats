@@ -1967,7 +1967,12 @@ textarea.input {
 }
 
 .search .input {
+  flex: 1 1 auto;
+  min-width: 0;
   padding-left: 2rem;
+  /* room for the ✕ that clears it, inside the box rather than past its edge */
+  padding-right: 2rem;
+  width: 100%;
 }
 
 .search .clear {
@@ -1984,6 +1989,12 @@ textarea.input {
 
 .search .clear:hover {
   color: var(--text);
+}
+
+/* the ✕'s own icon: `.search svg` places the magnifier, and also pushed this one 0.6rem past the box's edge */
+.search .clear svg {
+  display: block;
+  position: static;
 }
 
 .field {
@@ -3388,11 +3399,34 @@ a + .dot-label {
     font-size: 1.3rem;
   }
 
+  /* the search box takes its row; a narrow select (a day, a sort) shares the next one with the buttons instead of
+     taking a row of its own each - the players page's toolbar was a screen of controls before its table */
   .search,
-  .toolbar .input,
+  .toolbar .input:not(.input-narrow),
   .toolbar .grow {
     flex-basis: 100%;
     max-width: none;
+  }
+
+  .toolbar .input-narrow {
+    flex: 1 1 5.5rem;
+    min-width: 0;
+    width: auto;
+  }
+
+  /* the toolbar's spacer pushes Refresh to the end of a wide row; on a phone it only wrapped it to a row of its own */
+  .toolbar .spacer {
+    display: none;
+  }
+
+  .toolbar {
+    gap: var(--space-2);
+    padding: var(--space-2);
+  }
+
+  /* the players page's "Search all servers": the sidebar's search is a tap away on a phone */
+  .toolbar .search-everywhere {
+    display: none;
   }
 
   .modal-backdrop {

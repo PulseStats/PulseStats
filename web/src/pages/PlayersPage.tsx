@@ -650,7 +650,7 @@ export default function PlayersPage({
         {!group && (
           <Link
             to={search.trim() ? `/search?q=${encodeURIComponent(search.trim())}` : "/search"}
-            className="button quiet small"
+            className="button quiet small search-everywhere"
             title="Look for this player on every server"
           >
             Search all servers
