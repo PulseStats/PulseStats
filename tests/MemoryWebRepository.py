@@ -418,13 +418,20 @@ class MemoryWebRepository:
         return {info_id: value for (eid, info_id), value in self.repository.info_values.items()
                 if eid == int(entity_id)}
 
+    def _ruled_out(self, entity_id: int, rules: Any) -> bool:
+        """Like RankingRules.clause(): a player the server's ranking leaves out (a bot, one away too long)."""
+        if rules is None or not rules.active:
+            return False
+        target = (self._entity_ids().get(entity_id) or (None, None))[1]
+        return not rules.keeps(target, (self.repository.players.get(entity_id) or {}).get("last_seen"))
+
     def stat_rank(self, stat_id: int, column: str, value: Any, entity_id: int | None = None,
-                  exclude_hidden_players: bool = True) -> int | None:
+                  exclude_hidden_players: bool = True, rules: Any = None) -> int | None:
         if value is None:
             return None
         above = 0
         for (eid, sid), row in self.repository.stat_values.items():
-            if sid != int(stat_id) or row.get(column) is None:
+            if sid != int(stat_id) or row.get(column) is None or self._ruled_out(eid, rules):
                 continue
             profile = self.repository.players.get(eid) or {}
             if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
@@ -436,11 +443,11 @@ class MemoryWebRepository:
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None, stat_filter: Any = None,
-                    bots: bool | None = None, descending: bool = True) -> tuple[list[dict], int]:
+                    bots: bool | None = None, descending: bool = True, rules: Any = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
-            if sid != int(stat_id) or row.get(column) is None:
+            if sid != int(stat_id) or row.get(column) is None or self._ruled_out(entity_id, rules):
                 continue
             if info_id is not None and self.repository.info_values.get((entity_id, int(info_id))) != info_value:
                 continue
@@ -545,10 +552,13 @@ class MemoryWebRepository:
                      info_id: int | None = None, info_value: str | None = None,
                      bots: bool | None = None, joined_since: Any = None,
                      joined_before: Any = None, exclude_hidden_ranks: bool = False,
-                     entity_ids: Collection[int] | None = None, ids_only: bool = False) -> tuple[list[dict], int]:
+                     entity_ids: Collection[int] | None = None, ids_only: bool = False,
+                     rules: Any = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id) or (entity_ids is not None and entity_id not in entity_ids):
+                continue
+            if self._ruled_out(entity_id, rules):
                 continue
             if bots is not None and name.upper().startswith("BOT") != bots:
                 continue
@@ -641,10 +651,10 @@ class MemoryWebRepository:
 
     def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
                         descending: bool = True, include_hidden: bool = False, info_id: int | None = None,
-                        info_value: str | None = None) -> int | None:
+                        info_value: str | None = None, rules: Any = None) -> int | None:
         rows, _total = self.list_players(server_id, player_type_id, None, "stat", descending, 10 ** 9, 0,
                                          include_hidden, sort_stat_id=stat_id, sort_column=column,
-                                         info_id=info_id, info_value=info_value)
+                                         info_id=info_id, info_value=info_value, rules=rules)
         ids = [int(row["id"]) for row in rows]
         return ids.index(int(entity_id)) if int(entity_id) in ids else None
 
@@ -996,7 +1006,7 @@ class MemoryWebRepository:
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
-                       info_value: str | None = None) -> tuple[list[dict], int]:
+                       info_value: str | None = None, rules: Any = None) -> tuple[list[dict], int]:
         wanted = {int(period_id) for period_id in period_ids}
         names = self._entity_ids()
         gained: dict[int, float] = {}
@@ -1006,7 +1016,7 @@ class MemoryWebRepository:
         rows = []
         for entity_id, value in gained.items():
             row_type, target_name = names.get(entity_id, (None, None))
-            if row_type != int(type_id):
+            if row_type != int(type_id) or self._ruled_out(entity_id, rules):
                 continue
             profile = self.repository.players.get(entity_id) or {}
             if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):

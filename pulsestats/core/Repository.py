@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, Collection
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Batch import FlushBatch
 from pulsestats.core.DatabaseHandler import DatabaseHandler, retry_on_lock_conflict
-from pulsestats.utils.common import json_loads_maybe, utcnow
+from pulsestats.utils.common import is_bot_id, json_loads_maybe, utcnow
 
 # Columns of pulsestats_servers that update_server_runtime() may write.
 _SERVER_RUNTIME_COLUMNS = {"is_online", "current_players_count", "max_players_count", "last_connected"}
@@ -40,6 +41,47 @@ def _placeholders(values: Collection[Any]) -> str:
 
 VALUE_COLUMNS = ("value_int", "value_real", "value_text")
 FILTER_OPS = ("==", "!=", ">", ">=", "<", "<=")
+
+
+@dataclass(frozen=True)
+class RankingRules:
+    """
+    The players a server's ranking leaves out, and the rank numbers too (Server.ranking_rules): the bots, unless
+    `RankingShowBots` shows them, and the players not seen since `active_since` (`RankingInactiveDays`, 90 by
+    default) - a search still finds them, their profile still opens, they are only not ranked.
+
+    `clause()` is the SQL of it for a query of a players' ranking that has the entity as `e` and its player row (a
+    LEFT JOIN) as `p`: the callers give rules to a ranking of players only. A player whose last visit is unknown
+    (no row, or NULL) is kept: nothing says they went away.
+    """
+    hide_bots: bool = False
+    active_since: datetime | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.hide_bots or self.active_since is not None
+
+    def clause(self, entity: str = "e", player: str = "p") -> tuple[str, list[Any]]:
+        """Only ever given to a ranking of players: a bot is left out by its name, profile row or not."""
+        sql = ""
+        params: list[Any] = []
+        if self.hide_bots:
+            # a bot's target name is "BOT..." (utils.common.is_bot_id)
+            sql += f"AND {entity}.target_name NOT LIKE %s "
+            params.append("BOT%")
+        if self.active_since is not None:
+            sql += (f"AND ({player}.entity_id IS NULL OR {player}.last_seen IS NULL "
+                    f"OR {player}.last_seen >= %s) ")
+            params.append(self.active_since)
+        return sql, params
+
+    def keeps(self, target_name: Any, last_seen: datetime | None, is_player: bool = True) -> bool:
+        """The same question for one player in memory: are they in the ranking?"""
+        if not is_player:
+            return True
+        if self.hide_bots and is_bot_id(target_name):
+            return False
+        return self.active_since is None or last_seen is None or last_seen >= self.active_since
 
 
 def stat_filter_clause(stat_filter: tuple[int, str, str, Any]) -> tuple[str, list[Any]]:
@@ -634,7 +676,7 @@ class Repository:
 
     # ---- leaderboard -------------------------------------------------------------------------
     def stat_rank(self, stat_id: int, value_type: ValueType, value: Any, entity_id: int | None = None,
-                  exclude_hidden_players: bool = True) -> int:
+                  exclude_hidden_players: bool = True, rules: RankingRules | None = None) -> int:
         """
         1-based position of `value` in the leaderboard of that stat, counted the way get_leaderboard() orders
         it: the entities strictly above it, plus the ties with a smaller entity id, and players hidden from the
@@ -652,15 +694,19 @@ class Repository:
         tie = f" OR (v.{column} = %s AND v.entity_id < %s)" if entity_id is not None else ""
         parameters: tuple[Any, ...] = ((stat_id, value, value, entity_id) if entity_id is not None
                                        else (stat_id, value))
+        # the server's ranking rules (Server.ranking_rules): a bot or a player away for too long is above nobody
+        ruled, ruled_params = (rules or RankingRules()).clause()
         row = self.db.fetch_one(
             f"SELECT COUNT(*) AS above FROM pulsestats_stat_values v "
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = v.entity_id "
-            f"WHERE v.stat_id = %s AND (v.{column} > %s{tie}) {visibility}",
-            parameters,
+            f"WHERE v.stat_id = %s AND (v.{column} > %s{tie}) {visibility}{ruled}",
+            (*parameters, *ruled_params),
         )
         return int(row["above"]) + 1 if row else 0
 
-    def stat_ranked_count(self, stat_id: int, value_type: ValueType, exclude_hidden_players: bool = True) -> int:
+    def stat_ranked_count(self, stat_id: int, value_type: ValueType, exclude_hidden_players: bool = True,
+                          rules: RankingRules | None = None) -> int:
         """
         How many entities are in that stat's leaderboard at all - the denominator of a rank.
 
@@ -672,11 +718,13 @@ class Repository:
         visibility = ""
         if exclude_hidden_players:
             visibility = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
+        ruled, ruled_params = (rules or RankingRules()).clause()
         row = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = v.entity_id "
-            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}",
-            (stat_id,),
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}{ruled}",
+            (stat_id, *ruled_params),
         )
         return int(row["total"]) if row else 0
 
@@ -709,6 +757,7 @@ class Repository:
         self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,
         viewer_id: str | None = None, exclude_hidden_players: bool = False,
         info_filter: tuple[int, str] | None = None, stat_filter: tuple[int, str, str, Any] | None = None,
+        rules: RankingRules | None = None,
     ) -> list[dict[str, Any]]:
         """
         The best entities by one stat. `info_filter` (an info id, the value it must hold) or `stat_filter` keep
@@ -728,6 +777,10 @@ class Repository:
             clause, clause_params = stat_filter_clause(stat_filter)
             conditions += f"AND {clause} "
             params += clause_params
+        # the server's ranking rules (Server.ranking_rules): no bots, nobody away for too long
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        conditions += ruled
+        params += ruled_params
         return self.db.fetch_all(
             f"SELECT e.target_name, p.current_name AS name, v.{column} AS value "
             f"FROM pulsestats_stat_values v "

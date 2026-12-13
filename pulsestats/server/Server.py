@@ -21,11 +21,12 @@ import contextlib
 import functools
 import logging
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import INT64_MAX
 from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent, FlushBatch, StatChangeRow
+from pulsestats.core.Repository import RankingRules
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
 from pulsestats.period.PeriodManager import PeriodManager
@@ -320,6 +321,19 @@ class Server:
         minimum = int(self.config.get("MinPlayers", 0) or 0)
         players = self.player_manager.min_players_count
         return players >= minimum, players, minimum
+
+    def ranking_rules(self) -> RankingRules:
+        """
+        Who this server's players' ranking leaves out, and its rank numbers with it (core.Repository.RankingRules):
+        the bots unless `RankingShowBots`, and the players not seen for `RankingInactiveDays` days (90; 0 keeps
+        everybody). The website and the game read the same rules, so `!rank` and a profile say the same number.
+        """
+        try:
+            days = int(self.config.get("RankingInactiveDays", 90) or 0)
+        except (TypeError, ValueError):
+            days = 90
+        return RankingRules(hide_bots=not bool(self.config.get("RankingShowBots", False)),
+                            active_since=utcnow() - timedelta(days=days) if days > 0 else None)
 
     def remember_counting(self) -> None:
         """The handshake carried the state: record it, so the next notice is sent for the first real change."""

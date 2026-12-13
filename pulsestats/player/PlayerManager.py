@@ -546,9 +546,14 @@ class PlayerManager:
         value = player.get_stat_value(definition.stat_key)
         if value is None:
             return 0
+        # a bot the ranking leaves out (RankingShowBots) has no rank; a player who connects is active again
+        rules = self.server.ranking_rules()
+        if not rules.keeps(player.target_name, None):
+            return 0
         try:
             return int(await asyncio.to_thread(
-                self.server.repository.stat_rank, definition.id, definition.stat_type, value, player.id))
+                self.server.repository.stat_rank, definition.id, definition.stat_type, value, player.id,
+                rules=rules))
         except Exception:
             self.logger.exception("Could not read the rank of %s", player.target_name)
             return 0
