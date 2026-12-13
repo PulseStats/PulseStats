@@ -644,7 +644,7 @@ export default function ServerPage() {
                         </div>
                       )}
                       {/* every other stat of the server entity, on the page rather than one page away (#242) */}
-                      <ServerStats stats={otherServerStats} tiles={serverStats.length} />
+                      <ServerStats stats={otherServerStats} />
                     </Card>
                   )}
       </>
@@ -775,14 +775,14 @@ export default function ServerPage() {
  * is that page's editing and its per-group totals — this is a read, and a total of "rounds" and "escapes"
  * added together is not a figure.
  *
- * A section opens closed when there are tiles above it (the tiles are the summary, this is the detail) and
- * open when there are none, because then there is nothing to summarise. `<details>` keeps that state itself
- * across the re-render this page does every fifteen seconds.
+ * Every section opens closed - the overview is a summary, and a pack that keeps many server stats filled the page
+ * with them - and a click opens the one wanted. `<details>` keeps that state itself across the re-render this page
+ * does every fifteen seconds.
  *
  * Within a section the pack's declaration order is kept. Sorting by value would reshuffle the table on every
  * poll, and the pack put them in an order on purpose.
  */
-function ServerStats({ stats, tiles }: { stats: StatValue[]; tiles: number }) {
+function ServerStats({ stats }: { stats: StatValue[] }) {
   if (stats.length === 0) return null;
 
   const groups = new Map<string, StatValue[]>();
@@ -806,7 +806,7 @@ function ServerStats({ stats, tiles }: { stats: StatValue[]; tiles: number }) {
   return (
     <div className="stack">
       {sections.map((section) => (
-        <details key={section.key || "_none"} className="stat-group" open={tiles === 0}>
+        <details key={section.key || "_none"} className="stat-group">
           <summary>
             <span className="stat-group-name">{section.label}</span>
             {section.about && <code className="muted">per {section.about}</code>}
