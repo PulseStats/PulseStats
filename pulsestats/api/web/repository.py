@@ -205,6 +205,30 @@ def _not_won_by(type_ids: Collection[int], award: str = "a") -> str:
             f"AND unseen.type_id IN ({_placeholders(type_ids)})) ")
 
 
+def day_activity(sessions: Iterable[Mapping[str, Any]], start: datetime,
+                 end: datetime) -> dict[int, dict[str, int]]:
+    """
+    player_id -> {"playtime", "active_playtime", "sessions"} of closed sessions inside [start, end): each session
+    counts the share of its seconds that fell inside the window, by how much of its length did (a sitting that
+    crossed midnight is split between the two days). The day ranking's playtime columns.
+    """
+    out: dict[int, dict[str, int]] = {}
+    for session in sessions:
+        connected, disconnected = session.get("connected_at"), session.get("disconnected_at")
+        if connected is None or disconnected is None or connected >= end or disconnected < start:
+            continue
+        length = (disconnected - connected).total_seconds()
+        if length <= 0:
+            share = 1.0
+        else:
+            share = max(0.0, min(1.0, (min(disconnected, end) - max(connected, start)).total_seconds() / length))
+        entry = out.setdefault(int(session["player_id"]), {"playtime": 0, "active_playtime": 0, "sessions": 0})
+        entry["playtime"] += round(int(session.get("total") or 0) * share)
+        entry["active_playtime"] += round(int(session.get("active") or 0) * share)
+        entry["sessions"] += 1
+    return out
+
+
 class WebRepository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -1282,6 +1306,25 @@ class WebRepository:
             (int(info_id), str(value)),
         )
         return int(row["playtime"] or 0) if row else 0
+
+    def players_day_activity(self, player_ids: Collection[int], start: datetime,
+                             end: datetime) -> dict[int, dict[str, int]]:
+        """
+        player_id -> {"playtime", "active_playtime", "sessions"} of the closed sessions inside [start, end): a
+        day's own playtime, for a page of the day ranking in one query. A session that crossed either end counts
+        the share of its seconds that fell inside, by how much of its length did.
+        """
+        if not player_ids:
+            return {}
+        rows = self.db.fetch_all(
+            "SELECT player_id, connected_at, disconnected_at, "
+            "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED), 0) AS total, "
+            "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.active')) AS UNSIGNED), 0) AS active "
+            f"FROM pulsestats_player_sessions WHERE player_id IN ({_placeholders(player_ids)}) "
+            "AND disconnected_at IS NOT NULL AND connected_at < %s AND disconnected_at >= %s",
+            (*(int(one) for one in player_ids), end, start),
+        )
+        return day_activity(rows, start, end)
 
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         """
@@ -2728,8 +2771,8 @@ class WebRepository:
                   f"WHERE {' AND '.join(conditions)} {visibility}")
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total {source}", (*gained_params, *params))
         rows = self.db.fetch_all(
-            f"SELECT e.id, e.target_name, e.data, p.current_name, p.last_seen, p.hide_rank, p.hide_profile, "
-            f"t.value {source} ORDER BY t.value DESC, e.id LIMIT %s OFFSET %s",
+            f"SELECT e.id, e.target_name, e.data, p.current_name, p.first_joined, p.last_seen, p.hide_rank, "
+            f"p.hide_profile, p.current_ip, t.value {source} ORDER BY t.value DESC, e.id LIMIT %s OFFSET %s",
             (*gained_params, *params, int(limit), int(offset)),
         )
         for row in rows:

@@ -3019,9 +3019,51 @@ class DailyRankingTests(WebBase):
     async def test_the_other_columns_are_what_each_player_gained_too(self):
         payload = await self.ranking(stat="kills")
         keys = [column["stat_key"] for column in payload["stats"]]
-        self.assertNotIn("kills", keys)                              # the ranked stat leads, it is not repeated
         for item in payload["items"]:
             self.assertEqual([stat["stat_key"] for stat in item["stats"]], keys)
+
+    async def test_the_table_is_the_all_time_ones_columns(self):
+        """The admin's ranking columns, the playtime and the activity too: not a table of its own."""
+        all_time = (await self.web.get("/api/servers/test1/players")).json()
+        payload = await self.ranking(stat="kills")
+        self.assertEqual(payload["columns"], all_time["columns"])
+        self.assertEqual(payload["stats"], all_time["stats"])
+        self.assertEqual(payload["infos"], all_time["infos"])
+        self.assertIn({"kind": "builtin", "key": "active_playtime"}, payload["columns"])
+        for key in ("playtime", "active_playtime", "activity", "sessions_count", "infos"):
+            self.assertIn(key, payload["items"][0])
+
+    async def test_a_chosen_stat_column_is_what_it_gained_that_day(self):
+        admin = await self.as_admin()
+        changed = await admin.patch("/api/servers/test1/entity-types/player",
+                                    {"ranking_columns": ["@name", "kills", "kpd", "@active_playtime"]})
+        self.assertEqual(changed.status, 200, changed.text)
+        payload = await self.ranking(stat="kills")
+        self.assertEqual([column["stat_key"] for column in payload["stats"]], ["kills", "kpd"])
+        self.assertIn({"kind": "builtin", "key": "active_playtime"}, payload["columns"])
+        alice = payload["items"][0]
+        self.assertEqual(alice["stats"][0]["value"], 1)
+        # a formula is worked out from the day's gains: one kill and no death today
+        self.assertIsNotNone(alice["stats"][1]["value"])
+
+    async def test_the_playtime_is_that_days_own_and_a_sitting_across_midnight_is_split(self):
+        player_id = self.entity_id(A)
+        day = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        sessions = self.repo.sessions
+        # an hour before midnight to an hour after: half of it was today
+        sessions[9001] = {"id": 9001, "server_id": self.server.id, "player_id": player_id,
+                          "connected_at": day - timedelta(hours=1), "disconnected_at": day + timedelta(hours=1),
+                          "last_seen": day + timedelta(hours=1), "state": "active",
+                          "session_seconds": {"total": 7200, "active": 3600}}
+        # and one of a week ago, which is not today's at all
+        sessions[9002] = {"id": 9002, "server_id": self.server.id, "player_id": player_id,
+                          "connected_at": day - timedelta(days=7), "disconnected_at": day - timedelta(days=7, hours=-1),
+                          "last_seen": day - timedelta(days=7), "state": "active",
+                          "session_seconds": {"total": 3600, "active": 3600}}
+        self.server.player_manager.sessions.pop(A, None)          # no live sitting: only the closed ones count
+        payload = await self.ranking(stat="kills")
+        alice = next(item for item in payload["items"] if item["target_name"] == A)
+        self.assertEqual((alice["playtime"], alice["active_playtime"], alice["sessions_count"]), (3600, 1800, 1))
 
     async def test_without_a_stat_it_ranks_by_the_servers_own(self):
         payload = await self.ranking()

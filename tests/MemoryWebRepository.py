@@ -16,6 +16,7 @@ import copy
 from datetime import timedelta
 from typing import Any, Collection, Sequence
 
+from pulsestats.api.web.repository import day_activity
 from pulsestats.utils.common import utcnow
 
 
@@ -796,6 +797,15 @@ class MemoryWebRepository:
         return sum(int((session.get("session_seconds") or {}).get("total") or 0)
                    for session in self.repository.sessions.values() if int(session["player_id"]) in holders)
 
+    def players_day_activity(self, player_ids: Collection[int], start, end) -> dict[int, dict[str, int]]:
+        wanted = {int(one) for one in player_ids}
+        rows = [{"player_id": session["player_id"], "connected_at": session.get("connected_at"),
+                 "disconnected_at": session.get("disconnected_at"),
+                 "total": (session.get("session_seconds") or {}).get("total") or 0,
+                 "active": (session.get("session_seconds") or {}).get("active") or 0}
+                for session in self.repository.sessions.values() if int(session["player_id"]) in wanted]
+        return day_activity(rows, start, end)
+
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         since = utcnow() - timedelta(days=int(days))
         wanted = {int(one) for one in player_ids}
@@ -987,6 +997,7 @@ class MemoryWebRepository:
             rows.append({"id": entity_id, "target_name": target_name,
                          "data": dict(self.repository.entity_data.get(entity_id) or {}),
                          "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
+                         "first_joined": profile.get("first_joined"), "current_ip": profile.get("current_ip"),
                          "hide_rank": bool(profile.get("hide_rank")), "hide_profile": bool(profile.get("hide_profile")),
                          "value": value})
         rows.sort(key=lambda row: (-row["value"], row["id"]))
