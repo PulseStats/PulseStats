@@ -5283,77 +5283,77 @@
             "target_name": "soldier",
             "display_name": "Soldier",
             "data": {"image": "/api/images/badges/soldier.svg"},
-            "infos": {"name": "Soldier", "min_skill": 1100, "order": 2}
+            "infos": {"name": "Soldier", "min_skill": 1500, "order": 2}
         },
         {
             "entity_type": "badge",
             "target_name": "veteran",
             "display_name": "Veteran",
             "data": {"image": "/api/images/badges/veteran.svg"},
-            "infos": {"name": "Veteran", "min_skill": 1250, "order": 3}
+            "infos": {"name": "Veteran", "min_skill": 2000, "order": 3}
         },
         {
             "entity_type": "badge",
             "target_name": "elite",
             "display_name": "Elite",
             "data": {"image": "/api/images/badges/elite.svg"},
-            "infos": {"name": "Elite", "min_skill": 1450, "order": 4}
+            "infos": {"name": "Elite", "min_skill": 3000, "order": 4}
         },
         {
             "entity_type": "badge",
             "target_name": "vanguard",
             "display_name": "Vanguard",
             "data": {"image": "/api/images/badges/vanguard.svg"},
-            "infos": {"name": "Vanguard", "min_skill": 1700, "order": 5}
+            "infos": {"name": "Vanguard", "min_skill": 4000, "order": 5}
         },
         {
             "entity_type": "badge",
             "target_name": "master",
             "display_name": "Master",
             "data": {"image": "/api/images/badges/master.svg"},
-            "infos": {"name": "Master", "min_skill": 2000, "order": 6}
+            "infos": {"name": "Master", "min_skill": 5500, "order": 6}
         },
         {
             "entity_type": "badge",
             "target_name": "grandmaster",
             "display_name": "Grandmaster",
             "data": {"image": "/api/images/badges/grandmaster.svg"},
-            "infos": {"name": "Grandmaster", "min_skill": 2350, "order": 7}
+            "infos": {"name": "Grandmaster", "min_skill": 7500, "order": 7}
         },
         {
             "entity_type": "badge",
             "target_name": "champion",
             "display_name": "Champion",
             "data": {"image": "/api/images/badges/champion.svg"},
-            "infos": {"name": "Champion", "min_skill": 2750, "order": 8}
+            "infos": {"name": "Champion", "min_skill": 10000, "order": 8}
         },
         {
             "entity_type": "badge",
             "target_name": "warlord",
             "display_name": "Warlord",
             "data": {"image": "/api/images/badges/warlord.svg"},
-            "infos": {"name": "Warlord", "min_skill": 3200, "order": 9}
+            "infos": {"name": "Warlord", "min_skill": 13000, "order": 9}
         },
         {
             "entity_type": "badge",
             "target_name": "mythic",
             "display_name": "Mythic",
             "data": {"image": "/api/images/badges/mythic.svg"},
-            "infos": {"name": "Mythic", "min_skill": 3700, "order": 10}
+            "infos": {"name": "Mythic", "min_skill": 17000, "order": 10}
         },
         {
             "entity_type": "badge",
             "target_name": "immortal",
             "display_name": "Immortal",
             "data": {"image": "/api/images/badges/immortal.svg"},
-            "infos": {"name": "Immortal", "min_skill": 4300, "order": 11}
+            "infos": {"name": "Immortal", "min_skill": 22000, "order": 11}
         },
         {
             "entity_type": "badge",
             "target_name": "legend",
             "display_name": "Legend",
             "data": {"image": "/api/images/badges/legend.svg"},
-            "infos": {"name": "Legend", "min_skill": 5000, "order": 12}
+            "infos": {"name": "Legend", "min_skill": 30000, "order": 12}
         },
         {
             "entity_type": "team",
