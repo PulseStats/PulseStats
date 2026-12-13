@@ -234,12 +234,13 @@ class ClanTests(WebBase):
         """data.group_ranking (#680): the members' average by default, their total when the type says so."""
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)
         members = [self.server.entity_manager.player_entity_type.get_entity_by_targetname(one) for one in (A, B)]
-        # what each made of it above the initial: a skill's starting 1000 is nobody's points
-        values = [member.get_stat_value(main.stat_key) - (main.initial_value or 0) for member in members]
+        values = [member.get_stat_value(main.stat_key) for member in members]
         reply = await self.game_client.request({"method": "get", "get": {
             "type": "group", "entity_type": "clan", "player": A}})
         self.assertEqual(reply["data"]["ranking"], "average")
-        self.assertAlmostEqual(reply["data"]["value"], round(sum(values) / 2, 2))
+        # the average is of what each made of it above the initial: a skill's starting 1000 is nobody's points
+        made = [value - (main.initial_value or 0) for value in values]
+        self.assertAlmostEqual(reply["data"]["value"], round(sum(made) / 2, 2))
         clan = self.server.entity_manager.get_entity_type_by_code("clan")
         clan.data["group_ranking"] = {"how": "total"}
         reply = await self.game_client.request({"method": "get", "get": {
@@ -270,7 +271,9 @@ class ClanTests(WebBase):
         for row in data["stats"]:
             self.assertIsInstance(row["text"], str)
             if row["average"] is not None:
-                self.assertAlmostEqual(row["average"], row["value"] / 2)
+                # the total counts every member's initial, the average leaves it out
+                initial = self.server.entity_manager.player_entity_type.stats[row["stat_key"]].initial_value or 0
+                self.assertAlmostEqual(row["average"], (row["value"] - 2 * initial) / 2)
                 self.assertIsInstance(row["average_text"], str)
 
     async def test_get_entity_of_a_clan_is_the_clan(self):

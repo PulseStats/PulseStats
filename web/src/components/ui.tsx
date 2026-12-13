@@ -1166,6 +1166,7 @@ export function Tabs<T extends string>({
   label,
   idPrefix,
   asSwitch = false,
+  wrap = false,
 }: {
   value: T;
   onChange: (value: T) => void;
@@ -1173,9 +1174,11 @@ export function Tabs<T extends string>({
   label: string;
   idPrefix?: string;
   asSwitch?: boolean;
+  /** many tabs (an entity page's rankings): they go on to new lines instead of scrolling out of reach */
+  wrap?: boolean;
 }) {
   return (
-    <div className="tabs" role={asSwitch ? "group" : "tablist"} aria-label={label}>
+    <div className={wrap ? "tabs wrap" : "tabs"} role={asSwitch ? "group" : "tablist"} aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}

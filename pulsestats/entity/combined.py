@@ -66,11 +66,12 @@ def combined_stats(entity_type: EntityType, definitions: Sequence[EntityStatDefi
     """
     `definitions` as the players of one country hold them together, from `WebRepository.holders_stat_totals`.
 
-    A stat that adds up counts what each member made of it, **above its `initial`**: a pack whose skill starts
-    at 1000 gives every player 1000 they did nothing for, and counting it made a group's average skill 1000 and
-    more, and its total grow with every newcomer. So the total is the stored sum minus `initial` for each member
-    with a row, and a member with no row adds nothing. A point in time is still the latest one, a member with no
-    row counting its `initial`. `average` is the total per player, which
+    A player with no row for a stat has its `initial` - the value they have before anything happened to them,
+    the same thing a profile shows - so the total is the stored sum plus that for each of them. `average` is what
+    one member made of it **above its `initial`**: a pack whose skill starts at 1000 gives every player 1000 they
+    did nothing for, and counting it made a group's average skill 1000 and more. So it is the total minus
+    `initial` for each member, per member - a member at 1018 counts 18, one with no row 0. That average is what
+    reads well for a stat that is a level rather than a count (a skill); it
     is what reads well for a stat that is a level rather than a count (a skill); it is null for a point in time
     and a derived stat, which are not totals. Each value is the stat's own type, so the page formats it the way
     it formats a player's.
@@ -88,8 +89,7 @@ def combined_stats(entity_type: EntityType, definitions: Sequence[EntityStatDefi
         if how == "sum":
             # SUM() of a BIGINT is a DECIMAL to the driver: back to the stat's own type
             stored = entry.get("sum_real" if real else "sum_int") or 0
-            # only what they made of it: the initial each member started on is nobody's points
-            total = stored - int(entry.get("valued") or 0) * (definition.initial_value or 0)
+            total = stored + missing * (definition.initial_value or 0)
             values[definition.stat_key] = float(total) if real else int(total)
         else:
             stored = entry.get("max_real" if real else "max_int")
@@ -120,7 +120,9 @@ def combined_stats(entity_type: EntityType, definitions: Sequence[EntityStatDefi
             "description": definition.description,
             "type": definition.stat_type.value,
             "value": value,
-            "average": (value / players if how == "sum" and players and value is not None else None),
+            # what one member made of it above the initial: the 1000 every skill starts at is nobody's points
+            "average": ((value - players * (definition.initial_value or 0)) / players
+                        if how == "sum" and players and value is not None else None),
             "aggregate": how,
             "is_main": definition.is_main,
             "is_leaderboard": definition.is_leaderboard,

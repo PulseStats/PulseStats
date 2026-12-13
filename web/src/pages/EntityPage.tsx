@@ -522,7 +522,8 @@ export default function EntityPage() {
       )}
 
       <div className="toolbar">
-        <Tabs value={tab} onChange={setTab} options={TABS} label="What to show" idPrefix="entity" />
+        {/* its rankings can be many tabs (data.links): they wrap on to new lines rather than out of reach */}
+        <Tabs value={tab} onChange={setTab} options={TABS} label="What to show" idPrefix="entity" wrap />
         {tab === "stats" && data.stats.length > 8 && (
           <SearchInput value={statSearch} onChange={setStatSearch} placeholder="Find a stat" />
         )}

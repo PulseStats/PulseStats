@@ -42,9 +42,12 @@ class CountryCombinedStatsTests(WebBase):
         return self.stat("player", target, key)
 
     def together(self, key, *players):
-        """What they made of a stat together: each one's value above its initial (a skill's 1000 is nobody's)."""
+        return sum(self.player_value(player, key) for player in players)
+
+    def made(self, key, *players):
+        """What they made of a stat together above its initial: what an average is of (a skill's 1000 is nobody's)."""
         initial = self.server.entity_manager.player_entity_type.stats[key].initial_value or 0
-        return sum(self.player_value(player, key) - initial for player in players)
+        return self.together(key, *players) - initial * len(players)
 
     @staticmethod
     def combined(rows, key):
@@ -96,13 +99,12 @@ class CountryCombinedStatsTests(WebBase):
         rows = {row["target_name"]: row for row in default["items"]}
         self.assertEqual(self.combined(rows["FR"]["players_stats"], "skill")["value"],
                          self.together("skill", A, B))
-        # ...and all of it added up: what they made of it above the initial, so France's two players' worth of
-        # 1000s no longer count - Germany's 18 points against France's 9
+        # ...the average leaves the initial out: France's two made 9 points above their 1000s, 4.5 each
+        self.assertEqual(self.combined(rows["FR"]["players_stats"], "skill")["average"], self.made("skill", A, B) / 2)
+        # ...and all of it added up, the initial included: France, two players' worth of 1000s
         total = (await self.web.get(COUNTRIES, players_how="total")).json()
         self.assertEqual(total["players_sorted_how"], "total")
-        self.assertEqual([row["target_name"] for row in total["items"]][:2], ["DE", "FR"])
-        self.assertEqual(self.combined({row["target_name"]: row for row in total["items"]}["FR"]["players_stats"],
-                                       "skill")["value"], self.together("skill", A, B))
+        self.assertEqual([row["target_name"] for row in total["items"]][:2], ["FR", "DE"])
 
         payload = (await self.web.get(COUNTRIES, players_stat="kills", players_how="total")).json()
         self.assertEqual(payload["players_sorted_by"], "kills")
@@ -185,8 +187,10 @@ class CountryCombinedStatsTests(WebBase):
         countries = (await self.web.get(COUNTRIES, limit=1)).json()
         top_country = countries["items"][0]
         self.assertEqual(best["country"]["target_name"], top_country["target_name"])
+        # ranked by their average (the default), the card says that figure: what a member made above the initial
+        combined = self.combined(top_country["players_stats"], countries["players_sorted_by"])
         self.assertEqual(best["country"]["value"],
-                         self.combined(top_country["players_stats"], countries["players_sorted_by"])["value"])
+                         combined["average"] if countries["players_sorted_how"] == "average" else combined["value"])
         self.assertNotIn("server", best)                    # the server itself is not one of its own bests
 
     async def test_the_best_of_card_is_kept_for_a_minute(self):
@@ -318,15 +322,15 @@ class CombinedStatsUnitTests(unittest.TestCase):
         self.assertEqual(ser.combined_aggregate(self.definitions["per_round"]), "formula")
         self.assertIsNone(ser.combined_aggregate(self.definitions["nickname_hits"]))
 
-    def test_the_initial_counts_for_nobody(self):
-        """A skill that starts at 1000 gives every player 1000 they did nothing for: only what they made of it counts."""
+    def test_the_total_counts_the_initial_and_the_average_does_not(self):
+        """A skill that starts at 1000 gives every player 1000 they did nothing for: the average leaves it out."""
         skill = self.definitions["skill"]
         # three players, two with a row (900 and 1400): SUM() of a BIGINT is a Decimal to the driver
         totals = {skill.id: {"valued": 2, "sum_int": Decimal(2300), "max_int": 1400}}
         combined = ser.combined_stats(self.player, [skill], 3, totals)
-        self.assertEqual(combined[0]["value"], 300)           # -100 + 400, and the one with no row adds nothing
+        self.assertEqual(combined[0]["value"], 3300)          # the one with no row counts its 1000
         self.assertIsInstance(combined[0]["value"], int)
-        self.assertEqual(combined[0]["average"], 100)
+        self.assertEqual(combined[0]["average"], 100)         # -100, +400 and 0, per member
 
     def test_a_point_in_time_is_the_latest_one(self):
         seen = self.definitions["last_seen_at"]
@@ -339,8 +343,7 @@ class CombinedStatsUnitTests(unittest.TestCase):
         self.assertEqual({one.stat_key for one in inputs}, {"skill", "damage"})
         totals = {skill.id: {"valued": 2, "sum_int": 4000}, damage.id: {"valued": 2, "sum_real": 1000.0}}
         combined = ser.combined_stats(self.player, [per], 2, totals, inputs)
-        # the totals it reads are what they made of each stat: 4000 skill is 2000 above two initials of 1000
-        self.assertAlmostEqual(combined[0]["value"], 0.5)
+        self.assertAlmostEqual(combined[0]["value"], 0.25)
 
     def test_a_string_is_left_out(self):
         self.assertEqual(ser.combined_stats(self.player, [self.definitions["nickname_hits"]], 3, {}), [])
