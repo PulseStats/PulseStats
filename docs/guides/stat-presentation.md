@@ -323,6 +323,10 @@ cannot be counted (an operand that fails, a value that is not a number) draws an
 On a clan, `"@players": {"mode": "active_playtime", "target": "3600 * row.players"}` is an hour of play a member
 this fortnight.
 
+A tile at the top of an entity's page (`overview_tiles`) takes the bar its column has: a profile's *Activity* tile
+is counted the way `"@activity"` says, a map's *Kills* tile against the server's. **Overview tiles → Bar** edits the
+same bar the **Ranking table** does - set once, drawn in both.
+
 A pack gives its types bars the same way (`data.ranking_bars` in its `entity_types`, stored as the pack's default,
 `pack_ranking_bars`): an admin's choice wins over it, `{}` being "none", and applying the pack again never undoes it.
 The CS:S packs draw each map's share of what the whole server counted - css_default its *Times played* against the

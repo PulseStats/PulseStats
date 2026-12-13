@@ -333,6 +333,9 @@ export interface FavouriteDetail extends Favourite {
 }
 
 export interface EntityDetail {
+  /** Its tiles' bars: each tile takes the bar its column has in the ranking tables (data.ranking_bars). */
+  bars?: Record<string, BarStyle>;
+  tile_bars?: Record<string, number | null>;
   /** A group (#319): the type its members are of, and their info that names it. */
   group_of?: string;
   group_info_key?: string;

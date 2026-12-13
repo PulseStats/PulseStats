@@ -1117,6 +1117,8 @@ async def get_player(
     payload["tiles"] = ser.overview_tiles(player_type, "player", include_hidden)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
+    # ...each with the bar its column has in the ranking tables (data.ranking_bars): Activity the admin's way
+    await bars.tile_bars(context, repository, server, player_type, target_name, payload)
     return payload
 
 

@@ -31,7 +31,7 @@ import PlayerSignature from "../components/PlayerSignature";
 import StatChanges from "../components/StatChanges";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
-import { InfoTile, InfoValue, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
+import { InfoTile, InfoValue, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
 import { AwardGrid, MedalTally } from "../components/Awards";
 import { PlayerAwards } from "../components/AwardSearch";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
@@ -141,7 +141,9 @@ export default function PlayerPage() {
   const featured = identityInfos.filter((info) => IDENTITY_FIRST.includes(info.info_key) && info.value !== null);
 
   // one tile of the head, as the API ordered them: an admin's choice (data.overview_tiles, #545) or the defaults
-  const drawTile = ({ kind: tileKind, key }: NonNullable<EntityDetail["tiles"]>[number]) => {
+  // each tile with the bar its column has in the ranking tables (data.ranking_bars), when one is drawn
+  const drawTile = (tile: NonNullable<EntityDetail["tiles"]>[number]) => withTileBar(drawBareTile(tile), data, tile);
+  const drawBareTile = ({ kind: tileKind, key }: NonNullable<EntityDetail["tiles"]>[number]) => {
     if (tileKind === "stat") {
       const stat = data.stats.find((entry) => entry.stat_key === key);
       return (
