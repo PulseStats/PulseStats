@@ -74,6 +74,10 @@ addresses, then `docker compose up -d`:
 PULSESTATS_TRUSTED_PROXIES='["127.0.0.1", "172.30.27.1", "192.0.2.10"]'
 ```
 
+**No proxy in front?** Set `PULSESTATS_TRUSTED_PROXIES='["127.0.0.1"]'` (the installers do). On Docker Desktop and
+rootless Docker every visitor reaches the container through the network's gateway, so trusting `172.30.27.1`
+without a proxy behind it lets a visitor choose their own IP - and get around the login throttle.
+
 The variable wins over **Settings → `WebAPI.TrustedProxies`** (the page shows it as overridden). Trust the proxy's
 own address, never a whole private range: on Docker Desktop, rootless Docker or behind NAT, every visitor can come
 from a private address. The subnet is taken on your network or VPN already: set `PULSESTATS_SUBNET` to another one

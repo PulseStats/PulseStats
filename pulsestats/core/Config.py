@@ -313,7 +313,19 @@ class Config:
     # ----------------------------------------------------------------------------------------------
     @classmethod
     def flat_defaults(cls) -> dict[str, Any]:
-        return flatten_dict(cls.DEFAULTS)
+        flat = flatten_dict(cls.DEFAULTS)
+        # a setting whose default is an empty object ({} - Website.PageSections) is a setting all the same:
+        # flattening has nothing inside it to list, so it would have no row, and its description no setting
+        def empty_objects(data: Any, prefix: str = "") -> None:
+            for key, value in data.items():
+                full = f"{prefix}.{key}" if prefix else str(key)
+                if isinstance(value, dict):
+                    if value:
+                        empty_objects(value, full)
+                    else:
+                        flat[full] = {}
+        empty_objects(cls.DEFAULTS)
+        return flat
 
     def load_settings(self, repository: Any) -> None:
         """

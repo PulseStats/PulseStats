@@ -15,6 +15,11 @@ the other settings, these take effect **immediately**, with no restart.
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
 | **Dashboard and server pages** | Every section of the dashboard and of a server's page, in order. Drag a section (or use its arrows) to move it, and set each to **Shown**, **Folded** (only its title shows, and a visitor opens it with a click) or **Hidden**. **Original** (the default) is the pages as they have always been; **Numbers at the bottom** keeps every figure and gathers the all-time numbers last; **Compact** leads with who is playing and how to join, and folds the numbers. Start from any of them and change anything. Hiding *Games* or *Graphs per server* also turns off the older Show games / Show charts settings. |
 | **Games page: fold each game's servers** | Off by default (every game lists its servers). On, each game has a **Show servers** button instead; a single game, or one a search matched, starts open. |
+| **Players' Activity bar** | The Activity bar of the players page and of every profile: full while they play and for **Full for … days** after they were last here (2), then **… % a day** less (5: a week away is 75%, three weeks empty, 0 never empties it); its tooltip counts the days they played of **the last … days** (14). `Website.ActivityGraceDays`, `Website.ActivityDecayPerDay`, `Website.ActivityDays`. A bar chosen for the Activity column (**Ranking table → Bar**, [How stats are presented](../guides/stat-presentation.md)) replaces it. |
+
+**Picking a stat or an info.** Everywhere the panel asks for one - a ranking's stat, a type's main stat, a column or a
+tile to add, the stats a schedule resets, a rule's **Insert…** - it opens a search: type part of the name *or* of the
+key (`kil` finds *Kills* `kills`, `kills p90` finds *P90 kills*), then ↑ / ↓ and Enter, or click.
 
 ## Themes
 
