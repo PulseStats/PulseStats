@@ -60,7 +60,8 @@ export default function PageSections({
           key={section.id}
           id={`${page}-${section.id}`}
           title={section.label}
-          summary={section.description}
+          // a visitor's line, not the editor's: what opening it shows
+          summary={section.teaser}
           className="folded-section"
         >
           {node}
