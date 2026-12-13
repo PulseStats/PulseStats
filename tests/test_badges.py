@@ -47,7 +47,7 @@ class BadgeTests(PackBase):
         await self.join(A, "ct")
         await self.join(B, "t")
         player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
-        for skill, expected in ((1150, "soldier"), (2100, "master"), (5200, "legend"), (1000, "recruit")):
+        for skill, expected in ((1600, "soldier"), (6000, "master"), (31000, "legend"), (1000, "recruit")):
             with self.subTest(skill=skill):
                 player.set_stat_value("skill", skill)
                 await self.push("player_death", **death(self.seq + 1, B, A)["data"])

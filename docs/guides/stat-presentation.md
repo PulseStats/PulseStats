@@ -345,8 +345,8 @@ Veteran, Elite, Vanguard, Master, Grandmaster, Champion, Warlord, Mythic, Immort
 emblem. **Badges** is a group type of players, like clans and countries (#319): each badge has its page, its members
 and its ranking, and the players' ranking table shows each player's badge, emblem and name, beside their name.
 
-What each badge takes is its own **Skill needed** (`min_skill`, 0 / 1,100 / 1,250 / 1,450 / 1,700 / 2,000 / 2,350 /
-2,750 / 3,200 / 3,700 / 4,300 / 5,000 - skill starts at 1,000). Edit it on the badge's page (**Infos**) to move the
+What each badge takes is its own **Skill needed** (`min_skill`, 0 / 1,500 / 2,000 / 3,000 / 4,000 / 5,500 / 7,500 /
+10,000 / 13,000 / 17,000 / 22,000 / 30,000 - skill starts at 1,000). Edit it on the badge's page (**Infos**) to move the
 badge on the ladder: a player's badge follows at their next event. A badge added to the type with its own Skill
 needed (and a picture) is a new step of the ladder.
 
