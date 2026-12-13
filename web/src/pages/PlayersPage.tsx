@@ -399,6 +399,11 @@ export default function PlayersPage({
       !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat" && !day) || (column.key === "ip" && !sensitive))),
   );
   const planned = withPictures(tableColumns);
+  // the podium: the first three of the plain ranking (no search, no filter, its first page, best first)
+  const podium =
+    !day && !group && sort === "stat" && !searching && !around && shownOffset === 0 && filters.order !== "asc"
+      ? (data?.items ?? []).slice(0, 3)
+      : [];
   // the columns drawn with a bar (data.ranking_bars): each cell gets its row's, the Activity column its own bar
   const shownBars: Record<string, BarStyle> = ranking?.bars ?? {};
   // the days the Activity bar's tooltip counts (Website page, Website.ActivityDays)
@@ -833,6 +838,37 @@ export default function PlayersPage({
           )}
         </Card>
       ) : (
+        <>
+        {/* the top three of the plain ranking, a podium above the table: who leads, their badge and their score */}
+        {podium.length === 3 && (
+          <ol className="podium" aria-label="The top three">
+            {[podium[1], podium[0], podium[2]].map((player) => {
+              const place = podium.indexOf(player) + 1;
+              const badge = (player.infos ?? []).find((info) => info.info_key === "badge");
+              const score = ranked ? statOf(player, ranked) : undefined;
+              return (
+                <li key={player.id} className={`podium-place place-${place}`}>
+                  <span className="podium-medal">#{place}</span>
+                  <Thumb src={player.image} name={player.name} size="lg" rounded />
+                  <Link className="podium-name truncate" to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}>
+                    {player.name}
+                  </Link>
+                  {badge?.display && (
+                    <span className="podium-badge">
+                      {badge.image && <img src={imageSource(badge.image)} alt="" />}
+                      {badge.display}
+                    </span>
+                  )}
+                  {score && (
+                    <span className="podium-score">
+                      {formatValue(score.value)} <span className="muted">{score.display_name}</span>
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
         <Card
           bodyClassName="flush"
           action={
@@ -882,6 +918,7 @@ export default function PlayersPage({
             </>
           )}
         </Card>
+        </>
       )}
     </>
   );

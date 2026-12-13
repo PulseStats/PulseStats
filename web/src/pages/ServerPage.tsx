@@ -72,6 +72,8 @@ import {
   useToast,
 } from "../components/ui";
 
+import { imageSource } from "../components/ui";
+import BadgeLadder from "../components/BadgeLadder";
 interface OnlinePayload {
   source: "daemon" | "database";
   players_online: number;
@@ -593,6 +595,8 @@ export default function ServerPage() {
                   </div>
       </>
     ),
+    // the ladder of badges (BadgeLadder.tsx): what there is to climb here, and who wears what
+    ladder: <BadgeLadder serverRef={serverRef} />,
     type_counts: (
       <>
         {/* One count per type — 3 MAPS, 29 WEAPONS, 4 TEAMS — instead of one "entities" figure. The sum of every
@@ -609,6 +613,7 @@ export default function ServerPage() {
                           >
                             {/* its name is its text, "246 Maps": an aria-label spelling the number differently ("246" for
                                 "1,246") was a name that did not match what a voice-control user reads on it */}
+                            {type.type_image && <img className="count-icon" src={imageSource(type.type_image)} alt="" />}
                             <span className="stat-value">{(type.entities_count ?? 0).toLocaleString()}</span>{" "}
                             <span className="stat-label truncate">{type.display_name}</span>
                           </Link>

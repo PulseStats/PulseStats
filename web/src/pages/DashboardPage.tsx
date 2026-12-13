@@ -46,6 +46,7 @@ import {
   formatTypedValue,
 } from "../components/ui";
 
+import ExploreCard from "../components/ExploreCard";
 export default function DashboardPage() {
   const { me, signedIn, can } = useAuth();
   const { site } = useSite();
@@ -126,6 +127,8 @@ export default function DashboardPage() {
       ) : null,
     // the figures as they always were, in one row (#341): "now" and "today" are two sections an operator can
     // move apart or fold, and next to each other, both shown, they are that one row again (below)
+    // what there is to see on the site, a tile each (ExploreCard.tsx), opened on the first server
+    explore: <ExploreCard serverRef={data.servers[0]?.short_name ?? null} />,
     now: <div className="stats-row">{nowTiles}</div>,
     today: <div className="stats-row">{todayTiles}</div>,
     servers: (

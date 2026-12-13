@@ -445,3 +445,38 @@ export function IconDatabase(props: IconProps) {
     </Icon>
   );
 }
+
+export function IconPulse(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2.5 12.5h4l2-5 3.5 10 2.5-7 1.5 2h5.5" />
+    </Icon>
+  );
+}
+
+export function IconEye(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </Icon>
+  );
+}
+
+export function IconTrophy(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8.5 20.5h7M10 17h4l.5 3.5h-5Z" />
+    </Icon>
+  );
+}
+
+export function IconLadder(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 19 9 15l3 2.5 7-9" />
+      <path d="M15 8.5h4v4" />
+      <path d="M4 4v16h16" />
+    </Icon>
+  );
+}

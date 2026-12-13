@@ -36,7 +36,15 @@ import { AwardGrid, MedalTally } from "../components/Awards";
 import { PlayerAwards } from "../components/AwardSearch";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
-import { IconImage } from "../components/icons";
+import {
+  IconAwards,
+  IconClock,
+  IconEye,
+  IconImage,
+  IconPlayerNew,
+  IconPulse,
+  IconSessions,
+} from "../components/icons";
 import { ActivityBar } from "./PlayersPage";
 import {
   Badge,
@@ -173,18 +181,20 @@ export default function PlayerPage() {
       case "playtime":
         return (
           <Stat
+            icon={<IconClock />}
             label="Playtime"
             value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
             hint={<>active {active}</>}
           />
         );
       case "active_playtime":
-        return <Stat label="Active playtime" value={active} />;
+        return <Stat icon={<IconSessions />} label="Active playtime" value={active} />;
       // how active they are (#339): the bar of the players listing, with its percentage
       case "activity":
         return (
           data.activity != null && (
             <Stat
+              icon={<IconPulse />}
               label="Activity"
               value={`${data.activity}%`}
               hint={
@@ -197,11 +207,11 @@ export default function PlayerPage() {
           )
         );
       case "last_seen":
-        return <Stat label="Last seen" value={formatAgo(profile?.last_seen)} />;
+        return <Stat icon={<IconEye />} label="Last seen" value={formatAgo(profile?.last_seen)} />;
       case "created":
-        return <Stat label="First joined" value={formatDate(profile?.first_joined, false)} />;
+        return <Stat icon={<IconPlayerNew />} label="First joined" value={formatDate(profile?.first_joined, false)} />;
       case "awards":
-        return <Stat label="Awards" value={(data.awards_total ?? 0).toLocaleString()} />;
+        return <Stat icon={<IconAwards />} label="Awards" value={(data.awards_total ?? 0).toLocaleString()} />;
       default:
         return null;
     }
