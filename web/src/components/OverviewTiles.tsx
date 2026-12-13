@@ -15,6 +15,7 @@ import { useApi } from "../hooks/useApi";
 import { ChoiceEditor, ColumnBar, columnKey, decodeColumn } from "./RankingColumns";
 import { ErrorBox, Modal, Spinner, Stat, flagOf, formatTypedValue, imageSource } from "./ui";
 
+import { IconTrophy } from "./icons";
 type Info = EntityDetail["infos"][number];
 
 /**
@@ -103,6 +104,7 @@ export function InfoTile({ info, serverRef }: { info: Info; serverRef: string })
 export function RankTile({ rank }: { rank: EntityDetail["rank"] }) {
   return (
     <Stat
+      icon={<IconTrophy />}
       label="Rank"
       value={rank?.position ? `#${rank.position}` : "—"}
       // left out by the server's ranking (a bot, not seen for too long): why there is no number

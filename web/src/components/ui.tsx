@@ -307,8 +307,8 @@ export function Stat({
 }) {
   return (
     <div className={icon ? "stat has-icon" : "stat"}>
-      {icon && <span className="stat-icon">{icon}</span>}
       <span className="stat-label">
+        {icon && <span className="stat-icon">{icon}</span>}
         {label}
         <Trend value={trend} days={trendDays} basis={trendBasis} />
       </span>

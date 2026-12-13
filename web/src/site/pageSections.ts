@@ -32,6 +32,7 @@ export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
     { id: "servers", label: "Servers", description: "Every server: status, players, map, address and Connect." },
     { id: "charts", label: "Graphs per server", description: "Players per session and new players, for each server." },
     { id: "games", label: "Games", description: "The grid of games (only with more than one)." },
+    { id: "explore", label: "Explore", description: "A tile for each thing to see: the ranking, badges, clans, awards, comparisons, maps." },
     { id: "summary", label: "Tracking line", description: "“Tracking 1,234 players in 2 games on 4 servers.”", numbers: true },
     { id: "now", label: "Online now", description: "Players online and servers online.", numbers: true },
     {
@@ -51,6 +52,7 @@ export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
     { id: "periods", label: "Periods", description: "The periods running now.", half: true },
     { id: "events", label: "Events", description: "The events the server knows (staff only).", half: true, staff: true },
     { id: "totals", label: "All-time totals", description: "Players, bots, sessions and events, all time.", numbers: true },
+    { id: "ladder", label: "Badges", description: "The ladder of badges: each one's emblem, the skill it takes and how many wear it." },
     { id: "type_counts", label: "Counts per type", description: "“3 Maps · 29 Weapons”, each a link.", numbers: true },
     { id: "own_stats", label: "What the server counts", description: "The server's own stats, by category.", numbers: true },
     { id: "tracks", label: "What the server tracks", description: "A tile per type it tracks.", numbers: true },
@@ -66,9 +68,9 @@ const ordered = (ids: string[], modes: Record<string, SectionMode> = {}): Sectio
 
 /** The pages exactly as they always were: the default, so nothing changes until an operator says so. */
 export const ORIGINAL: Preset = {
-  dashboard: ordered(["notice", "summary", "now", "today", "servers", "charts", "games"]),
+  dashboard: ordered(["notice", "summary", "now", "today", "servers", "explore", "charts", "games"]),
   server: ordered(
-    ["countdowns", "totals", "type_counts", "status", "own_stats", "charts", "online", "tracks", "best", "periods",
+    ["countdowns", "totals", "ladder", "type_counts", "status", "own_stats", "charts", "online", "tracks", "best", "periods",
       "events", "live"],
     { live: "hidden" },
   ),
@@ -86,11 +88,12 @@ export const COMPACT: Preset = {
     ...["notice", "summary", "now"].map((id) => ({ id, mode: "shown" as const })),
     { id: "today", mode: "folded" },
     { id: "servers", mode: "shown" },
+    { id: "explore", mode: "shown" },
     { id: "charts", mode: "folded" },
     { id: "games", mode: "shown" },
   ],
   server: [
-    ...["countdowns", "live", "online", "charts", "best", "periods", "events"].map((id) => ({ id, mode: "shown" as const })),
+    ...["countdowns", "live", "online", "ladder", "charts", "best", "periods", "events"].map((id) => ({ id, mode: "shown" as const })),
     { id: "totals", mode: "folded" },
     { id: "own_stats", mode: "folded" },
     { id: "tracks", mode: "folded" },
