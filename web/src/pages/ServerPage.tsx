@@ -62,7 +62,6 @@ import {
   Table,
   Tabs,
   Thumb,
-  Tile,
   formatAgo,
   formatDate,
   formatTypedValue,
@@ -664,55 +663,13 @@ export default function ServerPage() {
                   )}
       </>
     ),
-    tracks: (
-      <>
-        <Can permission="definitions.view">
-                    <div className="row between" style={{ marginBottom: "0.75rem" }}>
-                      <h3 className="flush">What this server tracks</h3>
-                      <Link className="button ghost small" to={`/servers/${serverRef}/types`}>
-                        All types
-                      </Link>
-                    </div>
-                    {trackedTypes.length === 0 ? (
-                      <Empty>This server has no entity type yet. The plugin registers them when it connects.</Empty>
-                    ) : (
-                      <div className="grid narrow">
-                        {trackedTypes.map((type) => (
-                          <Tile key={type.id}>
-                            <div className="tile-head">
-                              <Thumb src={type.type_image} name={type.display_name} size="sm" />
-                              <div style={{ minWidth: 0 }}>
-                                <div className="tile-title">
-                                  <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>
-                                </div>
-                                <code className="muted">{type.code}</code>
-                              </div>
-                            </div>
-                            <div className="tile-foot">
-                              {/* the stored count, which is what "how many weapons are there" means. The cached count was
-                                  the old fallback and answered a different question - how many the daemon happens to be
-                                  holding in memory right now - which for a type like chat messages is almost always zero. */}
-                              <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
-                              <span className="muted">{type.entities_count === 1 ? "entity" : "entities"}</span>
-                              <span className="spacer" />
-                              <span>
-                                {type.stats_count} stat(s) · {type.infos_count} info(s)
-                              </span>
-                            </div>
-                          </Tile>
-                        ))}
-                      </div>
-                    )}
-                  </Can>
-      </>
-    ),
   };
 
   // ...and the ones that are nothing for this viewer or this server take no room, folded or not: a fold over
   // nothing is a title promising something that is not there
   if (!canSeePlayers) Object.assign(sections, { online: null, charts: null });
   if (!can("definitions.manage")) sections.events = null;
-  if (!can("definitions.view")) Object.assign(sections, { type_counts: null, tracks: null });
+  if (!can("definitions.view")) Object.assign(sections, { type_counts: null });
   if (allServerStats.length === 0) sections.own_stats = null;
   if ((countdowns.data?.items ?? []).length === 0) sections.countdowns = null;
 
