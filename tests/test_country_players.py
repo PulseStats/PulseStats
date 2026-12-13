@@ -76,7 +76,8 @@ class CountryPlayerTests(WebBase):
         self.assertEqual(payload["players_count"], 1)
 
     async def test_the_listing_of_countries_is_ranked_by_its_people(self):
-        payload = (await self.web.get("/api/servers/test1/entity-types/country/entities")).json()
+        # by head count: the default is what its people did together (#208), averaged (#680)
+        payload = (await self.web.get("/api/servers/test1/entity-types/country/entities", by_players_count="true")).json()
         counts = [(row["target_name"], row["players_count"]) for row in payload["items"]]
         self.assertEqual(counts[:2], [("FR", 2), ("DE", 1)])
 

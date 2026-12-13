@@ -408,9 +408,9 @@ class MemoryRepository:
                 if stat_id is None:
                     continue
                 stored = (self.stat_values.get((entity_id, int(stat_id))) or {}).get(value_type.column)
-                if aggregate == "avg":
-                    # like the SQL: every member counts, one with no row as its initial value
-                    row.setdefault("_values", []).append(stored if stored is not None else (initial or 0))
+                if aggregate in ("avg", "sum"):
+                    # like the SQL: every member counts, above its initial value - one with no row adds 0
+                    row.setdefault("_values", []).append(stored - (initial or 0) if stored is not None else 0)
                     continue
                 if stored is not None:
                     row["value"] = stored if row["value"] is None else (
@@ -419,7 +419,7 @@ class MemoryRepository:
             for row in rows:
                 values = row.pop("_values", None)
                 if values:
-                    row["value"] = sum(values) / len(values)
+                    row["value"] = sum(values) / len(values) if aggregate == "avg" else sum(values)
             rows.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0), -r["members"]))
             return rows
 

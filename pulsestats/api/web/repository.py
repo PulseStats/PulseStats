@@ -529,8 +529,9 @@ class WebRepository:
 
         `holders_sort` = `(stat_id, column, initial, "SUM" | "AVG" | "MAX")` ranks those rows by what their holders did
         together instead: the players of each country, one of their stats added up, what one of them holds on
-        average (data.group_ranking), or the latest of a point in time, in `holders_total`. One GROUP BY over the player -> country link, joined to the page - a holder
-        with no row for the stat counts its `initial`, the value they have before anything happened to them.
+        average (data.group_ranking), or the latest of a point in time, in `holders_total`. One GROUP BY over the player -> country link, joined to the page. A
+        total or an average counts each holder's value above the stat's `initial` (a skill that starts at 1000
+        gives nobody 1000 points), so a holder with no row adds 0; the latest point in time counts its `initial`.
 
         A ranking by a formula sorts outside SQL (listings.page_by_formula): `ids_only` gives the `id` of every
         entity the filters keep, in no order and without paging, and `entity_ids` narrows the listing to a page of them.
@@ -638,9 +639,13 @@ class WebRepository:
             if holders_sort is not None and holders_sort[1] in _VALUE_COLUMNS and holders_sort[3] in ("SUM", "AVG", "MAX"):
                 stat_id, column, initial, aggregate = holders_sort
                 # what they did together, in the same derived table. A LEFT JOIN on the values, so a holder with no
-                # row still counts its initial value (and still counts as one: the key is (entity_id, stat_id)).
+                # row still counts as one (the key is (entity_id, stat_id)). A total or an average counts what each
+                # made of the stat above its initial (a skill's 1000 is nobody's points), so one with no row adds 0;
+                # the latest point in time counts the initial of one with no row.
                 holders += ", COALESCE(ht.total, 0) AS holders_total"
-                total = f", {aggregate}(COALESCE(hsv.{column}, %s)) AS total"
+                total = (f", MAX(COALESCE(hsv.{column}, %s)) AS total" if aggregate == "MAX"
+                         else f", {aggregate}(COALESCE(hsv.{column} - %s, 0)) AS total")
+                initial = initial if initial is not None else 0
                 total_join = "LEFT JOIN pulsestats_stat_values hsv ON hsv.entity_id = hiv.entity_id AND hsv.stat_id = %s "
                 total_params = [initial, int(stat_id)]
                 order = f"holders_total {direction}, holders {direction}, e.id"

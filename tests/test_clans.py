@@ -234,7 +234,8 @@ class ClanTests(WebBase):
         """data.group_ranking (#680): the members' average by default, their total when the type says so."""
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)
         members = [self.server.entity_manager.player_entity_type.get_entity_by_targetname(one) for one in (A, B)]
-        values = [member.get_stat_value(main.stat_key) for member in members]
+        # what each made of it above the initial: a skill's starting 1000 is nobody's points
+        values = [member.get_stat_value(main.stat_key) - (main.initial_value or 0) for member in members]
         reply = await self.game_client.request({"method": "get", "get": {
             "type": "group", "entity_type": "clan", "player": A}})
         self.assertEqual(reply["data"]["ranking"], "average")

@@ -754,8 +754,8 @@ class Repository:
                      aggregate: str = "sum", initial: Any = None) -> list[dict[str, Any]]:
         """
         Every value of one player info (a clan, a country) with how many players hold it and what they did
-        together in one stat - summed, what one of them holds on average ("avg": a member with no row counts its
-        `initial`, as on the website), or the latest one for a point in time - best first (#304, #680). What the
+        together in one stat - summed, what one of them holds on average ("avg"), each above the stat's `initial`
+        (a member with no row adds 0, as on the website), or the latest one for a point in time - best first (#304, #680). What the
         in-game `get group` / `get groups` read. Never one query per group. Grouped by `value_key` (see
         holders_stat_totals): its index walks the info's values in order, without reading the rows.
         """
@@ -766,10 +766,12 @@ class Repository:
                 "GROUP BY iv.value_key ORDER BY members DESC", (int(info_id),))
             return [dict(row) for row in rows]
         column = value_type.column              # from an enum: safe in the statement
-        if aggregate == "avg":
-            value, params = f"AVG(COALESCE(sv.{column}, %s))", [initial if initial is not None else 0]
+        if aggregate == "max":
+            value, params = f"MAX(sv.{column})", []
         else:
-            value, params = f"{'MAX' if aggregate == 'max' else 'SUM'}(sv.{column})", []
+            # what each member made of it above its initial (a skill's 1000 is nobody's points): one with no row adds 0
+            value, params = (f"{'AVG' if aggregate == 'avg' else 'SUM'}(COALESCE(sv.{column} - %s, 0))",
+                             [initial if initial is not None else 0])
         rows = self.db.fetch_all(
             f"SELECT iv.value_key AS target_name, COUNT(*) AS members, {value} AS value "
             f"FROM pulsestats_info_values iv "
