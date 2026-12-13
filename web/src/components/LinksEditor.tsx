@@ -58,6 +58,9 @@ export function describeLink(spec: LinkSpec): string {
     .join(" · ");
 }
 
+/** The stat picker's "type a key" choice: a key the list does not hold, such as kills_{target_name}. */
+const TYPED_KEY = "__typed_key__";
+
 /** What a breakdown counts itself, beside the player stats that add up. */
 const BREAKDOWN_COUNTS = [
   { stat_key: "periods", display_name: "Times played" },
@@ -356,6 +359,12 @@ function LinkRow({
   ];
   const byCategory = row.category !== undefined;
   const listId = `link-stats-${index}`;
+  // the stat is picked from the list by its name; a key it does not hold (kills_{target_name}, one stat per
+  // entity) is typed - which is where a key that is not one of the list's opens too, once the list has loaded
+  const sorted = [...choices].sort((left, right) => left.display_name.localeCompare(right.display_name));
+  const known = sorted.some((stat) => stat.stat_key === row.stat_key);
+  const [typing, setTyping] = useState(false);
+  const typed = typing || (Boolean(row.stat_key) && !known && detail.data !== undefined);
 
   return (
     <div className="panel">
@@ -477,26 +486,56 @@ function LinkRow({
             breakdown
               ? "Times played, time played, or a player stat the periods keep, counted on this entity."
               : scope === "type"
-                ? "A stat key. {target_name} stands for each entity: kills_{target_name} is kills_p90 on the P90."
-                : "A stat key."
+                ? "Pick it by its name, or type a key: {target_name} stands for each entity, kills_{target_name} is kills_p90 on the P90."
+                : "Pick it by its name, or type its key."
           }
         >
-          <input
-            className="input mono"
-            list={listId}
-            required
-            maxLength={64}
-            placeholder={breakdown ? "kills" : scope === "type" ? "kills_{target_name}" : "kills_p90"}
-            value={row.stat_key ?? ""}
-            onChange={(event) => onChange({ stat_key: event.target.value })}
-          />
-          <datalist id={listId}>
-            {choices.map((stat) => (
+          <select
+            className="input"
+            aria-label={breakdown ? "Column" : "Stat"}
+            value={typed ? TYPED_KEY : (row.stat_key ?? "")}
+            onChange={(event) => {
+              if (event.target.value === TYPED_KEY) {
+                setTyping(true);
+                return;
+              }
+              setTyping(false);
+              onChange({ stat_key: event.target.value });
+            }}
+          >
+            <option value="" disabled>
+              {detail.loading && !detail.data ? "Loading the stats…" : "Pick a stat…"}
+            </option>
+            {sorted.map((stat) => (
               <option key={stat.stat_key} value={stat.stat_key}>
-                {stat.display_name}
+                {stat.display_name} ({stat.stat_key})
               </option>
             ))}
-          </datalist>
+            <option value={TYPED_KEY}>
+              {scope === "type" && !breakdown ? "Type a key (kills_{target_name}…)" : "Type a key…"}
+            </option>
+          </select>
+          {typed && (
+            <>
+              <input
+                className="input mono"
+                list={listId}
+                required
+                maxLength={64}
+                aria-label="Stat key"
+                placeholder={breakdown ? "kills" : scope === "type" ? "kills_{target_name}" : "kills_p90"}
+                value={row.stat_key ?? ""}
+                onChange={(event) => onChange({ stat_key: event.target.value })}
+              />
+              <datalist id={listId}>
+                {choices.map((stat) => (
+                  <option key={stat.stat_key} value={stat.stat_key}>
+                    {stat.display_name}
+                  </option>
+                ))}
+              </datalist>
+            </>
+          )}
         </Field>
       )}
 
