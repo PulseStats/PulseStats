@@ -412,8 +412,11 @@ export function ChoiceEditor({
     setBusy(true);
     setError(null);
     try {
-      // a column's bar goes with it: one taken out of the table takes its bar along
-      const kept = new Set((value.length ? value : current).map(encode));
+      // a column's bar goes with it: one taken out of the table takes its bar along. A tile's bar is its column's
+      // too, so the tiles' editor keeps every bar and only changes the ones it was given to edit
+      const kept = new Set(
+        field === "ranking_columns" ? (value.length ? value : current).map(encode) : Object.keys(bars),
+      );
       await api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`), {
         [field]: value.map(encode),
         // only when they changed: the pack's bars stay the pack's (and follow its updates) until an admin edits them

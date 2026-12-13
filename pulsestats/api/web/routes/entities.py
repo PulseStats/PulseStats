@@ -864,6 +864,8 @@ async def get_entity(
     payload["entity_id"] = entity_id
     # an info that points at another entity (a clan, a country, a map) by name, not by its target name
     await listings.name_entity_infos(context, repository, entity_type, payload.get("infos") or [])
+    # its tiles with the bar their column has in the ranking tables (data.ranking_bars)
+    await bars.tile_bars(context, repository, server, entity_type, target_name, payload)
     return payload
 
 

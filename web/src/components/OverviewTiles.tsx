@@ -6,15 +6,45 @@
  * with one it is exactly what an admin picked. A page draws its own stats and its own values, which differ from one
  * page to the next; the info tile and the editor are the same everywhere and live here.
  */
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { EntityDetail, EntityTypeDetail } from "../api/types";
+import type { BarSpec, EntityDetail, EntityTypeDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { ChoiceEditor, decodeColumn } from "./RankingColumns";
+import { ChoiceEditor, ColumnBar, columnKey, decodeColumn } from "./RankingColumns";
 import { ErrorBox, Modal, Spinner, Stat, flagOf, formatTypedValue } from "./ui";
 
 type Info = EntityDetail["infos"][number];
+
+/**
+ * A tile with the bar its column has in the ranking tables (data.ranking_bars), when an admin (or the pack) drew
+ * one: the bar under its value, or in its place when the bar hides the value. Activity's own bar (how long ago they
+ * were last here) is replaced by the admin's, its percentage being the bar's. A tile with no bar is as it was.
+ */
+export function withTileBar(
+  tile: ReactNode,
+  entity: Pick<EntityDetail, "bars" | "tile_bars">,
+  ref: { kind: string; key: string },
+): ReactNode {
+  const key = columnKey({ kind: ref.kind as "stat", key: ref.key });
+  const style = entity.bars?.[key];
+  if (!style || !isValidElement(tile)) return tile;
+  const percent = entity.tile_bars?.[key];
+  const element = tile as ReactElement<{ value?: ReactNode; hint?: ReactNode; label?: string }>;
+  const bar = <ColumnBar percent={percent} style={style} label={element.props.label} />;
+  const shown = typeof percent === "number" ? `${percent}%` : "—";
+  if (key === "@activity") return cloneElement(element, { value: shown, hint: bar });
+  return cloneElement(element, {
+    value: style.show_value ? element.props.value : shown,
+    hint: (
+      <>
+        {bar}
+        {element.props.hint ? <> {element.props.hint}</> : null}
+      </>
+    ),
+  });
+}
 
 /** The page's own tiles, as data.overview_tiles names them ("@playtime"). */
 const BUILTIN_TILES = {
@@ -119,11 +149,15 @@ export function OverviewTilesEditor({
           : (entity.tiles ?? [])
       }
       chosen={Array.isArray(saved)}
+      // a tile's bar is its column's in the ranking tables (data.ranking_bars): set here, drawn in both
+      bars={((type.data.data?.ranking_bars ?? type.data.data?.pack_ranking_bars) as Record<string, BarSpec> | undefined) ?? {}}
       intro={
         <>
           The tiles at the top of every page of this type ({type.data.display_name}), in order: any stat (computed ones
           too){page === "group" ? " of its members, added up," : ""} or info, and the page's own values. The charts of the
-          overview follow the stats chosen here, when the periods keep their history.
+          overview follow the stats chosen here, when the periods keep their history. Bar draws a tile with a progress
+          bar - Activity counted your way, a stat against the server's - the same one its column has in the ranking
+          tables.
         </>
       }
     />

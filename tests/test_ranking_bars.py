@@ -80,6 +80,23 @@ class RankingBarsTests(WebBase):
                                                         "low": 20, "days": 7})
         self.assertEqual(row_of(payload, A)["bars"]["@activity"], 50.0)   # half an hour of the hour, this week
 
+    async def test_a_profiles_tiles_take_their_columns_bar(self):
+        """The Activity tile of a profile is counted the admin's way too: one bar, drawn in the table and the tile."""
+        player_id = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).id
+        self.repo.sessions[9301] = {"id": 9301, "server_id": self.server.id, "player_id": player_id,
+                                    "connected_at": utcnow() - timedelta(days=1),
+                                    "disconnected_at": utcnow() - timedelta(hours=20), "last_seen": utcnow(),
+                                    "state": "active", "session_seconds": {"total": 4000, "active": 900}}
+        self.server.player_manager.sessions.pop(A, None)
+        await self.choose({"@activity": {"mode": "active_playtime", "days": 7, "target": 3600},
+                           "kills": {"mode": "ratio", "max": 4}},
+                          ranking_columns=None)
+        response = await self.admin.patch(PLAYER_TYPE, {"overview_tiles": ["@rank", "@activity", "kills"]})
+        self.assertEqual(response.status, 200, response.text)
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["bars"]["@activity"]["mode"], "active_playtime")
+        self.assertEqual(profile["tile_bars"], {"@activity": 25.0, "kills": 50.0})
+
     async def test_a_bad_bar_is_refused(self):
         for wrong in ({"kills": {"mode": "loudest"}}, {"kills": {"mode": "ratio"}},
                       {"kills": {"mode": "ratio", "max": "1 +"}}, {"nope:x": {"mode": "formula", "value": 1}},

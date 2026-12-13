@@ -35,7 +35,7 @@ import DailyStats from "../components/DailyStats";
 import EntityLinks, { EntityLinkRanking } from "../components/EntityLinks";
 import { LinksDialog, readLinks } from "../components/LinksEditor";
 import Favourites from "../components/Favourites";
-import { InfoTile, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
+import { InfoTile, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
 import PlayersPage from "./PlayersPage";
 import { Chart, type ChartPoint } from "../components/Chart";
@@ -330,7 +330,9 @@ export default function EntityPage() {
     return points.length > 0 ? points[points.length - 1].gained : null;
   };
 
-  const drawTile = ({ kind: tileKind, key }: (typeof tiles)[number]) => {
+  // each tile with the bar its column has in the ranking tables (data.ranking_bars), when one is drawn
+  const drawTile = (tile: (typeof tiles)[number]) => withTileBar(drawBareTile(tile), data, tile);
+  const drawBareTile = ({ kind: tileKind, key }: (typeof tiles)[number]) => {
     const id = `${tileKind}:${key}`;
     if (tileKind === "info") {
       const info = data.infos.find((entry) => entry.info_key === key);

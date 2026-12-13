@@ -207,3 +207,30 @@ async def attach_bars(context: WebContext, repository: Any, server: Any, entity_
             bars[key] = bar_percent(spec, evaluation, operands, value, seconds)
         item["bars"] = bars
     return {key: public_spec(spec) for key, (_column, spec) in shown.items()}
+
+
+async def tile_bars(context: WebContext, repository: Any, server: Any, entity_type: Any, target_name: str,
+                    payload: dict[str, Any]) -> None:
+    """
+    The bars of one entity's page: its tiles (`payload["tiles"]`, data.overview_tiles) take the bar the same column
+    has in the ranking tables (data.ranking_bars) - a profile's Activity counted the way an admin chose, its
+    kills against the server's - so a bar is set once and drawn in both. Fills `payload["bars"]` (tile -> how it
+    is drawn) and `payload["tile_bars"]` (tile -> its percentage).
+    """
+    payload["bars"], payload["tile_bars"] = {}, {}
+    tiles = payload.get("tiles") or []
+    if not tiles or not entity_type.ranking_bars or payload.get("entity_id") is None:
+        return
+    playtime = payload.get("playtime")
+    seconds = playtime if isinstance(playtime, Mapping) else {}
+    # a group's (a country's, a clan's) stat tiles are its members' added up, which is what its page shows in them
+    stats = payload.get("players_stats") if payload.get("group_of") else payload.get("stats")
+    item: dict[str, Any] = {
+        "stats": stats or [], "infos": payload.get("infos") or [],
+        "playtime": seconds.get("total"), "active_playtime": seconds.get("active"),
+        "activity": payload.get("activity"), "sessions_count": payload.get("sessions_count"),
+        "players_count": payload.get("players_count"), "rank": (payload.get("rank") or {}).get("position"),
+    }
+    row = {"id": int(payload["entity_id"]), "target_name": target_name}
+    payload["bars"] = await attach_bars(context, repository, server, entity_type, tiles, [row], [item])
+    payload["tile_bars"] = item.get("bars") or {}
