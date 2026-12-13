@@ -32,7 +32,6 @@ export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
     { id: "servers", label: "Servers", description: "Every server: status, players, map, address and Connect." },
     { id: "charts", label: "Graphs per server", description: "Players per session and new players, for each server." },
     { id: "games", label: "Games", description: "The grid of games (only with more than one)." },
-    { id: "explore", label: "Explore", description: "A tile for each thing to see: the ranking, badges, clans, awards, comparisons, maps." },
     { id: "summary", label: "Tracking line", description: "“Tracking 1,234 players in 2 games on 4 servers.”", numbers: true },
     { id: "now", label: "Online now", description: "Players online and servers online.", numbers: true },
     {
@@ -68,7 +67,7 @@ const ordered = (ids: string[], modes: Record<string, SectionMode> = {}): Sectio
 
 /** The pages exactly as they always were: the default, so nothing changes until an operator says so. */
 export const ORIGINAL: Preset = {
-  dashboard: ordered(["notice", "summary", "now", "today", "servers", "explore", "charts", "games"]),
+  dashboard: ordered(["notice", "summary", "now", "today", "servers", "charts", "games"]),
   server: ordered(
     ["countdowns", "totals", "ladder", "type_counts", "status", "own_stats", "charts", "online", "tracks", "best", "periods",
       "events", "live"],
@@ -88,7 +87,6 @@ export const COMPACT: Preset = {
     ...["notice", "summary", "now"].map((id) => ({ id, mode: "shown" as const })),
     { id: "today", mode: "folded" },
     { id: "servers", mode: "shown" },
-    { id: "explore", mode: "shown" },
     { id: "charts", mode: "folded" },
     { id: "games", mode: "shown" },
   ],

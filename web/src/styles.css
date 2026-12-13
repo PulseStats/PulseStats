@@ -6805,57 +6805,6 @@ td:not(.numeric) > .bar-cell {
   }
 }
 
-/* the dashboard's Explore card (ExploreCard.tsx): a tile per thing to see, its icon, its name and one line */
-.explore-grid {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
-}
-
-.explore-tile {
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: inherit;
-  column-gap: 0.8rem;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  padding: var(--space-3);
-  text-decoration: none;
-  transition: border-color 0.15s ease;
-}
-
-.explore-tile:hover,
-.explore-tile:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
-}
-
-.explore-icon {
-  align-items: center;
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  border-radius: var(--radius-xs);
-  color: var(--accent);
-  display: flex;
-  grid-row: 1 / span 2;
-  height: 2.4rem;
-  justify-content: center;
-  width: 2.4rem;
-}
-
-.explore-icon svg {
-  height: 1.2rem;
-  width: 1.2rem;
-}
-
-.explore-title {
-  font-weight: 650;
-}
-
-.explore-text {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-
 /* the ladder of badges on a server's overview (BadgeLadder.tsx): a row of steps, lowest first, each its emblem, name,
    the skill it takes and who wears it; a narrow screen scrolls it sideways */
 .ladder-intro {
