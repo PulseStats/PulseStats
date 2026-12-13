@@ -398,6 +398,8 @@ export default function PlayersPage({
   const planned = withPictures(tableColumns);
   // the columns drawn with a bar (data.ranking_bars): each cell gets its row's, the Activity column its own bar
   const shownBars: Record<string, BarStyle> = ranking?.bars ?? {};
+  // the days the Activity bar's tooltip counts (Website page, Website.ActivityDays)
+  const activityWindow = (ranking as { activity_days?: number } | null | undefined)?.activity_days ?? 14;
   const barred = (player: PlayerRow, column: PlannedColumn, index: number) => {
     const key = columnKey(column);
     const cell = cellOf(player, column, index);
@@ -527,7 +529,7 @@ export default function PlayersPage({
             {shownBars["@activity"] ? (
               <ColumnBar percent={player.bars?.["@activity"]} style={shownBars["@activity"]} label="Activity" />
             ) : (
-              <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
+              <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} window={activityWindow} />
             )}
           </td>
         );
@@ -864,14 +866,14 @@ export default function PlayersPage({
  * away after that — green until about two weeks away, yellow, then red. The tooltip says on how many of the
  * last 14 days they played.
  */
-export function ActivityBar({ percent, days }: { percent: number; days: number }) {
+export function ActivityBar({ percent, days, window = 14 }: { percent: number; days: number; window?: number }) {
   const tone = percent >= 50 ? "high" : percent >= 20 ? "mid" : "low";
   return (
     <span
       className={`activity-bar ${tone}`}
       role="img"
-      aria-label={`Activity ${percent}% · played on ${days} of the last 14 days`}
-      title={`Activity ${percent}% · played on ${days} of the last 14 days`}
+      aria-label={`Activity ${percent}% · played on ${days} of the last ${window} days`}
+      title={`Activity ${percent}% · played on ${days} of the last ${window} days`}
     >
       <span style={{ width: `${Math.max(percent, 4)}%` }} />
     </span>

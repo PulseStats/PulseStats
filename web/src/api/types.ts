@@ -1580,6 +1580,10 @@ export interface WebsiteSettings {
   page_sections: Partial<Record<SectionPage, SectionSetting[]>>;
   /** The games page: each game's servers behind "Show servers" (off: every server listed, as always). */
   fold_game_servers: boolean;
+  /** The players' Activity bar (#315): the days its tooltip counts, its grace days, what it loses a day after them. */
+  activity_days: number;
+  activity_grace_days: number;
+  activity_decay_per_day: number;
 }
 
 /** A theme an operator imported on the Website page (#229), as every visitor is told about it. */

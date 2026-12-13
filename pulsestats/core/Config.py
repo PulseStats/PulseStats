@@ -107,6 +107,12 @@ class Config:
             "ShowCharts": True,                  # the per-server graphs of the dashboard
             "FoldGameServers": False,            # the games page: each game's servers behind "Show servers"
             "PageSections": {},                  # the dashboard's and a server page's sections: order, shown/folded/hidden
+            # the players' Activity bar (#315): full for ActivityGraceDays after they were last here, then
+            # ActivityDecayPerDay percent less every further day; its tooltip counts the days they played of the
+            # last ActivityDays
+            "ActivityDays": 14,
+            "ActivityGraceDays": 2,
+            "ActivityDecayPerDay": 5,
         },
         # The website's API (pulsestats/api/web/), started by PulseStatsHandler as a background task.
         "WebAPI": {
@@ -194,6 +200,12 @@ class Config:
                                 "(behind its title, opened with a click) or hidden: "
                                 '{"dashboard": [{"id": "servers", "mode": "shown"}, ...], "server": [...]}. '
                                 "Empty is the default: every section shown, the numbers at the bottom.",
+        "Website.ActivityDays": "The players' Activity bar: over how many of the last days it counts the days they "
+                                "played (its tooltip, and a profile's \"played on N of the last … days\").",
+        "Website.ActivityGraceDays": "The players' Activity bar stays full for this many days after they were last "
+                                     "here.",
+        "Website.ActivityDecayPerDay": "The players' Activity bar: how many percent it loses for every day away "
+                                       "after the grace days (5: a week away is 75%, three weeks 0%).",
         "WebAPI.Enabled": "Run the website API (pulsestats/api/web) with the daemon.",
         "WebAPI.host": "Address the web API listens on (0.0.0.0 for all interfaces, behind a reverse proxy).",
         "WebAPI.port": "TCP port of the web API.",

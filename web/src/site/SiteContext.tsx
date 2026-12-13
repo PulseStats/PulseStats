@@ -52,6 +52,9 @@ const DEFAULT_SITE: WebsiteSettings = {
   show_charts: true,
   page_sections: {},
   fold_game_servers: false,
+  activity_days: 14,
+  activity_grace_days: 2,
+  activity_decay_per_day: 5,
 };
 
 interface SiteValue {
