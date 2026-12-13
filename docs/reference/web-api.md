@@ -226,8 +226,10 @@ How a stat combines depends on what its value **is**, not on its name:
 | a derived stat (`formula`) | its **formula over the totals** | a K/D of a country is its kills over its deaths; the players' ratios added up would be thirty times a ratio |
 | `bool`, `string` | left out | there is no total of a name |
 
-A player with no row for a stat counts its `initial` - what a profile shows them with - so a pack whose skill
-starts at 1000 does not rank a country of newcomers at 0; `average` is what reads well for a level like that.
+A stat that adds up counts what each member **made of it above its `initial`**: a pack whose skill starts at
+1000 gives every player 1000 points they did nothing for, so a country's total and average skill leave those out
+(a member at 1018 counts 18, a newcomer with no row 0) - in the listing, on its page, its member columns and in
+game (`get group` / `get groups`). A point in time is still the latest one, a member with no row at its `initial`.
 
 **How the groups are ranked** (#680): by what one member holds **on average** in that stat, the default - so a
 country of three regulars is not out-ranked by forty newcomers just by being forty - or by **all of it added up**,

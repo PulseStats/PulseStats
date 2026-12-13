@@ -291,7 +291,9 @@ class MemoryWebRepository:
                     # like the SQL's derived table: each holder's value, or the initial without a row
                     stat_id, column, initial, aggregate = holders_sort
                     values = [(self.repository.stat_values.get((eid, int(stat_id))) or {}).get(column) for eid in holders]
-                    values = [initial if value is None else value for value in values]
+                    # a total or an average: above the initial, one with no row adding 0; the latest: its initial
+                    values = ([initial if value is None else value for value in values] if aggregate == "MAX"
+                              else [0 if value is None else value - (initial or 0) for value in values])
                     row["holders_total"] = ((sum(values) if aggregate == "SUM" else sum(values) / len(values)
                                               if aggregate == "AVG" else max(values)) if values else 0)
             if sort_stat_id is not None and sort_column:
