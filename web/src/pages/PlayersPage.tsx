@@ -13,7 +13,9 @@
  * The day picker turns the same page into the ranking of one day — today, or any of the 28 before it that the
  * daemon has a daily period for (`GET .../players/daily`): who gained the most on it, each column being what that
  * stat gained that day rather than what it stands at. The advanced filters describe a player's whole history, so
- * they belong to "All time" and are put away while a day is ranked.
+ * they belong to "All time" and are put away while a day is ranked. The day's table is the all-time one's (the
+ * admin's ranking columns, or the defaults): each stat is what it gained that day, and the playtime, the active
+ * playtime and the sessions are that day's own.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -21,6 +23,7 @@ import { Link, useParams } from "react-router-dom";
 import { serverPath } from "../api/client";
 import type {
   DailyRanking,
+  DailyRankingRow,
   EntityTypeDetail,
   InfoColumn,
   ListedStat,
@@ -306,17 +309,36 @@ export default function PlayersPage({
   }, [serverRef]);
 
   const sensitive = can("players.view_sensitive");
-  const columns = data?.stats ?? [];
+  // a day is ranked through the same table: the same columns, each stat what it gained that day
+  const ranking: PlayersPayload | DailyRanking | null | undefined = day ? daily.data : data;
+  const columns = ranking?.stats ?? [];
   const trend = data?.trend;
-  const ranked = data?.ranked_by ?? null;
+  const ranked = (day ? daily.data?.ranked_by : data?.ranked_by) ?? null;
   const statColumn = (column: (typeof columns)[number]) => ({
     label: column.display_name,
     align: "right" as const,
-    // a computed stat (a KPD) sorts too: the API computes it for the whole listing and orders by that
-    sort: column.stat_key,
+    // a computed stat (a KPD) sorts too: the API computes it for the whole listing and orders by that. A day
+    // ranks by what a stored stat gained, and nothing increments a formula
+    sort: day && column.is_derived ? undefined : column.stat_key,
   });
   const statCell = (player: PlayerRow, column: (typeof columns)[number]) => {
     const stat = statOf(player, column.stat_key);
+    if (day) {
+      const value = stat?.value ?? (column.stat_key === ranked ? (player as DailyRankingRow).value : undefined);
+      return (
+        <td key={column.stat_key} className="numeric">
+          {column.is_derived ? (
+            value === null || value === undefined ? "—" : formatValue(value)
+          ) : column.stat_key === ranked ? (
+            <strong>
+              <Gain value={value} />
+            </strong>
+          ) : (
+            <Gain value={value} />
+          )}
+        </td>
+      );
+    }
     return (
       <td key={column.stat_key} className="numeric">
         {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
@@ -338,8 +360,8 @@ export default function PlayersPage({
   // player, the ranked stat, playtime, activity, the other stats, last seen, sessions, IP. An API that does not
   // say lays them out that way itself. The rank only means something while the list is ranked, and an IP is staff's.
   const builtinRef = (key: string) => ({ kind: "builtin" as const, key });
-  const allColumns: OrderedColumn[] = data?.columns
-    ? orderedColumns(data)
+  const laidOut: OrderedColumn[] = ranking?.columns
+    ? orderedColumns(ranking)
     : [
         builtinRef("rank"),
         builtinRef("image"),
@@ -352,14 +374,29 @@ export default function PlayersPage({
         builtinRef("sessions"),
         builtinRef("ip"),
       ];
+  // the stat a day is ranked by leads it even when the admin left it out of the table: it is what the rank says
+  const dailyStat = day ? daily.data?.stat : null;
+  const allColumns: OrderedColumn[] =
+    dailyStat && !laidOut.some((column) => column.kind === "stat" && column.key === dailyStat.stat_key)
+      ? (() => {
+          const at = laidOut.findIndex((column) => column.kind === "builtin" && column.key === "name");
+          const lead = { kind: "stat" as const, key: dailyStat.stat_key, stat: dailyStat as StatColumn };
+          return [...laidOut.slice(0, at + 1), lead, ...laidOut.slice(at + 1)];
+        })()
+      : laidOut;
   const tableColumns = allColumns.filter(
     (column) =>
-      !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat") || (column.key === "ip" && !sensitive))),
+      !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat" && !day) || (column.key === "ip" && !sensitive))),
   );
   const planned = withPictures(tableColumns);
   const headOf = (column: PlannedColumn) => {
     if (column.kind === "stat") return statColumn(column.stat);
     if (column.kind === "info") return { label: column.info.display_name };
+    // a day is ranked by a stat's gain alone: its other headers say what they are and sort nothing
+    if (day) return { ...builtinHead(column), sort: undefined };
+    return builtinHead(column);
+  };
+  const builtinHead = (column: PlannedColumn) => {
     switch (column.key) {
       case "rank":
         return { label: "#", align: "right" as const };
@@ -407,7 +444,7 @@ export default function PlayersPage({
       case "rank":
         return (
           <td key="rank" className="numeric muted">
-            {shownOffset + index + 1}
+            {day ? (player as DailyRankingRow).rank : shownOffset + index + 1}
           </td>
         );
       case "image":
@@ -430,7 +467,7 @@ export default function PlayersPage({
               {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
               {player.hide_rank && <Badge>unranked</Badge>}
               {/* a search's row, read among its neighbours in the whole ranking (#342) */}
-              {searching && (
+              {searching && !day && (
                 <button
                   type="button"
                   className="button ghost small"
@@ -551,7 +588,7 @@ export default function PlayersPage({
               </p>
             )}
           </div>
-          {can("definitions.manage") && !day && (
+          {can("definitions.manage") && (
             <div className="row">
               <button type="button" className="button ghost" onClick={() => setEditingColumns(true)}>
                 Ranking table
@@ -564,14 +601,14 @@ export default function PlayersPage({
         <RankingColumnsEditor
           open
           onClose={() => setEditingColumns(false)}
-          onSaved={reload}
+          onSaved={day ? daily.reload : reload}
           serverRef={serverRef}
           code="player"
           typeName={playerType.data.display_name}
           isPlayer
           stats={playerType.data.stats}
           infos={playerType.data.infos}
-          current={allColumns.map(({ kind, key }) => ({ kind, key }))}
+          current={laidOut.map(({ kind, key }) => ({ kind, key }))}
           chosen={Array.isArray(playerType.data.data?.ranking_columns)}
         />
       )}
@@ -710,7 +747,21 @@ export default function PlayersPage({
       </div>
 
       {day ? (
-        <Card bodyClassName="flush">
+        <Card
+          bodyClassName="flush"
+          action={
+            can("definitions.manage") ? (
+              <button
+                type="button"
+                className="button ghost small"
+                title="Choose this table's columns and their order"
+                onClick={() => setEditingColumns(true)}
+              >
+                Columns
+              </button>
+            ) : undefined
+          }
+        >
           {daily.error ? (
             <ErrorBox error={daily.error} onRetry={daily.reload} />
           ) : daily.loading && !daily.data ? (
@@ -718,52 +769,13 @@ export default function PlayersPage({
           ) : (
             <>
               <Table
-                columns={[
-                  { label: "#", align: "right" as const },
-                  { label: "Player" },
-                  ...(daily.data?.stat
-                    ? [{ label: daily.data.stat.display_name, align: "right" as const, sort: daily.data.stat.stat_key }]
-                    : []),
-                  ...(daily.data?.stats ?? []).map((column) => ({
-                    label: column.display_name,
-                    align: "right" as const,
-                    sort: column.stat_key,
-                  })),
-                  { label: "Last seen" },
-                ]}
+                // the all-time table's columns, each stat what it gained that day
+                columns={planned.map(headOf)}
                 sort={dailySort}
                 empty={(daily.data?.items ?? []).length === 0}
               >
-                {(daily.data?.items ?? []).map((player) => (
-                  <tr key={player.id}>
-                    <td className="numeric muted">{player.rank}</td>
-                    <td>
-                      <span className="cell-main">
-                        <Thumb src={player.image} name={player.name} size="xs" rounded />
-                        <Link
-                          to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
-                          className="truncate"
-                          title={player.target_name}
-                        >
-                          {player.name}
-                        </Link>
-                        {player.is_online && <OnlineDot online label="" />}
-                        {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
-                        {player.hide_rank && <Badge>unranked</Badge>}
-                      </span>
-                    </td>
-                    <td className="numeric">
-                      <strong>
-                        <Gain value={player.value} />
-                      </strong>
-                    </td>
-                    {(daily.data?.stats ?? []).map((column) => (
-                      <td key={column.stat_key} className="numeric">
-                        <Gain value={statOf(player, column.stat_key)?.value} />
-                      </td>
-                    ))}
-                    <td className="muted">{formatAgo(player.last_seen)}</td>
-                  </tr>
+                {(daily.data?.items ?? []).map((player, index) => (
+                  <tr key={player.id}>{planned.map((column) => cellOf(player, column, index))}</tr>
                 ))}
               </Table>
               <Pager total={daily.data?.total ?? 0} limit={daily.data?.limit ?? 50} offset={offset} onChange={setOffset} />

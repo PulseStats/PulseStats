@@ -1086,22 +1086,23 @@ export interface DailyRanking extends Page<DailyRankingRow> {
   days: { day: string; is_open: boolean; period_ids: number[] }[];
   ranked_by: string | null;
   stat: { stat_key: string; display_name: string } | null;
+  /** The all-time table's stat columns (the admin's ranking columns or the defaults), each a gain that day. */
   stats: StatColumn[];
+  /** The infos of those columns, and the order of every column, as the all-time listing sends them. */
+  infos?: InfoColumn[];
+  columns?: { kind: "stat" | "info" | "builtin" | "member" | "member_avg"; key: string }[];
   /** The country it was narrowed to, echoed back, or null for the whole server (#231). */
   country: string | null;
 }
 
-export interface DailyRankingRow {
+/**
+ * A row of the day ranking: the all-time listing's row, with that day's numbers - each stat what it gained,
+ * `playtime` / `active_playtime` / `sessions_count` that day's (a sitting across midnight split by its share).
+ */
+export interface DailyRankingRow extends PlayerRow {
   rank: number;
-  id: number;
-  target_name: string;
-  name: string;
-  image: string | null;
+  /** what the ranked stat gained that day */
   value: number;
-  last_seen: string | null;
-  is_online: boolean;
-  hide_rank: boolean;
-  hide_profile: boolean;
   stats: ListedStat[];
 }
 

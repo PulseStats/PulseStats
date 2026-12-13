@@ -353,6 +353,11 @@ async def daily_ranking(
     page is the players page with that one filter, and a day of it has to be the same day of the same people:
     without this, picking "Today" on a country answered with the whole server's ranking (#231). `days` is the
     server's own either way - which dates there is a period for is not a property of a country.
+
+    The table is the all-time listing's: `columns`, `stats` and `infos` are the admin's ranking columns (or the
+    defaults), each row's stats are what they GAINED that day (a formula is computed from those gains), and
+    `playtime`, `active_playtime` and `sessions_count` are that day's own - a sitting that crossed midnight
+    counts the share of it inside the day. `activity` is the player's, as on the all-time listing.
     """
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
@@ -363,14 +368,16 @@ async def daily_ranking(
     if daily is None:
         return empty
 
-    definitions = [definition for definition in ser.main_stat_definitions(player_type, server, include_hidden)
-                   if not definition.is_derived]
-    ranked = player_type.stats.get(stat) if stat else (definitions[0] if definitions else None)
+    main_definitions = [definition for definition in ser.main_stat_definitions(player_type, server, include_hidden)
+                        if not definition.is_derived]
+    ranked = player_type.stats.get(stat) if stat else (main_definitions[0] if main_definitions else None)
     if ranked is None or ranked.is_derived or (ranked.is_hidden and not include_hidden):
         raise HTTPException(status.HTTP_404_NOT_FOUND if stat else status.HTTP_400_BAD_REQUEST,
                             f"'{stat}' is not a stored stat of this server's players" if stat
                             else "These players have no stat to rank by")
-    others = [definition for definition in definitions if definition.stat_key != ranked.stat_key]
+    # the table is the all-time one's: the admin's columns (data.ranking_columns) or the defaults, in their order -
+    # every stat being what it gained that day, and the playtime, sessions and the rest being that day's
+    definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden)
 
     today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     periods, _total = await context.run(repository.list_periods, server.id, kind=daily["kind"], limit=500,
@@ -386,7 +393,8 @@ async def daily_ranking(
     chosen = day or (days[0]["day"] if days else None)
     selected = next((entry for entry in days if entry["day"] == chosen), None)
     payload = {**empty, "days": days, "day": chosen, "ranked_by": ranked.stat_key,
-               "stat": ser.stat_definition(ranked), "stats": listings.stat_columns(others)}
+               "stat": ser.stat_definition(ranked), "stats": listings.stat_columns(definitions),
+               "infos": ser.info_columns(shown_infos), "columns": columns, "activity_days": ACTIVITY_DAYS}
     if selected is None:
         if day is not None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no day {day} to rank")
@@ -396,31 +404,76 @@ async def daily_ranking(
     rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
                                     paging.limit, paging.offset, not _sensitive(viewer), search,
                                     group_id, group_value)
-    gains = await context.run(repository.period_gains_for, period_ids, [int(row["id"]) for row in rows],
-                              [definition.id for definition in others])
+    entity_ids = [int(row["id"]) for row in rows]
+    # a formula column (a KPD) is worked out from the day's own gains, so every stored stat it could read is asked for
+    derived = any(definition.is_derived for definition in definitions)
+    stored = [definition for definition in (player_type.stats.values() if derived else definitions)
+              if not definition.is_derived]
+    gains = await context.run(repository.period_gains_for, period_ids, entity_ids,
+                              sorted({definition.id for definition in stored} | {ranked.id}))
+    day_start = datetime.strptime(str(chosen), "%Y-%m-%d")
+    day_end = day_start + timedelta(days=1)
+    spent = await context.run(repository.players_day_activity, entity_ids, day_start, day_end)
+    activity = await context.run(repository.players_activity, entity_ids, ACTIVITY_DAYS)
+    now, wall = time.monotonic(), utcnow()
     items = []
     for index, row in enumerate(rows):
         entity_id = int(row["id"])
-        items.append({
+        target = str(row["target_name"])
+        online = server.player_manager.is_online(target)
+        gained = gains.get(entity_id) or {}
+        # a stat they never moved that day gained nothing on it, which is a zero, not a gap - nor its initial value
+        day_rows = {definition.id: {definition.stat_type.column: gained.get(definition.id, 0.0)}
+                    for definition in stored}
+        entity = ser.detached_entity(player_type, entity_id, target, row.get("data"), day_rows) if derived else None
+        stats = ser.listed_stats(definitions, entity_id, {entity_id: day_rows}, None, entity)
+        day_spent = dict(spent.get(entity_id) or {})
+        # the sitting they are in right now: its seconds are only written on disconnect, so memory adds them
+        live = server.player_manager.sessions.get(target)
+        if live is not None:
+            totals = live.totals(now)
+            length = int(totals.get("total") or 0)
+            share = _overlap_share(wall - timedelta(seconds=length), wall, day_start, day_end)
+            if share > 0:
+                day_spent["playtime"] = int(day_spent.get("playtime") or 0) + round(length * share)
+                day_spent["active_playtime"] = (int(day_spent.get("active_playtime") or 0)
+                                                + round(int(totals.get("active") or 0) * share))
+                day_spent["sessions"] = int(day_spent.get("sessions") or 0) + 1
+        item = {
             "rank": paging.offset + index + 1,
             "id": entity_id,
             "target_name": row["target_name"],
             "name": row.get("current_name") or row["target_name"],
             "image": ser.entity_image(row.get("data"), player_type),
             "value": float(row.get("value") or 0.0),
+            "first_joined": ser.iso(row.get("first_joined")),
             "last_seen": ser.iso(row.get("last_seen")),
-            "is_online": server.player_manager.is_online(str(row["target_name"])),
+            "is_online": online,
             "hide_rank": bool(row.get("hide_rank")),
             "hide_profile": bool(row.get("hide_profile")),
-            "stats": [{"stat_key": definition.stat_key, "display_name": definition.display_name,
-                       "type": definition.stat_type.value, "is_main": definition.is_main,
-                       "is_leaderboard": definition.is_leaderboard, "is_derived": False, "trend": None,
-                       # a stat they never moved that day gained nothing on it, which is a zero, not a gap
-                       "value": (gains.get(entity_id) or {}).get(definition.id, 0.0)}
-                      for definition in others],
-        })
+            # that day's: the seconds they were here, the ones they were playing, and the sittings they had
+            "playtime": int(day_spent.get("playtime") or 0),
+            "active_playtime": int(day_spent.get("active_playtime") or 0),
+            "sessions_count": int(day_spent.get("sessions") or 0),
+            "active_days": int((activity.get(entity_id) or {}).get("active_days") or 0),
+            "activity": activity_percent(row.get("last_seen"), online, wall),
+            "stats": [{**entry, "trend": None} for entry in stats],
+        }
+        if _sensitive(viewer):
+            item["ip"] = row.get("current_ip") or ""
+        items.append(item)
+    await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items)
     payload.update(ser.page(items, total, paging.limit, paging.offset))
     return payload
+
+
+def _overlap_share(start: datetime, end: datetime, window_start: datetime, window_end: datetime) -> float:
+    """How much of [start, end) falls inside the window, as a share of it: a sitting that crossed midnight is split."""
+    length = (end - start).total_seconds()
+    if length <= 0:
+        return 1.0 if window_start <= start < window_end else 0.0
+    inside = (min(end, window_end) - max(start, window_start)).total_seconds()
+    return max(0.0, min(1.0, inside / length))
 
 
 async def _player_entity(context: WebContext, repository: WebRepository, player_type: Any, row: dict[str, Any],
