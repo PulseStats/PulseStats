@@ -1429,10 +1429,11 @@ a.tile:hover,
   grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
 }
 
-/* a long name ("Chat messages", "Hit Groups") goes on to a second line rather than being cut to "Chat mes..." */
+/* a long name ("Chat messages", "Hit Groups") goes on to a second line, between its words, rather than being cut to
+   "Chat mes..." */
 .count-stat .stat-label.truncate {
   overflow: visible;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   text-overflow: clip;
   white-space: normal;
 }
@@ -1447,15 +1448,47 @@ a.tile:hover,
   font-size: 1.25rem;
 }
 
-.count-stat:has(.count-icon) {
-  column-gap: 0.6rem;
+/* a count of a type: its picture in a tinted square with the number beside it, the type's name under both across the
+   whole tile - so "Chat messages" has the tile's width to wrap in, between its words */
+.stat.count-stat {
+  align-items: center;
+  column-gap: 0.75rem;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 5rem;
+  padding: var(--space-3);
+  row-gap: 0.45rem;
 }
 
-.count-stat .count-icon {
-  grid-row: 1 / span 2;
+.stat.count-stat .count-icon {
   align-self: center;
+  grid-column: 1;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border));
+  border-radius: var(--radius-xs);
+  box-sizing: border-box;
+  grid-row: 1;
+  height: 2.3rem;
+  padding: 0.3rem;
+  width: 2.3rem;
+}
+
+.stat.count-stat .stat-value {
+  align-self: center;
+  grid-column: 2;
+  grid-row: 1;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.stat.count-stat > .stat-label {
+  align-self: start;
+  display: block;
+  font-size: var(--fs-xs);
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 0;
 }
 
 .count-stat:hover,
@@ -6751,9 +6784,7 @@ td:not(.numeric) > .bar-cell {
 
 /* a count of a type (246 Maps): the type's own picture beside it */
 .count-stat .count-icon {
-  height: 1.6rem;
   object-fit: contain;
-  width: 1.6rem;
 }
 
 /* the players page's podium: the top three above the ranking, the first in the middle and raised */
@@ -7628,14 +7659,9 @@ td.compare-best {
 
 /* Horizon's tiles set numbers big and pad wide: a count of a type is a small figure beside its picture, not a headline */
 :root:is([data-theme="horizon"], [data-base-theme="horizon"]) .count-stat {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
 }
 
 :root:is([data-theme="horizon"], [data-base-theme="horizon"]) .count-stat .stat-value {
   font-size: 1.4rem;
-}
-
-:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .count-stat .count-icon {
-  height: 1.8rem;
-  width: 1.8rem;
 }
