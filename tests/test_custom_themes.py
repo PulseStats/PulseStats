@@ -261,7 +261,7 @@ class CustomThemeRouteTests(WebBase):
         self.assertTrue(response.json()["default_reset"])
         payload = (await WebClient(self.app).get("/api/website")).json()
         self.assertEqual((payload["theme"], payload["theme_forced"], payload["custom_themes"]),
-                         ("armory", False, []))
+                         ("pulse", False, []))
         self.assertEqual((await admin.delete("/api/website/themes/custom-ocean")).status, 404)
 
     async def test_the_preview_checks_without_saving(self):

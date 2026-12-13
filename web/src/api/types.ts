@@ -360,6 +360,8 @@ export interface EntityDetail {
     /** An info pointing at another entity (a clan, a country): the type it points at, and that entity's name. */
     entity_type?: string;
     display?: string | null;
+    /** ...and that entity's picture (a player's badge) */
+    image?: string | null;
   }[];
   /** The tiles its page leads with, in order: an admin's choice (data.overview_tiles, #545) or the defaults. */
   tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
@@ -654,6 +656,8 @@ export interface ListedStat {
  * `player` is an `entity_player`), so the panel knows whose page to link the value to.
  */
 export interface ListedInfo {
+  /** An info that names another entity: that entity's picture (a player's badge, a country's flag), or null. */
+  image?: string | null;
   info_key: string;
   display_name: string;
   type: string;

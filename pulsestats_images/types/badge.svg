@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Badges">
+<title>Badges</title>
+<path d="M24 8l14 5v11c0 8.4-5.7 14.6-14 17.6C15.7 38.6 10 32.4 10 24V13z" fill="#7D879A"/>
+<path d="M40 20l14 5v11c0 8.4-5.7 14.6-14 17.6-8.3-3-14-9.2-14-17.6V25z" fill="#A9B3C4"/>
+<path d="M33 37l7-4.5 7 4.5v4l-7-4.5-7 4.5z" fill="#ffffff"/>
+</svg>

@@ -67,6 +67,7 @@ import {
   formatValue,
 } from "../components/ui";
 
+import { imageSource } from "../components/ui";
 interface Filters {
   online: "" | "true" | "false";
   /** #300: "" is the server's choice (RankingShowBots: no bots by default), or with / without / only them */
@@ -453,7 +454,17 @@ export default function PlayersPage({
         : null;
       return (
         <td key={`info-${column.key}`} className="muted wrap">
-          {blank ? "—" : href ? <Link to={href}>{info!.display ?? formatValue(info!.value)}</Link> : formatValue(info!.value)}
+          {blank ? (
+            "—"
+          ) : href ? (
+            // an info that names an entity: its picture beside its name (a player's badge, their country's flag)
+            <Link to={href} className="info-link">
+              {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
+              {info!.display ?? formatValue(info!.value)}
+            </Link>
+          ) : (
+            formatValue(info!.value)
+          )}
         </td>
       );
     }
@@ -615,9 +626,9 @@ export default function PlayersPage({
                 {/* who the ranking leaves out, and that a search still finds them (RankingInactiveDays) */}
                 {!debounced && (data?.ranking_rules?.inactive_days ?? 0) > 0 && (
                   <span className="muted">
-                    {" · not seen for "}
+                    {" · players away "}
                     {data!.ranking_rules!.inactive_days}
-                    {" days: search for them"}
+                    {"+ days are hidden (a search finds them)"}
                   </span>
                 )}
               </p>

@@ -18,7 +18,15 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
 import { Chart, type ChartPoint } from "../components/Chart";
-import { IconRefresh } from "../components/icons";
+import {
+  IconClock,
+  IconDatabase,
+  IconPlayerNew,
+  IconPlayerOnline,
+  IconPlayers,
+  IconRefresh,
+  IconServer,
+} from "../components/icons";
 import PageSections from "../components/PageSections";
 import { resolveSections } from "../site/pageSections";
 import {
@@ -60,26 +68,28 @@ export default function DashboardPage() {
 
   const nowTiles = (
     <>
-      <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
-      <Stat label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
+      <Stat icon={<IconPlayerOnline />} label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
+      <Stat icon={<IconServer />} label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
     </>
   );
   const todayTiles = (
     <>
       <Stat
+        icon={<IconPlayerNew />}
         label="New players today"
         value={(totals.new_players_24h ?? 0).toLocaleString()}
         hint="first seen in the last 24 hours"
       />
       {totals.active_players_24h !== undefined && (
         <Stat
+          icon={<IconPlayers />}
           label="Players today"
           value={totals.active_players_24h.toLocaleString()}
           hint={`in ${plural(totals.sessions_24h ?? 0, "session")}, the last 24 hours`}
         />
       )}
       {totals.playtime_24h !== undefined && (
-        <Stat label="Played today" value={formatDuration(totals.playtime_24h)} hint="all of them, the last 24 hours" />
+        <Stat icon={<IconClock />} label="Played today" value={formatDuration(totals.playtime_24h)} hint="all of them, the last 24 hours" />
       )}
       {/* what the pack puts here (data.dashboard): "Recorded N headshots in the last 24 hours" */}
       {highlights.map((highlight) => (
@@ -93,7 +103,7 @@ export default function DashboardPage() {
       {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
           only sends it to an operator and the tile is simply not there for anybody else (#224). */}
       {totals.entities_cached !== undefined && (
-        <Stat label="Entities cached" value={totals.entities_cached.toLocaleString()} hint="in the daemon's memory" />
+        <Stat icon={<IconDatabase />} label="Entities cached" value={totals.entities_cached.toLocaleString()} hint="in the daemon's memory" />
       )}
     </>
   );

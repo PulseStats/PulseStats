@@ -683,6 +683,31 @@ class EntityManager:
             raise ValueError(f"unknown stat '{stat_key}' of '{entity_type.code}'")
         return self.stat_manager.read_value(entity, stat_key, self.server.config.to_context())
 
+    def highest_reached(self, entity_type_code: Any, info_key: Any, value: Any) -> str:
+        """
+        The entity of a type whose number in `info_key` is the highest one `value` has reached - the target name,
+        "" when it reaches none: a player's badge is `highest_reached('badge', 'min_skill', stats.skill)`, each
+        badge saying the skill it takes, so an admin moves a requirement by editing that badge. Read-only, over the
+        entities the daemon holds (a pack's badges are declared, so they are).
+        """
+        if not isinstance(entity_type_code, str) or not isinstance(info_key, str):
+            raise ValueError("highest_reached(type, info, value) takes a type code, an info key and a number")
+        entity_type = self.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"unknown entity type '{entity_type_code}'")
+        if info_key not in entity_type.infos:
+            raise ValueError(f"unknown info '{info_key}' of '{entity_type.code}'")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return ""
+        best, best_needed = "", None
+        for entity in list(entity_type.entities.values()):
+            needed = entity.get_info_value(info_key)
+            if isinstance(needed, bool) or not isinstance(needed, (int, float)) or needed > value:
+                continue
+            if best_needed is None or needed > best_needed:
+                best, best_needed = entity.target_name, needed
+        return best
+
     def get_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any) -> Any:
         """One info of one entity; `null` when the entity is not held."""
         entity_type, entity = self._namespace_entity(entity_type_code, target_name)

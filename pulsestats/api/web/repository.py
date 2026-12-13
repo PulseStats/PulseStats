@@ -746,6 +746,20 @@ class WebRepository:
             values.setdefault(int(row["entity_id"]), {})[int(row["info_id"])] = json_loads_maybe(row["info_value"])
         return values
 
+    def entity_data_for(self, wanted: Collection[tuple[int, str]]) -> dict[tuple[int, str], dict[str, Any]]:
+        """(type_id, target_name) -> the entity's `data`, for a page's linked entities at once: their pictures (a
+        player's badge, a country's flag) beside the names entity_names_for() gives."""
+        if not wanted:
+            return {}
+        pairs = sorted({(int(type_id), str(target_name)) for type_id, target_name in wanted})
+        clauses = " OR ".join(["(e.type_id = %s AND e.target_name = %s)"] * len(pairs))
+        rows = self.db.fetch_all(
+            f"SELECT e.type_id, e.target_name, e.data FROM pulsestats_entities e WHERE {clauses}",
+            tuple(value for pair in pairs for value in pair),
+        )
+        return {(int(row["type_id"]), str(row["target_name"])): json_loads_maybe(row["data"], {}) or {}
+                for row in rows}
+
     def entity_names_for(self, wanted: Collection[tuple[int, str]]) -> dict[tuple[int, str], str]:
         """
         (type_id, target_name) -> the name to print for that entity, for a whole listing page in one query.

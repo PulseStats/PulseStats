@@ -209,6 +209,40 @@ class EntityInfoManager:
             except (ValueError, TypeError, ArithmeticError) as e:
                 self._warn_once(event.event_name, definition.info_key, str(e))
 
+    async def apply_from_stats(self, entities: Any, event_name: str = "") -> None:
+        """
+        The infos worked out from an entity's own stats (`value_config.from_stats`), for the entities an event
+        involved or changed: a player's badge follows their skill. Written like an event rule's change - counted
+        in the periods, announced to the plugin - and only when it is different.
+        """
+        server = self.entity_manager.server
+        config = None
+        seen: set[int] = set()
+        for entity in entities:
+            if entity is None or id(entity) in seen:
+                continue
+            seen.add(id(entity))
+            definitions = [definition for definition in entity.type.infos.values() if definition.from_stats is not None]
+            if not definitions:
+                continue
+            if config is None:
+                config = server.config.to_context()
+            # a ladder reads other entities: `entity_manager.highest_reached('badge', 'min_skill', stats.skill)`
+            context = {**entity.to_context(), "config": config, "now": now_ts(), "variables": {},
+                       **server.namespaces}
+            for definition in definitions:
+                try:
+                    matched, value = definition.value_resolver.evaluate_operand(definition.from_stats, context)
+                    if not matched:
+                        continue
+                    old = entity.get_info_value(definition.info_key)
+                    value = await self.entity_manager.check_info_value(definition, value)
+                    if value != old and entity.set_info_value(definition.info_key, value):
+                        server.period_manager.count_info_change(entity, definition.info_key, old, value)
+                        await server.player_manager.note_info_change(entity, definition.info_key, value)
+                except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
+                    self._warn_once(event_name or "from_stats", definition.info_key, str(e))
+
     def _warn_once(self, event_name: str, info_key: str, message: str) -> None:
         key = (event_name, info_key, message)
         if key in self._warned:
