@@ -1850,6 +1850,13 @@ a.button:hover {
   scrollbar-width: none;
 }
 
+/* many tabs (an entity page's rankings, data.links): on to the next line, every one of them in reach - the one-line
+   bar scrolls with its scrollbar hidden, and the tabs past the right edge could not be clicked */
+.tabs.wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
 .tab {
   background: none;
   border: 0;
