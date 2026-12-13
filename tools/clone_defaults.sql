@@ -46,6 +46,17 @@ WHERE server_id = @srv
               WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
                 AND JSON_EXTRACT(d.data, '$.pack_links') IS NOT NULL);
 
+-- the same for the bars of its ranking tables (pack_ranking_bars), beside the admin's own (data.ranking_bars)
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.pack_ranking_bars',
+                    (SELECT JSON_EXTRACT(d.data, '$.pack_ranking_bars') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.pack_ranking_bars') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.pack_ranking_bars') IS NOT NULL);
+
 -- the same for the stats of the landing page
 UPDATE pulsestats_entity_types
 SET data = JSON_SET(data, '$.dashboard',

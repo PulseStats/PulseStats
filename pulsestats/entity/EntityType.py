@@ -42,7 +42,7 @@ OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity
 
 # What an admin chooses in the panel and a pack may name too. The pack's value is kept beside the choice, as
 # `data.pack_<key>`, so loading the pack again never undoes it (EntityManager.manage_entity_type_registry).
-PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links")
+PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -369,17 +369,19 @@ class EntityType:
     @property
     def ranking_bars(self) -> dict[str, dict[str, Any]]:
         """
-        The bars an admin drew in this type's ranking tables (`data.ranking_bars`, parse_ranking_bars): column ->
-        spec. Empty when none was chosen (the tables look as they always did) or when what is stored does not
-        parse (the writes refuse one).
+        The bars of this type's ranking tables (parse_ranking_bars): column -> spec. What an admin chose
+        (`data.ranking_bars`, `{}` being "none"), else the pack's (`data.pack_ranking_bars`, PACK_DEFAULTS: applying
+        the pack again never undoes the choice). Empty when neither says - the tables look as they always did - or
+        when what is stored does not parse (the writes refuse one).
         """
-        raw = self.data.get("ranking_bars")
-        if not raw:
-            return {}
-        try:
-            return parse_ranking_bars(raw)
-        except ValueError:
-            return {}
+        for raw in (self.data.get("ranking_bars"), self.data.get("pack_ranking_bars")):
+            if raw is None:
+                continue
+            try:
+                return parse_ranking_bars(raw)
+            except ValueError:
+                continue
+        return {}
 
     @property
     def overview_tiles(self) -> list[tuple[str, str]] | None:
@@ -501,8 +503,9 @@ class EntityType:
         for key in ("ranking_columns", "pack_ranking_columns"):
             if data.get(key) is not None:
                 parse_ranking_columns(data[key])
-        if data.get("ranking_bars") is not None:
-            parse_ranking_bars(data["ranking_bars"])
+        for key in ("ranking_bars", "pack_ranking_bars"):
+            if data.get(key) is not None:
+                parse_ranking_bars(data[key])
         for key in ("overview_tiles", "pack_overview_tiles"):
             if data.get(key) is not None:
                 parse_overview_tiles(data[key])

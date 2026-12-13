@@ -323,6 +323,17 @@ cannot be counted (an operand that fails, a value that is not a number) draws an
 On a clan, `"@players": {"mode": "active_playtime", "target": "3600 * row.players"}` is an hour of play a member
 this fortnight.
 
+A pack gives its types bars the same way (`data.ranking_bars` in its `entity_types`, stored as the pack's default,
+`pack_ranking_bars`): an admin's choice wins over it, `{}` being "none", and applying the pack again never undoes it.
+The CS:S packs draw each map's share of what the whole server counted - css_default its *Times played* against the
+server's `map_started` and its rounds, wins, kills, bombs, shots and hits against the server's own; css_ze its sessions
+against `sessions_played` and its *Bosses killed* / *Boss wipes* against the server's; css_zombie its sessions - green
+from 10% of the server's, red under 3%:
+
+```json
+{"code": "map", "data": {"ranking_bars": {"played": {"mode": "ratio", "max": "server.stats.map_started", "high": 10, "low": 3}}}}
+```
+
 ## The tiles of an overview (`overview_tiles`)
 
 A player's profile, a group's page (a country, a clan) and any other entity's page (a map, a weapon) start with a row

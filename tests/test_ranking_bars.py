@@ -93,7 +93,11 @@ class RankingBarsTests(WebBase):
         await self.choose({"kills": {"mode": "ratio", "max": 10, "show_value": False}})
         detail = (await self.admin.get(PLAYER_TYPE)).json()
         self.assertEqual(detail["data"]["ranking_bars"], {"kills": {"mode": "ratio", "max": 10, "show_value": False}})
-        await self.choose({})
+        await self.choose({})                                       # the admin's "none"
+        detail = (await self.admin.get(PLAYER_TYPE)).json()
+        self.assertEqual(detail["data"]["ranking_bars"], {})
+        self.assertEqual((await self.web.get(PLAYERS)).json()["bars"], {})
+        await self.choose(None)                                     # back to the pack's
         detail = (await self.admin.get(PLAYER_TYPE)).json()
         self.assertNotIn("ranking_bars", detail["data"])
 
@@ -107,6 +111,31 @@ class RankingBarsTests(WebBase):
         await self.choose({"kills": {"mode": "formula", "value": "stats.kills / 0 + undefined_name"}})
         payload = (await self.web.get(PLAYERS)).json()
         self.assertIsNone(row_of(payload, A)["bars"]["kills"])
+
+
+class PackBarsTests(WebBase):
+    """css_default's maps come with bars: each map's share of what the whole server counted (pack_ranking_bars)."""
+
+    async def test_the_maps_times_played_is_against_the_servers_maps_started(self):
+        game = await self.client()
+        await game.connect_player(A, "Alice", 1)
+        for name in ("de_dust2", "de_dust2", "de_dust2", "cs_office"):
+            await game.push_events({"name": "map_start", "data": {"map": name}})
+        await self.server.flush()
+        map_type = self.server.entity_manager.get_entity_type_by_code("map")
+        self.assertIn("played", map_type.data.get("pack_ranking_bars") or {})
+        self.assertNotIn("ranking_bars", map_type.data)            # the pack's, not an admin's choice
+        payload = (await self.web.get("/api/servers/test1/entity-types/map/leaderboard", stat="played")).json()
+        self.assertIn("@value", payload["bars"])
+        shares = {row["target_name"]: row["bars"]["@value"] for row in payload["items"]}
+        self.assertEqual(shares, {"de_dust2": 75.0, "cs_office": 25.0})
+
+    async def test_an_admins_none_wins_over_the_packs(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/map", {"ranking_bars": {}})
+        self.assertEqual(response.status, 200, response.text)
+        payload = (await self.web.get("/api/servers/test1/entity-types/map/entities")).json()
+        self.assertEqual(payload["bars"], {})
 
 
 class GroupBarsTests(WebBase):

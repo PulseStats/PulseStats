@@ -39,6 +39,22 @@
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
                 "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "ts_wins", "kills", "headshots", "bombs_planted", "bombs_defused"],
+                "_comment_ranking_bars": "each map's share of what the whole server counted: its times played against the server's maps started, its rounds, kills... against the server's own. Green from 10% of it, red under 3%",
+                "ranking_bars": {
+                    "played": {"mode": "ratio", "max": "server.stats.map_started", "high": 10, "low": 3},
+                    "rounds": {"mode": "ratio", "max": "server.stats.rounds", "high": 10, "low": 3},
+                    "ct_wins": {"mode": "ratio", "max": "server.stats.ct_wins", "high": 10, "low": 3},
+                    "ts_wins": {"mode": "ratio", "max": "server.stats.ts_wins", "high": 10, "low": 3},
+                    "kills": {"mode": "ratio", "max": "server.stats.kills", "high": 10, "low": 3},
+                    "suicides": {"mode": "ratio", "max": "server.stats.suicides", "high": 10, "low": 3},
+                    "headshots": {"mode": "ratio", "max": "server.stats.headshots", "high": 10, "low": 3},
+                    "bombs_planted": {"mode": "ratio", "max": "server.stats.bombs_planted", "high": 10, "low": 3},
+                    "bombs_defused": {"mode": "ratio", "max": "server.stats.bombs_defused", "high": 10, "low": 3},
+                    "ct_shots": {"mode": "ratio", "max": "server.stats.ct_shots", "high": 10, "low": 3},
+                    "ct_hits": {"mode": "ratio", "max": "server.stats.ct_hits", "high": 10, "low": 3},
+                    "ts_shots": {"mode": "ratio", "max": "server.stats.ts_shots", "high": 10, "low": 3},
+                    "ts_hits": {"mode": "ratio", "max": "server.stats.ts_hits", "high": 10, "low": 3}
+                },
                 "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
                 "links": [
                     {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},

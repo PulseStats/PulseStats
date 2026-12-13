@@ -629,7 +629,9 @@ export default function PlayersPage({
           infos={playerType.data.infos}
           current={laidOut.map(({ kind, key }) => ({ kind, key }))}
           chosen={Array.isArray(playerType.data.data?.ranking_columns)}
-          bars={(playerType.data.data?.ranking_bars as Record<string, BarSpec> | undefined) ?? {}}
+          bars={((playerType.data.data?.ranking_bars ?? playerType.data.data?.pack_ranking_bars) as
+            | Record<string, BarSpec>
+            | undefined) ?? {}}
         />
       )}
 
