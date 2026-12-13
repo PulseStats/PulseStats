@@ -808,6 +808,28 @@ class MemoryWebRepository:
                 for session in self.repository.sessions.values() if int(session["player_id"]) in wanted]
         return day_activity(rows, start, end)
 
+    def players_active_since(self, player_ids: Collection[int], since) -> dict[int, int]:
+        wanted = {int(one) for one in player_ids}
+        out: dict[int, int] = {}
+        for session in self.repository.sessions.values():
+            player_id = int(session["player_id"])
+            connected = session.get("connected_at")
+            if player_id in wanted and connected is not None and connected >= since:
+                out[player_id] = out.get(player_id, 0) + int((session.get("session_seconds") or {}).get("active") or 0)
+        return out
+
+    def holders_active_since(self, info_id: int, values: Collection[str], since) -> dict[str, int]:
+        wanted = {str(one) for one in values}
+        holders = {eid: str(value) for (eid, iid), value in self.repository.info_values.items()
+                   if iid == int(info_id) and str(value) in wanted}
+        out: dict[str, int] = {}
+        for session in self.repository.sessions.values():
+            holder = holders.get(int(session["player_id"]))
+            connected = session.get("connected_at")
+            if holder is not None and connected is not None and connected >= since:
+                out[holder] = out.get(holder, 0) + int((session.get("session_seconds") or {}).get("active") or 0)
+        return out
+
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         since = utcnow() - timedelta(days=int(days))
         wanted = {int(one) for one in player_ids}

@@ -33,7 +33,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import permissions as perms
-from pulsestats.api.web import listings, serializers as ser
+from pulsestats.api.web import bars, listings, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
@@ -494,6 +494,8 @@ async def list_entities(
         payload["players_sorted_by"] = players_stat
         payload["players_sorted_how"] = players_how if players_stat else None
         payload["sorted_by_players_count"] = by_players_count
+    # the bars an admin drew in the table (data.ranking_bars), a group's member columns' too
+    payload["bars"] = await bars.attach_bars(context, repository, server, entity_type, columns, rows, items)
     return payload
 
 
@@ -681,6 +683,9 @@ async def leaderboard(
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
+    # the bars an admin drew (data.ranking_bars): the ranked stat's column is "@value", and its bar is that stat's
+    payload["bars"] = await bars.attach_bars(context, repository, server, entity_type, columns, rows, items,
+                                             aliases={"@value": definition.stat_key})
     return payload
 
 

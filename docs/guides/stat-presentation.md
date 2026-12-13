@@ -290,6 +290,39 @@ group's page offers them as *Their members' stats*: an *Average* and a *Total* o
 ``` A child pack that does not want its
 parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).
 
+### Progress bars in the columns (`ranking_bars`)
+
+Any column of a ranking table can be drawn with a progress bar: **Ranking table → Bar** on the column, saved in the
+type's `data.ranking_bars`, keyed by the column as `ranking_columns` writes it. Every table has them - the players
+page (its days too), a type's **Entities** and **Ranking** tabs, a group's members' columns. Without one a column is
+drawn as it always was, and the players page's *Activity* keeps its own bar (how long ago they were last here) until
+one is chosen for `"@activity"`. A bar is counted one of three ways:
+
+| `mode` | The bar is | Needs |
+| --- | --- | --- |
+| `ratio` | the column's value against a maximum: `(value - min) / (max - min) * 100` | `max`, and `min` (0 when left out) |
+| `active_playtime` | the seconds spent **playing** (not AFK, not spectating) in the sittings begun over the last `days` days (14 by default), against `target` seconds - a player's own, a group's its members' together | `target` |
+| `formula` | `value`, worked out per row, is the percentage | `value` |
+
+Each of `max`, `min`, `target` and `value` is anything a `value_config` takes: a number, an expression, an
+`if` / `elif` / `else` list, a loop. An expression reads `value` (what the row shows in that column; on a day of
+the players page, what it gained that day), `row.playtime`, `row.active_playtime`, `row.activity`,
+`row.sessions`, `row.players` (a group's head count), `row.rank`, `row.active_seconds` (an `active_playtime`
+bar's seconds), the row's `stats.*` and `infos.*`, `config.*`, `server.*` and `now`. `show_value` (true) prints the
+value beside the bar, and the bar is green from `high` (50) up, yellow from `low` (20), red under it. A row whose bar
+cannot be counted (an operand that fails, a value that is not a number) draws an empty one.
+
+```json
+{"code": "player", "data": {"ranking_bars": {
+  "kills": {"mode": "ratio", "max": "config.bar_max_kills"},
+  "@activity": {"mode": "active_playtime", "days": 7, "target": 36000},
+  "kpd": {"mode": "formula", "value": [{"if": "value >= 2", "then": 100}, {"else": "value * 50"}], "show_value": false}
+}}}
+```
+
+On a clan, `"@players": {"mode": "active_playtime", "target": "3600 * row.players"}` is an hour of play a member
+this fortnight.
+
 ## The tiles of an overview (`overview_tiles`)
 
 A player's profile, a group's page (a country, a clan) and any other entity's page (a map, a weapon) start with a row

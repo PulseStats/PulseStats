@@ -6544,6 +6544,29 @@ td.pack-holds {
   padding: var(--space-2) 0;
 }
 
+/* a column's progress bar (data.ranking_bars): how it is counted, under the column's line in the editor */
+.ranking-columns li.ranking-bar-row {
+  list-style: none;
+  padding-inline-start: var(--space-4);
+}
+
+.ranking-bar-editor {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* ...and in the table: the value with its bar beside it */
+.bar-cell {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+td:not(.numeric) > .bar-cell {
+  justify-content: flex-start;
+}
+
 /* a text field with suggestions under it (the stat changes' member, #500) */
 .picker {
   position: relative;
