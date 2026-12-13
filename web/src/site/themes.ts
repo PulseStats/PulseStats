@@ -51,7 +51,7 @@ export interface ThemeDefinition {
   layout?: "top";
 }
 
-export type ThemeGroupId = "colours" | "armory" | "horizon";
+export type ThemeGroupId = "pulse" | "colours" | "armory" | "horizon";
 
 /**
  * The families of themes, in the order the pickers show them. Two of the built-in themes change far more than
@@ -60,12 +60,15 @@ export type ThemeGroupId = "colours" | "armory" | "horizon";
  * each theme that is a different site, under a line that says what changes.
  */
 export const THEME_GROUPS: readonly { id: ThemeGroupId; label: string; description: string }[] = [
+  { id: "pulse", label: "PulseStats", description: "Its own look: edge-lit panels in the logo's colours." },
   { id: "colours", label: "Colours", description: "The usual layout in another palette." },
   { id: "armory", label: "Armory style", description: "Restyles every panel: cut corners, condensed numbers." },
   { id: "horizon", label: "Horizon layout", description: "Moves the menu to a header across the top." },
 ];
 
 export const THEMES: readonly ThemeDefinition[] = [
+  { id: "pulse", label: "Pulse", scheme: "dark", group: "pulse",
+    description: "Deep navy, edge-lit panels in a soft violet with the logo's cyan. The Accent colour recolours every glow." },
   { id: "dark", label: "Dark", scheme: "dark", group: "colours", description: "The original: blue on near-black." },
   { id: "light", label: "Light", scheme: "light", group: "colours", description: "Blue on white, for bright rooms." },
   { id: "nebula", label: "Nebula", scheme: "dark", group: "colours",
@@ -88,7 +91,7 @@ export function groupThemes<T extends { group: ThemeGroupId }>(
 }
 
 /** The theme a site is in until its operator picks another (Website.Theme's default, pulsestats/core/Config.py). */
-export const DEFAULT_THEME = "armory";
+export const DEFAULT_THEME = "pulse";
 
 /** The operator's "no theme in particular": Dark or Light, whichever the device asks for. */
 export const SYSTEM_THEME = "system";

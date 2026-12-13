@@ -77,6 +77,7 @@ import {
   useToast,
 } from "../components/ui";
 
+import { imageSource } from "../components/ui";
 /** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
 /** The sort key of a country listing's player-stat column: `players.<stat_key>`, sent as `?players_stat=`. */
 const PLAYERS_SORT = "players.";
@@ -1181,7 +1182,8 @@ export default function EntityTypePage() {
                             {blank ? (
                               "—"
                             ) : href ? (
-                              <Link to={href} title={String(info!.value)}>
+                              <Link to={href} title={String(info!.value)} className="info-link">
+                                {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
                                 {info!.display ?? formatTypedValue(info!.value, info!.type)}
                               </Link>
                             ) : (
@@ -1279,7 +1281,8 @@ export default function EntityTypePage() {
                               ) : href ? (
                                 // the name on screen, the target name in the link and the tooltip: a column of
                                 // SteamIDs is not a chat log anybody can read
-                                <Link to={href} title={String(info!.value)}>
+                                <Link to={href} title={String(info!.value)} className="info-link">
+                                  {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
                                   {info!.display ?? formatTypedValue(info!.value, info!.type)}
                                 </Link>
                               ) : (
@@ -1446,7 +1449,8 @@ export default function EntityTypePage() {
                               {blank ? (
                                 "—"
                               ) : href ? (
-                                <Link to={href} title={String(info!.value)}>
+                                <Link to={href} title={String(info!.value)} className="info-link">
+                                  {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
                                   {info!.display ?? formatTypedValue(info!.value, info!.type)}
                                 </Link>
                               ) : (

@@ -23,26 +23,27 @@ key (`kil` finds *Kills* `kills`, `kills p90` finds *P90 kills*), then ↑ / ↓
 
 ## Themes
 
-PulseStats ships **six themes**, four dark and two light. A new site is in **Armory** until you choose another
+PulseStats ships **seven themes**, five dark and two light. A new site is in **Pulse** until you choose another
 default above. A visitor can pick their own with the theme picker, unless you force the theme. The picker is at the
 foot of the sidebar, or in the account menu at the top right in Horizon. Their choice is kept in their browser.
 
 The picker opens as a panel over the page with a small preview of each theme, and the new theme spreads over the
 old one from the preview you clicked. Both the picker and the Website page list the themes in three groups, so nobody mistakes a new layout for a new
-colour: **Colours** (Dark, Light, Nebula, Sandstone: the usual layout in another palette), **Armory style** (restyles
+colour: **PulseStats** (Pulse, its own look), **Colours** (Dark, Light, Nebula, Sandstone: the usual layout in another palette), **Armory style** (restyles
 every panel) and **Horizon layout** (moves the menu to a header across the top). An imported theme is listed in its
 base's group.
 
 | Theme | |
 |---|---|
-| **Armory** (the default) | Dark. Gunmetal and brass, panels cut square with a brass edge on the cut, condensed headings and numbers. |
+| **Pulse** (the default) | Dark. PulseStats' own look: deep navy, every panel lit along its top edge from the logo's indigo into the accent (a soft violet, `#9085e9`), the logo's cyan as a second light, a glowing bar on the page you are on, number tiles with an icon each (players, bots, sessions...), and the logo's pulse drawn under a page's title. **Accent** above recolours every glow of it. |
+| **Armory** | Dark. Gunmetal and brass, panels cut square with a brass edge on the cut, condensed headings and numbers. |
 | **Horizon** | Dark, and laid out as a different site. There is no sidebar: a header across the top holds the main pages, a **Servers** and an **Administration** menu, and the account menu. The pages of the server being looked at are a row of tabs under it, with their clans, countries and entity types in small drop-downs. Open panels, big type. |
 | **Dark** | Blue on near-black, the original. |
 | **Nebula** | Dark. Deep violet with a cyan edge and a soft glow. |
 | **Light** | Blue on white, for bright rooms. |
 | **Sandstone** | Light. Warm paper, terracotta links, serif headings. |
 
-`system` is not a seventh theme. It gives each visitor Dark or Light, whichever their device prefers.
+`system` is not an eighth theme. It gives each visitor Dark or Light, whichever their device prefers.
 
 **The sidebar.** In every theme with a sidebar, the **Icons only** button at its foot folds it into a narrow rail
 of icons. Each entry's name shows beside it on hover, and the same button opens the names again. The choice is

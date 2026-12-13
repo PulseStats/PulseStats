@@ -1210,7 +1210,8 @@ class ZombieEscapeTests(unittest.TestCase):
         games/css_ze.json, unchanged apart from the name of the config group it reads
         (`css_zombie.*` / `css_zescape.*`) - except that a stat of the shared half may react to MORE events
         there, which is exactly what `skill` does with the boss fights, and that the pages of its types lead with
-        other tiles (`overview_tiles`, #548): the bosses are only there.
+        other tiles (`overview_tiles`, #548) and their rankings draw other bars (`ranking_bars`, #688): the bosses
+        are only there.
         """
         zombie = imp.load_pack(ROOT / "games" / "css_zombie.json")
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
@@ -1239,7 +1240,8 @@ class ZombieEscapeTests(unittest.TestCase):
                     other.pop("description", None)
                     if kind == "entity_types":
                         for one in (mine, other):
-                            one["data"] = {k: v for k, v in (one.get("data") or {}).items() if k != "overview_tiles"}
+                            one["data"] = {k: v for k, v in (one.get("data") or {}).items()
+                                           if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars")}
                     self.assertEqual(normalized(mine), normalized(other))
 
         theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}

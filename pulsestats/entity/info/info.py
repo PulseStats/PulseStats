@@ -123,6 +123,24 @@ class EntityInfoDefinition:
         self.scoreboard: bool | int | None = parse_scoreboard(self.value_config.get("scoreboard"), info_key)
         # `value_config.ranking` (#274): true or a column number when the type's listing and leaderboard show it
         self.ranking: bool | int | None = parse_column_flag(self.value_config.get("ranking"), info_key, "ranking")
+        # `value_config.from_stats`: worked out from the entity's own stats (a player's badge from their skill)
+        self.from_stats: Any = self._parse_from_stats(self.value_config, info_key)
+
+    @staticmethod
+    def _parse_from_stats(config: Mapping[str, Any], info_key: str) -> Any:
+        """
+        `value_config.from_stats`: an operand - a value, an expression, an if / elif / else list - worked out from
+        the entity's own `stats.*` and `infos.*` (and `config.*`) each time an event involves it or changes one
+        of its stats (EntityInfoManager.apply_from_stats). A player's badge is one: the ladder of their skill.
+        None when the info has none.
+        """
+        raw = config.get("from_stats")
+        if raw is None:
+            return None
+        try:
+            return ValueResolver({}).resolve_this_value(raw)
+        except ValueError as e:
+            raise ValueError(f"Invalid value_config.from_stats for info '{info_key}': {e}") from None
 
     @staticmethod
     def _check_value_type(value_type: str) -> tuple[ValueType, str | None]:
@@ -158,6 +176,7 @@ class EntityInfoDefinition:
         resolver.resolve()
         scoreboard = parse_scoreboard(config.get("scoreboard"), self.info_key)
         ranking = parse_column_flag(config.get("ranking"), self.info_key, "ranking")
+        from_stats = self._parse_from_stats(config, self.info_key)
 
         for key in ("display_name", "description", "is_hidden"):
             if key in fields:
@@ -172,6 +191,7 @@ class EntityInfoDefinition:
         self.value_resolver = resolver
         self.scoreboard = scoreboard
         self.ranking = ranking
+        self.from_stats = from_stats
         # its default may have changed: the cached entity contexts are stale (#263)
         if self.entity_type is not None:
             self.entity_type.definitions_changed()

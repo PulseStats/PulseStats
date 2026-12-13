@@ -1024,7 +1024,8 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
 def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
                  info_rows: Mapping[int, Mapping[int, Any]],
                  entity: Entity | None = None,
-                 names: Mapping[str, Mapping[str, str]] | None = None) -> list[dict[str, Any]]:
+                 names: Mapping[str, Mapping[str, str]] | None = None,
+                 images: Mapping[str, Mapping[str, str | None]] | None = None) -> list[dict[str, Any]]:
     """
     One listing row's info values, the way `listed_stats` does its stats.
 
@@ -1057,6 +1058,8 @@ def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
             # the target name itself is the last resort, not the first: an entity the page could not resolve
             # (deleted since, or never created) is better shown as its raw name than as nothing
             entry["display"] = resolved or value
+            # ...and its picture, drawn beside the name: a player's badge, a country's flag
+            entry["image"] = (images or {}).get(definition.value_entity_type_code, {}).get(value)
         values.append(entry)
     return values
 

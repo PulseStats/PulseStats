@@ -11,7 +11,7 @@
                 "_comment_dashboard": "dashboard (#341): the stats the landing page adds up over every server for the last 24 hours",
 "dashboard": ["kills", "headshots"],
                 "_comment_ranking_columns": "ranking_columns: the columns of the players' ranking tables, in order - stats, infos (info:<key>) and the row's own (@rank, @image, @name, @target_name, @created, @last_seen, @playtime, @activity, @sessions, @ip); an admin changes them from the panel (Columns on the table)",
-                "ranking_columns": ["@rank", "@image", "@name", "skill", "@active_playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen", "@sessions", "@ip"],
+                "ranking_columns": ["@rank", "@image", "@name", "info:badge", "skill", "@active_playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen", "@sessions", "@ip"],
                 "favourites": {
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
                     "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
@@ -87,6 +87,16 @@
                 "subtype": {"of": "player", "rule": "infos.country.target_name == entity.target_name"},
                 "auto_create": true,
                 "image": "/api/images/flags/h32/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "badge",
+            "display_name": "Badges",
+            "_comment": "the ladder of a player's skill: each badge is a group of the players who wear it (the player's badge info, worked out from their skill by value_config.from_stats), with its own page, members and ranking",
+            "data": {
+                "type_image": "/api/images/types/badge.svg",
+                "subtype": {"of": "player", "rule": "infos.badge.target_name == entity.target_name"},
+                "overview_tiles": ["@players", "info:min_skill", "skill", "kills"]
             }
         },
         {
@@ -179,6 +189,39 @@
             "description": "The country the player is from",
             "value_type": "entity_country",
             "default_value": ""
+        },
+        {
+            "entity_type": "badge",
+            "info_key": "name",
+            "display_name": "Name",
+            "description": "The badge's name",
+            "value_config": {"type": "string", "initial": ""}
+        },
+        {
+            "entity_type": "badge",
+            "info_key": "min_skill",
+            "display_name": "Skill needed",
+            "description": "The skill a player needs to wear it: edit it to move the badge on the ladder (players' badges follow at their next event)",
+            "value_config": {"type": "int", "initial": 0, "ranking": true}
+        },
+        {
+            "entity_type": "badge",
+            "info_key": "order",
+            "display_name": "Order",
+            "description": "Its place on the ladder, 1 for the first badge",
+            "value_config": {"type": "int", "initial": 0}
+        },
+        {
+            "entity_type": "player",
+            "info_key": "badge",
+            "display_name": "Badge",
+            "description": "Where the player's skill puts them on the ladder of badges (Recruit to Legend): the highest badge whose Skill needed they have reached, worked out whenever they play",
+            "value_config": {
+                "type": "entity_badge",
+                "initial": "",
+                "ranking": true,
+                "from_stats": "entity_manager.highest_reached('badge', 'min_skill', stats.skill) or 'recruit'"
+            }
         },
         {
             "entity_type": "player",
@@ -5228,6 +5271,90 @@
         "MilestoneSkill": "The skill values announced as milestones, written like MilestoneKills. Skill also goes down: climbing back over one announces it again."
     },
     "entities": [
+        {
+            "entity_type": "badge",
+            "target_name": "recruit",
+            "display_name": "Recruit",
+            "data": {"image": "/api/images/badges/recruit.svg"},
+            "infos": {"name": "Recruit", "min_skill": 0, "order": 1}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "soldier",
+            "display_name": "Soldier",
+            "data": {"image": "/api/images/badges/soldier.svg"},
+            "infos": {"name": "Soldier", "min_skill": 1100, "order": 2}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "veteran",
+            "display_name": "Veteran",
+            "data": {"image": "/api/images/badges/veteran.svg"},
+            "infos": {"name": "Veteran", "min_skill": 1250, "order": 3}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "elite",
+            "display_name": "Elite",
+            "data": {"image": "/api/images/badges/elite.svg"},
+            "infos": {"name": "Elite", "min_skill": 1450, "order": 4}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "vanguard",
+            "display_name": "Vanguard",
+            "data": {"image": "/api/images/badges/vanguard.svg"},
+            "infos": {"name": "Vanguard", "min_skill": 1700, "order": 5}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "master",
+            "display_name": "Master",
+            "data": {"image": "/api/images/badges/master.svg"},
+            "infos": {"name": "Master", "min_skill": 2000, "order": 6}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "grandmaster",
+            "display_name": "Grandmaster",
+            "data": {"image": "/api/images/badges/grandmaster.svg"},
+            "infos": {"name": "Grandmaster", "min_skill": 2350, "order": 7}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "champion",
+            "display_name": "Champion",
+            "data": {"image": "/api/images/badges/champion.svg"},
+            "infos": {"name": "Champion", "min_skill": 2750, "order": 8}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "warlord",
+            "display_name": "Warlord",
+            "data": {"image": "/api/images/badges/warlord.svg"},
+            "infos": {"name": "Warlord", "min_skill": 3200, "order": 9}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "mythic",
+            "display_name": "Mythic",
+            "data": {"image": "/api/images/badges/mythic.svg"},
+            "infos": {"name": "Mythic", "min_skill": 3700, "order": 10}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "immortal",
+            "display_name": "Immortal",
+            "data": {"image": "/api/images/badges/immortal.svg"},
+            "infos": {"name": "Immortal", "min_skill": 4300, "order": 11}
+        },
+        {
+            "entity_type": "badge",
+            "target_name": "legend",
+            "display_name": "Legend",
+            "data": {"image": "/api/images/badges/legend.svg"},
+            "infos": {"name": "Legend", "min_skill": 5000, "order": 12}
+        },
         {
             "entity_type": "team",
             "target_name": "ct",

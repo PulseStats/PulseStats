@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Champion">
+<title>Champion</title>
+<defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0335d"/><stop offset="1" stop-color="#5a0a24"/></linearGradient>
+<linearGradient id="mark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0f4"/><stop offset="1" stop-color="#ffb3c6"/></linearGradient>
+<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+</defs>
+<path d="M32 3.5 L56 12.5 V30.5 C56 45.2 46.1 55.4 32 60.5 C17.9 55.4 8 45.2 8 30.5 V12.5 Z" fill="url(#body)" stroke="#ff8fab" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M32 8.4 L51.6 15.7 V30.6 C51.6 42.4 43.6 50.9 32 55.4 C20.4 50.9 12.4 42.4 12.4 30.6 V15.7 Z" fill="none" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"/>
+<path d="M32 8.4 L51.6 15.7 V30.6 C51.6 42.4 43.6 50.9 32 55.4 C20.4 50.9 12.4 42.4 12.4 30.6 V15.7 Z" fill="url(#sheen)"/>
+<path d="M19.5 37 L17.5 22 L25 28.5 L32 19 L39 28.5 L46.5 22 L44.5 37 Z" fill="url(#mark)"/><rect x="19.5" y="39" width="25" height="3.4" rx="1.4" fill="url(#mark)"/><polygon points="32.00,41.00 33.12,43.66 35.99,43.90 33.81,45.79 34.47,48.60 32.00,47.10 29.53,48.60 30.19,45.79 28.01,43.90 30.88,43.66" fill="url(#mark)"/>
+</svg>

@@ -338,6 +338,31 @@ from 10% of the server's, red under 3%:
 {"code": "map", "data": {"ranking_bars": {"played": {"mode": "ratio", "max": "server.stats.map_started", "high": 10, "low": 3}}}}
 ```
 
+## Badges: a ladder of the players' skill
+
+Every game's pack gives its players a **badge**, the step of a ladder their skill has reached: Recruit, Soldier,
+Veteran, Elite, Vanguard, Master, Grandmaster, Champion, Warlord, Mythic, Immortal and Legend, each with its own
+emblem. **Badges** is a group type of players, like clans and countries (#319): each badge has its page, its members
+and its ranking, and the players' ranking table shows each player's badge, emblem and name, beside their name.
+
+What each badge takes is its own **Skill needed** (`min_skill`, 0 / 1,100 / 1,250 / 1,450 / 1,700 / 2,000 / 2,350 /
+2,750 / 3,200 / 3,700 / 4,300 / 5,000 - skill starts at 1,000). Edit it on the badge's page (**Infos**) to move the
+badge on the ladder: a player's badge follows at their next event. A badge added to the type with its own Skill
+needed (and a picture) is a new step of the ladder.
+
+A player's `badge` info is worked out from their stats by `value_config.from_stats` - an operand like any rule's -
+each time an event involves them, from their first connect:
+
+```json
+{"entity_type": "player", "info_key": "badge", "display_name": "Badge",
+ "value_config": {"type": "entity_badge", "initial": "", "ranking": true,
+                  "from_stats": "entity_manager.highest_reached('badge', 'min_skill', stats.skill) or 'recruit'"}}
+```
+
+`entity_manager.highest_reached(type, info, value)` is the entity of that type whose number in that info is the
+highest `value` has reached. Any info can follow the stats the same way (`from_stats` reads `stats.*`, `infos.*`
+and `config.*`).
+
 ## The tiles of an overview (`overview_tiles`)
 
 A player's profile, a group's page (a country, a clan) and any other entity's page (a map, a weapon) start with a row

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Grandmaster">
+<title>Grandmaster</title>
+<defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c5cf0"/><stop offset="1" stop-color="#251566"/></linearGradient>
+<linearGradient id="mark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3efff"/><stop offset="1" stop-color="#c4b5fd"/></linearGradient>
+<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+</defs>
+<path d="M32 3.5 L56 12.5 V30.5 C56 45.2 46.1 55.4 32 60.5 C17.9 55.4 8 45.2 8 30.5 V12.5 Z" fill="url(#body)" stroke="#b9a6ff" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M32 8.4 L51.6 15.7 V30.6 C51.6 42.4 43.6 50.9 32 55.4 C20.4 50.9 12.4 42.4 12.4 30.6 V15.7 Z" fill="none" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"/>
+<path d="M32 8.4 L51.6 15.7 V30.6 C51.6 42.4 43.6 50.9 32 55.4 C20.4 50.9 12.4 42.4 12.4 30.6 V15.7 Z" fill="url(#sheen)"/>
+<path d="M13.5 26 C16 36 21 41 27 43 C22 38.5 19 33 18.5 26 Z" fill="url(#mark)" opacity="0.85"/><path d="M50.5 26 C48 36 43 41 37 43 C42 38.5 45 33 45.5 26 Z" fill="url(#mark)" opacity="0.85"/><polygon points="25.50,26.40 27.20,30.65 31.78,30.96 28.26,33.90 29.38,38.34 25.50,35.90 21.62,38.34 22.74,33.90 19.22,30.96 23.80,30.65" fill="url(#mark)"/><polygon points="38.50,26.40 40.20,30.65 44.78,30.96 41.26,33.90 42.38,38.34 38.50,35.90 34.62,38.34 35.74,33.90 32.22,30.96 36.80,30.65" fill="url(#mark)"/><polygon points="32.00,15.90 33.70,20.15 38.28,20.46 34.76,23.40 35.88,27.84 32.00,25.40 28.12,27.84 29.24,23.40 25.72,20.46 30.30,20.15" fill="url(#mark)"/>
+</svg>

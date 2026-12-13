@@ -1,0 +1,68 @@
+"""
+Badges: a ladder of a player's skill (games/css_default.json, games/source_default.json) - a group type, "badge",
+whose members are the players whose `badge` info names it. The info is worked out from their skill by
+`value_config.from_stats` each time an event involves them, so a player has one from their first connect.
+"""
+from tests.test_integration import A, B, ROOT, death
+from tests.test_round_wins import PackBase
+
+LADDER = ["recruit", "soldier", "veteran", "elite", "vanguard", "master", "grandmaster", "champion", "warlord", "mythic",
+          "immortal", "legend"]
+
+
+class BadgeTests(PackBase):
+    PACK_FILE = "css_default.json"
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        # PackBase declares the pack's entities by name alone: their infos (each badge's Skill needed) as a pack
+        # load writes them
+        badge_type = self.server.entity_manager.get_entity_type(code="badge")
+        for item in self.pack["entities"]:
+            if item["entity_type"] == "badge":
+                entity = badge_type.get_entity_by_targetname(item["target_name"])
+                for key, value in item["infos"].items():
+                    entity.set_info_value(key, value)
+
+    def badge(self, target):
+        return self.server.entity_manager.player_entity_type.get_entity_by_targetname(target).get_info_value("badge")
+
+    async def test_the_pack_declares_the_ladder_with_a_picture_each(self):
+        badge_type = self.server.entity_manager.get_entity_type(code="badge")
+        self.assertIsNotNone(badge_type)
+        self.assertEqual(badge_type.subtype.of, "player")
+        declared = {item["target_name"]: item for item in self.pack["entities"] if item["entity_type"] == "badge"}
+        self.assertEqual(list(declared), LADDER)
+        for order, key in enumerate(LADDER, start=1):
+            self.assertIsNotNone(badge_type.get_entity_by_targetname(key), key)
+            self.assertEqual(declared[key]["data"]["image"], f"/api/images/badges/{key}.svg")
+            self.assertEqual(declared[key]["infos"]["order"], order)
+            self.assertTrue((ROOT / "pulsestats_images" / "badges" / f"{key}.svg").is_file(), key)
+
+    async def test_a_player_wears_a_badge_from_their_first_connect(self):
+        await self.join(A, "ct")
+        self.assertEqual(self.badge(A), "recruit")
+
+    async def test_the_badge_follows_the_skill(self):
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        for skill, expected in ((1150, "soldier"), (2100, "master"), (5200, "legend"), (1000, "recruit")):
+            with self.subTest(skill=skill):
+                player.set_stat_value("skill", skill)
+                await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+                self.assertEqual(self.badge(A), expected)
+
+    async def test_an_admin_moves_a_badge_by_editing_its_skill_needed(self):
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        badge_type = self.server.entity_manager.get_entity_type(code="badge")
+        for key, needed in (("recruit", 0), ("soldier", 1100), ("veteran", 1250)):
+            badge_type.get_entity_by_targetname(key).set_info_value("min_skill", needed)
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        player.set_stat_value("skill", 1120)
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        self.assertEqual(self.badge(A), "soldier")
+        badge_type.get_entity_by_targetname("soldier").set_info_value("min_skill", 1200)    # harder to reach now
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        self.assertEqual(self.badge(A), "recruit")

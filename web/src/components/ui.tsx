@@ -293,6 +293,7 @@ export function Stat({
   trendDays,
   trendBasis,
   spark,
+  icon,
 }: {
   label: string;
   value: ReactNode;
@@ -301,9 +302,12 @@ export function Stat({
   trendDays?: number | null;
   trendBasis?: TrendMeta["basis"];
   spark?: ReactNode;
+  /** what the number counts, as an icon in a tinted square beside it (the Pulse theme draws them) */
+  icon?: ReactNode;
 }) {
   return (
-    <div className="stat">
+    <div className={icon ? "stat has-icon" : "stat"}>
+      {icon && <span className="stat-icon">{icon}</span>}
       <span className="stat-label">
         {label}
         <Trend value={trend} days={trendDays} basis={trendBasis} />

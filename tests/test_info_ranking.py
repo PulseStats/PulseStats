@@ -36,6 +36,8 @@ class InfoRankingTests(WebBase):
         # without css_default's columns of the players (#394), so the `ranking` flags are what decides
         await self.as_admin()
         self.types("player").data.pop("pack_ranking_columns")
+        # ...nor the pack's own flagged info, the player's badge: these tests' flags are the only ones
+        self.types("player").infos["badge"].ranking = None
 
     async def push(self, **fields):
         reply = await self.game_client.request({"method": "push", "push": fields})

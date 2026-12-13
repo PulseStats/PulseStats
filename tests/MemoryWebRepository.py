@@ -377,6 +377,16 @@ class MemoryWebRepository:
         profile = self._profile_of(entity_id)
         return bool(profile["hide_rank"] or profile["hide_profile"])
 
+    def entity_data_for(self, wanted: Collection[Any]) -> dict[Any, dict]:
+        names = self._entity_ids()
+        by_pair = {(type_id, target): entity_id for entity_id, (type_id, target) in names.items()}
+        found: dict[Any, dict] = {}
+        for type_id, target_name in wanted:
+            entity_id = by_pair.get((int(type_id), str(target_name)))
+            if entity_id is not None:
+                found[(int(type_id), str(target_name))] = dict(self._data_of(entity_id) or {})
+        return found
+
     def entity_names_for(self, wanted: Collection[Any]) -> dict[Any, str]:
         names = self._entity_ids()
         by_pair = {(type_id, target): entity_id for entity_id, (type_id, target) in names.items()}

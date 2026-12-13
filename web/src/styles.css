@@ -198,6 +198,50 @@
   }
 }
 
+/* ---- Pulse: PulseStats' own look - deep navy, panels lit along their top edge from the logo's indigo into the
+   accent (a soft violet, #9085e9, by default; the Website page's Accent recolours every glow), the logo's cyan as the
+   second light - the default theme (see the end) */
+[data-theme="pulse"],
+[data-base-theme="pulse"] {
+  --bg: #070b17;
+  /* the logo's two lights, faint: indigo from the top right, the accent from the bottom left (one value, broken
+     after a "(" so the nesting check in tests/test_panel_styles.py does not read its second line as a selector) */
+  --bg-image: radial-gradient(1200px 640px at 108% -12%, color-mix(in srgb, var(--accent) 15%, transparent), transparent
+      62%), radial-gradient(1000px 600px at -14% 112%, rgb(34 211 238 / 7%), transparent 60%);
+  --bg-elevated: #0c1326;
+  --bg-raised: #131c36;
+  --bg-input: #060a15;
+  --border: #1c2747;
+  --border-strong: #2a3a66;
+  --text: #e6edff;
+  --text-muted: #96a5c9;
+  --accent: #9085e9;
+  --accent-strong: #9085e9;
+  --accent-text: #0d0a24;
+  --mark-tint: #22d3ee;
+  --online: #34d399;
+  --offline: #56617f;
+  --offline-text: #8a97b8;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+  --danger-strong: #f43f5e;
+  --focus: #5eead4;
+  --gold: #fcd34d;
+  --silver: #c3cce0;
+  --bronze: #e8a06a;
+  --tint-saturation: 45%;
+  --tint-lightness: 22%;
+  --radius: 14px;
+  --radius-sm: 11px;
+  --radius-xs: 8px;
+  --font-heading: "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", Inter, system-ui, sans-serif;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 50%);
+  --shadow: 0 1px 0 rgb(255 255 255 / 3%) inset, 0 14px 34px -18px rgb(2 6 23 / 90%);
+  --shadow-lg: 0 28px 70px -24px rgb(2 6 23 / 95%);
+  --overlay: rgb(3 6 14 / 74%);
+  color-scheme: dark;
+}
+
 /* ---- Nebula: deep violet with a cyan edge, and a little glow - the night-mode one for a game community --- */
 [data-theme="nebula"],
 [data-base-theme="nebula"] {
@@ -6608,6 +6652,30 @@ td:not(.numeric) > .bar-cell {
   justify-content: flex-start;
 }
 
+/* a number tile's icon (Stat's `icon`): drawn by the Pulse theme only, so every other theme keeps its tiles as they were */
+.stat-icon {
+  display: none;
+}
+
+/* an info that names an entity, in a table: its picture beside its name (a player's badge, a country's flag) */
+.info-link {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.info-icon {
+  flex: none;
+  height: 1.35rem;
+  object-fit: contain;
+  width: 1.35rem;
+}
+
+.info-icon.tile {
+  height: 1.9rem;
+  width: 1.9rem;
+}
+
 /* a searchable picker of a stat or an info (SearchPicker.tsx): a button, and under it a search and what matches */
 .search-picker {
   position: relative;
@@ -7122,4 +7190,181 @@ td.compare-best {
 :root:is([data-theme="horizon"], [data-base-theme="horizon"]) .banner {
   border-radius: 24px;
   min-height: 170px;
+}
+
+
+/* ---- Pulse's own look --------------------------------------------------------------------------------------
+   PulseStats' default theme. Its one memorable thing is light: every panel is lit along its top edge by a hairline
+   running from the logo's indigo into the accent, the active menu item carries a glowing accent bar, and a page's
+   title is underlined by the pulse of the logo, drawn once as the page opens. Every glow is mixed from --accent, so
+   the Website page's Accent recolours all of it. Numbers are tabular and bold, labels stay in sentence case. */
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) body {
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) h1 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .card,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .banner {
+  background-color: #0d1530;
+  border-color: color-mix(in srgb, var(--accent) 16%, var(--border-strong));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 4%, transparent), 0 18px 40px -26px
+      color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow);
+  position: relative;
+}
+
+/* the edge light: a hairline along the top, indigo into the accent and out to nothing */
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .card::before,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat::before,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .banner::before {
+  background: linear-gradient(90deg, transparent 3%, rgb(99 102 241 / 85%) 24%, var(--accent) 56%, transparent 94%);
+  box-shadow: 0 0 12px 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  content: "";
+  height: 1px;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: -1px;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .card-head {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, var(--bg-raised)), transparent);
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 5%, var(--bg-elevated)), var(--bg-elevated) 55%);
+}
+
+/* a tile's icon in a square lit by the accent, to the left of its label, number and hint */
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat.has-icon {
+  column-gap: 0.9rem;
+  display: grid;
+  grid-template-columns: auto 1fr;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat.has-icon > :not(.stat-icon) {
+  grid-column: 2;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat-icon {
+  align-items: center;
+  align-self: center;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 12px;
+  box-shadow: 0 0 22px -8px var(--accent);
+  color: color-mix(in srgb, var(--accent) 80%, white);
+  display: flex;
+  grid-column: 1;
+  grid-row: 1 / span 4;
+  height: 2.9rem;
+  justify-content: center;
+  width: 2.9rem;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat-icon svg {
+  height: 1.45rem;
+  width: 1.45rem;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat-value {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .side-label,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) th,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .stat-label,
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) h4 {
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+/* the sidebar: a panel of its own, lit down its edge, and the page you are on marked by a glowing bar */
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .sidebar {
+  background: linear-gradient(180deg, #0a1124, #080d1c);
+  border-right-color: color-mix(in srgb, var(--accent) 14%, var(--border));
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .nav-item.active {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb,
+      var(--accent) 4%, transparent));
+  box-shadow: inset 2px 0 0 var(--accent), -6px 0 18px -8px var(--accent);
+  color: var(--text);
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .nav-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+/* buttons: the main one is filled with the accent and glows a little; the others are outlined panels */
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .button:not(.ghost):not(.quiet):not(.danger) {
+  box-shadow: 0 6px 20px -10px var(--accent);
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .button.ghost {
+  background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
+  border-color: var(--border-strong);
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .button.ghost:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .tab[aria-selected="true"],
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .tab[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-elevated));
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--text);
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) tbody tr:hover {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .badge {
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border-strong));
+}
+
+/* a page's title, underlined by the logo's pulse: drawn once, left to right, as the page opens */
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .page-head h1 {
+  padding-bottom: 0.55rem;
+  position: relative;
+}
+
+:root:is([data-theme="pulse"], [data-base-theme="pulse"]) .page-head h1::after {
+  animation: pulse-trace 1.1s cubic-bezier(0.3, 0, 0.2, 1) 0.15s both;
+  background: linear-gradient(90deg, rgb(99 102 241 / 90%), var(--accent));
+  bottom: 0;
+  content: "";
+  height: 12px;
+  left: 0;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12'%3E%3Cpolyline points='0,8 30,8 36,8 41,2 47,11 53,1 58,9 62,6 70,6 120,6' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") left center / 120px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12'%3E%3Cpolyline points='0,8 30,8 36,8 41,2 47,11 53,1 58,9 62,6 70,6 120,6' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") left center / 120px 12px no-repeat;
+  pointer-events: none;
+  position: absolute;
+  width: 120px;
+}
+
+@keyframes pulse-trace {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:is([data-theme="pulse"], [data-base-theme="pulse"]) .page-head h1::after {
+    animation: none;
+  }
 }

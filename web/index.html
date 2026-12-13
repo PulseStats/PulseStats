@@ -27,7 +27,7 @@
         function valid(id) {
           return typeof id === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(id) && id !== "system";
         }
-        var site = read("pulsestats.site-theme") || { theme: "armory" };
+        var site = read("pulsestats.site-theme") || { theme: "pulse" };
         var visitor = read("pulsestats.theme");
         var theme = site.forced ? site.theme : valid(visitor) ? visitor : site.theme;
         if (!valid(theme)) return;

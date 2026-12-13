@@ -36,7 +36,16 @@ import ServerBest from "../components/ServerBest";
 import PageSections from "../components/PageSections";
 import PackDialog from "../components/PackDialog";
 import { Chart, type ChartPoint } from "../components/Chart";
-import { IconEdit, IconRefresh, IconTrash } from "../components/icons";
+import {
+  IconBot,
+  IconEdit,
+  IconLog,
+  IconPlayerOnline,
+  IconPlayers,
+  IconRefresh,
+  IconSessions,
+  IconTrash,
+} from "../components/icons";
 import {
   Badge,
   Can,
@@ -572,14 +581,15 @@ export default function ServerPage() {
       <>
         <div className="stats-row">
                     <Stat
+                      icon={<IconPlayerOnline />}
                       label="Players online"
                       value={detail.is_online ? detail.players_online : "—"}
                       hint={detail.max_players ? `of ${detail.max_players} slots` : undefined}
                     />
-                    <Stat label="Total players" value={(totals.players ?? 0).toLocaleString()} hint="people who have played here" />
-                    <Stat label="Total bots" value={(totals.bots ?? 0).toLocaleString()} hint="bot player entities" />
-                    <Stat label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} hint="visits, all time" />
-                    <Stat label="Events logged" value={(totals.events ?? 0).toLocaleString()} hint="all time" />
+                    <Stat icon={<IconPlayers />} label="Total players" value={(totals.players ?? 0).toLocaleString()} hint="people who have played here" />
+                    <Stat icon={<IconBot />} label="Total bots" value={(totals.bots ?? 0).toLocaleString()} hint="bot player entities" />
+                    <Stat icon={<IconSessions />} label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} hint="visits, all time" />
+                    <Stat icon={<IconLog />} label="Events logged" value={(totals.events ?? 0).toLocaleString()} hint="all time" />
                   </div>
       </>
     ),

@@ -138,6 +138,7 @@ async def attach_infos(context: WebContext, repository: WebRepository, server: A
               for definition in definitions if definition.value_entity_type_code}
     wanted: set[tuple[int, str]] = set()
     cached_names: dict[str, dict[str, str]] = {}
+    images: dict[str, dict[str, str | None]] = {}
     for row in rows:
         stored = info_rows.get(int(row["id"])) or {}
         for definition_id, target_type in linked.items():
@@ -147,6 +148,8 @@ async def attach_infos(context: WebContext, repository: WebRepository, server: A
                 in_memory = target_type.get_entity_by_targetname(value)
                 if in_memory is not None:
                     cached_names.setdefault(target_type.code, {})[value] = in_memory.display_name
+                    images.setdefault(target_type.code, {})[value] = ser.entity_image(in_memory.data, target_type,
+                                                                                      value)
                 else:
                     wanted.add((target_type.id, value))
     names = cached_names
@@ -157,10 +160,16 @@ async def attach_infos(context: WebContext, repository: WebRepository, server: A
             code = by_id.get(type_id)
             if code is not None:
                 names.setdefault(code, {})[target_name] = name
+        types_by_id = {one.id: one for one in server.entity_manager.entity_types.values()}
+        for (type_id, target_name), data in (await context.run(repository.entity_data_for, wanted)).items():
+            target_type = types_by_id.get(type_id)
+            if target_type is not None:
+                images.setdefault(target_type.code, {})[target_name] = ser.entity_image(data, target_type,
+                                                                                        target_name)
 
     for row, item in zip(rows, items, strict=False):
         entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
-        item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity, names)
+        item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity, names, images)
 
 
 async def attach_players_stats(context: WebContext, repository: WebRepository, link: Any, player_type: Any,
@@ -332,13 +341,17 @@ async def name_entity_infos(context: WebContext, repository: WebRepository, enti
         cached = target_type.get_entity_by_targetname(value)
         if cached is not None:
             info["display"] = cached.display_name
+            # ...and its picture, drawn beside the name: a player's badge, their country's flag
+            info["image"] = ser.entity_image(cached.data, target_type, value)
         else:
             wanted.append((target_type.id, value))
             pending.append((info, target_type))
     if wanted:
         names = await context.run(repository.entity_names_for, wanted)
+        data = await context.run(repository.entity_data_for, wanted)
         for info, target_type in pending:
             info["display"] = names.get((target_type.id, info["value"]), info["value"])
+            info["image"] = ser.entity_image(data.get((target_type.id, info["value"])), target_type, info["value"])
 
 
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:

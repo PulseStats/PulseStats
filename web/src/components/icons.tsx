@@ -379,3 +379,69 @@ export function IconConnect(props: IconProps) {
     </Icon>
   );
 }
+
+/* ---- the number tiles' icons (Stat's `icon`): what each count is of ---------------------------------- */
+
+export function IconPlayerOnline(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 20a6.5 6.5 0 0 1 11.6-4" />
+      <circle cx="18" cy="17" r="2.6" fill="currentColor" stroke="none" />
+    </Icon>
+  );
+}
+
+export function IconBot(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="4" y="8" width="16" height="11" rx="3" />
+      <path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5M2 12.5v2M22 12.5v2" />
+      <circle cx="12" cy="3.5" r="1" fill="currentColor" stroke="none" />
+    </Icon>
+  );
+}
+
+export function IconSessions(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 20V14M9.3 20V10M14.6 20V12.5M20 20V6" />
+    </Icon>
+  );
+}
+
+export function IconLog(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="4" y="4" width="16" height="17" rx="2.5" />
+      <path d="M8 2.5v3M16 2.5v3M8 11h8M8 15h5" />
+    </Icon>
+  );
+}
+
+export function IconPlayerNew(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 20a6.5 6.5 0 0 1 11.2-4.5M18.5 14v6M15.5 17h6" />
+    </Icon>
+  );
+}
+
+export function IconClock(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </Icon>
+  );
+}
+
+export function IconDatabase(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" />
+      <path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" />
+    </Icon>
+  );
+}
