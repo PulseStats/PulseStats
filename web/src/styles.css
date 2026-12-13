@@ -6893,6 +6893,24 @@ td:not(.numeric) > .bar-cell {
   }
 }
 
+/* a page arrives: it rises a few pixels and fades in, once, as it opens - none for whoever asks for less motion */
+.page-enter {
+  animation: page-enter 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
+  }
+}
+
 /* the ladder of badges on a server's overview (BadgeLadder.tsx): a row of steps, lowest first, each its emblem, name,
    the skill it takes and who wears it; a narrow screen scrolls it sideways */
 .ladder-intro {

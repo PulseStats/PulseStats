@@ -499,7 +499,10 @@ export default function Layout() {
         <PageErrorBoundary key={location.pathname}>
           {/* the pages are loaded when first opened (App.tsx) */}
           <Suspense fallback={<Spinner />}>
-            <Outlet />
+            {/* each page arrives with one short rise and fade (.page-enter), keyed by the address so it plays per page */}
+            <div className="page-enter" key={location.pathname}>
+              <Outlet />
+            </div>
           </Suspense>
         </PageErrorBoundary>
         <Footer />
