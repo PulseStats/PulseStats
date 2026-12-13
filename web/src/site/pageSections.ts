@@ -57,7 +57,6 @@ export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
     { id: "ladder", label: "Badges", description: "The ladder of badges: each one's emblem, the skill it takes and how many wear it." },
     { teaser: "How many maps, weapons, clans and the rest it knows.", id: "type_counts", label: "Counts per type", description: "“3 Maps · 29 Weapons”, each a link.", numbers: true },
     { teaser: "Rounds, kills and the rest, counted server-wide.", id: "own_stats", label: "What the server counts", description: "The server's own stats, by category.", numbers: true },
-    { teaser: "Every kind of thing it keeps stats on.", id: "tracks", label: "What the server tracks", description: "A tile per type it tracks.", numbers: true },
   ],
 };
 
@@ -71,7 +70,7 @@ const ordered = (ids: string[], modes: Record<string, SectionMode> = {}): Sectio
 /**
  * The default: what a newcomer needs, first. A server's page opens on what is happening on it right now and how to
  * join, then who is playing, its best players, maps and weapons, and its ladder of badges; the deep numbers (graphs,
- * all-time totals, counts per type, what the server counts and tracks) are folded behind their titles, a click
+ * all-time totals, counts per type, what the server counts) are folded behind their titles, a click
  * away. The dashboard says what is tracked and who is online, then lists the servers to join; the last day's figures
  * and the graphs are folded. Nothing is gone: every section is still there, and ORIGINAL is the old arrangement.
  */
@@ -82,13 +81,12 @@ export const GUIDED: Preset = {
   }),
   server: ordered(
     ["countdowns", "live", "online", "best", "periods", "ladder", "charts", "totals", "type_counts", "own_stats",
-      "tracks", "events", "status"],
+      "events", "status"],
     {
       charts: "folded",
       totals: "folded",
       type_counts: "folded",
       own_stats: "folded",
-      tracks: "folded",
       events: "folded",
       // the one-row table says again what "Right now" already says, with less
       status: "hidden",
@@ -100,7 +98,7 @@ export const GUIDED: Preset = {
 export const ORIGINAL: Preset = {
   dashboard: ordered(["notice", "summary", "now", "today", "servers", "charts", "games"]),
   server: ordered(
-    ["countdowns", "totals", "ladder", "type_counts", "status", "own_stats", "charts", "online", "tracks", "best", "periods",
+    ["countdowns", "totals", "ladder", "type_counts", "status", "own_stats", "charts", "online", "best", "periods",
       "events", "live"],
     { live: "hidden" },
   ),
@@ -125,7 +123,6 @@ export const COMPACT: Preset = {
     ...["countdowns", "live", "online", "ladder", "charts", "best", "periods", "events"].map((id) => ({ id, mode: "shown" as const })),
     { id: "totals", mode: "folded" },
     { id: "own_stats", mode: "folded" },
-    { id: "tracks", mode: "folded" },
     { id: "status", mode: "hidden" },
     { id: "type_counts", mode: "hidden" },
   ],
