@@ -19,6 +19,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { ImageInput } from "./ImageInput";
 import { CopyButton, Field, Modal, SwitchRow, errorText, useToast } from "./ui";
+import { SearchPicker, statOptions } from "./SearchPicker";
 
 /** The value a PATCH should carry for a text field: untouched → absent, emptied → null. */
 function cleared(next: string, current: string | null | undefined): string | null | undefined {
@@ -506,19 +507,13 @@ export function ServerDialog({
             htmlFor="server-main-stat"
             hint="The default leaderboard, and what !top shows in game. Only a ranked, stored stat can be chosen."
           >
-            <select
+            <SearchPicker
               id="server-main-stat"
-              className="input"
               value={mainStat}
-              onChange={(event) => setMainStat(event.target.value)}
-            >
-              <option value="">The type's own main stat</option>
-              {playerStats.map((stat) => (
-                <option key={stat.stat_key} value={stat.stat_key}>
-                  {stat.display_name} ({stat.stat_key})
-                </option>
-              ))}
-            </select>
+              onChange={setMainStat}
+              emptyLabel="The type's own main stat"
+              options={statOptions(playerStats)}
+            />
           </Field>
         )}
         <Field

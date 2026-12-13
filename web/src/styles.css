@@ -6574,6 +6574,146 @@ td:not(.numeric) > .bar-cell {
   justify-content: flex-start;
 }
 
+/* a searchable picker of a stat or an info (SearchPicker.tsx): a button, and under it a search and what matches */
+.search-picker {
+  position: relative;
+  min-width: 12rem;
+}
+
+/* the expression fields' "Insert…": a narrow button, its list as wide as it needs */
+.search-picker.search-picker-insert {
+  min-width: 7rem;
+}
+
+.search-picker.search-picker-insert .search-picker-panel {
+  inset-inline-end: 0;
+  inset-inline-start: auto;
+  min-width: 22rem;
+}
+
+.search-picker-required {
+  border: 0;
+  bottom: 0;
+  height: 1px;
+  left: 50%;
+  opacity: 0;
+  padding: 0;
+  pointer-events: none;
+  position: absolute;
+  width: 1px;
+}
+
+.search-picker-button {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-2);
+  min-height: 2.2rem;
+  text-align: start;
+}
+
+.search-picker-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.search-picker-button .search-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-picker-caret {
+  color: var(--text-muted);
+  margin-inline-start: auto;
+}
+
+.search-picker-key {
+  color: var(--text-muted);
+  font-size: var(--fs-xs, 0.75rem);
+}
+
+.search-picker-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  inset-inline-start: 0;
+  margin-top: 2px;
+  min-width: max(100%, 18rem);
+  padding: 6px;
+  position: absolute;
+  z-index: 40;
+}
+
+.search-picker-list {
+  list-style: none;
+  margin: 6px 0 0;
+  max-block-size: 280px;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.search-picker-option {
+  align-items: baseline;
+  border-radius: var(--radius-2xs, 4px);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-2);
+  padding: 6px 8px;
+}
+
+.search-picker-option.active {
+  background: color-mix(in srgb, var(--accent, #4c8dff) 18%, transparent);
+}
+
+.search-picker-option.picked .search-picker-name {
+  font-weight: 650;
+}
+
+.search-picker-option .search-picker-key {
+  margin-inline-start: auto;
+}
+
+.search-picker-note {
+  font-size: var(--fs-xs, 0.75rem);
+}
+
+.search-picker-group {
+  color: var(--text-muted);
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  padding: 8px 8px 2px;
+  text-transform: uppercase;
+}
+
+.search-picker-none {
+  padding: 6px 8px;
+}
+
+.search-picker-chips {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.search-picker-chip {
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  display: inline-flex;
+  gap: 4px;
+  padding: 0 0 0 10px;
+}
+
+.search-picker-chip code {
+  color: var(--text-muted);
+  font-size: var(--fs-xs, 0.75rem);
+}
+
 /* a text field with suggestions under it (the stat changes' member, #500) */
 .picker {
   position: relative;

@@ -36,6 +36,7 @@ import ListenersEditor, { type Listener } from "./ListenersEditor";
 import { IconPlus, IconTrash } from "./icons";
 import { Field, KeyInput, Modal, SwitchRow, Tabs, Thumb, errorText, freeKey, useToast } from "./ui";
 
+import { SearchPicker, infoOptions, statOptions } from "./SearchPicker";
 /** Saving state and the error the API gave, shared by every dialog here. */
 function useSave(onDone: () => void, what: string) {
   const toast = useToast();
@@ -316,31 +317,27 @@ export function EntityTypeDialog({
                 htmlFor="type-group-ranking"
                 hint="A group has no stat of its own: it is ranked by what its members did. Their average (the default) is what one of them holds on average, so a few regulars are not out-ranked by many newcomers; their total adds everybody up."
               >
-                <select
+                <SearchPicker
                   id="type-group-ranking"
-                  className="input"
                   value={groupRanking}
-                  onChange={(event) => setGroupRanking(event.target.value)}
-                >
-                  <option value="">
-                    Default: average {existing?.players_main_stat_display_name ?? "main stat"}
-                  </option>
-                  <option value="total:">Total main stat (every member added up)</option>
-                  <optgroup label="Average of">
-                    {memberRankable.map((stat) => (
-                      <option key={`a-${stat.stat_key}`} value={`average:${stat.stat_key}`}>
-                        Average {stat.display_name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Total of">
-                    {memberRankable.map((stat) => (
-                      <option key={`t-${stat.stat_key}`} value={`total:${stat.stat_key}`}>
-                        Total {stat.display_name}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
+                  onChange={setGroupRanking}
+                  emptyLabel={`Default: average ${existing?.players_main_stat_display_name ?? "main stat"}`}
+                  options={[
+                    { value: "total:", label: "Total main stat (every member added up)", key: "total" },
+                    ...memberRankable.map((stat) => ({
+                      value: `average:${stat.stat_key}`,
+                      label: `Average ${stat.display_name}`,
+                      key: stat.stat_key,
+                      group: "Average of",
+                    })),
+                    ...memberRankable.map((stat) => ({
+                      value: `total:${stat.stat_key}`,
+                      label: `Total ${stat.display_name}`,
+                      key: stat.stat_key,
+                      group: "Total of",
+                    })),
+                  ]}
+                />
               </Field>
             )}
 
@@ -354,22 +351,14 @@ export function EntityTypeDialog({
                     : "The stat this type is ranked by, on its leaderboard and in the Ranking — maps by times played, weapons by kills. Choosing one makes it the type's main stat (one per type) and rankable. Leave it on the default and the stat marked main ranks it."
                 }
               >
-                <select
+                <SearchPicker
                   id="type-main-stat"
-                  className="input"
                   value={mainStat}
                   disabled={rankable.length === 0}
-                  onChange={(event) => setMainStat(event.target.value)}
-                >
-                  <option value="">
-                    {fallback ? `Default (${fallback})` : "Default (the first leaderboard stat)"}
-                  </option>
-                  {rankable.map((stat) => (
-                    <option key={stat.stat_key} value={stat.stat_key}>
-                      {stat.display_name} ({stat.stat_key})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setMainStat}
+                  emptyLabel={fallback ? `Default (${fallback})` : "Default (the first leaderboard stat)"}
+                  options={statOptions(rankable)}
+                />
               </Field>
             )}
 
@@ -421,20 +410,14 @@ export function EntityTypeDialog({
                     htmlFor="type-part-stat"
                     hint={superStats.length === 0 && !superDetail.loading ? `'${partOf}' has no stored stat yet.` : undefined}
                   >
-                    <select
+                    <SearchPicker
                       id="type-part-stat"
-                      className="input"
                       required
                       value={partInfo}
-                      onChange={(event) => setPartInfo(event.target.value)}
-                    >
-                      <option value="">Pick a stat</option>
-                      {superStats.map((stat) => (
-                        <option key={stat.stat_key} value={stat.stat_key}>
-                          {stat.display_name} ({stat.stat_key})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setPartInfo}
+                      placeholder="Pick a stat"
+                      options={statOptions(superStats)}
+                    />
                   </Field>
                   <Field label="Is" htmlFor="type-part-op">
                     <select
@@ -476,20 +459,14 @@ export function EntityTypeDialog({
                     htmlFor="type-part-info"
                     hint={superInfos.length === 0 && !superDetail.loading ? `'${partOf}' has no info yet.` : undefined}
                   >
-                    <select
+                    <SearchPicker
                       id="type-part-info"
-                      className="input"
                       required
                       value={partInfo}
-                      onChange={(event) => setPartInfo(event.target.value)}
-                    >
-                      <option value="">Pick an info</option>
-                      {superInfos.map((info) => (
-                        <option key={info.info_key} value={info.info_key}>
-                          {info.display_name} ({info.info_key})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setPartInfo}
+                      placeholder="Pick an info"
+                      options={infoOptions(superInfos)}
+                    />
                   </Field>
                   <Field label="It has to hold" htmlFor="type-part-groups">
                     <select

@@ -31,6 +31,7 @@ import { groupsOf } from "./CategoryField";
 import { IconPlus, IconTrash } from "./icons";
 import { Card, Can, Empty, Field, Modal, SwitchRow, errorText, useConfirm, useToast } from "./ui";
 
+import { SearchPicker } from "./SearchPicker";
 /** One entry of `data.favourites`, as the daemon's FavouriteSpec reads it. */
 interface Spec {
   group?: string;
@@ -433,19 +434,13 @@ function ScoreRows({
             </div>
           ))}
           {unused.length > 0 && (
-            <select
-              className="input input-narrow"
-              aria-label="Count another value"
+            <SearchPicker
+              ariaLabel="Count another value"
               value=""
-              onChange={(event) => event.target.value && onChange({ ...score, [event.target.value]: 1 })}
-            >
-              <option value="">Count another…</option>
-              {unused.map((key) => (
-                <option key={key} value={key}>
-                  {key}
-                </option>
-              ))}
-            </select>
+              placeholder="Count another…"
+              onChange={(key) => key && onChange({ ...score, [key]: 1 })}
+              options={unused.map((key) => ({ value: key, label: key }))}
+            />
           )}
           {entries.length === 0 && (
             <p className="field-error">A score has to count at least one value, or turn it off.</p>

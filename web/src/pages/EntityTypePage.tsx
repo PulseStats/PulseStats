@@ -46,6 +46,7 @@ import {
   type PlannedColumn,
 } from "../components/RankingColumns";
 import { useRuleReference } from "../components/RuleBuilder";
+import { SearchPicker, statOptions } from "../components/SearchPicker";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
@@ -864,25 +865,20 @@ export default function EntityTypePage() {
         )}
 
         {(tab === "ranking" || tab === "entities") && sortable.length > 0 && (
-          <select
-            className="input input-filter"
-            aria-label={tab === "ranking" ? "Rank by which stat" : "Sort by which stat"}
+          <SearchPicker
+            className="input-filter"
+            ariaLabel={tab === "ranking" ? "Rank by which stat" : "Sort by which stat"}
             value={stat}
-            onChange={(event) => setStat(event.target.value)}
-          >
-            <option value="">
-              {tab === "ranking"
+            onChange={setStat}
+            emptyLabel={
+              tab === "ranking"
                 ? (part ? part.main_stat : detail.default_leaderboard_stat)
                   ? `Default (${part ? part.main_stat : detail.default_leaderboard_stat})`
                   : "Default"
-                : "Newest first"}
-            </option>
-            {sortable.map((definition) => (
-              <option key={definition.stat_key} value={definition.stat_key}>
-                {definition.display_name} ({definition.stat_key})
-              </option>
-            ))}
-          </select>
+                : "Newest first"
+            }
+            options={statOptions(sortable)}
+          />
         )}
 
         {tab === "ranking" && sortable.length > 0 && (

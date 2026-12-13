@@ -30,6 +30,7 @@ import {
   type Column,
 } from "./ui";
 
+import { SearchPicker, statOptions } from "./SearchPicker";
 /** How many of the pack's own stats a table shows before anybody picks one, next to times and time played. */
 const DEFAULT_STAT_COLUMNS = 4;
 
@@ -59,19 +60,13 @@ function useColumns(columns: BreakdownColumn[]) {
           </Chip>
         ))}
       {hidden.length > 0 && (
-        <select
-          className="input input-narrow"
-          aria-label="Add a column"
+        <SearchPicker
+          ariaLabel="Add a column"
           value=""
-          onChange={(event) => event.target.value && setPicked([...shown, event.target.value])}
-        >
-          <option value="">Add a column…</option>
-          {hidden.map((column) => (
-            <option key={column.stat_key} value={column.stat_key}>
-              {column.display_name}
-            </option>
-          ))}
-        </select>
+          placeholder="Add a column…"
+          onChange={(key) => key && setPicked([...shown, key])}
+          options={statOptions(hidden)}
+        />
       )}
     </div>
   );

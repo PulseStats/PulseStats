@@ -30,6 +30,7 @@ import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
 import { Badge, Chip, Field, KeyInput, SwitchRow, Tabs, errorText, freeKey } from "./ui";
 
+import { SearchPicker } from "./SearchPicker";
 export type RuleKind = "stat" | "info";
 
 const OPERATIONS = ["increment", "decrement", "absolute"] as const;
@@ -174,22 +175,15 @@ function ExpressionField({
         }}
       />
       {suggestions.length > 0 && (
-        <select
-          className="input input-narrow"
-          aria-label={`Insert a name into ${label}`}
+        <SearchPicker
+          className="search-picker-insert"
+          ariaLabel={`Insert a name into ${label}`}
           value=""
-          onChange={(event) => {
-            if (!event.target.value) return;
-            onChange(`${text}${event.target.value}`);
-          }}
-        >
-          <option value="">Insert…</option>
-          {suggestions.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+          placeholder="Insert…"
+          searchPlaceholder="Search a name: kills, attacker.stats…"
+          onChange={(name) => name && onChange(`${text}${name}`)}
+          options={suggestions.map((name) => ({ value: name, label: name.split(".").pop() ?? name, key: name }))}
+        />
       )}
     </div>
   );
