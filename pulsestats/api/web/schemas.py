@@ -330,6 +330,12 @@ class EntityTypeUpdateBody(Body):
     ranking_columns: list[str] | None = Field(
         None, max_length=24, description='The columns of its ranking tables, in order: stat keys, "info:<key>", and for '
                                          'players "@playtime" / "@activity" / "@last_seen". [] goes back to the defaults')
+    ranking_bars: dict[str, dict[str, Any]] | None = Field(
+        None, description='Bars in its ranking tables, by column ("kills", "@activity", "member_avg:skill"): '
+                          '{"mode": "ratio", "max": <operand>, "min"?: <operand>} (value / max * 100), '
+                          '{"mode": "active_playtime", "target": <seconds operand>, "days"?: 14} or '
+                          '{"mode": "formula", "value": <percent operand>}, plus "show_value", "high" and "low". '
+                          'An operand is anything a value_config takes. {} or null removes them')
     overview_tiles: list[str] | None = Field(
         None, max_length=16, description='The tiles at the top of the page of one of its entities, in order (#545): stat '
                                          'keys (a group\'s are its members\', added up), "info:<key>" and the page\'s own '

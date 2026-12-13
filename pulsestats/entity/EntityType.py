@@ -84,6 +84,78 @@ def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
     return _parse_choice(raw, "ranking_columns", "column", MAX_RANKING_COLUMNS, RANKING_BUILTINS)
 
 
+# A ranking table's column can be drawn with a bar (data.ranking_bars): how full it is, counted one of three ways
+#   "ratio"           - the column's value against a maximum: (value - min) / (max - min) * 100
+#   "active_playtime" - the seconds spent PLAYING (not AFK, not spectating) over the last `days` days, against
+#                       `target` seconds: a player's own, a group's (a clan, a country) its members' together
+#   "formula"         - `value`, an operand that IS the percentage
+# Every operand (max, min, target, value) is anything a value_config takes: a number, an expression reading
+# `value` (the column's), `stats.*`, `infos.*`, `row.*` (the row's playtime, active playtime, activity,
+# sessions, players, rank), `config.*`, `server.*` and `now`, an if / elif / else list, a loop.
+RANKING_BAR_MODES = ("ratio", "active_playtime", "formula")
+_RANKING_BAR_KEYS = {"mode", "max", "min", "target", "days", "value", "show_value", "high", "low"}
+RANKING_BAR_DEFAULT_DAYS = 14
+RANKING_BAR_MAX_DAYS = 365
+
+
+def parse_ranking_bars(raw: Any) -> dict[str, dict[str, Any]]:
+    """
+    `data.ranking_bars`: `{"<column>": {"mode": ..., ...}}`, a column written as `data.ranking_columns` writes it
+    ("kills", "info:level", "@activity", "member_avg:skill"). Returns the specs with their defaults filled in
+    (`show_value` true, `high` 50 and `low` 20 - the percentages the bar turns yellow and red under, `days` 14);
+    ValueError says what is wrong. A column the table does not show draws no bar: it is kept for when it does.
+    """
+    from pulsestats.resolvers.ValueResolver import ValueResolver
+
+    if not isinstance(raw, dict):
+        raise ValueError('data.ranking_bars must be an object: {"<column>": {"mode": "ratio", "max": 100}}')
+    if len(raw) > MAX_RANKING_COLUMNS:
+        raise ValueError(f"data.ranking_bars: at most {MAX_RANKING_COLUMNS} columns have a bar")
+    resolver = ValueResolver({})
+    parsed: dict[str, dict[str, Any]] = {}
+    for column, spec in raw.items():
+        where = f"data.ranking_bars.{column}"
+        try:
+            parse_ranking_columns([column])
+        except ValueError as e:
+            raise ValueError(f"{where}: not a column ({e})") from None
+        if not isinstance(spec, dict):
+            raise ValueError(f"{where} must be an object")
+        unknown = set(spec) - _RANKING_BAR_KEYS
+        if unknown:
+            raise ValueError(f"{where}: unknown key(s) {', '.join(sorted(unknown))}")
+        mode = spec.get("mode")
+        if mode not in RANKING_BAR_MODES:
+            raise ValueError(f"{where}.mode must be one of {', '.join(RANKING_BAR_MODES)}")
+        needed = {"ratio": ("max",), "active_playtime": ("target",), "formula": ("value",)}[mode]
+        for key in needed:
+            if spec.get(key) is None:
+                raise ValueError(f"{where}: a '{mode}' bar needs '{key}'")
+        for key in ("max", "min", "target", "value"):
+            if spec.get(key) is not None:
+                try:
+                    resolver.resolve_this_value(spec[key])
+                except ValueError as e:
+                    raise ValueError(f"{where}.{key}: {e}") from None
+        days = spec.get("days", RANKING_BAR_DEFAULT_DAYS)
+        if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= RANKING_BAR_MAX_DAYS:
+            raise ValueError(f"{where}.days must be a whole number of days, 1-{RANKING_BAR_MAX_DAYS}")
+        if not isinstance(spec.get("show_value", True), bool):
+            raise ValueError(f"{where}.show_value must be true or false")
+        thresholds = {}
+        for key, default in (("high", 50), ("low", 20)):
+            value = spec.get(key, default)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 100:
+                raise ValueError(f"{where}.{key} must be a percentage, 0-100")
+            thresholds[key] = value
+        if thresholds["low"] > thresholds["high"]:
+            raise ValueError(f"{where}: 'low' cannot be above 'high'")
+        parsed[str(column)] = {**{key: spec[key] for key in ("max", "min", "target", "value") if key in spec},
+                               "mode": mode, "days": days, "show_value": spec.get("show_value", True),
+                               **thresholds}
+    return parsed
+
+
 # how a group of entities is ranked by its members' stat (data.group_ranking): their average, or all of it added up
 GROUP_RANKINGS = ("average", "total")
 GROUP_RANKING_DEFAULT = "average"
@@ -295,6 +367,21 @@ class EntityType:
         return self._chosen("ranking_columns", parse_ranking_columns)
 
     @property
+    def ranking_bars(self) -> dict[str, dict[str, Any]]:
+        """
+        The bars an admin drew in this type's ranking tables (`data.ranking_bars`, parse_ranking_bars): column ->
+        spec. Empty when none was chosen (the tables look as they always did) or when what is stored does not
+        parse (the writes refuse one).
+        """
+        raw = self.data.get("ranking_bars")
+        if not raw:
+            return {}
+        try:
+            return parse_ranking_bars(raw)
+        except ValueError:
+            return {}
+
+    @property
     def overview_tiles(self) -> list[tuple[str, str]] | None:
         """
         The tiles of the page of one entity of this type, in their order (#545): what an admin chose
@@ -414,6 +501,8 @@ class EntityType:
         for key in ("ranking_columns", "pack_ranking_columns"):
             if data.get(key) is not None:
                 parse_ranking_columns(data[key])
+        if data.get("ranking_bars") is not None:
+            parse_ranking_bars(data["ranking_bars"])
         for key in ("overview_tiles", "pack_overview_tiles"):
             if data.get(key) is not None:
                 parse_overview_tiles(data[key])

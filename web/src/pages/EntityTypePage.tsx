@@ -21,6 +21,8 @@ import type {
   InfoDefinition,
   LeaderboardRow,
   ListedStat,
+  BarSpec,
+  BarStyle,
   Page,
   Period,
   StatColumn,
@@ -34,8 +36,10 @@ import FavouritesEditor from "../components/FavouritesEditor";
 import LinksEditor from "../components/LinksEditor";
 import {
   RankingColumnsEditor,
+  columnKey,
   decodeColumn,
   orderedColumns,
+  withBar,
   withPictures,
   type ColumnRef,
   type OrderedColumn,
@@ -266,6 +270,7 @@ export default function EntityTypePage() {
       infos?: InfoColumn[];
       columns?: ColumnRef[];
       trend?: TrendMeta;
+      bars?: Record<string, BarStyle>;
     }
   >(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
@@ -277,6 +282,7 @@ export default function EntityTypePage() {
       infos?: InfoColumn[];
       columns?: ColumnRef[];
       trend?: TrendMeta;
+      bars?: Record<string, BarStyle>;
       players_stats?: StatColumn[];
       /** The player stat the countries are ranked by, chosen or defaulted by the daemon (#208). */
       players_sorted_by?: string | null;
@@ -568,6 +574,9 @@ export default function EntityTypePage() {
         { kind: "builtin", key: "last_seen" },
       ];
   const rankingPlan = withPictures(rankingColumns);
+  // the columns an admin drew with a bar (data.ranking_bars): each row's own percentage, counted by the API
+  const rankingBars: Record<string, BarStyle> = ranking.data?.bars ?? {};
+  const entityBars: Record<string, BarStyle> = entities.data?.bars ?? {};
   /**
    * Can this listing be edited from its rows?
    *
@@ -810,6 +819,7 @@ export default function EntityTypePage() {
                 )
           }
           chosen={Array.isArray(detail.data?.ranking_columns)}
+          bars={(detail.data?.ranking_bars as Record<string, BarSpec> | undefined) ?? {}}
         />
       )}
 
@@ -1088,7 +1098,7 @@ export default function EntityTypePage() {
                 >
                   {(ranking.data?.items ?? []).map((row) => (
                     <tr key={row.target_name}>
-                      {rankingPlan.map((ordered) => {
+                      {rankingPlan.map((ordered) => withBar((() => {
                         if (ordered.kind === "builtin") {
                           switch (ordered.key) {
                             case "rank":
@@ -1182,7 +1192,7 @@ export default function EntityTypePage() {
                             )}
                           </td>
                         );
-                      })}
+                      })(), rankingBars[columnKey(ordered)], row.bars?.[columnKey(ordered)]))}
                     </tr>
                   ))}
                 </Table>
@@ -1315,7 +1325,7 @@ export default function EntityTypePage() {
                         id={`entity-row-${row.id}`}
                         className={around && String(row.id) === around ? "row-target" : undefined}
                       >
-                        {entityPlan.map((ordered) => {
+                        {entityPlan.map((ordered) => withBar((() => {
                           if (ordered.kind === "group") {
                             return [
                               ...(isCountry
@@ -1447,7 +1457,8 @@ export default function EntityTypePage() {
                               )}
                             </td>
                           );
-                        })}
+                        })(), ordered.kind === "group" ? undefined : entityBars[columnKey(ordered)],
+                          ordered.kind === "group" ? undefined : row.bars?.[columnKey(ordered)]))}
                         {schemaEditor && <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>}
                         {rowActions && (
                           <td className="shrink">

@@ -6,11 +6,11 @@
  * the defaults every page always had; with one it is exactly what an admin picked, in their order. A page lays its
  * cells out with `orderedColumns`, and anybody with `definitions.manage` changes them with `RankingColumnsEditor`.
  */
-import { useState, type ReactNode } from "react";
+import { cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from "react";
 
 import { api, serverPath } from "../api/client";
-import type { InfoColumn, StatColumn } from "../api/types";
-import { Badge, Modal, errorText } from "./ui";
+import type { BarSpec, BarStyle, InfoColumn, StatColumn } from "../api/types";
+import { Badge, Field, Modal, errorText } from "./ui";
 
 export interface ColumnRef {
   /**
@@ -115,7 +115,156 @@ export function withPictures(columns: OrderedColumn[]): PlannedColumn[] {
   return planned;
 }
 
-/** A column as `data.ranking_columns` writes it: "kills", "info:country", "@playtime". */
+/** The colour of a bar: green from `high` up, yellow from `low`, red under it - the Activity bar's (#315). */
+function barTone(percent: number, style: Pick<BarStyle, "high" | "low">): "high" | "mid" | "low" {
+  return percent >= style.high ? "high" : percent >= style.low ? "mid" : "low";
+}
+
+/** A column's bar (data.ranking_bars): how full this row's is, null being one that could not be counted for it. */
+export function ColumnBar({ percent, style, label }: { percent: number | null | undefined; style: BarStyle; label?: string }) {
+  const known = typeof percent === "number";
+  const shown = known ? percent : 0;
+  const text = known ? `${label ? `${label} · ` : ""}${shown}%` : "Could not be counted for this row";
+  return (
+    <span className={`activity-bar column-bar ${known ? barTone(shown, style) : "low"}`} role="img" aria-label={text} title={text}>
+      <span style={{ width: `${known ? Math.max(shown, 4) : 0}%` }} />
+    </span>
+  );
+}
+
+/**
+ * A table cell with its column's bar, when the admin drew one (`payload.bars`): the value and the bar side by
+ * side, or the bar alone when the bar says it hides the value. A column with no bar is the cell as it was.
+ */
+export function withBar(
+  cell: ReactNode,
+  style: BarStyle | undefined,
+  percent: number | null | undefined,
+  label?: string,
+): ReactNode {
+  if (!style || !isValidElement(cell)) return cell;
+  const element = cell as ReactElement<{ children?: ReactNode }>;
+  return cloneElement(
+    element,
+    {},
+    <span className="bar-cell">
+      {style.show_value && <span className="bar-cell-value">{element.props.children}</span>}
+      <ColumnBar percent={percent} style={style} label={label} />
+    </span>,
+  );
+}
+
+/** A column as `data.ranking_columns` writes it: "kills", "info:country", "@playtime" - and `data.ranking_bars` names it. */
+export function columnKey(ref: ColumnRef | OrderedColumn): string {
+  // a members' column laid out is "member" with `average`: its key is member_avg's
+  if (ref.kind === "member" && "average" in ref && ref.average) return `member_avg:${ref.key}`;
+  return encode({ kind: ref.kind, key: ref.key });
+}
+
+/** An operand as the admin types it: a number or JSON (an if / elif list, a loop) as itself, anything else an expression. */
+function operandFromText(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed === "number" || Array.isArray(parsed) || (parsed !== null && typeof parsed === "object")) return parsed;
+  } catch {
+    // an expression: config.max_kills, stats.kills * 2
+  }
+  return trimmed;
+}
+
+function operandText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+const BAR_MODES: { mode: BarSpec["mode"]; label: string }[] = [
+  { mode: "ratio", label: "Its value against a maximum (value ÷ max × 100)" },
+  { mode: "active_playtime", label: "Active playtime over the last days, against a target" },
+  { mode: "formula", label: "A formula that is the percentage" },
+];
+
+/** One column's bar, as the Ranking table editor edits it: how it is counted, and how it is drawn. */
+function BarEditor({ spec, onChange }: { spec: BarSpec | undefined; onChange: (next: BarSpec | undefined) => void }) {
+  const operand = (key: "max" | "min" | "target" | "value", label: string, hint: string, placeholder: string) => (
+    <Field label={label} hint={hint}>
+      <input
+        className="input mono"
+        defaultValue={operandText(spec?.[key])}
+        placeholder={placeholder}
+        onChange={(event) => spec && onChange({ ...spec, [key]: operandFromText(event.target.value) })}
+      />
+    </Field>
+  );
+  return (
+    <div className="ranking-bar-editor">
+      <Field label="Progress bar">
+        <select
+          className="input"
+          value={spec?.mode ?? ""}
+          onChange={(event) => {
+            const mode = event.target.value as BarSpec["mode"] | "";
+            if (!mode) return onChange(undefined);
+            onChange({
+              ...(spec ?? {}),
+              mode,
+              ...(mode === "ratio" && spec?.max === undefined ? { max: 100 } : {}),
+              ...(mode === "active_playtime" && spec?.target === undefined ? { target: 36000, days: spec?.days ?? 14 } : {}),
+              ...(mode === "formula" && spec?.value === undefined ? { value: "value" } : {}),
+            });
+          }}
+        >
+          <option value="">None</option>
+          {BAR_MODES.map((one) => (
+            <option key={one.mode} value={one.mode}>
+              {one.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {spec?.mode === "ratio" && (
+        <>
+          {operand("max", "Maximum", "100% of the bar. A number, or an expression: config.max_points, server.max_players, stats.rounds, an if / elif list as JSON.", "100")}
+          {operand("min", "Minimum", "0% of the bar (0 when empty). The same as the maximum.", "0")}
+        </>
+      )}
+      {spec?.mode === "active_playtime" && (
+        <>
+          <Field label="Over the last … days" hint="The seconds spent playing (not AFK, not spectating) in the sittings begun since then: a group's are its members' together.">
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={365}
+              value={spec.days ?? 14}
+              onChange={(event) => onChange({ ...spec, days: Math.max(1, Math.min(365, Number(event.target.value) || 14)) })}
+            />
+          </Field>
+          {operand("target", "Target, in seconds", "Those seconds make 100%: 36000 is ten hours. An expression too: config.active_target, 3600 * row.players for an hour per member.", "36000")}
+        </>
+      )}
+      {spec?.mode === "formula" && operand("value", "Percentage", "Worked out per row, 0-100: value (the column's), row.playtime, row.active_playtime, row.activity, row.sessions, row.players, row.rank, stats.*, infos.*, config.*, server.*, now - or an if / elif list as JSON.", "value / config.max_points * 100")}
+      {spec && (
+        <div className="row">
+          <label className="row">
+            <input type="checkbox" checked={spec.show_value ?? true} onChange={(event) => onChange({ ...spec, show_value: event.target.checked })} />
+            Show the value beside the bar
+          </label>
+          <Field label="Yellow under %">
+            <input className="input input-narrow" type="number" min={0} max={100} value={spec.high ?? 50}
+              onChange={(event) => onChange({ ...spec, high: Number(event.target.value) })} />
+          </Field>
+          <Field label="Red under %">
+            <input className="input input-narrow" type="number" min={0} max={100} value={spec.low ?? 20}
+              onChange={(event) => onChange({ ...spec, low: Number(event.target.value) })} />
+          </Field>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function encode(ref: ColumnRef): string {
   return ref.kind === "info"
     ? `info:${ref.key}`
@@ -166,6 +315,7 @@ export function ChoiceEditor({
   current,
   chosen,
   members = [],
+  bars: savedBars,
 }: {
   open: boolean;
   onClose: () => void;
@@ -191,8 +341,13 @@ export function ChoiceEditor({
   chosen: boolean;
   /** a group's (a country, a clan) members' stats, each a column of all of them together */
   members?: { stat_key: string; display_name: string; type?: string; is_derived?: boolean; is_hidden?: boolean }[];
+  /** the ranking tables' bars as saved (data.ranking_bars): offered on each column when given */
+  bars?: Record<string, BarSpec>;
 }) {
   const [columns, setColumns] = useState<ColumnRef[]>(current);
+  const [bars, setBars] = useState<Record<string, BarSpec>>(savedBars ?? {});
+  const [editingBar, setEditingBar] = useState<string | null>(null);
+  const withBars = savedBars !== undefined;
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -203,6 +358,8 @@ export function ChoiceEditor({
     setOpenedWith(open);
     if (open) {
       setColumns(current);
+      setBars(savedBars ?? {});
+      setEditingBar(null);
       setError(null);
       setAdding("");
     }
@@ -254,8 +411,11 @@ export function ChoiceEditor({
     setBusy(true);
     setError(null);
     try {
+      // a column's bar goes with it: one taken out of the table takes its bar along
+      const kept = new Set((value.length ? value : current).map(encode));
       await api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`), {
         [field]: value.map(encode),
+        ...(withBars ? { ranking_bars: Object.fromEntries(Object.entries(bars).filter(([key]) => kept.has(key))) } : {}),
       });
       onSaved();
       onClose();
@@ -293,7 +453,7 @@ export function ChoiceEditor({
         {!chosen && " These are the defaults: change them and they become this server's choice."}
       </p>
       <ol className="ranking-columns">
-        {columns.map((ref, index) => (
+        {columns.flatMap((ref, index) => [
           <li key={encode(ref)} className="row">
             <span className="cell-main truncate">{labelOf(ref)}</span>
             <Badge
@@ -309,7 +469,19 @@ export function ChoiceEditor({
                     ? "members' average"
                     : ref.kind}
             </Badge>
+            {withBars && bars[encode(ref)] && <Badge tone="online">bar</Badge>}
             <span className="spacer" />
+            {withBars && (
+              <button
+                type="button"
+                className="button ghost small"
+                aria-expanded={editingBar === encode(ref)}
+                title="Draw this column with a progress bar, and say how it is counted"
+                onClick={() => setEditingBar((open) => (open === encode(ref) ? null : encode(ref)))}
+              >
+                Bar
+              </button>
+            )}
             <button type="button" className="button ghost small" aria-label={`Move ${labelOf(ref)} left`} disabled={index === 0}
               onClick={() => move(index, -1)}>
               ↑
@@ -322,8 +494,25 @@ export function ChoiceEditor({
               onClick={() => setColumns((list) => list.filter((_, at) => at !== index))}>
               ✕
             </button>
-          </li>
-        ))}
+          </li>,
+          ...(withBars && editingBar === encode(ref)
+            ? [
+                <li key={`${encode(ref)}-bar`} className="ranking-bar-row">
+                  <BarEditor
+                    spec={bars[encode(ref)]}
+                    onChange={(next) =>
+                      setBars((all) => {
+                        const copy = { ...all };
+                        if (next) copy[encode(ref)] = next;
+                        else delete copy[encode(ref)];
+                        return copy;
+                      })
+                    }
+                  />
+                </li>,
+              ]
+            : []),
+        ])}
       </ol>
       <div className="row">
         <select className="input" aria-label={`A ${noun} to add`} value={adding} onChange={(e) => setAdding(e.target.value)}>
@@ -371,7 +560,7 @@ export function RankingColumnsEditor({
   ...editor
 }: Pick<
   Parameters<typeof ChoiceEditor>[0],
-  "open" | "onClose" | "onSaved" | "serverRef" | "code" | "stats" | "infos" | "current" | "chosen" | "members"
+  "open" | "onClose" | "onSaved" | "serverRef" | "code" | "stats" | "infos" | "current" | "chosen" | "members" | "bars"
 > & { typeName: string; isPlayer: boolean }) {
   const isGroup = (editor.members ?? []).length > 0;
   return (
@@ -389,6 +578,8 @@ export function RankingColumnsEditor({
           info can be one, and so can the row's own: its picture, its name, its target name, its rank, when it was
           first seen{isPlayer ? ", and the players page's playtime, activity, sessions and IP" : ""}
           {isGroup ? ". A group's own are its head count and its members' stats, each as their average or their total" : ""}.
+          {" "}Bar draws a column with a progress bar: its value against a maximum, the active playtime of the last days
+          against a target, or a formula - any of them reading the config, the server and the row's stats.
         </>
       }
     />

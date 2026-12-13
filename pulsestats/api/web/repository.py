@@ -1326,6 +1326,35 @@ class WebRepository:
         )
         return day_activity(rows, start, end)
 
+    def players_active_since(self, player_ids: Collection[int], since: datetime) -> dict[int, int]:
+        """player_id -> the seconds they were PLAYING (not AFK, not spectating) in the closed sessions they began since
+        then: a ranking table's "active playtime" bar (data.ranking_bars), for a page in one query."""
+        if not player_ids:
+            return {}
+        rows = self.db.fetch_all(
+            "SELECT player_id, SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.active')) "
+            "AS UNSIGNED), 0)) AS active FROM pulsestats_player_sessions "
+            f"WHERE player_id IN ({_placeholders(player_ids)}) AND connected_at >= %s GROUP BY player_id",
+            (*(int(one) for one in player_ids), since),
+        )
+        return {int(row["player_id"]): int(row["active"] or 0) for row in rows}
+
+    def holders_active_since(self, info_id: int, values: Collection[str], since: datetime) -> dict[str, int]:
+        """
+        A group's value (a clan's, a country's) -> the seconds its members were PLAYING in the closed sessions they
+        began since then: the members' "active playtime" bar of a group's table, for a page in one query.
+        """
+        if not values:
+            return {}
+        rows = self.db.fetch_all(
+            "SELECT iv.value_key AS holder, SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(s.session_seconds, "
+            "'$.active')) AS UNSIGNED), 0)) AS active FROM pulsestats_info_values iv "
+            "JOIN pulsestats_player_sessions s ON s.player_id = iv.entity_id AND s.connected_at >= %s "
+            f"WHERE iv.info_id = %s AND iv.value_key IN ({_placeholders(values)}) GROUP BY iv.value_key",
+            (since, int(info_id), *(str(one) for one in values)),
+        )
+        return {str(row["holder"]): int(row["active"] or 0) for row in rows if row["holder"] is not None}
+
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         """
         player_id -> {"playtime": seconds of every closed session, "active_days": the distinct days of the last

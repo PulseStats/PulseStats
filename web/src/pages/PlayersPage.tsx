@@ -22,6 +22,8 @@ import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import type {
+  BarSpec,
+  BarStyle,
   DailyRanking,
   DailyRankingRow,
   EntityTypeDetail,
@@ -33,8 +35,11 @@ import type {
   TrendMeta,
 } from "../api/types";
 import {
+  ColumnBar,
   RankingColumnsEditor,
+  columnKey,
   orderedColumns,
+  withBar,
   withPictures,
   type ColumnRef,
   type OrderedColumn,
@@ -114,6 +119,8 @@ interface PlayersPayload extends Page<PlayerRow> {
   ranked_by?: string | null;
   trend?: TrendMeta;
   trend_days?: number | null;
+  /** the columns an admin drew with a bar (data.ranking_bars), and how */
+  bars?: Record<string, BarStyle>;
 }
 
 type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "active_playtime" | "activity";
@@ -389,6 +396,13 @@ export default function PlayersPage({
       !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat" && !day) || (column.key === "ip" && !sensitive))),
   );
   const planned = withPictures(tableColumns);
+  // the columns drawn with a bar (data.ranking_bars): each cell gets its row's, the Activity column its own bar
+  const shownBars: Record<string, BarStyle> = ranking?.bars ?? {};
+  const barred = (player: PlayerRow, column: PlannedColumn, index: number) => {
+    const key = columnKey(column);
+    const cell = cellOf(player, column, index);
+    return key === "@activity" ? cell : withBar(cell, shownBars[key], player.bars?.[key]);
+  };
   const headOf = (column: PlannedColumn) => {
     if (column.kind === "stat") return statColumn(column.stat);
     if (column.kind === "info") return { label: column.info.display_name };
@@ -507,9 +521,14 @@ export default function PlayersPage({
           </td>
         );
       case "activity":
+        // the admin's own way of counting it (data.ranking_bars), else how long ago they were last here (#315)
         return (
           <td key="activity">
-            <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
+            {shownBars["@activity"] ? (
+              <ColumnBar percent={player.bars?.["@activity"]} style={shownBars["@activity"]} label="Activity" />
+            ) : (
+              <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
+            )}
           </td>
         );
       case "sessions":
@@ -610,6 +629,7 @@ export default function PlayersPage({
           infos={playerType.data.infos}
           current={laidOut.map(({ kind, key }) => ({ kind, key }))}
           chosen={Array.isArray(playerType.data.data?.ranking_columns)}
+          bars={(playerType.data.data?.ranking_bars as Record<string, BarSpec> | undefined) ?? {}}
         />
       )}
 
@@ -775,7 +795,7 @@ export default function PlayersPage({
                 empty={(daily.data?.items ?? []).length === 0}
               >
                 {(daily.data?.items ?? []).map((player, index) => (
-                  <tr key={player.id}>{planned.map((column) => cellOf(player, column, index))}</tr>
+                  <tr key={player.id}>{planned.map((column) => barred(player, column, index))}</tr>
                 ))}
               </Table>
               <Pager total={daily.data?.total ?? 0} limit={daily.data?.limit ?? 50} offset={offset} onChange={setOffset} />
@@ -816,7 +836,7 @@ export default function PlayersPage({
                     id={`player-row-${player.target_name}`}
                     className={around && player.target_name === around ? "row-target" : undefined}
                   >
-                    {planned.map((column) => cellOf(player, column, index))}
+                    {planned.map((column) => barred(player, column, index))}
                   </tr>
                 ))}
               </Table>

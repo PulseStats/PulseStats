@@ -695,7 +695,35 @@ export interface StatColumn {
   is_derived: boolean;
 }
 
+/**
+ * How a column's bar is drawn (`payload.bars`, data.ranking_bars): how it is counted, whether the value is printed
+ * beside it, and the percentages under which it turns yellow (`high`) and red (`low`). Each row's `bars` holds
+ * its percentage, null when it could not be counted for that row.
+ */
+export interface BarStyle {
+  mode: "ratio" | "active_playtime" | "formula";
+  show_value: boolean;
+  high: number;
+  low: number;
+  days?: number;
+}
+
+/** A bar as an admin writes it (data.ranking_bars): an operand is anything a value_config takes. */
+export interface BarSpec {
+  mode: "ratio" | "active_playtime" | "formula";
+  max?: unknown;
+  min?: unknown;
+  target?: unknown;
+  value?: unknown;
+  days?: number;
+  show_value?: boolean;
+  high?: number;
+  low?: number;
+}
+
 export interface PlayerRow {
+  /** column -> its bar's percentage (data.ranking_bars) */
+  bars?: Record<string, number | null>;
   id: number;
   target_name: string;
   name: string;
@@ -864,6 +892,8 @@ export interface OnlineCountry {
 }
 
 export interface LeaderboardRow {
+  /** column -> its bar's percentage (data.ranking_bars); the ranked stat's is "@value" */
+  bars?: Record<string, number | null>;
   rank: number;
   target_name: string;
   name: string;
@@ -882,6 +912,8 @@ export interface LeaderboardRow {
 }
 
 export interface EntityRow {
+  /** column -> its bar's percentage (data.ranking_bars) */
+  bars?: Record<string, number | null>;
   /** Countries only: how many players are from here. See EntityDetail.players_count. */
   players_count?: number;
   /** Countries only: its players' main stats, all of them together — the listing's `players_stats` columns. */
@@ -1091,6 +1123,8 @@ export interface DailyRanking extends Page<DailyRankingRow> {
   /** The infos of those columns, and the order of every column, as the all-time listing sends them. */
   infos?: InfoColumn[];
   columns?: { kind: "stat" | "info" | "builtin" | "member" | "member_avg"; key: string }[];
+  /** The columns with a bar (data.ranking_bars) and how each is drawn. */
+  bars?: Record<string, BarStyle>;
   /** The country it was narrowed to, echoed back, or null for the whole server (#231). */
   country: string | null;
 }

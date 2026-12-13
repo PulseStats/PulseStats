@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import signature as sig
-from pulsestats.api.web import listings, serializers as ser
+from pulsestats.api.web import bars, listings, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
@@ -241,7 +241,10 @@ async def list_players(
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
     await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items)
+    # the bars an admin drew in the table (data.ranking_bars), each row's counted here
+    drawn = await bars.attach_bars(context, repository, server, player_type, columns, rows, items)
     payload = ser.page(items, total, paging.limit, offset)
+    payload["bars"] = drawn
     payload["stats"] = listings.stat_columns(definitions)
     payload["infos"] = ser.info_columns(shown_infos)
     payload["columns"] = columns
@@ -463,6 +466,8 @@ async def daily_ranking(
             item["ip"] = row.get("current_ip") or ""
         items.append(item)
     await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items)
+    # the table's bars too (data.ranking_bars): a stat's "ratio" bar counts what it gained that day
+    payload["bars"] = await bars.attach_bars(context, repository, server, player_type, columns, rows, items)
     payload.update(ser.page(items, total, paging.limit, paging.offset))
     return payload
 

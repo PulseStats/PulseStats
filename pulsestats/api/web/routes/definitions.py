@@ -94,6 +94,12 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data[field] = bool(sent[field])
     # the columns of its ranking tables (data.ranking_columns) and the tiles of its entities' pages
     # (data.overview_tiles, #545): an empty list goes back to the defaults
+    # the bars drawn in those tables (data.ranking_bars): column -> how it is counted; {} or null removes them all
+    if "ranking_bars" in sent:
+        if sent["ranking_bars"]:
+            data["ranking_bars"] = dict(sent["ranking_bars"])
+        else:
+            data.pop("ranking_bars", None)
     for field in ("ranking_columns", "overview_tiles"):
         if field in sent:
             if sent[field]:
