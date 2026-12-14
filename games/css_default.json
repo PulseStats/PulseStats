@@ -1303,22 +1303,8 @@
                 }
             }
         },
-        {
-            "entity_type": "player",
-            "stat_key": "playtime",
-            "display_name": "Play time",
-            "description": "Uses the BUILT-IN player_disconnect event: event.playtime is the session length",
-            "value_config": {
-                "type": "duration",
-                "initial": 0,
-                "period_tracked": true,
-                "events": {
-                    "player_disconnect": {
-                        "increment": "event.playtime"
-                    }
-                }
-            }
-        },
+        {"entity_type": "player", "stat_key": "playtime", "display_name": "Play time", "description": "Every second on the server, AFK and spectating included - the BUILT-IN player_disconnect event's session_time, counted when the session ends", "value_config": {"type": "duration", "initial": 0, "period_tracked": true, "events": {"player_disconnect": {"increment": "event.session_time"}}}},
+        {"entity_type": "player", "stat_key": "active_playtime", "display_name": "Active play time", "description": "The seconds spent playing - not AFK, not spectating: the BUILT-IN player_disconnect event's playtime, counted when the session ends", "is_leaderboard": true, "value_config": {"type": "duration", "initial": 0, "period_tracked": true, "events": {"player_disconnect": {"increment": "event.playtime"}}}},
         {
             "entity_type": "player",
             "stat_key": "afk_time",
@@ -5224,9 +5210,9 @@
             "period_kind": "day",
             "award_key": "most_playtime",
             "display_name": "Most time played today",
-            "description": "Whoever spent the most time on the server today. A session counts when it ends, so somebody still playing is counted on the day they leave.",
+            "description": "Whoever spent the most time playing today (not AFK, not spectating). A session counts when it ends, so somebody still playing is counted on the day they leave.",
             "entity_type": "player",
-            "value_expression": "playtime",
+            "value_expression": "active_playtime",
             "top_n": 3,
             "min_value": 60
         },
@@ -5234,9 +5220,9 @@
             "period_kind": "week",
             "award_key": "weekly_playtime",
             "display_name": "Most time played this week",
-            "description": "Whoever spent the most time on the server this week.",
+            "description": "Whoever spent the most time playing this week (not AFK, not spectating).",
             "entity_type": "player",
-            "value_expression": "playtime",
+            "value_expression": "active_playtime",
             "top_n": 3,
             "min_value": 60
         }

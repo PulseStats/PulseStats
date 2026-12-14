@@ -109,7 +109,7 @@ player per map, day and week, for figures nobody reads per period. So a stat say
 ```json
 {"entity_type": "player", "stat_key": "playtime", "display_name": "Play time",
  "value_config": {"type": "duration", "initial": 0, "period_tracked": true,
-                  "events": {"player_disconnect": {"increment": "event.playtime"}}}}
+                  "events": {"player_disconnect": {"increment": "event.session_time"}}}}
 ```
 
 - **A stat an award reads is always kept**, whatever it says: an award ranks the period's counters, and one with no
