@@ -27,7 +27,7 @@ class RankingColumnsTests(WebBase):
 
     async def test_css_default_puts_kpd_after_kills_and_deaths(self):
         payload = (await self.web.get(PLAYERS)).json()
-        self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "stat:skill",
+        self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "info:badge", "stat:skill",
                                          "builtin:active_playtime", "builtin:activity", "stat:kills", "stat:deaths",
                                          "stat:kpd", "stat:headshots", "builtin:last_seen", "builtin:sessions",
                                          "builtin:ip"])
@@ -55,16 +55,17 @@ class RankingColumnsTests(WebBase):
         self.assertEqual(cleared.status, 200, cleared.text)
         self.assertNotIn("ranking_columns", cleared.json()["data"])
         payload = (await self.web.get(PLAYERS)).json()
-        self.assertEqual(keys(payload)[:6], ["builtin:rank", "builtin:image", "builtin:name", "stat:skill",
-                                             "builtin:active_playtime", "builtin:activity"])
+        self.assertEqual(keys(payload)[:7], ["builtin:rank", "builtin:image", "builtin:name", "info:badge",
+                                             "stat:skill", "builtin:active_playtime", "builtin:activity"])
 
     async def test_players_show_no_infos_unless_chosen(self):
         """A player's infos are their profile: no default column (only a pack's `ranking` flag, or a choice)."""
         admin = await self.as_admin()
         await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": []})
         payload = (await self.web.get(PLAYERS)).json()
-        self.assertEqual(payload["infos"], [])
-        self.assertFalse([column for column in payload["columns"] if column["kind"] == "info"])
+        # css_default flags one: the player's badge (value_config.ranking), and it is the only one
+        self.assertEqual([column["info_key"] for column in payload["infos"]], ["badge"])
+        self.assertEqual([column["key"] for column in payload["columns"] if column["kind"] == "info"], ["badge"])
 
     async def test_a_computed_column_reads_the_data_column_as_mysql_hands_it_over(self):
         """
@@ -150,3 +151,24 @@ class RankingColumnsTests(WebBase):
                                          "builtin:updated", "builtin:last_seen", "builtin:target_name"])
         self.assertIn("created_at", board["items"][0])
         self.assertIn("updated_at", board["items"][0])
+
+
+class RankedOutsideTheColumnsTests(WebBase):
+    """A weapon page's "See all" opens the players page ranked by kills_<weapon>: the stat it ranks by is a column."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game = await self.client()
+        await self.game.connect_player(A, "Alice", 1)
+        await self.game.connect_player(B, "Bob", 2)
+        await self.game.push_events(death(1, A, B))
+        await self.server.flush()
+
+    async def test_a_stat_outside_the_columns_is_shown_after_the_player(self):
+        payload = (await self.web.get(PLAYERS, sort="stat", stat="kills_ak47")).json()
+        self.assertEqual(payload["ranked_by"], "kills_ak47")
+        names = keys(payload)
+        self.assertIn("stat:kills_ak47", names)
+        self.assertEqual(names.index("stat:kills_ak47"), names.index("builtin:name") + 1)
+        self.assertIn("builtin:active_playtime", names)        # the players page's own columns stay
+        self.assertIn("kills_ak47", [column["stat_key"] for column in payload["stats"]])

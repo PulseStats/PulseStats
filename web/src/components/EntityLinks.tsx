@@ -20,7 +20,6 @@ import type {
   EntityLinkSummary,
   EntityLinks as EntityLinksPayload,
 } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
 import { useState } from "react";
 
 import { useApi } from "../hooks/useApi";
@@ -35,7 +34,6 @@ export function linkHref(
   code: string,
   targetName: string,
   link: EntityLink,
-  canSeeTypes = true,
 ): string {
   const order = link.order === "asc" ? "&order=asc" : "";
   if (link.source === "breakdown") {
@@ -44,8 +42,9 @@ export function linkHref(
       `?tab=players&sort=${encodeURIComponent(link.stat_key)}${order}`
     );
   }
-  if (link.is_player && !canSeeTypes) {
-    return `/servers/${serverRef}/players?stat=${encodeURIComponent(link.stat_key)}${order}`;
+  // players: the players page ranked by that stat - their playtime, activity, badge and the rest beside it
+  if (link.is_player) {
+    return `/servers/${serverRef}/players?sort=stat&stat=${encodeURIComponent(link.stat_key)}${order}`;
   }
   return `/servers/${serverRef}/types/${encodeURIComponent(link.entity_type)}?stat=${encodeURIComponent(link.stat_key)}${order}`;
 }
@@ -65,7 +64,6 @@ export default function EntityLinks({
   code: string;
   targetName: string;
 }) {
-  const { can } = useAuth();
   const { data, error, reload } = useApi<EntityLinksPayload>(
     serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/links`),
   );
@@ -83,7 +81,7 @@ export default function EntityLinks({
             bodyClassName="flush"
             action={
               link.items.length > 0 && (
-                <Link className="small" to={linkHref(serverRef, code, targetName, link, can("definitions.view"))}>
+                <Link className="small" to={linkHref(serverRef, code, targetName, link)}>
                   See all →
                 </Link>
               )
