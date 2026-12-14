@@ -11,6 +11,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, TYPE_CHECKING
 
+from pulsestats.Constants import ValueType
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError
@@ -227,7 +228,7 @@ class EntityInfoManager:
                 continue
             if config is None:
                 config = server.config.to_context()
-            # a ladder reads other entities: `entity_manager.highest_reached('badge', 'min_skill', stats.skill)`
+            # a ladder reads other entities: `entity_manager.highest_earned('badge', stats)`
             context = {**entity.to_context(), "config": config, "now": now_ts(), "variables": {},
                        **server.namespaces}
             for definition in definitions:
@@ -236,7 +237,12 @@ class EntityInfoManager:
                     if not matched:
                         continue
                     old = entity.get_info_value(definition.info_key)
-                    value = await self.entity_manager.check_info_value(definition, value)
+                    # nothing reached (no badge left that the player has earned): the info is empty again, which is
+                    # not a target name an entity info could otherwise take
+                    if definition.value_type is ValueType.ENTITY and value in ("", None):
+                        value = ""
+                    else:
+                        value = await self.entity_manager.check_info_value(definition, value)
                     if value != old and entity.set_info_value(definition.info_key, value):
                         server.period_manager.count_info_change(entity, definition.info_key, old, value)
                         await server.player_manager.note_info_change(entity, definition.info_key, value)

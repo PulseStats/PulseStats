@@ -686,8 +686,8 @@ class EntityManager:
     def highest_reached(self, entity_type_code: Any, info_key: Any, value: Any) -> str:
         """
         The entity of a type whose number in `info_key` is the highest one `value` has reached - the target name,
-        "" when it reaches none: a player's badge is `highest_reached('badge', 'min_skill', stats.skill)`, each
-        badge saying the skill it takes, so an admin moves a requirement by editing that badge. Read-only, over the
+        "" when it reaches none: `highest_reached('rank', 'min_skill', stats.skill)`, each rank saying the skill it
+        takes. A ladder over several stats (the badges) is `highest_earned`. Read-only, over the
         entities the daemon holds (a pack's badges are declared, so they are).
         """
         if not isinstance(entity_type_code, str) or not isinstance(info_key, str):
@@ -706,6 +706,42 @@ class EntityManager:
                 continue
             if best_needed is None or needed > best_needed:
                 best, best_needed = entity.target_name, needed
+        return best
+
+    def highest_earned(self, entity_type_code: Any, stats: Any, stat_info: Any = "stat", needed_info: Any = "needed",
+                       order_info: Any = "order") -> str:
+        """
+        The highest entity of a ladder that `stats` have earned - the target name, "" when none: a player's badge is
+        `highest_earned('badge', stats)`. Each step says which of the player's stats it is about (`stat_info`,
+        "skill" when empty), the value of it that it takes (`needed_info`) and its place on the ladder
+        (`order_info`), so one ladder can mix them - Recruit to Legend by skill, a "Regular" for ten hours played.
+        Of the steps reached, the one furthest up the ladder wins (the higher need on a tie). A step whose stat the
+        player has no number for (unknown, or a formula) is not reached. Read-only, over the entities the daemon
+        holds (a pack's badges are declared, so they are).
+        """
+        if not isinstance(entity_type_code, str) or not all(isinstance(key, str)
+                                                             for key in (stat_info, needed_info, order_info)):
+            raise ValueError("highest_earned(type, stats, stat info, needed info, order info) takes a type code, "
+                             "the stats and info keys")
+        entity_type = self.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"unknown entity type '{entity_type_code}'")
+        if needed_info not in entity_type.infos:
+            raise ValueError(f"unknown info '{needed_info}' of '{entity_type.code}'")
+        if not isinstance(stats, dict):
+            return ""
+        number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+        best, best_key = "", None
+        for entity in list(entity_type.entities.values()):
+            needed = entity.get_info_value(needed_info)
+            stat_key = entity.get_info_value(stat_info) if stat_info in entity_type.infos else None
+            value = stats.get(stat_key if isinstance(stat_key, str) and stat_key else "skill")
+            if not number(needed) or not number(value) or value < needed:
+                continue
+            order = entity.get_info_value(order_info) if order_info in entity_type.infos else None
+            key = (order if number(order) else 0, needed)
+            if best_key is None or key > best_key:
+                best, best_key = entity.target_name, key
         return best
 
     def get_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any) -> Any:

@@ -1,5 +1,5 @@
 """
-Badges: a ladder of a player's skill (games/css_default.json, games/source_default.json) - a group type, "badge",
+Badges: a ladder of what a player has reached - their skill by default, any stat a badge names (games/css_default.json, games/source_default.json) - a group type, "badge",
 whose members are the players whose `badge` info names it. The info is worked out from their skill by
 `value_config.from_stats` each time an event involves them, so a player has one from their first connect.
 """
@@ -15,7 +15,7 @@ class BadgeTests(PackBase):
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        # PackBase declares the pack's entities by name alone: their infos (each badge's Skill needed) as a pack
+        # PackBase declares the pack's entities by name alone: their infos (each badge's Stat and Needed) as a pack
         # load writes them
         badge_type = self.server.entity_manager.get_entity_type(code="badge")
         for item in self.pack["entities"]:
@@ -53,16 +53,44 @@ class BadgeTests(PackBase):
                 await self.push("player_death", **death(self.seq + 1, B, A)["data"])
                 self.assertEqual(self.badge(A), expected)
 
-    async def test_an_admin_moves_a_badge_by_editing_its_skill_needed(self):
+    async def test_an_admin_moves_a_badge_by_editing_what_it_needs(self):
         await self.join(A, "ct")
         await self.join(B, "t")
         badge_type = self.server.entity_manager.get_entity_type(code="badge")
         for key, needed in (("recruit", 0), ("soldier", 1100), ("veteran", 1250)):
-            badge_type.get_entity_by_targetname(key).set_info_value("min_skill", needed)
+            badge_type.get_entity_by_targetname(key).set_info_value("needed", needed)
         player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
         player.set_stat_value("skill", 1120)
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         self.assertEqual(self.badge(A), "soldier")
-        badge_type.get_entity_by_targetname("soldier").set_info_value("min_skill", 1200)    # harder to reach now
+        badge_type.get_entity_by_targetname("soldier").set_info_value("needed", 1200)    # harder to reach now
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         self.assertEqual(self.badge(A), "recruit")
+
+    async def test_a_badge_can_be_about_another_stat_and_its_order_decides(self):
+        """A "Regular" badge for ten hours played, above Soldier on the ladder: a player who has both wears it."""
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        manager = self.server.entity_manager
+        badge_type = manager.get_entity_type(code="badge")
+        regular, _ = await manager.declare_entity(badge_type, "regular", {"display_name": "Regular"})
+        for key, value in (("name", "Regular"), ("stat", "playtime"), ("needed", 36000), ("order", 3)):
+            regular.set_info_value(key, value)
+        for key in LADDER[2:]:                       # veteran and up stay out of reach
+            badge_type.get_entity_by_targetname(key).set_info_value("needed", 10 ** 9)
+        player = manager.player_entity_type.get_entity_by_targetname(A)
+        player.set_stat_value("skill", 1600)
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        self.assertEqual(self.badge(A), "soldier")              # skill reached Soldier, not ten hours yet
+        player.set_stat_value("playtime", 40000)
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        self.assertEqual(self.badge(A), "regular")              # both reached: Regular is higher on the ladder
+
+    async def test_without_badges_a_player_wears_none(self):
+        await self.join(A, "ct")
+        badge_type = self.server.entity_manager.get_entity_type(code="badge")
+        for key in LADDER:
+            badge_type.get_entity_by_targetname(key).set_info_value("needed", 10 ** 9)
+        await self.join(B, "t")
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        self.assertEqual(self.badge(A), "")

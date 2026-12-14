@@ -277,7 +277,7 @@ class Evaluator:
     NAMESPACE_FUNCTIONS: dict[str, frozenset[str]] = {
         "entity_manager": frozenset({
             "set_entity_stat", "set_entity_info", "get_entity_stat", "get_entity_info", "entity_exists",
-            "highest_reached",
+            "highest_reached", "highest_earned",
         }),
         "player_manager": frozenset({"is_online", "players_online", "send_notification"}),
     }

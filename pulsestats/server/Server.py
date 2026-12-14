@@ -159,6 +159,7 @@ class Server:
                 "get_entity_info": entity_manager.get_entity_info,
                 "entity_exists": entity_manager.entity_exists,
                 "highest_reached": entity_manager.highest_reached,
+                "highest_earned": entity_manager.highest_earned,
             },
             "player_manager": {
                 "is_online": self.player_manager.is_online,

@@ -243,6 +243,8 @@ export interface OpenPeriod {
 export interface ServerDetail extends ServerSummary {
   /** The server's own entity — a server is an entity with stats like anything else, when the pack defines one. */
   entity?: EntityDetail;
+  /** The overview's ladder of badges: shown or not (ShowBadgesOnOverview), and the player stats the badges are about. */
+  badges?: { on_overview: boolean; stats: Record<string, { display_name: string; type: string }> };
   last_seq: number;
   buffered_events: number;
   cached_entities: number;
