@@ -145,8 +145,9 @@ class SessionTests(IntegrationBase):
         self.assertEqual((seconds["afk"], seconds["spec"]), (100, 50))
         self.assertEqual(seconds["active"], seconds["total"] - 150)
         self.assertIsNotNone(self.row()["disconnected_at"])
-        # the built-in event carries them, and the stat counts ONLY active time
-        self.assertEqual(self.stat("player", A, "playtime"), seconds["active"])
+        # the built-in event carries them: playtime is the whole session, active_playtime only the time playing
+        self.assertEqual(self.stat("player", A, "playtime"), seconds["total"])
+        self.assertEqual(self.stat("player", A, "active_playtime"), seconds["active"])
 
     async def test_every_state_span_leaves_as_a_player_state_event(self):
         """

@@ -983,7 +983,8 @@ class PlayerManager:
     async def _fire_disconnect(self, session: PlayerSession) -> dict:
         """The events that end a visit (player_team_time, player_disconnect). Returns the session's totals."""
         # the built-in player_disconnect event, fired while the session still exists. `playtime` is the
-        # length of this session in seconds, so a "playtime" stat is just `increment: event.playtime`.
+        # seconds of this session spent playing (not AFK, not spectating) and `session_time` all of them, so an
+        # "active_playtime" stat is `increment: event.playtime` and a "playtime" one `increment: event.session_time`.
         now = time.monotonic()
         totals = session.totals(now)
         team_totals = session.team_totals(now)

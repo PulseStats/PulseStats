@@ -4,7 +4,8 @@ event/builtin.py
 Events every server has by default, fired by the DAEMON (not pushed by the plugin):
 
     player_connect     {"player": <role>, name, is_bot, rank}
-    player_disconnect  {"player": <role>, name, playtime, rank, team, team_time}  playtime = session seconds
+    player_disconnect  {"player": <role>, name, playtime, session_time, afk_time, spec_time, rank, team, team_time}
+                       playtime = the seconds spent playing (not AFK, not spectating), session_time = all of them
     player_changename  {"player": <role>, oldname, newname}
     player_team_time   {"player": <role>, team, seconds}           they left a team after `seconds` on it
     period_start       {"srv": <role>, period_*}                       a period opened (PeriodManager)
@@ -16,7 +17,8 @@ Events every server has by default, fired by the DAEMON (not pushed by the plugi
 They exist so stats can react to them like to any other event, for example (see games/css.json):
 
     "connections": "events": {"player_connect":    {"increment": 1}}
-    "playtime":    "events": {"player_disconnect": {"increment": "event.playtime"}}
+    "playtime":        "events": {"player_disconnect": {"increment": "event.session_time"}}   every second
+    "active_playtime": "events": {"player_disconnect": {"increment": "event.playtime"}}        not AFK, not spec
 
 `rank` is where the player stands in the server's own leaderboard (`main_player_stat`, the ranking `!top`
 shows) at the moment they joined or left, so a greeting can say "welcome back, #42" without the plugin asking

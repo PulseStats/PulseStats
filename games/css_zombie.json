@@ -1323,10 +1323,6 @@
         },
         {
             "entity_type": "player",
-            "stat_key": "playtime"
-        },
-        {
-            "entity_type": "player",
             "stat_key": "afk_time"
         },
         {
@@ -2569,14 +2565,6 @@
         {
             "period_kind": "week",
             "award_key": "map_of_the_week"
-        },
-        {
-            "period_kind": "day",
-            "award_key": "most_playtime"
-        },
-        {
-            "period_kind": "week",
-            "award_key": "weekly_playtime"
         }
     ],
     "entities": [
