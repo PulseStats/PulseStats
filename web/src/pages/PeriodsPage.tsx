@@ -18,7 +18,8 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { OpenPeriod, Page, Period, PeriodTypeDefinition } from "../api/types";
+import type { OpenPeriod, Page, Period, PeriodDetail, PeriodTypeDefinition } from "../api/types";
+import { Medal, groupGivenAwards } from "../components/Awards";
 import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import PeriodTypeEditor from "../components/PeriodTypeEditor";
@@ -35,9 +36,10 @@ import {
   Spinner,
   Table,
   Tabs,
-  formatAgo,
+  Thumb,
   formatDate,
   formatDuration,
+  formatValue,
   useConfirm,
   useToast,
 } from "../components/ui";
@@ -237,40 +239,7 @@ export default function PeriodsPage() {
         <Card title="Running now" bodyClassName="flush">
           <div className="period-open-grid">
             {(data?.open ?? []).map((period) => (
-              <article key={period.id} className="period-open">
-                <header className="period-open-head">
-                  <span className="dot online" aria-hidden="true" />
-                  <Link to={`/servers/${serverRef}/periods/${period.id}`} className="period-open-name truncate">
-                    {period.display_name}
-                  </Link>
-                  <span className="spacer" />
-                  <span className="muted nowrap" title={formatDate(period.started_at)}>
-                    {formatAgo(period.started_at)}
-                  </span>
-                </header>
-                {period.scope_target_name && (
-                  <p className="period-open-scope truncate" title={period.scope_target_name}>
-                    {period.scope_target_name}
-                  </p>
-                )}
-                <dl className="period-open-figures">
-                  <div>
-                    <dt>Players</dt>
-                    <dd>{period.players_count.toLocaleString()}</dd>
-                  </div>
-                  <div>
-                    <dt>Counters</dt>
-                    <dd>{period.counters_count.toLocaleString()}</dd>
-                  </div>
-                </dl>
-                <Can permission="periods.manage">
-                  <footer className="period-open-foot">
-                    <button type="button" className="button quiet small" onClick={() => close(period.kind)}>
-                      Close now
-                    </button>
-                  </footer>
-                </Can>
-              </article>
+              <OpenPeriodCard key={period.id} period={period} serverRef={serverRef} onClose={() => close(period.kind)} />
             ))}
           </div>
         </Card>
@@ -390,5 +359,96 @@ function PeriodRow({
           <PeriodRow key={child.id} period={child} serverRef={serverRef} depth={depth + 1} nested={nested} />
         ))}
     </>
+  );
+}
+
+
+/**
+ * One running period: what it is about, how far through it is - a day or a week is a window of days, so its bar
+ * fills towards its end; a map runs until the map ends, so it says for how long - and who would win its first award
+ * if it closed now, from the live counters (`?counters=false`: only the period and those awards).
+ */
+function OpenPeriodCard({ period, serverRef, onClose }: { period: OpenPeriod; serverRef: string; onClose: () => void }) {
+  const detail = useApi<PeriodDetail>(serverPath(serverRef, `/periods/${period.id}`), { counters: false }, { refreshMs: 30000 });
+  const started = Date.parse(period.started_at);
+  const elapsed = Number.isNaN(started) ? 0 : Math.max(0, (Date.now() - started) / 1000);
+  const length = period.interval_days ? period.interval_days * 86400 : null;
+  const done = length ? Math.min(1, elapsed / length) : null;
+  const leading = groupGivenAwards(detail.data?.pending_awards ?? [])[0];
+  return (
+    <article className="period-open">
+      <header className="period-open-head">
+        <span className="dot online" aria-hidden="true" />
+        <Link to={`/servers/${serverRef}/periods/${period.id}`} className="period-open-name truncate">
+          {period.scope_target_name ?? period.display_name}
+        </Link>
+        <span className="spacer" />
+        {period.scope_target_name && <span className="badge neutral">{period.display_name}</span>}
+      </header>
+      <div className="period-open-time">
+        {done !== null ? (
+          <>
+            <span
+              className="period-progress"
+              role="progressbar"
+              aria-label={`How far through this ${period.display_name.toLowerCase()} is`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(done * 100)}
+            >
+              <span style={{ width: `${(done * 100).toFixed(1)}%` }} />
+            </span>
+            <span className="muted period-open-when">
+              {formatDuration(Math.round(elapsed))} in, ends in {formatDuration(Math.max(0, Math.round(length! - elapsed)))}
+            </span>
+          </>
+        ) : (
+          <span className="muted period-open-when" title={formatDate(period.started_at)}>
+            Running for {formatDuration(Math.round(elapsed))}
+          </span>
+        )}
+      </div>
+      <dl className="period-open-figures">
+        <div>
+          <dt>Players</dt>
+          <dd>{period.players_count.toLocaleString()}</dd>
+        </div>
+        <div>
+          <dt>Counters</dt>
+          <dd>{period.counters_count.toLocaleString()}</dd>
+        </div>
+      </dl>
+      {leading && leading.winners.length > 0 && (
+        <section className="period-open-leaders" aria-label={`${leading.display_name} if it closed now`}>
+          <h3 className="period-open-leaders-title">
+            {leading.display_name} <span className="muted">if it closed now</span>
+          </h3>
+          <ol>
+            {leading.winners.slice(0, 3).map((winner) => (
+              <li key={`${winner.rank}-${winner.target_name}`}>
+                <Medal rank={winner.rank} />
+                <Thumb src={winner.image} name={winner.name ?? winner.target_name ?? "?"} size="xs" rounded={winner.entity_type === "player"} />
+                {winner.target_name && winner.entity_type === "player" ? (
+                  <Link className="truncate" to={`/servers/${serverRef}/players/${encodeURIComponent(winner.target_name)}`}>
+                    {winner.name ?? winner.target_name}
+                  </Link>
+                ) : (
+                  <span className="truncate">{winner.name ?? winner.target_name ?? "—"}</span>
+                )}
+                <span className="spacer" />
+                <span className="period-open-value">{formatValue(winner.value)}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <Can permission="periods.manage">
+        <footer className="period-open-foot">
+          <button type="button" className="button quiet small" onClick={onClose}>
+            Close now
+          </button>
+        </footer>
+      </Can>
+    </article>
   );
 }

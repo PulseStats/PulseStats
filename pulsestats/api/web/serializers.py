@@ -1538,6 +1538,8 @@ def open_period(server: Server, period: Any) -> dict[str, Any]:
         "parent_kind": period.parent_kind,
         "players_count": len(period.players),
         "counters_count": len(period.counters),
+        # a window of days (a day, a week) ends when its days are up: the panel draws how far through it is
+        "interval_days": period_type.interval_days if period_type else None,
         "is_open": True,
     }
 
