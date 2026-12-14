@@ -197,6 +197,15 @@ async def list_players(
                                 else "These players have no stat to rank by")
         if ranked.is_hidden and not include_hidden:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of this server's players")
+        # asked to rank by a stat the table does not show (a weapon page's "See all": kills_p90): it is a column
+        # too, right after the player, so the page shows what it is ranked by. Without ?stat= the admin's columns
+        # are exactly what they chose
+        if stat and all(definition.stat_key != ranked.stat_key for definition in definitions):
+            definitions = [*definitions, ranked]
+            names = [index for index, column in enumerate(columns)
+                     if column["kind"] == "builtin" and column["key"] in ("rank", "image", "name", "target_name")]
+            at = names[-1] + 1 if names else 0
+            columns = [*columns[:at], {"kind": "stat", "key": ranked.stat_key}, *columns[at:]]
 
     # The server's ranking rules (RankingShowBots, RankingInactiveDays): no bots unless the visitor asked about
     # them, and nobody away for too long - unless the visitor is looking for somebody: a search finds anyone, and a
