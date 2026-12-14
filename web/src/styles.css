@@ -7298,12 +7298,6 @@ td:not(.numeric) > .bar-cell {
   min-width: 7rem;
 }
 
-.search-picker.search-picker-insert .search-picker-panel {
-  inset-inline-end: 0;
-  inset-inline-start: auto;
-  min-width: 22rem;
-}
-
 .search-picker-required {
   border: 0;
   bottom: 0;
@@ -7346,17 +7340,18 @@ td:not(.numeric) > .bar-cell {
   font-size: var(--fs-xs, 0.75rem);
 }
 
+/* the list floats over the page (SearchPicker.tsx, Floating): fixed to the window, above dialogs too */
+.search-picker-float {
+  position: fixed;
+  z-index: 1000;
+}
+
 .search-picker-panel {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
-  inset-inline-start: 0;
-  margin-top: 2px;
-  min-width: max(100%, 18rem);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
   padding: 6px;
-  position: absolute;
-  z-index: 40;
 }
 
 .search-picker-list {
@@ -7983,4 +7978,22 @@ td.compare-best {
 
 :root:is([data-theme="horizon"], [data-base-theme="horizon"]) .count-stat .stat-value {
   font-size: 1.4rem;
+}
+
+/* a period filter (PeriodFilter.tsx): its kind and which one side by side, one above the other where it is narrow */
+.period-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.period-filter > select {
+  flex: 1 1 8rem;
+  min-width: 8rem;
+}
+
+.period-filter > .search-picker {
+  flex: 2 1 12rem;
+  min-width: 0;
 }

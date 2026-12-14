@@ -228,7 +228,8 @@ async def list_entities(
     subtype: str | None = Query(None, max_length=64,
                                 description="Only the entities of this filter sub-type of the type (#319): the "
                                             "maps a 'nemesis_map' type's rule (infos.type == 'Nemesis') holds"),
-    period: int | None = Query(None, ge=1, description="Only the entities created while this period was open (#273): "
+    period: str | None = Query(None, max_length=200, pattern=player_routes.PERIOD_FILTER,
+                               description="Only the entities created while this period was open (#273): "
                                                     "the chat of one map, one day, one week. Its id, as "
                                                     "GET .../periods answers it; an open period runs until now"),
     around: int | None = Query(None, ge=1, description="Open the page of the whole listing, newest first or as "
@@ -287,8 +288,19 @@ async def list_entities(
     # "what was said on that map" (#273): a period is a window of time on this server, so it narrows the same
     # range as created_since / created_before, and a range sent with it narrows it further
     period_payload = None
+    created_windows = None
+    if period is not None and not period.isdigit():
+        # every period of a kind that was about one thing (map:ze_mako): each time that map was played
+        period_kind, scope = player_routes.split_period_filter(server, period)
+        spans = await context.run(repository.scope_periods, server.id, period_kind, scope)
+        created_windows = [(span.get("started_at"), span.get("ended_at")) for span in spans]
+        period_type = server.period_manager.types.get(period_kind)
+        period_payload = {"id": None, "key": period, "kind": period_kind, "scope_target_name": scope,
+                          "display_name": getattr(period_type, "display_name", period_kind),
+                          "periods": len(spans), "started_at": None, "ended_at": None, "is_open": False}
+        period = None
     if period is not None:
-        window = await context.run(repository.get_period, period)
+        window = await context.run(repository.get_period, int(period))
         if window is None or int(window["server_id"]) != server.id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such period on this server")
         started, ended = window.get("started_at"), window.get("ended_at")
@@ -297,7 +309,7 @@ async def list_entities(
         if ended is not None:
             created_before = ended if created_before is None else min(created_before, ended)
         period_type = server.period_manager.types.get(window["kind"])
-        period_payload = ser.period_row(window, getattr(period_type, "display_name", None))
+        period_payload = {**ser.period_row(window, getattr(period_type, "display_name", None)), "key": str(period)}
 
     info_definitions = ser.listed_info_definitions(entity_type, _hidden_allowed(viewer))
     filter_info_id = None
@@ -444,7 +456,7 @@ async def list_entities(
                                 search_info_ids=searchable_infos, info_id=filter_info_id, info_value=info_values,
                                 search_info_targets=search_info_targets, holders_info_id=holders_info_id,
                                 holders_sort=holders_sort, text=text, text_info_ids=text_infos,
-                                text_match=text_match, stat_filter=stat_filter)
+                                text_match=text_match, stat_filter=stat_filter, created_windows=created_windows)
     if derived_sort is not None:
         rows, total = await listings.page_by_formula(context, repository, entity_type, derived_sort, listing,
                                                      order == "desc", offset, paging.limit)
@@ -1345,7 +1357,9 @@ async def stat_change_ranking(
     group: str | None = Query(None, max_length=128, description="...and its target name (a country's code)"),
     since: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes from this moment")] = None,
     until: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes before this moment")] = None,
-    period: int | None = Query(None, ge=1, description="Only the changes made while this period was open"),
+    period: str | None = Query(None, max_length=200, pattern=player_routes.PERIOD_FILTER,
+                               description="Only the changes made while this period was open: its id, or "
+                                           "<kind>:<scope> for every period of a kind about one thing (map:ze_mako)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),

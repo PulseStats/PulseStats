@@ -56,7 +56,9 @@ import type {
   PeriodKind,
 } from "../api/types";
 import AwardDefinitionEditor from "../components/AwardDefinitionEditor";
+import PeriodFilter from "../components/PeriodFilter";
 import Podium from "../components/Podium";
+import { SearchPicker } from "../components/SearchPicker";
 import { ImageInput } from "../components/ImageInput";
 import {
   AwardKindSection,
@@ -123,8 +125,6 @@ const AWARDS_URL = {
   periods: "",
   per: "",
 };
-/** How many of a kind's recent periods the "which period" filter offers: the API's own cap. */
-const PERIOD_CHOICES = 25;
 
 /** A datetime-local value as the instant the API wants, or nothing while it is still half-typed. */
 function asMoment(value: string): string | undefined {
@@ -246,10 +246,6 @@ export default function AwardsPage() {
    * reads. Only once a kind is picked - "map #48213" means nothing without knowing it is a map - and the one in
    * the URL is kept as an option even when it is older than the list, so a link from a period page still reads.
    */
-  const periodChoices = useApi<AwardPeriodsPayload>(
-    searching && filters.period_kind ? serverPath(serverRef, "/awards/periods") : null,
-    { kind: filters.period_kind, limit: PERIOD_CHOICES },
-  );
   const linkedPeriod = options?.period ?? null;
 
   // the wall is one request and never long, so its search is instant and costs no round trip; the log's is SQL
@@ -455,65 +451,44 @@ export default function AwardsPage() {
               </select>
             )}
             <AdvancedSearch activeCount={activeFilters} onClear={clearFilters} label="More filters">
-              <Field label="Period" hint="Which kind of period gave it — a map, a day, a week.">
-                <select
-                  className="input"
-                  value={filters.period_kind}
-                  // a period of another kind is not a narrowing of this one: picking a kind forgets it
-                  onChange={(event) => update({ period_kind: event.target.value, period_id: undefined })}
-                >
-                  <option value="">Any period</option>
-                  {(options?.period_kinds ?? []).map((entry) => (
-                    <option key={entry.kind} value={entry.kind}>
-                      {entry.display_name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
               <Field
-                label="Which one"
-                hint={
-                  filters.period_kind
-                    ? `One ${kindName(filters.period_kind)} and the awards it gave — the last ${PERIOD_CHOICES}.`
-                    : "Pick a kind of period first, then one of its recent periods."
-                }
+                label="Period"
+                hint="Which kind of period gave it - a map, a day, a week - then a map (every time it was played) or one of them."
               >
-                <select
-                  className="input"
-                  value={filters.period_id}
-                  disabled={!filters.period_kind && !filters.period_id}
-                  onChange={(event) => update({ period_id: event.target.value })}
-                >
-                  <option value="">{filters.period_kind ? `Every ${kindName(filters.period_kind)}` : "Any"}</option>
-                  {filters.period_id &&
-                    !(periodChoices.data?.items ?? []).some((entry) => String(entry.period_id) === filters.period_id) && (
-                      <option value={filters.period_id}>
-                        {linkedPeriod
-                          ? `${linkedPeriod.scope_target_name ?? linkedPeriod.display_name} · ${formatDate(linkedPeriod.ended_at)}`
-                          : `#${filters.period_id}`}
-                      </option>
-                    )}
-                  {(periodChoices.data?.items ?? []).map((entry) => (
-                    <option key={entry.period_id} value={String(entry.period_id)}>
-                      {entry.scope_name ?? entry.scope_target_name ?? formatDate(entry.started_at)} ·{" "}
-                      {formatAgo(entry.ended_at)}
-                    </option>
-                  ))}
-                </select>
+                <PeriodFilter
+                  serverRef={serverRef}
+                  kind={filters.period_kind}
+                  // a period of another kind is not a narrowing of this one: picking a kind forgets it
+                  onKindChange={(next) => update({ period_kind: next || undefined, period_id: undefined, scope: undefined })}
+                  value={filters.period_id || (filters.period_kind && filters.scope ? `${filters.period_kind}:${filters.scope}` : "")}
+                  onChange={(next) => {
+                    if (/^\d+$/.test(next)) update({ period_id: next, scope: undefined });
+                    else if (next.includes(":")) {
+                      const [kind, ...rest] = next.split(":");
+                      update({ period_kind: kind, scope: rest.join(":"), period_id: undefined });
+                    } else update({ period_id: undefined, scope: undefined });
+                  }}
+                  currentLabel={
+                    linkedPeriod
+                      ? `${linkedPeriod.scope_target_name ?? linkedPeriod.display_name} · ${formatDate(linkedPeriod.ended_at)}`
+                      : undefined
+                  }
+                />
               </Field>
-              <Field label="Won on" hint="The map — or whatever a period is scoped to — it was won on.">
-                <select
-                  className="input"
+              <Field label="Won on" hint="The map - or whatever a period is about - it was won on, whatever the kind of period.">
+                <SearchPicker
+                  ariaLabel="Won on"
                   value={filters.scope}
-                  onChange={(event) => update({ scope: event.target.value })}
-                >
-                  <option value="">Anywhere</option>
-                  {(options?.scopes ?? []).map((entry) => (
-                    <option key={entry.target_name} value={entry.target_name}>
-                      {entry.target_name} ({entry.awards.toLocaleString()})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => update({ scope: next || undefined })}
+                  emptyLabel="Anywhere"
+                  searchPlaceholder="A map…"
+                  options={(options?.scopes ?? []).map((entry) => ({
+                    value: entry.target_name,
+                    label: entry.target_name,
+                    key: "",
+                    note: `${entry.awards.toLocaleString()} awards`,
+                  }))}
+                />
               </Field>
               {(options?.entity_types ?? []).length > 1 && (
                 <Field label="Won by" hint="What kind of thing won it — players, maps, weapons, clans.">

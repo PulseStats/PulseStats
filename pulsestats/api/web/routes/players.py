@@ -585,13 +585,26 @@ async def list_player_sessions(
     return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset}
 
 
+# a period filter (#500): a period's id, or <kind>:<what it was about> for every period of that kind about it -
+# "map:ze_mako", each time ze_mako was played
+PERIOD_FILTER = r"^(\d+|[A-Za-z0-9_.-]+:.+)$"
+
+
+def split_period_filter(server: Any, value: str) -> tuple[str, str]:
+    """('map', 'ze_mako') of "map:ze_mako"; a kind the server does not have is a 400."""
+    kind, _, scope = value.partition(":")
+    if kind not in server.period_manager.types or not scope:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No period kind '{kind}' on {server.short_name}")
+    return kind, scope
+
+
 @dataclass
 class StatChangeSearch:
     """What a stat changes log is narrowed to (#500): the same for a player, any entity and a group."""
     reason: str | None = None
     since: datetime | None = None
     until: datetime | None = None
-    period: int | None = None
+    period: int | str | None = None
     direction: str | None = None
     order: str = "newest"
     player: str | None = None
@@ -601,7 +614,9 @@ def stat_change_search(
     reason: str | None = Query(None, max_length=64, description="Only the changes of this reason (an event's name)"),
     since: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes from this moment")] = None,
     until: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes before this moment")] = None,
-    period: int | None = Query(None, ge=1, description="Only the changes made while this period was open"),
+    period: str | None = Query(None, max_length=200, pattern=PERIOD_FILTER,
+                               description="Only the changes made while this period was open: its id, or "
+                                           "<kind>:<scope> for every period of a kind about one thing (map:ze_mako)"),
     direction: Literal["gained", "lost"] | None = Query(None, description="Only the gains, or only the losses"),
     order: Literal["newest", "oldest", "gained", "lost"] = Query(
         "newest", description="newest or oldest first, or the biggest gains / losses first"),
@@ -652,8 +667,14 @@ def period_summary(row: dict[str, Any] | None, kinds: dict[str, str]) -> dict[st
     started = row.get("started_at")
     label = row.get("scope_target_name") or (
         started.strftime("%Y-%m-%d %H:%M") if isinstance(started, datetime) else str(row.get("kind")))
-    return {"id": int(row["id"]), "kind": row.get("kind"), "kind_name": kinds.get(row.get("kind"), row.get("kind")),
-            "label": label, "started_at": ser.iso(started), "ended_at": ser.iso(row.get("ended_at"))}
+    # `key` is the filter that asked for it: the id, or "map:ze_mako" for every map period on ze_mako (`id` null)
+    period_id = int(row["id"]) if row.get("id") is not None else None
+    summary = {"id": period_id, "key": row.get("key") or str(period_id), "kind": row.get("kind"),
+               "kind_name": kinds.get(row.get("kind"), row.get("kind")), "label": label,
+               "started_at": ser.iso(started), "ended_at": ser.iso(row.get("ended_at"))}
+    if "periods" in row:
+        summary["periods"] = row["periods"]
+    return summary
 
 
 async def _named_periods(context: WebContext, repository: WebRepository, server: Any,
@@ -802,7 +823,7 @@ async def _keeps_its_changes(context: WebContext, repository: WebRepository, ser
 
 
 async def period_window(
-    context: WebContext, repository: WebRepository, server: Any, period_id: int | None,
+    context: WebContext, repository: WebRepository, server: Any, period_id: int | str | None,
     since: datetime | None, until: datetime | None,
 ) -> tuple[datetime | None, datetime | None, dict[str, Any] | None, list[int] | None]:
     """
@@ -812,6 +833,16 @@ async def period_window(
     """
     if period_id is None:
         return since, until, None, None
+    if isinstance(period_id, str) and not period_id.isdigit():
+        # every period of a kind about one thing - each time ze_mako was played - and what ran inside them: the
+        # changes are stored with the period they were made in
+        kind, scope = split_period_filter(server, period_id)
+        spans = await context.run(repository.scope_periods, server.id, kind, scope)
+        ids = await context.run(repository.period_family_ids, [int(span["id"]) for span in spans]) if spans else []
+        row = {"id": None, "key": period_id, "kind": kind, "scope_target_name": scope, "started_at": None,
+               "ended_at": None, "periods": len(spans)}
+        return since, until, row, ids or [0]
+    period_id = int(period_id)
     period = await context.run(repository.get_period, period_id)
     if period is None or int(period.get("server_id") or 0) != int(server.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No period {period_id} on {server.short_name}")

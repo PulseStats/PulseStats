@@ -489,6 +489,7 @@ class WebRepository:
                       max_value: Any = None, created_since: datetime | None = None,
                       created_before: datetime | None = None, search_info_ids: Collection[int] = (),
                       info_id: int | None = None, info_value: str | Collection[str] | None = None,
+                      created_windows: Sequence[tuple[datetime | None, datetime | None]] | None = None,
                       search_info_targets: Mapping[int, Sequence[str]] | None = None,
                       holders_info_id: int | None = None,
                       holders_sort: tuple[int, str, Any, str] | None = None,
@@ -599,6 +600,19 @@ class WebRepository:
         if created_before is not None:
             conditions.append("e.created_at <= %s")
             where_params.append(created_before)
+        if created_windows is not None:
+            # several stretches of time - each time a map was played: inside any of them
+            spans = []
+            for start, end in created_windows:
+                parts = []
+                if start is not None:
+                    parts.append("e.created_at >= %s")
+                    where_params.append(start)
+                if end is not None:
+                    parts.append("e.created_at <= %s")
+                    where_params.append(end)
+                spans.append("(" + (" AND ".join(parts) or "1 = 1") + ")")
+            conditions.append("(" + (" OR ".join(spans) or "1 = 0") + ")")
         if stat_filter is not None:
             clause, clause_params = _stat_filter_clause(stat_filter)
             conditions.append(clause)
@@ -1225,9 +1239,11 @@ class WebRepository:
             f"WHERE p.id IN ({_placeholders(wanted)})", tuple(wanted))
         return {int(row["id"]): row for row in rows}
 
-    def period_family_ids(self, period_id: int) -> list[int]:
-        """A period and every period inside it, however deep: a map and its rounds."""
-        found = [int(period_id)]
+    def period_family_ids(self, period_id: int | Collection[int]) -> list[int]:
+        """A period (or several) and every period inside it, however deep: a map and its rounds."""
+        found = [int(period_id)] if isinstance(period_id, int) else [int(one) for one in period_id]
+        if not found:
+            return []
         inside = found
         while inside:
             rows = self.db.fetch_all(
@@ -1520,6 +1536,33 @@ class WebRepository:
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return rows, int(total["total"]) if total else 0
+
+    def period_scopes(self, server_id: int, kind: str, search: str | None = None,
+                      limit: int = 200) -> list[dict[str, Any]]:
+        """
+        What the periods of one kind were about - the maps a map period was played on - each with how many periods
+        it had and when the last one started, the most recent first: what a "which map" search offers.
+        """
+        conditions, params = ["p.server_id = %s", "p.kind = %s"], [server_id, kind]
+        if search:
+            conditions.append("e.target_name LIKE %s")
+            params.append(f"%{search}%")
+        return self.db.fetch_all(
+            "SELECT e.target_name, COUNT(*) AS periods, MAX(p.started_at) AS last_started_at "
+            "FROM pulsestats_periods p JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            f"WHERE {' AND '.join(conditions)} GROUP BY e.target_name ORDER BY last_started_at DESC LIMIT %s",
+            (*params, int(limit)),
+        )
+
+    def scope_periods(self, server_id: int, kind: str, scope: str, limit: int = 1000) -> list[dict[str, Any]]:
+        """Every period of a kind that was about one thing - each time ze_mako was played - the newest first."""
+        return self.db.fetch_all(
+            "SELECT p.id, p.started_at, p.ended_at FROM pulsestats_periods p "
+            "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            "WHERE p.server_id = %s AND p.kind = %s AND e.target_name = %s "
+            "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
+            (server_id, kind, scope, int(limit)),
+        )
 
     def get_period(self, period_id: int) -> dict[str, Any] | None:
         row = self.db.fetch_one(

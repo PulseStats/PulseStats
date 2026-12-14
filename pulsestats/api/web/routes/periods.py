@@ -117,9 +117,32 @@ async def list_periods(
         "open": [] if state == "closed" else [ser.open_period(server, period) for period in running],
         "kinds": [{"kind": period_type.kind, "display_name": period_type.display_name,
                    "is_active": period_type.is_active, "level": period_type.level,
+                   # what its periods are about (map), so a search can offer "every map period on ze_mako"
+                   "scope_role": period_type.scope_role,
                    "is_open": period_type.kind in manager.open} for period_type in kinds],
         "parent_id": parent_id,
     }
+
+
+@router.get("/{server_ref}/periods/scopes")
+async def list_period_scopes(
+    kind: str = Query(..., max_length=64, description="The kind of period (map)"),
+    search: str | None = Query(None, max_length=128, description="Only the names that contain this"),
+    limit: int = Query(200, ge=1, le=1000),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    What a kind's periods were about - the maps the map periods were played on - each with how many periods it had
+    and when the last one started, the most recent first. A search picks one ("map:ze_mako") instead of one period.
+    """
+    if kind not in server.period_manager.types:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No period kind '{kind}' on {server.short_name}")
+    rows = await context.run(repository.period_scopes, server.id, kind, search or None, limit)
+    return {"kind": kind, "items": [{"target_name": row["target_name"], "periods": int(row["periods"]),
+                                     "last_started_at": ser.iso(row.get("last_started_at"))} for row in rows]}
 
 
 @router.get("/{server_ref}/periods/{period_id}")

@@ -21,8 +21,8 @@ import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import { useApi, useDebounced } from "../hooks/useApi";
-import type { Page, Period } from "../api/types";
 import { useUrlState } from "../hooks/useUrlState";
+import PeriodFilter from "./PeriodFilter";
 import PlayerPicker from "./PlayerPicker";
 import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, formatAgo, formatDate } from "./ui";
 
@@ -56,7 +56,7 @@ interface Payload {
   limit: number;
   offset: number;
   /** what the search was narrowed to: the period, named */
-  search?: { period: { id: number; kind_name: string; label: string } | null };
+  search?: { period: { id: number | null; key?: string; kind_name: string; label: string; periods?: number } | null };
 }
 
 type Direction = "" | "gained" | "lost";
@@ -167,7 +167,10 @@ export default function StatChanges({
   }
   const ofGroup = Boolean(group) || items.some((change) => change.player !== undefined);
   const choose = (next: string) => search({ sc_reason: next === reason ? "" : next });
-  const period = known?.search?.period && String(known.search.period.id) === url.sc_period ? known.search.period : null;
+  const period =
+    known?.search?.period && (known.search.period.key ?? String(known.search.period.id)) === url.sc_period
+      ? known.search.period
+      : null;
   const memberName = url.sc_player
     ? url.sc_player_name ||
       (items.find((change) => change.player?.target_name === url.sc_player)?.player?.name ?? url.sc_player)
@@ -236,12 +239,14 @@ export default function StatChanges({
           </select>
         </Field>
         <Field label="Period" htmlFor="sc-period-kind" hint="A day, a map, a week…: the changes made while it was open.">
-          <PeriodPicker
+          <PeriodFilter
+            id="sc-period-kind"
             serverRef={serverRef}
             value={url.sc_period}
             since={since}
             until={until}
-            onChange={(id) => search({ sc_period: id })}
+            onChange={(next) => search({ sc_period: next })}
+            currentLabel={period ? period.label : undefined}
           />
         </Field>
         {group && (
@@ -262,7 +267,8 @@ export default function StatChanges({
           title="Every period"
           onClick={() => search({ sc_period: "" })}
         >
-          {period.kind_name}: {period.label} ×
+          {period.kind_name}: {period.label}
+          {period.id === null && period.periods !== undefined ? ` (every time, ${period.periods})` : ""} ×
         </button>
       )}
       {group && url.sc_player && (
@@ -446,65 +452,3 @@ function MemberPicker({
   );
 }
 
-interface PeriodPage extends Page<Period> {
-  kinds: { kind: string; display_name: string }[];
-}
-
-/**
- * A period, picked as people think of one (#500): its kind (a day, a map, a week…), then which one - the newest
- * first, narrowed to the From/Until of the search when it has them, so "a map of last Tuesday" is two picks.
- */
-function PeriodPicker({
-  serverRef,
-  value,
-  since,
-  until,
-  onChange,
-}: {
-  serverRef: string;
-  value: string;
-  since?: string;
-  until?: string;
-  onChange: (id: string) => void;
-}) {
-  const [kind, setKind] = useState("");
-  const kinds = useApi<PeriodPage>(serverPath(serverRef, "/periods"), { limit: 1 });
-  const list = useApi<PeriodPage>(kind ? serverPath(serverRef, "/periods") : null, { kind, since, until, limit: 100 });
-  if (kinds.error) return <span className="muted">You may not see the periods.</span>;
-  const label = (period: Period) =>
-    [period.scope_target_name, formatDate(period.started_at), period.is_open ? "(now)" : ""].filter(Boolean).join(" · ");
-  const periods = list.data?.items ?? [];
-  return (
-    <div className="row nowrap">
-      <select
-        id="sc-period-kind"
-        className="input"
-        aria-label="Period kind"
-        value={kind}
-        onChange={(event) => setKind(event.target.value)}
-      >
-        <option value="">{value ? "Chosen below" : "Any time"}</option>
-        {(kinds.data?.kinds ?? []).map((entry) => (
-          <option key={entry.kind} value={entry.kind}>
-            {entry.display_name}
-          </option>
-        ))}
-      </select>
-      {kind && (
-        <select
-          className="input"
-          aria-label="Which one"
-          value={periods.some((period) => String(period.id) === value) ? value : ""}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">{list.loading ? "Loading…" : periods.length ? "Which one?" : "None in that time"}</option>
-          {periods.map((period) => (
-            <option key={period.id} value={String(period.id)}>
-              {label(period)}
-            </option>
-          ))}
-        </select>
-      )}
-    </div>
-  );
-}

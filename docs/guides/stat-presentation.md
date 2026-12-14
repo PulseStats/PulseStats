@@ -258,7 +258,7 @@ target name - one saved before those could be chosen - gets them back in front, 
 closed with (sessions and IP, first seen and last change, last seen) at the end.
 
 ```json
-{"code": "player", "data": {"ranking_columns": ["@rank", "@image", "@name", "skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen", "@sessions", "@ip"]}}
+{"code": "player", "data": {"ranking_columns": ["@rank", "@image", "@name", "skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen"]}}
 ```
 
 A pack sets it on its entity types (games/css_default.json does for its players, with **KPD** after the kills and
