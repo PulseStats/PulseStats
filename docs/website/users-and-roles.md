@@ -14,6 +14,12 @@ everything and `"servers.*"` is a whole group, so a role can say "everything abo
 later". `GET /api/roles/permissions` returns the catalog with a description per permission, which is what the panel's
 role editor renders.
 
+In the panel, **Users → New user** and **Roles → New role** / **Edit** open a form in a dialog. A new user is given
+a name, a username and a password (with a button to show it and a strength meter), and a role picked from cards that
+say what each one allows. A role's permissions are switches grouped by area, each group with an **Everything** switch
+(its wildcard, `servers.*`) and a count of what is on. What was done, or why the API refused it, comes as a
+notification; a refusal while filling a form stays in the dialog, beside what can be fixed.
+
 The built-in roles are created on the first start (editable, not deletable):
 
 | Role | What it is for |

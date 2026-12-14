@@ -8,6 +8,9 @@
 the panel's **Countdowns** tab (`countdowns.view` to read, `countdowns.manage` to edit; reading is public, the
 way the rest of the stats are).
 
+**New countdown** (or a countdown's **Edit**) opens a form in a dialog, and beside it the card as it will look,
+updated while you type: the clock of a date, the next run of a schedule, the period it reads, the thing it is about.
+
 Nothing fires when a countdown reaches zero and **no deadline is ever stored**: a countdown is a *reading* of
 something that already has one, resolved on every request by `pulsestats/api/web/countdowns.py`. A stored
 deadline would be a copy of the schedule's `last_run_at` or the open period's `started_at`, and it would be

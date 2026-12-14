@@ -247,7 +247,7 @@ and in which order, is the type's `data.ranking_columns`: a list of
 - the row's own columns: `"@rank"` (the # while ranked), `"@image"` (its picture), `"@name"`, `"@target_name"`
   (its id: a player's SteamID, a map's name as the game says it), `"@created"` (first seen / first joined),
   `"@updated"` (last change) and `"@last_seen"`; and the players page's `"@playtime"`,
-  `"@activity"`, `"@sessions"` and `"@ip"` (staff only).
+  `"@activity"`, `"@sessions"` and `"@ip"` (staff only). Sessions and the IP are not shown by default: an admin adds them with **Columns**.
 
 The Entities and Ranking tabs show every one of them but the rank, which only a ranking has (the players page
 has no "last change"). Both tabs share one list, and the editor opens on all of it, so a column only one tab shows is
@@ -255,7 +255,7 @@ not lost by saving from the other. A picture right before the name shares its
 cell, anywhere else it is a column of its own. On the **Ranking** tab the stat it ranks by is its value column, where
 the choice puts that stat (right after the name otherwise). A choice that names none of the picture, the name or the
 target name - one saved before those could be chosen - gets them back in front, and the columns the table always
-closed with (sessions and IP, first seen and last change, last seen) at the end.
+closed with (first seen and last change, last seen) at the end.
 
 ```json
 {"code": "player", "data": {"ranking_columns": ["@rank", "@image", "@name", "skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen"]}}
