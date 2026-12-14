@@ -83,6 +83,8 @@ class Config:
             # for RankingInactiveDays days left out too (0 keeps everybody) - a search still finds them
             "RankingShowBots": False,
             "RankingInactiveDays": 90,
+            # the ladder of badges on the server's overview page (when its packs have badges at all)
+            "ShowBadgesOnOverview": True,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
         # A player's own Steam picture as their picture on the website. Needs a Steam Web API key
@@ -177,6 +179,10 @@ class Config:
                                                     "players' ranking and of the rank numbers (the players page, a "
                                                     "profile's rank, !rank and !top); a search still finds them. 0 "
                                                     "keeps everybody.",
+        "ServerConfig_Default.ShowBadgesOnOverview": "Show the ladder of badges on the server's overview page - every "
+                                                     "badge, what it takes and how many wear it. Off: the overview "
+                                                     "has no ladder; the badges keep their own pages, and players "
+                                                     "keep wearing them.",
         "ServerConfig_Default.PeriodTrackAllStats": "Keep every stat that can be counted in the map, day and week "
                                                     "periods, instead of only the main, rankable and award stats. "
                                                     "What every server did before a stat could choose with "

@@ -595,7 +595,9 @@ export default function ServerPage() {
       </>
     ),
     // the ladder of badges (BadgeLadder.tsx): what there is to climb here, and who wears what
-    ladder: <BadgeLadder serverRef={serverRef} />,
+    ladder: server.data.badges?.on_overview === false ? null : (
+      <BadgeLadder serverRef={serverRef} stats={server.data.badges?.stats ?? {}} />
+    ),
     type_counts: (
       <>
         {/* One count per type — 3 MAPS, 29 WEAPONS, 4 TEAMS — instead of one "entities" figure. The sum of every

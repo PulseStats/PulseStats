@@ -108,7 +108,7 @@
             "data": {
                 "type_image": "/api/images/types/badge.svg",
                 "subtype": {"of": "player", "rule": "infos.badge.target_name == entity.target_name"},
-                "overview_tiles": ["@players", "info:min_skill", "skill", "kills"]
+                "overview_tiles": ["@players", "info:needed", "skill", "kills"]
             }
         },
         {
@@ -212,13 +212,8 @@
             "description": "The badge's name",
             "value_config": {"type": "string", "initial": ""}
         },
-        {
-            "entity_type": "badge",
-            "info_key": "min_skill",
-            "display_name": "Skill needed",
-            "description": "The skill a player needs to wear it: edit it to move the badge on the ladder (players' badges follow at their next event)",
-            "value_config": {"type": "int", "initial": 0, "ranking": true}
-        },
+        {"entity_type": "badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about - skill, playtime, kills, any stat a player counts (not a formula). Badges about different stats make one ladder: a player wears the highest one, by Order, they have reached", "value_config": {"type": "string", "initial": "skill"}},
+        {"entity_type": "badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; players' badges follow at their next event", "value_config": {"type": "float", "initial": 0, "ranking": true}},
         {
             "entity_type": "badge",
             "info_key": "order",
@@ -230,12 +225,12 @@
             "entity_type": "player",
             "info_key": "badge",
             "display_name": "Badge",
-            "description": "Where the player's skill puts them on the ladder of badges (Recruit to Legend): the highest badge whose Skill needed they have reached, worked out whenever they play",
+            "description": "The highest badge on the ladder the player has reached - each badge says which stat it is about (skill by default, or playtime, kills...) and how much of it it takes - worked out whenever they play",
             "value_config": {
                 "type": "entity_badge",
                 "initial": "",
                 "ranking": true,
-                "from_stats": "entity_manager.highest_reached('badge', 'min_skill', stats.skill) or 'recruit'"
+                "from_stats": "entity_manager.highest_earned('badge', stats)"
             }
         },
         {
@@ -2441,84 +2436,84 @@
             "target_name": "recruit",
             "display_name": "Recruit",
             "data": {"image": "/api/images/badges/recruit.svg"},
-            "infos": {"name": "Recruit", "min_skill": 0, "order": 1}
+            "infos": {"name": "Recruit", "stat": "skill", "needed": 0, "order": 1}
         },
         {
             "entity_type": "badge",
             "target_name": "soldier",
             "display_name": "Soldier",
             "data": {"image": "/api/images/badges/soldier.svg"},
-            "infos": {"name": "Soldier", "min_skill": 1500, "order": 2}
+            "infos": {"name": "Soldier", "stat": "skill", "needed": 1500, "order": 2}
         },
         {
             "entity_type": "badge",
             "target_name": "veteran",
             "display_name": "Veteran",
             "data": {"image": "/api/images/badges/veteran.svg"},
-            "infos": {"name": "Veteran", "min_skill": 2000, "order": 3}
+            "infos": {"name": "Veteran", "stat": "skill", "needed": 2000, "order": 3}
         },
         {
             "entity_type": "badge",
             "target_name": "elite",
             "display_name": "Elite",
             "data": {"image": "/api/images/badges/elite.svg"},
-            "infos": {"name": "Elite", "min_skill": 3000, "order": 4}
+            "infos": {"name": "Elite", "stat": "skill", "needed": 3000, "order": 4}
         },
         {
             "entity_type": "badge",
             "target_name": "vanguard",
             "display_name": "Vanguard",
             "data": {"image": "/api/images/badges/vanguard.svg"},
-            "infos": {"name": "Vanguard", "min_skill": 4000, "order": 5}
+            "infos": {"name": "Vanguard", "stat": "skill", "needed": 4000, "order": 5}
         },
         {
             "entity_type": "badge",
             "target_name": "master",
             "display_name": "Master",
             "data": {"image": "/api/images/badges/master.svg"},
-            "infos": {"name": "Master", "min_skill": 5500, "order": 6}
+            "infos": {"name": "Master", "stat": "skill", "needed": 5500, "order": 6}
         },
         {
             "entity_type": "badge",
             "target_name": "grandmaster",
             "display_name": "Grandmaster",
             "data": {"image": "/api/images/badges/grandmaster.svg"},
-            "infos": {"name": "Grandmaster", "min_skill": 7500, "order": 7}
+            "infos": {"name": "Grandmaster", "stat": "skill", "needed": 7500, "order": 7}
         },
         {
             "entity_type": "badge",
             "target_name": "champion",
             "display_name": "Champion",
             "data": {"image": "/api/images/badges/champion.svg"},
-            "infos": {"name": "Champion", "min_skill": 10000, "order": 8}
+            "infos": {"name": "Champion", "stat": "skill", "needed": 10000, "order": 8}
         },
         {
             "entity_type": "badge",
             "target_name": "warlord",
             "display_name": "Warlord",
             "data": {"image": "/api/images/badges/warlord.svg"},
-            "infos": {"name": "Warlord", "min_skill": 13000, "order": 9}
+            "infos": {"name": "Warlord", "stat": "skill", "needed": 13000, "order": 9}
         },
         {
             "entity_type": "badge",
             "target_name": "mythic",
             "display_name": "Mythic",
             "data": {"image": "/api/images/badges/mythic.svg"},
-            "infos": {"name": "Mythic", "min_skill": 17000, "order": 10}
+            "infos": {"name": "Mythic", "stat": "skill", "needed": 17000, "order": 10}
         },
         {
             "entity_type": "badge",
             "target_name": "immortal",
             "display_name": "Immortal",
             "data": {"image": "/api/images/badges/immortal.svg"},
-            "infos": {"name": "Immortal", "min_skill": 22000, "order": 11}
+            "infos": {"name": "Immortal", "stat": "skill", "needed": 22000, "order": 11}
         },
         {
             "entity_type": "badge",
             "target_name": "legend",
             "display_name": "Legend",
             "data": {"image": "/api/images/badges/legend.svg"},
-            "infos": {"name": "Legend", "min_skill": 30000, "order": 12}
+            "infos": {"name": "Legend", "stat": "skill", "needed": 30000, "order": 12}
         },
         {
             "entity_type": "team",

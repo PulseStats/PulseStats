@@ -338,30 +338,42 @@ from 10% of the server's, red under 3%:
 {"code": "map", "data": {"ranking_bars": {"played": {"mode": "ratio", "max": "server.stats.map_started", "high": 10, "low": 3}}}}
 ```
 
-## Badges: a ladder of the players' skill
+## Badges: a ladder of what the players reach
 
-Every game's pack gives its players a **badge**, the step of a ladder their skill has reached: Recruit, Soldier,
-Veteran, Elite, Vanguard, Master, Grandmaster, Champion, Warlord, Mythic, Immortal and Legend, each with its own
-emblem. **Badges** is a group type of players, like clans and countries (#319): each badge has its page, its members
-and its ranking, and the players' ranking table shows each player's badge, emblem and name, beside their name.
+Every game's pack gives its players a **badge**, the step of a ladder they have reached: Recruit, Soldier, Veteran,
+Elite, Vanguard, Master, Grandmaster, Champion, Warlord, Mythic, Immortal and Legend, each with its own emblem.
+**Badges** is a group type of players, like clans and countries (#319): each badge has its page, its members and its
+ranking, and the players' ranking table shows each player's badge beside their name.
 
-What each badge takes is its own **Skill needed** (`min_skill`, 0 / 1,500 / 2,000 / 3,000 / 4,000 / 5,500 / 7,500 /
-10,000 / 13,000 / 17,000 / 22,000 / 30,000 - skill starts at 1,000). Edit it on the badge's page (**Infos**) to move the
-badge on the ladder: a player's badge follows at their next event. A badge added to the type with its own Skill
-needed (and a picture) is a new step of the ladder.
+Each badge says what it takes with two infos, both edited on its page (**Infos**):
+
+- **Stat** (`stat`): the player stat it is about - `skill` for the shipped ladder, or `playtime`, `kills`, any stat a
+  player counts (not a formula);
+- **Needed** (`needed`): how much of it (the shipped ladder: 0 / 1,500 / 2,000 / 3,000 / 4,000 / 5,500 / 7,500 /
+  10,000 / 13,000 / 17,000 / 22,000 / 30,000 skill - skill starts at 1,000). A play time is in seconds: 36000 is ten
+  hours.
+
+Badges about different stats make one ladder: a player wears the highest one by **Order** they have reached. A
+"Regular" badge with Stat `playtime`, Needed `36000` and Order `3` sits between Soldier and Veteran and goes to
+whoever has played ten hours, whatever their skill. Add one from the Badges page (**New entity**), give it a picture,
+and the ladder has a new step; a player's badge follows at their next event.
+
+Badges are optional. Remove them all and players wear none. **ShowBadgesOnOverview** (server settings, on by default)
+shows or hides the ladder on the server's overview.
 
 A player's `badge` info is worked out from their stats by `value_config.from_stats` - an operand like any rule's -
-each time an event involves them, from their first connect:
+each time an event involves them:
 
 ```json
 {"entity_type": "player", "info_key": "badge", "display_name": "Badge",
  "value_config": {"type": "entity_badge", "initial": "", "ranking": true,
-                  "from_stats": "entity_manager.highest_reached('badge', 'min_skill', stats.skill) or 'recruit'"}}
+                  "from_stats": "entity_manager.highest_earned('badge', stats)"}}
 ```
 
-`entity_manager.highest_reached(type, info, value)` is the entity of that type whose number in that info is the
-highest `value` has reached. Any info can follow the stats the same way (`from_stats` reads `stats.*`, `infos.*`
-and `config.*`).
+`entity_manager.highest_earned(type, stats, stat_info="stat", needed_info="needed", order_info="order")` is the
+entity of that type furthest up the ladder whose need these stats have met. `entity_manager.highest_reached(type,
+info, value)` is the simpler one-number form (the entity whose number in that info is the highest `value` has
+reached). Any info can follow the stats the same way (`from_stats` reads `stats.*`, `infos.*` and `config.*`).
 
 ## The tiles of an overview (`overview_tiles`)
 
