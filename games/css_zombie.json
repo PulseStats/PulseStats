@@ -239,15 +239,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_knife"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_knife"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_usp"
             },
             {
                 "entity_type": "player",
@@ -255,15 +247,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_glock"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_glock"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_deagle"
             },
             {
                 "entity_type": "player",
@@ -271,15 +255,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_p228"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_p228"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_m3"
             },
             {
                 "entity_type": "player",
@@ -287,15 +263,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_xm1014"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_xm1014"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_mp5navy"
             },
             {
                 "entity_type": "player",
@@ -303,15 +271,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_tmp"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_tmp"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_p90"
             },
             {
                 "entity_type": "player",
@@ -319,15 +279,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_m4a1"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_m4a1"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_ak47"
             },
             {
                 "entity_type": "player",
@@ -335,15 +287,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_sg552"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_sg552"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_scout"
             },
             {
                 "entity_type": "player",
@@ -351,15 +295,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_awp"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_awp"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_g3sg1"
             },
             {
                 "entity_type": "player",
@@ -367,15 +303,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_m249"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_m249"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_hegrenade"
             },
             {
                 "entity_type": "player",
@@ -383,15 +311,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_flashbang"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_flashbang"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_elite"
             },
             {
                 "entity_type": "player",
@@ -399,15 +319,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_aug"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_aug"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_mac10"
             },
             {
                 "entity_type": "player",
@@ -415,15 +327,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_fiveseven"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_fiveseven"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_ump45"
             },
             {
                 "entity_type": "player",
@@ -431,15 +335,7 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_sg550"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_sg550"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_famas"
             },
             {
                 "entity_type": "player",
@@ -447,23 +343,11 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_galil"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_galil"
             },
             {
                 "entity_type": "player",
-                "stat_key": "kills_smokegrenade_projectile"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "headshots_smokegrenade_projectile"
-            },
-            {
-                "entity_type": "player",
-                "stat_key": "kills_prop_physics"
             },
             {
                 "entity_type": "player",
