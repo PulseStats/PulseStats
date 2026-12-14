@@ -11,6 +11,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import { useApi, useDebounced } from "../hooks/useApi";
+import PeriodFilter from "../components/PeriodFilter";
 import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, Tabs, Thumb } from "../components/ui";
 
 type Order = "total" | "gained" | "lost" | "changes";
@@ -36,7 +37,7 @@ interface Payload {
   order: Order;
   group: { entity_type: string; type_name: string; target_name: string; name?: string } | null;
   /** the period it is narrowed to (#500), named */
-  period: { id: number; kind_name: string; label: string } | null;
+  period: { id: number | null; key?: string; kind_name: string; label: string; periods?: number } | null;
   items: Row[];
   total: number;
   limit: number;
@@ -116,7 +117,7 @@ export default function StatChangeRankingPage() {
   const last = useRef<{ subject: string; data: Payload } | null>(null);
   if (page.data) last.current = { subject, data: page.data };
   const known = last.current?.subject === subject ? last.current.data : null;
-  const period = known?.period && String(known.period.id) === periodId ? known.period : null;
+  const period = known?.period && (known.period.key ?? String(known.period.id)) === periodId ? known.period : null;
 
   const head = (
     <>
@@ -144,11 +145,12 @@ export default function StatChangeRankingPage() {
 
       <div className="toolbar">
         <AdvancedSearch
-          activeCount={[since, until].filter(Boolean).length}
+          activeCount={[since, until, periodId].filter(Boolean).length}
           onClear={() => {
             const query = new URLSearchParams(params);
             query.delete("since");
             query.delete("until");
+            query.delete("period");
             setParams(query, { replace: true });
             setOffset(0);
           }}
@@ -172,10 +174,24 @@ export default function StatChangeRankingPage() {
               onChange={(event) => setParam("until", fromLocal(event.target.value))}
             />
           </Field>
+          <Field label="Period" htmlFor="ranking-period" hint="A map - every time it was played, or one of them - a day, a week…">
+            <PeriodFilter
+              id="ranking-period"
+              serverRef={serverRef}
+              value={periodId}
+              since={searchedSince || undefined}
+              until={searchedUntil || undefined}
+              onChange={(next) => setParam("period", next)}
+              currentLabel={period?.label}
+            />
+          </Field>
         </AdvancedSearch>
         {periodId && (
           <button type="button" className="button ghost small" title="Any time" onClick={() => setParam("period", "")}>
-            {period ? `${period.kind_name}: ${period.label}` : `Period #${periodId}`} ×
+            {period
+              ? `${period.kind_name}: ${period.label}${period.id === null ? " (every time)" : ""}`
+              : `Period #${periodId}`}{" "}
+            ×
           </button>
         )}
       </div>

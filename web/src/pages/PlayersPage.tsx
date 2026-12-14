@@ -382,8 +382,6 @@ export default function PlayersPage({
         builtinRef("activity"),
         ...columns.slice(1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
         builtinRef("last_seen"),
-        builtinRef("sessions"),
-        builtinRef("ip"),
       ];
   // the stat a day is ranked by leads it even when the admin left it out of the table: it is what the rank says
   const dailyStat = day ? daily.data?.stat : null;

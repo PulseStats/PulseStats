@@ -8,14 +8,26 @@
  * ↑ / ↓ move, Enter picks, Escape closes. `emptyLabel` offers "nothing" (a default) at the top; `freeText` lets a
  * key the list does not hold be used as typed (kills_{target_name}). `SearchMultiPicker` is the same for several.
  */
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 
 export interface PickOption {
   /** what is stored: a stat key, an info key, "average:kills"... */
   value: string;
   /** what a reader recognises it by: its display name */
   label: string;
-  /** the key shown beside the name, and searched; defaults to `value` */
+  /** the key shown beside the name, and searched; defaults to `value`, and "" shows none (a map's name is its key) */
   key?: string;
   /** a heading the option is listed under ("Stats", "Infos", "Average of") */
   group?: string;
@@ -129,7 +141,9 @@ function PickerPanel({
       const entry = entries[active];
       if (entry) onPick(entry.value);
     } else if (event.key === "Escape") {
+      // the picker's own: a dialog it is in must not close with it
       event.preventDefault();
+      event.stopPropagation();
       onClose();
     }
   }
@@ -165,7 +179,9 @@ function PickerPanel({
             ) : (
               <>
                 <span className="search-picker-name">{entry.option!.label}</span>
-                <code className="search-picker-key">{entry.option!.key ?? entry.option!.value}</code>
+                {entry.option!.key !== "" && (
+                  <code className="search-picker-key">{entry.option!.key ?? entry.option!.value}</code>
+                )}
                 {entry.option!.note && <span className="muted search-picker-note">{entry.option!.note}</span>}
               </>
             );
@@ -201,18 +217,81 @@ function PickerPanel({
   );
 }
 
-/** Closes a picker when a click lands outside it. */
-function useOutside(open: boolean, close: () => void) {
+/** Closes a picker when a click lands outside it - outside its button and outside its list, which is elsewhere. */
+function useOutside(open: boolean, close: () => void, panel: RefObject<HTMLDivElement | null>) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) close();
+      const target = event.target as Node;
+      if (ref.current?.contains(target) || panel.current?.contains(target)) return;
+      close();
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open, close]);
+  }, [open, close, panel]);
   return ref;
+}
+
+const PANEL_WIDTH = 288;      // 18rem: what the list needs for a name and its key side by side
+const PANEL_HEIGHT = 340;     // the search box and the list at its tallest
+const EDGE = 8;
+
+/**
+ * The list, laid over the page at the top level (a portal) and placed against the window, not inside whatever the
+ * picker sits in: a card's header pushed it past the card's edge and the card scrolled sideways, and a card or a
+ * table that clips its content cut it off. It opens under its button - over it when the window has no room below -
+ * and never past the window's edges, and it follows its button when the page scrolls.
+ */
+function Floating({
+  anchor,
+  panel,
+  minWidth,
+  alignEnd = false,
+  children,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  panel: RefObject<HTMLDivElement | null>;
+  minWidth?: number;
+  alignEnd?: boolean;
+  children: ReactNode;
+}) {
+  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
+  useLayoutEffect(() => {
+    let frame = 0;
+    const place = () => {
+      const box = anchor.current?.getBoundingClientRect();
+      if (!box) return;
+      const width = Math.min(window.innerWidth - EDGE * 2, Math.max(box.width, minWidth ?? PANEL_WIDTH));
+      let left = alignEnd ? box.right - width : box.left;
+      left = Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE));
+      const below = window.innerHeight - box.bottom;
+      const up = below < PANEL_HEIGHT && box.top > below;
+      setStyle({
+        left,
+        width,
+        ...(up ? { bottom: window.innerHeight - box.top + 2 } : { top: box.bottom + 2 }),
+      });
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    place();
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [anchor, minWidth, alignEnd]);
+  return createPortal(
+    <div className="search-picker-float" ref={panel} style={style}>
+      {children}
+    </div>,
+    document.body,
+  );
 }
 
 /** One value, picked by searching for it. */
@@ -251,8 +330,9 @@ export function SearchPicker({
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
-  const ref = useOutside(open, close);
+  const ref = useOutside(open, close, panel);
   const current = options.find((option) => option.value === value);
 
   function pick(next: string) {
@@ -283,7 +363,7 @@ export function SearchPicker({
         {current ? (
           <>
             <span className="search-picker-name">{current.label}</span>
-            <code className="search-picker-key">{current.key ?? current.value}</code>
+            {current.key !== "" && <code className="search-picker-key">{current.key ?? current.value}</code>}
           </>
         ) : value ? (
           <code>{value}</code>
@@ -307,19 +387,22 @@ export function SearchPicker({
         />
       )}
       {open && (
-        <PickerPanel
-          options={options}
-          emptyLabel={emptyLabel}
-          freeText={freeText}
-          freeTextLabel={freeTextLabel}
-          selected={new Set([value])}
-          onPick={pick}
-          onClose={() => {
-            setOpen(false);
-            button.current?.focus();
-          }}
-          placeholder={searchPlaceholder}
-        />
+        <Floating anchor={button} panel={panel} alignEnd={className.includes("search-picker-insert")}
+          minWidth={className.includes("search-picker-insert") ? 352 : undefined}>
+          <PickerPanel
+            options={options}
+            emptyLabel={emptyLabel}
+            freeText={freeText}
+            freeTextLabel={freeTextLabel}
+            selected={new Set([value])}
+            onPick={pick}
+            onClose={() => {
+              setOpen(false);
+              button.current?.focus();
+            }}
+            placeholder={searchPlaceholder}
+          />
+        </Floating>
       )}
     </div>
   );
@@ -344,8 +427,10 @@ export function SearchMultiPicker({
   ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const adder = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
-  const ref = useOutside(open, close);
+  const ref = useOutside(open, close, panel);
   const labelOf = (value: string) => options.find((option) => option.value === value)?.label ?? value;
   const left = options.filter((option) => !values.includes(option.value));
 
@@ -366,6 +451,7 @@ export function SearchMultiPicker({
           </span>
         ))}
         <button
+          ref={adder}
           id={id}
           type="button"
           className="button ghost small"
@@ -379,15 +465,17 @@ export function SearchMultiPicker({
         </button>
       </div>
       {open && (
-        <PickerPanel
-          options={left}
-          selected={new Set(values)}
-          onPick={(value) => {
-            onChange([...values, value]);
-          }}
-          onClose={close}
-          placeholder={searchPlaceholder}
-        />
+        <Floating anchor={adder} panel={panel}>
+          <PickerPanel
+            options={left}
+            selected={new Set(values)}
+            onPick={(value) => {
+              onChange([...values, value]);
+            }}
+            onClose={close}
+            placeholder={searchPlaceholder}
+          />
+        </Floating>
       )}
     </div>
   );

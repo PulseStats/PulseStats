@@ -1239,8 +1239,9 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         info_refs = [{"kind": "info", "key": definition.info_key} for definition in infos]
         if table == "players":
             # active playtime by default: the time spent playing ranks who is active, not who sits in spec
+            # sessions and the IP are there to be chosen (Columns), not shown to everybody by default
             columns = [*identity, *stat_refs[:1], *builtin("active_playtime", "activity"), *stat_refs[1:], *info_refs,
-                       *builtin("last_seen", "sessions", "ip")]
+                       *builtin("last_seen")]
         elif table == "leaderboard":
             columns = [*identity, *stat_refs, *info_refs, *builtin("last_seen")]
         else:
@@ -1276,7 +1277,7 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         # a choice made before the row's own columns could be chosen: the ones the table always had stay, the
         # picture and the name in front, and what used to close the row after it
         chosen_builtins = {column["key"] for column in columns if column["kind"] == "builtin"}
-        tail = {"players": ("sessions", "ip"), "entities": ("created", "updated"), "leaderboard": ("last_seen",)}
+        tail = {"players": (), "entities": ("created", "updated"), "leaderboard": ("last_seen",)}
         front = [column for column in identity if column["key"] not in chosen_builtins]
         back = [column for column in builtin(*tail[table]) if column["key"] not in chosen_builtins]
         columns = [*front, *columns, *back]

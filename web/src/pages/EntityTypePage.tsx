@@ -78,6 +78,7 @@ import {
 } from "../components/ui";
 
 import { imageSource } from "../components/ui";
+import PeriodFilter from "../components/PeriodFilter";
 import Podium from "../components/Podium";
 /** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
 /** The sort key of a country listing's player-stat column: `players.<stat_key>`, sent as `?players_stat=`. */
@@ -352,14 +353,12 @@ export default function EntityTypePage() {
    * The periods a log can be narrowed to (#273): what was said on one map, one day, one week. Only for a log and
    * only for a role that may see the periods, the newest 50 of the chosen kind (the open one among them).
    */
-  const periodChoices = useApi<{ items: Period[]; kinds: { kind: string; display_name: string }[] }>(
-    tab === "entities" && type.data?.is_log && can("periods.view") ? serverPath(serverRef, "/periods") : null,
-    { kind: filters.periodKind || undefined, limit: 50 },
-  );
   const periodLabel = (period: Period) =>
-    `${period.scope_target_name ? `${period.scope_target_name} · ` : ""}${formatDate(period.started_at)}${
-      period.is_open ? " (running)" : ""
-    }`;
+    period.id === null
+      ? `${period.scope_target_name} (every time it was played)`
+      : `${period.scope_target_name ? `${period.scope_target_name} · ` : ""}${formatDate(period.started_at)}${
+          period.is_open ? " (running)" : ""
+        }`;
   // a log narrowed by a search or a filter: each row it found can be opened among what was said around it
   const searchNarrowed = Boolean(debounced) || activeFilters > 0;
 
@@ -961,46 +960,16 @@ export default function EntityTypePage() {
                 is a question worth asking of them. The kind first, then which one of that kind. */}
             {isLog && can("periods.view") && (
               <>
-                <Field label="During a period of" hint="Map, day, week… as this server's periods are defined.">
-                  <select
-                    className="input"
-                    value={filters.periodKind}
-                    onChange={(event) => {
-                      setFilters({ ...filters, periodKind: event.target.value, period: "" });
-                      setOffset(0);
-                    }}
-                  >
-                    <option value="">Any kind</option>
-                    {(periodChoices.data?.kinds ?? []).map((kind) => (
-                      <option key={kind.kind} value={kind.kind}>
-                        {kind.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Which one" hint="Only what was said while it was open. The newest 50 are listed.">
-                  <select
-                    className="input"
+                <Field label="During" hint="A map - every time it was played, or one of them - a day, a week… as this server's periods are defined.">
+                  <PeriodFilter
+                    serverRef={serverRef}
                     value={filters.period}
-                    onChange={(event) => {
-                      setFilters({ ...filters, period: event.target.value });
+                    onChange={(next) => {
+                      setFilters({ ...filters, period: next, periodKind: "" });
                       setOffset(0);
                     }}
-                  >
-                    <option value="">Any time</option>
-                    {/* a period opened from a link may be older than the newest 50: it is still an option */}
-                    {filters.period &&
-                      entities.data?.period &&
-                      !(periodChoices.data?.items ?? []).some((period) => String(period.id) === filters.period) && (
-                        <option value={filters.period}>{periodLabel(entities.data.period)}</option>
-                      )}
-                    {(periodChoices.data?.items ?? []).map((period) => (
-                      <option key={period.id} value={String(period.id)}>
-                        {filters.periodKind ? "" : `${period.display_name} · `}
-                        {periodLabel(period)}
-                      </option>
-                    ))}
-                  </select>
+                    currentLabel={entities.data?.period ? periodLabel(entities.data.period) : undefined}
+                  />
                 </Field>
               </>
             )}
@@ -1241,11 +1210,22 @@ export default function EntityTypePage() {
             action={
               entities.data?.period ? (
                 <span className="row nowrap">
-                  <span className="muted">
-                    {formatDate(entities.data.period.started_at)} –{" "}
-                    {entities.data.period.ended_at ? formatDate(entities.data.period.ended_at) : "now"}
-                  </span>
-                  <Link to={`/servers/${serverRef}/periods/${entities.data.period.id}`}>the period</Link>
+                  {entities.data.period.id === null ? (
+                    // every period of a kind on one map: no dates of its own, how many times it was played
+                    <span className="muted">
+                      every time it was played
+                      {(entities.data.period as { periods?: number }).periods !== undefined &&
+                        ` (${(entities.data.period as { periods?: number }).periods})`}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="muted">
+                        {formatDate(entities.data.period.started_at)} –{" "}
+                        {entities.data.period.ended_at ? formatDate(entities.data.period.ended_at) : "now"}
+                      </span>
+                      <Link to={`/servers/${serverRef}/periods/${entities.data.period.id}`}>the period</Link>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="button ghost small"

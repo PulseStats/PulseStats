@@ -216,18 +216,18 @@ class ChangesOfAPeriodTests(unittest.IsolatedAsyncioTestCase):
         occurred_at = utcnow().replace(microsecond=0) - timedelta(seconds=behind)
         await self.server.event_manager.process_event(name, data, occurred_at=occurred_at)
 
-    async def play(self, behind=0):
+    async def play(self, behind=0, map_name="de_dust2"):
         """A map: a kill before its round, two during it (the last one ends it), one after it."""
-        await self.event("map_start", behind, map="de_dust2")
+        await self.event("map_start", behind, map=map_name)
         game_map = self.server.period_manager.open["map"].id
         await self.kill(behind)
-        await self.event("round_start", behind, map="de_dust2")
+        await self.event("round_start", behind, map=map_name)
         game_round = self.server.period_manager.open["round"].id
         await self.kill(behind)
         await self.kill(behind)
-        await self.event("round_end", behind, map="de_dust2", team="ct", winner="ct")
+        await self.event("round_end", behind, map=map_name, team="ct", winner="ct")
         await self.kill(behind)
-        await self.event("map_end", behind, map="de_dust2")
+        await self.event("map_end", behind, map=map_name)
         await self.server.flush()
         return game_map, game_round
 
@@ -244,6 +244,23 @@ class ChangesOfAPeriodTests(unittest.IsolatedAsyncioTestCase):
         ranked = {row["target_name"]: row["changes"] for row in ranking["items"]}
         self.assertEqual((reasons.get("player_death", 0), ranked.get(A, 0)), (log["total"], log["total"]))
         return log["total"]
+
+    async def test_a_map_by_its_name_is_every_time_it_was_played(self):
+        """`?period=map:de_dust2`: what was done on de_dust2, every time - not one period of it."""
+        await self.start()
+        await self.play()
+        await self.play(map_name="cs_office")
+        await self.play()
+        self.assertEqual(await self.kills_of("map:de_dust2"), 8)
+        self.assertEqual(await self.kills_of("map:cs_office"), 4)
+        self.assertEqual(await self.kills_of("map:de_nuke"), 0)
+        scopes = (await self.web.get("/api/servers/test1/periods/scopes", kind="map")).json()["items"]
+        self.assertEqual({row["target_name"]: row["periods"] for row in scopes}, {"de_dust2": 2, "cs_office": 1})
+        log = (await self.web.get(f"/api/servers/test1/players/{A}/stat-changes", period="map:de_dust2")).json()
+        self.assertEqual((log["search"]["period"]["key"], log["search"]["period"]["periods"]), ("map:de_dust2", 2))
+        # a kind the server does not have is refused, not read as "nothing"
+        refused = await self.web.get(f"/api/servers/test1/players/{A}/stat-changes", period="nope:de_dust2")
+        self.assertEqual(refused.status, 400)
 
     async def test_a_round_has_the_kill_that_ended_it_and_a_map_its_rounds(self):
         await self.start()

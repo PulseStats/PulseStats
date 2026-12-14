@@ -29,8 +29,7 @@ class RankingColumnsTests(WebBase):
         payload = (await self.web.get(PLAYERS)).json()
         self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "info:badge", "stat:skill",
                                          "builtin:active_playtime", "builtin:activity", "stat:kills", "stat:deaths",
-                                         "stat:kpd", "stat:headshots", "builtin:last_seen", "builtin:sessions",
-                                         "builtin:ip"])
+                                         "stat:kpd", "stat:headshots", "builtin:last_seen"])
         alice = next(row for row in payload["items"] if row["target_name"] == A)
         kpd = next(stat for stat in alice["stats"] if stat["stat_key"] == "kpd")
         self.assertEqual(kpd["value"], 2.0)                        # two kills, one death
@@ -43,8 +42,7 @@ class RankingColumnsTests(WebBase):
         payload = (await self.web.get(PLAYERS, sort="stat")).json()
         # a choice that names none of the row's own columns (saved before they could be chosen) keeps them
         self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "stat:kpd",
-                                         "info:country", "builtin:last_seen", "stat:kills", "builtin:sessions",
-                                         "builtin:ip"])
+                                         "info:country", "builtin:last_seen", "stat:kills"])
         self.assertEqual([column["info_key"] for column in payload["infos"]], ["country"])
         self.assertTrue(all("infos" in row for row in payload["items"]))
         # the ranking is still by the server's main stat: a column choice is not a ranking choice

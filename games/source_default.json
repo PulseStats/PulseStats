@@ -26,9 +26,7 @@
                     "deaths",
                     "kpd",
                     "headshots",
-                    "@last_seen",
-                    "@sessions",
-                    "@ip"
+                    "@last_seen"
                 ],
                 "favourites": {
                     "hitgroup": {

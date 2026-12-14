@@ -227,7 +227,7 @@ class MemoryWebRepository:
                       offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
                       max_value: Any = None, created_since: Any = None,
                       created_before: Any = None, search_info_ids: Collection[int] = (),
-                      info_id: int | None = None, info_value: Any = None,
+                      info_id: int | None = None, info_value: Any = None, created_windows: Any = None,
                       search_info_targets: Any = None,
                       holders_info_id: int | None = None,
                       holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
@@ -308,6 +308,10 @@ class MemoryWebRepository:
             if created_since is not None and created is not None and created < created_since:
                 continue
             if created_before is not None and created is not None and created > created_before:
+                continue
+            if created_windows is not None and not any(
+                    (start is None or (created is not None and created >= start))
+                    and (end is None or (created is not None and created <= end)) for start, end in created_windows):
                 continue
             rows.append(row)
         if ids_only:
@@ -738,8 +742,8 @@ class MemoryWebRepository:
                       "scope_target_name": None}
                 for pid, period in self.repository.periods.items() if pid in wanted}
 
-    def period_family_ids(self, period_id: int) -> list[int]:
-        found = [int(period_id)]
+    def period_family_ids(self, period_id: Any) -> list[int]:
+        found = [int(period_id)] if isinstance(period_id, int) else [int(one) for one in period_id]
         for one in found:
             found += [pid for pid, period in self.repository.periods.items() if period.get("parent_id") == one]
         return found
@@ -1125,11 +1129,40 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: row["id"], reverse=True)
         return rows[offset:offset + limit], len(rows)
 
+    def _scope_name(self, period: dict) -> str | None:
+        names = {eid: target for (_, target), eid in self.repository.entities.items()}
+        return names.get(period.get("scope_entity_id"))
+
+    def period_scopes(self, server_id: int, kind: str, search: str | None = None, limit: int = 200) -> list[dict]:
+        found: dict[str, dict] = {}
+        for period in self.repository.periods.values():
+            if period.get("server_id") != int(server_id) or period["kind"] != kind:
+                continue
+            name = self._scope_name(period)
+            if name is None or (search and search.lower() not in name.lower()):
+                continue
+            entry = found.setdefault(name, {"target_name": name, "periods": 0, "last_started_at": None})
+            entry["periods"] += 1
+            started = period.get("started_at")
+            if started is not None and (entry["last_started_at"] is None or started > entry["last_started_at"]):
+                entry["last_started_at"] = started
+        rows = sorted(found.values(), key=lambda row: (row["last_started_at"] is not None, row["last_started_at"]),
+                      reverse=True)
+        return rows[:limit]
+
+    def scope_periods(self, server_id: int, kind: str, scope: str, limit: int = 1000) -> list[dict]:
+        rows = [{"id": period["id"], "started_at": period.get("started_at"), "ended_at": period.get("ended_at")}
+                for period in self.repository.periods.values()
+                if period.get("server_id") == int(server_id) and period["kind"] == kind
+                and self._scope_name(period) == scope]
+        rows.sort(key=lambda row: row["id"], reverse=True)
+        return rows[:limit]
+
     def get_period(self, period_id: int) -> dict | None:
         period = self.repository.periods.get(int(period_id))
         if period is None:
             return None
-        return {**period, "server_id": period.get("server_id", 1), "scope_target_name": None,
+        return {**period, "server_id": period.get("server_id", 1), "scope_target_name": self._scope_name(period),
                 "data": period.get("data") or {}}
 
     def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
