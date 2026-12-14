@@ -86,6 +86,46 @@ class BadgeTests(PackBase):
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         self.assertEqual(self.badge(A), "regular")              # both reached: Regular is higher on the ladder
 
+    async def get(self, get_type, target=A):
+        reply = await self.c.request({"method": "get", "get": {"type": get_type, "target_name": target}})
+        self.assertTrue(reply["success"], reply)
+        return reply["data"]
+
+    async def test_in_game_a_player_reads_their_badge_and_what_the_next_one_takes(self):
+        """!badge: the badge worn, its place on the ladder, and the next one with its stat and how far they are."""
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        player.set_stat_value("skill", 1600)
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        data = await self.get("badge")
+        self.assertEqual(data["badges"], len(LADDER))
+        self.assertEqual((data["badge"]["target_name"], data["badge"]["place"]), ("soldier", 2))
+        self.assertEqual((data["next"]["target_name"], data["next"]["stat_key"]), ("veteran", "skill"))
+        self.assertEqual(data["next"]["needed"], 2000)
+        self.assertEqual(data["next"]["value_text"], "1600")
+        # !rank says the badge too
+        soldier = self.server.entity_manager.get_entity_type(code="badge").get_entity_by_targetname("soldier")
+        self.assertEqual((await self.get("rank"))["badge"], soldier.display_name)
+
+    async def test_the_top_badge_has_no_next_one(self):
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).set_stat_value("skill", 10 ** 6)
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        data = await self.get("badge")
+        self.assertEqual(data["badge"]["target_name"], "legend")
+        self.assertIsNone(data["next"])
+
+    async def test_a_server_without_badges_says_so(self):
+        await self.join(A, "ct")
+        badge_type = self.server.entity_manager.get_entity_type(code="badge")
+        badge_type.entities.clear()
+        reply = await self.c.request({"method": "get", "get": {"type": "badge", "target_name": A}})
+        self.assertFalse(reply["success"], reply)
+        self.assertIn("no badges", reply["error"]["message"])
+        self.assertIsNone((await self.get("rank"))["badge"])
+
     async def test_without_badges_a_player_wears_none(self):
         await self.join(A, "ct")
         badge_type = self.server.entity_manager.get_entity_type(code="badge")

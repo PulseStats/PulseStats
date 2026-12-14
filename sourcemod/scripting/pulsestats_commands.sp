@@ -4,6 +4,7 @@
  * Player commands, for every game. Needs pulsestats_core.
  *   sm_stats [player]                  a player's stats (yours by default), in a menu
  *   sm_rank [player]                   where they stand in the server's own ranking, and how big it is
+ *   sm_badge [player]                  the badge they wear, and what the next one up the ladder takes
  *   sm_top [stat]                      the best players, by the server's main stat by default, in a menu
  *   sm_getstats <type> [target]        an entity leaderboard or that entity's stats, in a menu
  *   sm_getserver                       this server's stats and main player stat, in a menu
@@ -95,6 +96,7 @@ public void OnPluginStart()
 
 	RegConsoleCmd("sm_stats", Command_Stats, "sm_stats [player] - a player's stats (yours by default)");
 	RegConsoleCmd("sm_rank", Command_Rank, "sm_rank [player] - where they stand in the server's ranking");
+	RegConsoleCmd("sm_badge", Command_Badge, "sm_badge [player] - the badge they wear and what the next one takes");
 	RegConsoleCmd("sm_top", Command_Top, "sm_top [stat] - the best players (default: server main stat)");
 	RegConsoleCmd("sm_getstats", Command_GetStats, "sm_getstats <type> [target] - an entity leaderboard or its stats");
 	RegConsoleCmd("sm_getserver", Command_GetServer, "sm_getserver - this server's stats, infos and config");
@@ -110,6 +112,7 @@ public void OnPluginStart()
 	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
 	RegConsoleCmd("sm_psstats", Command_Stats, "sm_psstats [player] - sm_stats");
 	RegConsoleCmd("sm_psrank", Command_Rank, "sm_psrank [player] - sm_rank");
+	RegConsoleCmd("sm_psbadge", Command_Badge, "sm_psbadge [player] - sm_badge");
 	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
 	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
 	RegConsoleCmd("sm_pssession", Command_Session, "sm_pssession [player] - sm_session");
@@ -202,6 +205,16 @@ public Action Command_Rank(int client, int args)
 	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_rank <player>"))
 		return Plugin_Handled;
 	RequestRank(client, id);
+	return Plugin_Handled;
+}
+
+/** sm_badge [player]: the badge they wear (badges are optional: a server without them says so). */
+public Action Command_Badge(int client, int args)
+{
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_badge <player>"))
+		RequestBadge(client, id);
 	return Plugin_Handled;
 }
 
@@ -436,6 +449,18 @@ void RequestRank(int client, const char[] id)
 	get.SetString("target_name", id);
 	AddViewer(get, client);
 	Send(client, get, OnRank, NewReply(client));
+}
+
+/** get badge: {"type": "badge", "target_name": id}. The badge worn and the next one, answered in chat. */
+void RequestBadge(int client, const char[] id)
+{
+	if (!CanRun(client))
+		return;
+	PulseStatsJson get = new PulseStatsJson();
+	get.SetString("type", "badge");
+	get.SetString("target_name", id);
+	AddViewer(get, client);
+	Send(client, get, OnBadge, NewReply(client));
 }
 
 /** get awards: {"type": "awards", "entity_type": "player", "target_name": id, "limit": n}. */
@@ -750,12 +775,69 @@ public void OnRank(int request_id, bool success, const char[] response, any data
 		FormatValue(result, "value", value, sizeof(value));
 		int position = result.GetType("position") == PulseStatsJson_Int ? result.GetInt("position") : 0;
 		int total = result.GetType("total") == PulseStatsJson_Int ? result.GetInt("total") : 0;
-		if (position > 0 && total > 0)
+		char badge[64];
+		GetJsonString(result, "badge", badge, sizeof(badge));
+		if (position > 0 && total > 0 && !StrEqual(badge, "-"))
+			Reply(client, "%s: #%d of %d by %s (%s) - %s badge", name, position, total, stat, value, badge);
+		else if (position > 0 && total > 0)
 			Reply(client, "%s: #%d of %d by %s (%s)", name, position, total, stat, value);
 		else if (result.GetBool("hidden"))
 			Reply(client, "%s keeps their rank private. %s: %s", name, stat, value);
 		else
 			Reply(client, "%s is not ranked yet. %s: %s", name, stat, value);
+	}
+	if (reply != null)
+		PulseStats_CloseJson(reply);
+	SetCmdReplySource(previous);
+}
+
+/**
+ * The badge a player wears and the next one up: "Alice wears Veteran (3 of 6). Next: Elite at 3000 Skill (now 2450)."
+ * Each badge names its own stat, so the next one says which stat and how much of it.
+ */
+public void OnBadge(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else
+	{
+		char name[MAX_NAME_LENGTH];
+		GetJsonString(result, "name", name, sizeof(name));
+		int badges = result.GetType("badges") == PulseStatsJson_Int ? result.GetInt("badges") : 0;
+		PulseStatsJson worn = result.GetType("badge") == PulseStatsJson_Object ? result.GetObject("badge") : null;
+		PulseStatsJson next = result.GetType("next") == PulseStatsJson_Object ? result.GetObject("next") : null;
+		char badge[64];
+		if (worn != null)
+		{
+			GetJsonString(worn, "name", badge, sizeof(badge));
+			int place = worn.GetType("place") == PulseStatsJson_Int ? worn.GetInt("place") : 0;
+			Reply(client, "%s wears the %s badge (%d of %d).", name, badge, place, badges);
+		}
+		else
+			Reply(client, "%s has no badge yet.", name);
+		if (next != null)
+		{
+			char stat[64];
+			char needed[32];
+			char have[32];
+			GetJsonString(next, "name", badge, sizeof(badge));
+			GetJsonString(next, "stat_name", stat, sizeof(stat));
+			GetJsonString(next, "needed_text", needed, sizeof(needed));
+			GetJsonString(next, "value_text", have, sizeof(have));
+			Reply(client, "Next: %s at %s %s (now %s).", badge, needed, stat, have);
+		}
+		else if (worn != null)
+			Reply(client, "That is the highest badge there is.");
 	}
 	if (reply != null)
 		PulseStats_CloseJson(reply);
