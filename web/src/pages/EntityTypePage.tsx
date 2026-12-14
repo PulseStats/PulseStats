@@ -78,6 +78,7 @@ import {
 } from "../components/ui";
 
 import { imageSource } from "../components/ui";
+import Podium from "../components/Podium";
 /** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
 /** The sort key of a country listing's player-stat column: `players.<stat_key>`, sent as `?players_stat=`. */
 const PLAYERS_SORT = "players.";
@@ -1055,6 +1056,28 @@ export default function EntityTypePage() {
               <Spinner />
             ) : (
               <>
+                {/* the first three, best first, on a podium over the table - as on the players page */}
+                {offset === 0 && filters.order !== "asc" && (ranking.data?.items ?? []).length >= 3 && (
+                  <Podium
+                    className="podium-in-card"
+                    label={`The top three by ${ranking.data?.stat.display_name ?? "value"}`}
+                    entries={(ranking.data?.items ?? []).slice(0, 3).map((row, index) => ({
+                      key: row.target_name,
+                      place: index + 1,
+                      name: row.name,
+                      image: row.image ?? detail.image,
+                      href: entityHref(row.target_name),
+                      rounded: detail.is_player,
+                      fit: detail.image_fit,
+                      value: (
+                        <>
+                          {formatTypedValue(row.value, ranking.data?.stat.type)}{" "}
+                          <span className="muted">{ranking.data?.stat.display_name}</span>
+                        </>
+                      ),
+                    }))}
+                  />
+                )}
                 <Table
                   // every column in the admin's order (Columns), or the defaults: the rank, the name, the ranked
                   // stat, the other main stats, the infos the pack put in the ranking (#274), last seen. Every

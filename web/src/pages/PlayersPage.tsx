@@ -68,6 +68,7 @@ import {
 } from "../components/ui";
 
 import { imageSource } from "../components/ui";
+import Podium from "../components/Podium";
 interface Filters {
   online: "" | "true" | "false";
   /** #300: "" is the server's choice (RankingShowBots: no bots by default), or with / without / only them */
@@ -841,33 +842,32 @@ export default function PlayersPage({
         <>
         {/* the top three of the plain ranking, a podium above the table: who leads, their badge and their score */}
         {podium.length === 3 && (
-          <ol className="podium" aria-label="The top three">
-            {[podium[1], podium[0], podium[2]].map((player) => {
-              const place = podium.indexOf(player) + 1;
+          <Podium
+            label="The top three"
+            entries={podium.map((player, index) => {
               const badge = (player.infos ?? []).find((info) => info.info_key === "badge");
               const score = ranked ? statOf(player, ranked) : undefined;
-              return (
-                <li key={player.id} className={`podium-place place-${place}`}>
-                  <span className="podium-medal">#{place}</span>
-                  <Thumb src={player.image} name={player.name} size="lg" rounded />
-                  <Link className="podium-name truncate" to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}>
-                    {player.name}
-                  </Link>
-                  {badge?.display && (
-                    <span className="podium-badge">
-                      {badge.image && <img src={imageSource(badge.image)} alt="" />}
-                      {badge.display}
-                    </span>
-                  )}
-                  {score && (
-                    <span className="podium-score">
-                      {formatValue(score.value)} <span className="muted">{score.display_name}</span>
-                    </span>
-                  )}
-                </li>
-              );
+              return {
+                key: String(player.id),
+                place: index + 1,
+                name: player.name,
+                image: player.image,
+                href: `/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`,
+                rounded: true,
+                value: score ? (
+                  <>
+                    {formatValue(score.value)} <span className="muted">{score.display_name}</span>
+                  </>
+                ) : null,
+                extra: badge?.display ? (
+                  <span className="podium-badge">
+                    {badge.image && <img src={imageSource(badge.image)} alt="" />}
+                    {badge.display}
+                  </span>
+                ) : undefined,
+              };
             })}
-          </ol>
+          />
         )}
         <Card
           bodyClassName="flush"
