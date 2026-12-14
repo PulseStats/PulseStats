@@ -730,7 +730,9 @@ class EntityManager:
             raise ValueError(f"unknown info '{needed_info}' of '{entity_type.code}'")
         if not isinstance(stats, dict):
             return ""
-        number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+        def number(value: Any) -> bool:
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+
         best, best_key = "", None
         for entity in list(entity_type.entities.values()):
             needed = entity.get_info_value(needed_info)

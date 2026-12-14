@@ -16,7 +16,7 @@ Three are shipped, one per game plugin:
 | Pack | For | With |
 |---|---|---|
 | `games/css_default.json` | Counter-Strike: Source | `pulsestats_css` |
-| `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills, rounds | `pulsestats_zombie` |
+| `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills and the kills of each weapon, deaths (a zombie killed, a human infected - the Mother Zombie's turning is not one), rounds. `games/css_ze.json` is the same plus the [Zombie Escape](../game-servers/zombie-escape.md) half | `pulsestats_zombie` |
 | `games/tf2.json` | Team Fortress 2: classes, weapons and the game's actions, on `source_default.json` | `pulsestats_tf2` |
 | `games/l4d.json`, `games/l4d2.json` | Left 4 Dead and Left 4 Dead 2 (built on `l4d.json`): the infected, the horde, the survivors' and the infected's actions | `pulsestats_l4d` |
 | `games/dods.json` | Day of Defeat: Source: the Allies and the Axis, the weapons, areas captured and blocked, bombs | `pulsestats_dods` |
@@ -98,6 +98,11 @@ A pack can inherit another pack of the same folder and only say what it does dif
     ]
 }
 ```
+
+Every shipped pack counts two times for a player: **Play time** (`playtime`, every second of a session, AFK and
+spectating included - the built-in `player_disconnect`'s `session_time`) and **Active play time** (`active_playtime`,
+the seconds spent playing - its `playtime`); the play time awards rank the second. A pack loaded before this counted
+only the active seconds as `playtime`, so its old values are active time.
 
 - Each list (`entity_types`, `infos`, `events`, `stats`, `period_types`, `awards`, `entities`) is matched on its key:
   `code`, `entity_type`+`info_key`, `event_name`, `entity_type`+`stat_key`, `kind`, `period_kind`+`award_key`,
