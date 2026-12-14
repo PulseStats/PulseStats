@@ -10,7 +10,21 @@ import { api } from "../api/client";
 import type { Role, User } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, ErrorBox, Modal, Spinner, Table, errorText, formatAgo, formatDate, useConfirm } from "../components/ui";
+import { IconCheck, IconEye, IconEyeOff, IconPlus } from "../components/icons";
+import {
+  Badge,
+  Can,
+  Card,
+  ErrorBox,
+  Modal,
+  Spinner,
+  Table,
+  errorText,
+  formatAgo,
+  formatDate,
+  useConfirm,
+  useToast,
+} from "../components/ui";
 
 const MIN_PASSWORD = 8;
 
@@ -18,8 +32,8 @@ export default function UsersPage() {
   const { me, refresh } = useAuth();
   const users = useApi<{ items: User[] }>("/api/users");
   const roles = useApi<{ items: Role[] }>("/api/roles");
-  const [message, setMessage] = useState<string | null>(null);
-  const [form, setForm] = useState({ username: "", password: "", role: "", display_name: "", email: "" });
+  const toast = useToast();
+  const [creating, setCreating] = useState(false);
   const [roleDrafts, setRoleDrafts] = useState<Record<number, string>>({});
   const [passwordFor, setPasswordFor] = useState<User | null>(null);
   const [confirmDialog, confirm] = useConfirm();
@@ -29,40 +43,20 @@ export default function UsersPage() {
   const isAdministrator = (name: string) =>
     name === "Administrator" || Boolean(roleList.find((role) => role.name === name)?.permissions.includes("*"));
 
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    setMessage(null);
-    try {
-      await api.post("/api/users", {
-        username: form.username,
-        password: form.password,
-        role: form.role,
-        display_name: form.display_name || form.username,
-        email: form.email || null,
-      });
-      setForm({ username: "", password: "", role: form.role, display_name: "", email: "" });
-      setMessage("User created.");
-      users.reload();
-    } catch (caught) {
-      setMessage(errorText(caught));
-    }
-  }
-
   /** Throws the API's error: the caller decides what success means and says it only then. */
   async function patch(user: User, body: Record<string, unknown>): Promise<void> {
     await api.patch(`/api/users/${user.id}`, body);
     users.reload();
   }
 
-  /** Run a write, report its error on the page, and tell the caller whether it worked. */
-  async function attempt(action: () => Promise<void>, success: string): Promise<boolean> {
-    setMessage(null);
+  /** Run a write and say how it went, as a toast: what was done, or why it was refused. */
+  async function attempt(action: () => Promise<void>, success: string, failure = "That did not work"): Promise<boolean> {
     try {
       await action();
-      setMessage(success);
+      toast.success(success);
       return true;
     } catch (caught) {
-      setMessage(errorText(caught));
+      toast.failure(failure, caught);
       return false;
     }
   }
@@ -140,21 +134,31 @@ export default function UsersPage() {
           <h1>Panel users</h1>
           <p className="muted">{(users.data?.items ?? []).length} account(s). Permissions come from the role.</p>
         </div>
+        <Can permission="users.manage">
+          <button type="button" className="button" onClick={() => setCreating(true)}>
+            <IconPlus /> New user
+          </button>
+        </Can>
       </header>
 
-      {message && (
-        <div className="notice" role="status">
-          {message}
-        </div>
-      )}
       {confirmDialog}
+      <NewUserDialog
+        open={creating}
+        roles={roleList}
+        onClose={() => setCreating(false)}
+        onCreated={(name) => {
+          setCreating(false);
+          toast.success(`${name} can sign in now`, "Their permissions are the role's.");
+          users.reload();
+        }}
+      />
       <PasswordDialog
         user={passwordFor}
         onClose={() => setPasswordFor(null)}
         onSave={async (user, password) => {
           await patch(user, { password });
           setPasswordFor(null);
-          setMessage(`Password of ${user.username} changed. Their sessions ended.`);
+          toast.success(`Password of ${user.username} changed`, "Their open sessions ended.");
         }}
       />
 
@@ -222,74 +226,6 @@ export default function UsersPage() {
         )}
       </Card>
 
-      <Can permission="users.manage">
-        <Card title="New user">
-          <form onSubmit={create}>
-            <div className="grid">
-              <div className="field">
-                <label htmlFor="new-username">Username</label>
-                <input
-                  id="new-username"
-                  className="input"
-                  required
-                  value={form.username}
-                  onChange={(event) => setForm({ ...form, username: event.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="new-password">Password (at least {MIN_PASSWORD} characters)</label>
-                <input
-                  id="new-password"
-                  className="input"
-                  type="password"
-                  minLength={MIN_PASSWORD}
-                  required
-                  value={form.password}
-                  onChange={(event) => setForm({ ...form, password: event.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="new-role">Role</label>
-                <select
-                  id="new-role"
-                  className="input"
-                  value={form.role}
-                  onChange={(event) => setForm({ ...form, role: event.target.value })}
-                >
-                  <option value="">Pick a role…</option>
-                  {roleNames.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="new-display">Display name (optional)</label>
-                <input
-                  id="new-display"
-                  className="input"
-                  value={form.display_name}
-                  onChange={(event) => setForm({ ...form, display_name: event.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="new-email">Email (optional)</label>
-                <input
-                  id="new-email"
-                  className="input"
-                  type="email"
-                  value={form.email}
-                  onChange={(event) => setForm({ ...form, email: event.target.value })}
-                />
-              </div>
-            </div>
-            <button className="button" type="submit" disabled={!form.username || form.password.length < MIN_PASSWORD || !form.role}>
-              Create user
-            </button>
-          </form>
-        </Card>
-      </Can>
     </>
   );
 }
@@ -390,6 +326,234 @@ function PasswordDialog({
           </button>
           <button type="submit" className="button" disabled={!valid || busy}>
             {busy ? "Saving…" : "Change the password"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** How strong a password looks: 0 (nothing typed) to 4. Length matters most; a mix of kinds of characters helps. */
+function strength(password: string): number {
+  if (!password) return 0;
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((kind) => kind.test(password)).length;
+  if (password.length < MIN_PASSWORD) return 1;
+  if (password.length >= 14 && kinds >= 3) return 4;
+  if (password.length >= 10 && kinds >= 2) return 3;
+  return 2;
+}
+const STRENGTH = ["", "Too short", "Fair", "Good", "Strong"];
+
+/** A password box with a button to show what was typed. */
+export function PasswordInput({
+  id,
+  value,
+  onChange,
+  invalid,
+  describedBy,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  invalid?: boolean;
+  describedBy?: string;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="password-input">
+      <input
+        id={id}
+        className="input"
+        type={shown ? "text" : "password"}
+        autoComplete="new-password"
+        minLength={MIN_PASSWORD}
+        required
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <button
+        type="button"
+        className="button quiet small"
+        aria-label={shown ? "Hide the password" : "Show the password"}
+        aria-pressed={shown}
+        onClick={() => setShown(!shown)}
+      >
+        {shown ? <IconEyeOff /> : <IconEye />}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A new panel account, as a dialog: who they are, how they sign in, and what they may do - the role chosen from
+ * cards that say what each one is for and how much it allows, rather than a bare list of names. A refusal (a
+ * username already taken) stays in the dialog, beside what can be fixed.
+ */
+function NewUserDialog({
+  open,
+  roles,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  roles: Role[];
+  onClose: () => void;
+  onCreated: (name: string) => void;
+}) {
+  const blank = { username: "", password: "", role: "", display_name: "", email: "" };
+  const [form, setForm] = useState(blank);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const level = strength(form.password);
+  const valid = Boolean(form.username.trim()) && form.password.length >= MIN_PASSWORD && Boolean(form.role);
+
+  function close() {
+    setForm(blank);
+    setError(null);
+    onClose();
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!valid) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/users", {
+        username: form.username.trim(),
+        password: form.password,
+        role: form.role,
+        display_name: form.display_name.trim() || form.username.trim(),
+        email: form.email.trim() || null,
+      });
+      const name = form.display_name.trim() || form.username.trim();
+      setForm(blank);
+      onCreated(name);
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open={open} title="New user" onClose={close} wide>
+      <form onSubmit={submit} className="form-dialog">
+        <section className="form-section">
+          <header>
+            <h3>Who they are</h3>
+            <p className="muted">How they appear in the panel and in the audit log.</p>
+          </header>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="new-display">Display name</label>
+              <input
+                id="new-display"
+                className="input"
+                placeholder={form.username || "Their name"}
+                value={form.display_name}
+                onChange={(event) => setForm({ ...form, display_name: event.target.value })}
+              />
+              <span className="hint">Optional: the username is used without one.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="new-email">Email</label>
+              <input
+                id="new-email"
+                className="input"
+                type="email"
+                value={form.email}
+                onChange={(event) => setForm({ ...form, email: event.target.value })}
+              />
+              <span className="hint">Optional.</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="form-section">
+          <header>
+            <h3>How they sign in</h3>
+          </header>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="new-username">Username</label>
+              <input
+                id="new-username"
+                className="input"
+                autoComplete="off"
+                required
+                value={form.username}
+                onChange={(event) => setForm({ ...form, username: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="new-password">Password</label>
+              <PasswordInput
+                id="new-password"
+                value={form.password}
+                onChange={(password) => setForm({ ...form, password })}
+                invalid={form.password.length > 0 && form.password.length < MIN_PASSWORD}
+                describedBy="new-password-strength"
+              />
+              <span id="new-password-strength" className={`strength level-${level}`}>
+                <span className="strength-bar" aria-hidden="true">
+                  {[1, 2, 3, 4].map((step) => (
+                    <span key={step} className={step <= level ? "on" : undefined} />
+                  ))}
+                </span>
+                <span className="hint">
+                  {level === 0 ? `At least ${MIN_PASSWORD} characters.` : STRENGTH[level]}
+                </span>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="form-section">
+          <header>
+            <h3>What they may do</h3>
+            <p className="muted">Their permissions are the role's. Roles are edited on the Roles page.</p>
+          </header>
+          <div className="choice-cards" role="radiogroup" aria-label="Role">
+            {roles.map((role) => {
+              const everything = role.permissions.includes("*");
+              const picked = form.role === role.name;
+              return (
+                <label key={role.id} className={`choice-card${picked ? " picked" : ""}`}>
+                  <input
+                    type="radio"
+                    name="new-role"
+                    value={role.name}
+                    checked={picked}
+                    onChange={() => setForm({ ...form, role: role.name })}
+                  />
+                  <span className="choice-card-head">
+                    <strong>{role.name}</strong>
+                    {picked && <IconCheck className="choice-card-check" />}
+                  </span>
+                  <span className="muted choice-card-text">{role.description || "No description."}</span>
+                  <span className={`badge${everything ? " warn" : ""}`}>
+                    {everything ? "every permission" : `${role.effective_permissions.length} permission(s)`}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+
+        {error && (
+          <div className="state error" role="alert">
+            <span>{error}</span>
+          </div>
+        )}
+        <div className="modal-foot form-dialog-foot">
+          <button type="button" className="button ghost" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="button" disabled={!valid || busy}>
+            {busy ? "Creating…" : "Create user"}
           </button>
         </div>
       </form>
