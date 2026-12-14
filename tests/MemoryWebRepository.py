@@ -748,7 +748,7 @@ class MemoryWebRepository:
             found += [pid for pid, period in self.repository.periods.items() if period.get("parent_id") == one]
         return found
 
-    def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
+    def stat_change_ranking(self, server_id: int, stat_id: int, reason: str | None, type_id: int, order: str = "total",
                             limit: int = 50, offset: int = 0, entity_ids: Any = None,
                             exclude_hidden_players: bool = True, since: Any = None,
                             until: Any = None, period_ids: Any = None) -> tuple[list[dict], int]:
@@ -758,7 +758,8 @@ class MemoryWebRepository:
         wanted = None if entity_ids is None else {int(one) for one in entity_ids}
         totals: dict[int, dict] = {}
         for row in self.repository.stat_changes:
-            if (row["server_id"], row["stat_id"], row["reason"]) != (int(server_id), int(stat_id), reason):
+            if (row["server_id"], row["stat_id"]) != (int(server_id), int(stat_id)) or (reason is not None
+                                                                                  and row["reason"] != reason):
                 continue
             if not self._searched(row, since, until, None, period_ids):
                 continue
@@ -1104,12 +1105,15 @@ class MemoryWebRepository:
     # ---- periods, awards, events ------------------------------------------------------------
     def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False, limit: int = 50,
                      offset: int = 0, only_open: bool = False, since: Any = None, until: Any = None,
-                     parent_id: int | None = None, roots_only: bool = False) -> tuple[list[dict], int]:
+                     parent_id: int | None = None, roots_only: bool = False,
+                     scope: str | None = None) -> tuple[list[dict], int]:
         rows = []
         for period in self.repository.periods.values():
             if period.get("server_id") != int(server_id) or (kind and period["kind"] != kind):
                 continue
             if parent_id is not None and period.get("parent_id") != int(parent_id):
+                continue
+            if scope and self._scope_name(period) != scope:
                 continue
             if parent_id is None and roots_only and period.get("parent_id") is not None:
                 continue
@@ -1122,7 +1126,7 @@ class MemoryWebRepository:
                 continue
             if until is not None and started is not None and started > until:
                 continue
-            rows.append({**period, "scope_target_name": None, "players_count": 0, "awards_count": 0,
+            rows.append({**period, "scope_target_name": self._scope_name(period), "players_count": 0, "awards_count": 0,
                          "children_count": sum(1 for other in self.repository.periods.values()
                                                if other.get("parent_id") == period["id"]),
                          "data": period.get("data") or {}})

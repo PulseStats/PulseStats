@@ -89,6 +89,8 @@ async def list_periods(
                      Query(description="Only periods that started at or before this moment")] = None,
     parent_id: int | None = Query(None, description="Only the sub-periods of this period (the maps of a day)"),
     roots: bool = Query(False, description="Only periods that are inside no other: where the nesting starts"),
+    scope: str | None = Query(None, max_length=128, description="Only the periods about this (a map's name): every "
+                                                               "time it was played"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
@@ -101,7 +103,8 @@ async def list_periods(
     """
     manager = server.period_manager
     rows, total = await context.run(repository.list_periods, server.id, kind, state == "closed", paging.limit,
-                                    paging.offset, state == "open", since, until, parent_id, roots)
+                                    paging.offset, state == "open", since, until, parent_id, roots,
+                                    scope or None)
     items = [ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)) for row in rows]
     # widest first (a week before a day before a map), which is the order the panel nests them in
     def widest_first(period_type: Any) -> tuple:
@@ -109,7 +112,8 @@ async def list_periods(
 
     kinds = sorted(manager.types.values(), key=widest_first)
     # the running ones in the same order, not in whatever order they happened to open (#361)
-    running = sorted((period for period in manager.open.values() if kind is None or period.kind == kind),
+    running = sorted((period for period in manager.open.values() if (kind is None or period.kind == kind)
+                      and (not scope or period.scope_target == scope)),
                      key=lambda period: (widest_first(manager.types[period.kind]) if period.kind in manager.types
                                          else (True, 0, period.kind)))
     return {

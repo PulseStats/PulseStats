@@ -23,6 +23,7 @@ import { Medal, groupGivenAwards } from "../components/Awards";
 import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import PeriodTypeEditor from "../components/PeriodTypeEditor";
+import { SearchPicker } from "../components/SearchPicker";
 import { IconChevronDown } from "../components/icons";
 import {
   AdvancedSearch,
@@ -50,6 +51,8 @@ interface PeriodKindRow {
   is_active: boolean;
   level: number | null;
   is_open?: boolean;
+  /** what its periods are about (map): the page can be searched by it */
+  scope_role?: string | null;
 }
 
 interface PeriodsPayload extends Page<Period> {
@@ -71,7 +74,8 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-const PERIODS_SEARCH = { kind: "", state: "any", since: "", until: "" };
+/** `scope`: what the periods were about, by name - every time ze_mako was played, rather than one of those times. */
+const PERIODS_SEARCH = { kind: "", scope: "", state: "any", since: "", until: "" };
 
 export default function PeriodsPage() {
   const { serverRef = "" } = useParams();
@@ -82,7 +86,6 @@ export default function PeriodsPage() {
   const kind = url.kind;
   const state = (["open", "closed"].includes(url.state) ? url.state : "any") as "any" | "open" | "closed";
   const { since, until } = url;
-  const setKind = (value: string) => setUrl({ kind: value });
   const setState = (value: "any" | "open" | "closed") => setUrl({ state: value });
   const setSince = (value: string) => setUrl({ since: value });
   const setUntil = (value: string) => setUrl({ until: value });
@@ -95,6 +98,7 @@ export default function PeriodsPage() {
     // nested: only the periods that are inside no other, so the tree starts at its top instead of listing
     // every week, day and map at once and then again under each other
     roots: kind ? undefined : true,
+    scope: url.scope || undefined,
     state,
     since: asMoment(since),
     until: asMoment(until),
@@ -106,6 +110,17 @@ export default function PeriodsPage() {
   );
   const activeFilters = [state === "any" ? "" : state, since, until].filter(Boolean).length;
   const kinds = data?.kinds ?? [];
+  // the kind a map is searched in: the one chosen when it is about something, else the first that is (map)
+  const scopeKind = kinds.find((item) => item.kind === kind && item.scope_role) ?? (kind ? undefined : kinds.find((item) => item.scope_role));
+  const scopes = useApi<{ items: { target_name: string; periods: number; last_started_at: string | null }[] }>(
+    view === "history" && scopeKind ? serverPath(serverRef, "/periods/scopes") : null,
+    { kind: scopeKind?.kind },
+  );
+  const scopeRow = (scopes.data?.items ?? []).find((row) => row.target_name === url.scope);
+  const setScope = (value: string) => {
+    setUrl(value && scopeKind ? { scope: value, kind: scopeKind.kind } : { scope: "" });
+    setOffset(0);
+  };
 
   async function close(periodKind: string) {
     const confirmed = await confirm({
@@ -169,7 +184,7 @@ export default function PeriodsPage() {
           aria-label="Period kind"
           value={kind}
           onChange={(event) => {
-            setKind(event.target.value);
+            setUrl({ kind: event.target.value, scope: "" });
             setOffset(0);
           }}
         >
@@ -180,6 +195,22 @@ export default function PeriodsPage() {
             </option>
           ))}
         </select>
+        {scopeKind && (
+          <SearchPicker
+            className="periods-scope"
+            ariaLabel={`Which ${scopeKind.scope_role ?? "one"}`}
+            options={(scopes.data?.items ?? []).map((row) => ({
+              value: row.target_name,
+              label: row.target_name,
+              key: "",
+              note: `${row.periods.toLocaleString()}×`,
+            }))}
+            value={url.scope}
+            onChange={setScope}
+            emptyLabel={`Every ${scopeKind.scope_role ?? scopeKind.display_name.toLowerCase()}`}
+            searchPlaceholder={`Search a ${scopeKind.scope_role ?? "name"}…`}
+          />
+        )}
         <AdvancedSearch
           activeCount={activeFilters}
           onClear={() => {
@@ -231,6 +262,28 @@ export default function PeriodsPage() {
           Refresh
         </button>
       </div>
+
+      {url.scope && scopeKind && (
+        <Card
+          title={url.scope}
+          action={
+            <div className="scope-links">
+              <Link className="button small" to={`/servers/${serverRef}/types/player/reasons?period=${encodeURIComponent(`${scopeKind.kind}:${url.scope}`)}`}>
+                Stat changes on it
+              </Link>
+              <button type="button" className="button ghost small" onClick={() => setScope("")}>
+                Clear
+              </button>
+            </div>
+          }
+        >
+          <p className="muted">
+            {scopeRow &&
+              `Played ${scopeRow.periods.toLocaleString()} time${scopeRow.periods === 1 ? "" : "s"}, last on ${formatDate(scopeRow.last_started_at)}. `}
+            Every time it was played is listed below. Its stat changes add them all up - what each player gained on this {scopeKind.scope_role ?? "one"}, every time together.
+          </p>
+        </Card>
+      )}
 
       {/* The open periods are the live ones, so they lead and they are not a table row: a card each says
           what it is about, how long it has been running and what it has counted, which is what somebody

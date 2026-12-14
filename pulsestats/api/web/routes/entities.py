@@ -1350,7 +1350,8 @@ STAT_CHANGE_ORDERS = ("total", "gained", "lost", "changes")
 @router.get("/{server_ref}/entity-types/{code}/stat-change-ranking")
 async def stat_change_ranking(
     code: str,
-    reason: str = Query(min_length=1, max_length=64, description="The reason: an event's name, or a plugin's push"),
+    reason: str | None = Query(None, max_length=64, description="The reason: an event's name, or a plugin's push. "
+                                                               "None: every reason, the whole change"),
     order: str = Query("total", pattern="^(total|gained|lost|changes)$",
                        description="What to rank by: the net change, what was gained, what was lost, how often"),
     group_type: str | None = Query(None, max_length=64, description="Only the members of one group: its type..."),
@@ -1394,6 +1395,7 @@ async def stat_change_ranking(
     hide = not (entity_type.is_player and viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
     since, until, period_row, period_ids = await player_routes.period_window(context, repository, server, period,
                                                                              since, until)
+    reason = reason or None           # none: everything that moved the stat - who gained the most on ze_mako
     rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
                                     order, paging.limit, paging.offset, entity_ids, hide, since, until, period_ids)
     names = await context.run(repository.entity_rows_by_ids, [int(row["entity_id"]) for row in rows])
@@ -1411,7 +1413,8 @@ async def stat_change_ranking(
                       "changes": int(row["changes"] or 0)})
     return {"entity_type": entity_type.code, "type_name": entity_type.display_name, "is_player": entity_type.is_player,
             "stat": {"stat_key": main.stat_key, "display_name": main.display_name},
-            "reason": reason, "name": player_routes.reason_label(server, reason), "order": order,
+            "reason": reason or "",
+            "name": player_routes.reason_label(server, reason) if reason else "Every reason", "order": order,
             "group": group_payload,
             "period": player_routes.period_summary(period_row, {entry["kind"]: entry["display_name"]
                                                                 for entry in ser.period_kinds(server)}),

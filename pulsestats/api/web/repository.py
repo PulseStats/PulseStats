@@ -1252,7 +1252,7 @@ class WebRepository:
             found = found + inside
         return found
 
-    def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
+    def stat_change_ranking(self, server_id: int, stat_id: int, reason: str | None, type_id: int, order: str = "total",
                             limit: int = 50, offset: int = 0, entity_ids: Collection[int] | None = None,
                             exclude_hidden_players: bool = True, since: datetime | None = None,
                             until: datetime | None = None,
@@ -1261,13 +1261,17 @@ class WebRepository:
         The entities of one type ranked by what one reason did to their main stat (#363): who got the most skill
         from a kill, which weapon the most kills from a headshot. `order` is total, gained, lost or changes;
         `entity_ids` narrows it to a group's members, `period_ids` to the changes stored with those periods.
+        `reason` None is every reason: the whole change, who gained the most on a map.
         """
         if order not in ("total", "gained", "lost", "changes"):
             raise ValueError(f"Cannot rank by {order!r}")
         if entity_ids is not None and not entity_ids:
             return [], 0
-        conditions = "sc.server_id = %s AND sc.stat_id = %s AND sc.reason = %s"
-        params: list[Any] = [int(server_id), int(stat_id), reason]
+        conditions = "sc.server_id = %s AND sc.stat_id = %s"
+        params: list[Any] = [int(server_id), int(stat_id)]
+        if reason is not None:
+            conditions += " AND sc.reason = %s"
+            params.append(reason)
         if entity_ids is not None:
             ids = [int(one) for one in entity_ids]
             conditions += f" AND sc.entity_id IN ({_placeholders(ids)})"
@@ -1492,7 +1496,8 @@ class WebRepository:
     def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False,
                      limit: int = 50, offset: int = 0, only_open: bool = False,
                      since: datetime | None = None, until: datetime | None = None,
-                     parent_id: int | None = None, roots_only: bool = False) -> tuple[list[dict[str, Any]], int]:
+                     parent_id: int | None = None, roots_only: bool = False,
+                     scope: str | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of a server's periods, newest first.
 
@@ -1501,11 +1506,16 @@ class WebRepository:
         nobody has expanded. `roots_only` is the other end of the same walk: the periods that are inside nothing
         else, which is where the tree starts (without it a week, its days and its maps would all be listed at
         the top level, and then again under each other).
+
+        `scope` is what the periods were about, by name: every map period played on ze_mako.
         """
         conditions, params = ["p.server_id = %s"], [server_id]
         if kind:
             conditions.append("p.kind = %s")
             params.append(kind)
+        if scope:
+            conditions.append("p.scope_entity_id IN (SELECT id FROM pulsestats_entities WHERE target_name = %s)")
+            params.append(scope)
         if parent_id is not None:
             conditions.append("p.parent_id = %s")
             params.append(int(parent_id))
