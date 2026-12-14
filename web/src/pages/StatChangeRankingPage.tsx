@@ -72,7 +72,7 @@ export default function StatChangeRankingPage() {
   const searchedSince = useDebounced(since);
   const searchedUntil = useDebounced(until);
   const page = useApi<Payload>(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/stat-change-ranking`), {
-    reason,
+    reason: reason || undefined,
     order,
     group_type: groupType,
     group,
@@ -123,10 +123,13 @@ export default function StatChangeRankingPage() {
     <>
       <header className="page-head">
         <div>
-          <h1>{known?.name ?? reason}</h1>
+          {/* no reason: everything that moved the stat - who gained the most on a map, every time it was played */}
+          <h1>{known && !known.reason ? `${known.stat.display_name}${period ? ` on ${period.label}` : ""}` : (known?.name ?? reason)}</h1>
           {known && (
             <p className="muted">
-              {known.type_name} ranked by the {known.stat.display_name.toLowerCase()} {known.name} gave or took
+              {known.reason
+                ? `${known.type_name} ranked by the ${known.stat.display_name.toLowerCase()} ${known.name} gave or took`
+                : `${known.type_name} ranked by the ${known.stat.display_name.toLowerCase()} they gained or lost, for every reason`}
               {known.group && (
                 <>
                   {" "}

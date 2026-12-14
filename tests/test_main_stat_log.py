@@ -256,6 +256,16 @@ class ChangesOfAPeriodTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.kills_of("map:de_nuke"), 0)
         scopes = (await self.web.get("/api/servers/test1/periods/scopes", kind="map")).json()["items"]
         self.assertEqual({row["target_name"]: row["periods"] for row in scopes}, {"de_dust2": 2, "cs_office": 1})
+        # every reason at once: who gained the most on de_dust2, all its plays together (the periods page links it)
+        whole = (await self.web.get("/api/servers/test1/entity-types/player/stat-change-ranking",
+                                    period="map:de_dust2")).json()
+        self.assertEqual(whole["name"], "Every reason")
+        # the 8 kills and what else moved it there (the rounds won): more than the kills alone
+        self.assertGreater({row["target_name"]: row["changes"] for row in whole["items"]}[A], 8)
+        # the periods page searched by the map: every time de_dust2 was played, and nothing else
+        listed = (await self.web.get("/api/servers/test1/periods", kind="map", scope="de_dust2", state="closed")).json()
+        self.assertEqual(listed["total"], 2)
+        self.assertEqual({row["scope_target_name"] for row in listed["items"]}, {"de_dust2"})
         log = (await self.web.get(f"/api/servers/test1/players/{A}/stat-changes", period="map:de_dust2")).json()
         self.assertEqual((log["search"]["period"]["key"], log["search"]["period"]["periods"]), ("map:de_dust2", 2))
         # a kind the server does not have is refused, not read as "nothing"
