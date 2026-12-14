@@ -55,10 +55,6 @@
             },
             {
                 "entity_type": "player",
-                "stat_key": "deaths"
-            },
-            {
-                "entity_type": "player",
                 "stat_key": "kpd"
             },
             {
@@ -1374,6 +1370,16 @@
                     "domination": null,
                     "revenge": null,
                     "award_given": null
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths",
+            "description": "Times this player died: killed as a zombie, or infected as a human - an infection is the human's death (player_infect). The Mother Zombie's own turning does not count: nobody killed them.",
+            "value_config": {
+                "events": {
+                    "player_infect": {"role": "victim", "increment": [{"if": "not event.mother", "then": 1}]}
                 }
             }
         },
