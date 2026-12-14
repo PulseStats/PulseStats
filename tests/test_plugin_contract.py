@@ -1297,7 +1297,7 @@ class CommandPluginTests(unittest.TestCase):
         source = read(SCRIPTING / "pulsestats_commands.sp")
         for command in ("sm_stats", "sm_rank", "sm_top", "sm_getstats", "sm_getserver", "sm_awards",
                         "sm_session", "sm_periods", "sm_ps_settings", "sm_clan", "sm_clans", "sm_country",
-                        "sm_countries"):
+                        "sm_countries", "sm_badge", "sm_psbadge"):
             with self.subTest(command=command):
                 self.assertIn(f'RegConsoleCmd("{command}"', source)
         self.assertIn("ShowEntityMenu(client, title", source)
