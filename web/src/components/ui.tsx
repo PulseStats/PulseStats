@@ -26,9 +26,11 @@ import { ApiError } from "../api/client";
 import type { ListedStat, TrendMeta } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import {
+  IconAlert,
   IconCheck,
   IconChevronDown,
   IconClose,
+  IconInfo,
   IconConnect,
   IconCopy,
   IconFilter,
@@ -1428,7 +1430,13 @@ interface ToastEntry {
   tone: "info" | "success" | "error";
   title: string;
   detail?: string;
+  /** on its way out: it plays its exit, then it is removed */
+  leaving?: boolean;
 }
+
+/** How long a success or an info stays, unless the pointer rests on it (its bar pauses with it). */
+const TOAST_MS = 5000;
+const TOAST_ICONS = { success: IconCheck, info: IconInfo, error: IconAlert };
 
 interface ToastApi {
   /** "Saved", "Applied to the running server": what happened, in the past tense. */
@@ -1451,17 +1459,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const next = useRef(1);
 
-  const remove = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
+  // a toast leaves in two steps: it plays its exit, then it goes from the list
+  const remove = useCallback((id: number) => {
+    setToasts((current) => current.map((toast) => (toast.id === id ? { ...toast, leaving: true } : toast)));
+    setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 220);
+  }, []);
 
-  const push = useCallback(
-    (tone: ToastEntry["tone"], title: string, detail?: string) => {
-      const id = next.current;
-      next.current += 1;
-      setToasts((current) => [...current.slice(-3), { id, tone, title, detail }]);
-      if (tone !== "error") setTimeout(() => remove(id), 4500);
-    },
-    [remove],
-  );
+  const push = useCallback((tone: ToastEntry["tone"], title: string, detail?: string) => {
+    const id = next.current;
+    next.current += 1;
+    // the time a success stays is its bar running out (onAnimationEnd below), so resting on it pauses both
+    setToasts((current) => [...current.slice(-3), { id, tone, title, detail }]);
+  }, []);
 
   const api = useMemo<ToastApi>(
     () => ({
@@ -1478,22 +1487,41 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toasts.length > 0 &&
         createPortal(
           <div className="toast-host" role="status" aria-live="polite">
-            {toasts.map((toast) => (
-              <div key={toast.id} className={`toast ${toast.tone}`}>
-                <div className="toast-body">
-                  <strong>{toast.title}</strong>
-                  {toast.detail && <span>{toast.detail}</span>}
-                </div>
-                <button
-                  type="button"
-                  className="button quiet small"
-                  aria-label="Dismiss"
-                  onClick={() => remove(toast.id)}
+            {toasts.map((toast) => {
+              const Icon = TOAST_ICONS[toast.tone];
+              return (
+                <div
+                  key={toast.id}
+                  className={`toast ${toast.tone}${toast.leaving ? " leaving" : ""}`}
+                  role={toast.tone === "error" ? "alert" : undefined}
                 >
-                  <IconClose />
-                </button>
-              </div>
-            ))}
+                  <span className="toast-icon" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <div className="toast-body">
+                    <strong>{toast.title}</strong>
+                    {toast.detail && <span>{toast.detail}</span>}
+                  </div>
+                  <button
+                    type="button"
+                    className="button quiet small toast-close"
+                    aria-label="Dismiss"
+                    onClick={() => remove(toast.id)}
+                  >
+                    <IconClose />
+                  </button>
+                  {/* an error stays until it is dismissed; anything else runs down this bar and goes */}
+                  {toast.tone !== "error" && !toast.leaving && (
+                    <span
+                      className="toast-timer"
+                      aria-hidden="true"
+                      style={{ animationDuration: `${TOAST_MS}ms` }}
+                      onAnimationEnd={() => remove(toast.id)}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>,
           document.body,
         )}

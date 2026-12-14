@@ -27,6 +27,7 @@ import {
   Empty,
   ErrorBox,
   Field,
+  Modal,
   Spinner,
   SwitchRow,
   Table,
@@ -113,6 +114,81 @@ function bodyOf(draft: Draft) {
   };
 }
 
+/**
+ * The countdown the form describes, as the card will draw it - before it is saved. A date counts down from now; a
+ * schedule to its next run (its last run plus its interval); a period by what kind it is (a window of days, or one
+ * that ends on a game event and counts up). What it is about is named as typed.
+ */
+function previewOf(
+  draft: Draft,
+  schedules: Schedule[],
+  periods: PeriodTypeDefinition[],
+  types: EntityTypeSummary[],
+): Countdown {
+  const now = Date.now();
+  let endsAt: number | null = null;
+  let state: Countdown["state"] = "unknown";
+  let sourceName: string | null = null;
+  if (draft.source === "manual" && draft.ends_at) {
+    const at = new Date(draft.ends_at).getTime();
+    if (!Number.isNaN(at)) {
+      endsAt = at;
+      const every = Number(draft.repeat_hours) * 3600_000;
+      if (every > 0) while (endsAt <= now) endsAt += every;
+      state = endsAt > now ? "counting" : "ended";
+    }
+  } else if (draft.source === "schedule") {
+    const schedule = schedules.find((one) => String(one.id) === draft.schedule_id);
+    if (schedule) {
+      sourceName = schedule.name;
+      const every = schedule.interval_hours * 3600_000;
+      endsAt = (schedule.last_run_at ? new Date(schedule.last_run_at).getTime() : now) + every;
+      while (endsAt <= now) endsAt += every;
+      state = "counting";
+    }
+  } else if (draft.source === "period") {
+    const kind = periods.find((one) => one.kind === draft.period_kind);
+    if (kind) {
+      sourceName = kind.display_name;
+      state = "open";
+    }
+  }
+  const type = types.find((one) => one.code === draft.entity_type);
+  return {
+    id: 0,
+    name: draft.name,
+    title: draft.title || "Its title",
+    description: draft.description || null,
+    source: draft.source,
+    source_name: sourceName,
+    schedule_id: draft.schedule_id ? Number(draft.schedule_id) : null,
+    period_kind: draft.period_kind || null,
+    period_id: null,
+    repeat_hours: draft.repeat_hours ? Number(draft.repeat_hours) : null,
+    entity_type: draft.entity_type || null,
+    target_name: draft.target_name || null,
+    target:
+      type && draft.target_name.trim()
+        ? {
+            type: type.code,
+            type_display_name: type.display_name,
+            target_name: draft.target_name.trim(),
+            name: draft.target_name.trim(),
+            image: null,
+            image_fit: "contain",
+          }
+        : null,
+    show_on_overview: draft.show_on_overview,
+    is_active: true,
+    created_at: null,
+    set_for: null,
+    ends_at: endsAt === null ? null : new Date(endsAt).toISOString(),
+    started_at: null,
+    seconds_left: endsAt === null ? null : Math.round((endsAt - now) / 1000),
+    state,
+  };
+}
+
 export default function CountdownsPage() {
   const { serverRef = "" } = useParams();
   const { can } = useAuth();
@@ -135,6 +211,7 @@ export default function CountdownsPage() {
 
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [editing, setEditing] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
@@ -156,7 +233,15 @@ export default function CountdownsPage() {
   const entityReady = Boolean(draft.entity_type) === Boolean(draft.target_name.trim());
   const valid = Boolean(draft.name.trim()) && Boolean(draft.title.trim()) && sourceReady && entityReady;
 
+  function startNew() {
+    setEditing(null);
+    setDraft(EMPTY);
+    setMessage(null);
+    setOpen(true);
+  }
+
   function startEditing(countdown: Countdown) {
+    setOpen(true);
     setEditing(countdown.id);
     setMessage(null);
     setDraft({
@@ -176,6 +261,7 @@ export default function CountdownsPage() {
   }
 
   function stopEditing() {
+    setOpen(false);
     setEditing(null);
     setDraft(EMPTY);
     setMessage(null);
@@ -246,6 +332,11 @@ export default function CountdownsPage() {
             What this server is counting down to. {shown.length} of {items.length} appear on its overview.
           </p>
         </div>
+        <Can permission="countdowns.manage">
+          <button type="button" className="button" onClick={startNew}>
+            <IconPlus /> New countdown
+          </button>
+        </Can>
       </header>
 
       {countdowns.error ? (
@@ -324,19 +415,15 @@ export default function CountdownsPage() {
             )}
           </Card>
 
-          <Can permission="countdowns.manage">
-            <Card
-              title={editing === null ? "Add a countdown" : `Edit "${draft.title || draft.name}"`}
-              action={
-                editing !== null && (
-                  <button type="button" className="button ghost small" onClick={stopEditing}>
-                    Cancel
-                  </button>
-                )
-              }
-            >
-              <form onSubmit={submit}>
-                <div className="grid">
+          <Modal
+            open={open}
+            title={editing === null ? "New countdown" : `Edit "${draft.title || draft.name}"`}
+            onClose={stopEditing}
+            wide
+          >
+            <form onSubmit={submit} className="form-dialog">
+              <div className="countdown-editor">
+                <div className="countdown-editor-fields">
                   <Field
                     label="Name"
                     hint="The handle you will recognise it by. Unique on this server."
@@ -506,22 +593,31 @@ export default function CountdownsPage() {
                     onChange={(checked) => set("show_on_overview", checked)}
                   />
                 </div>
-
-                {message && <p className="field-error">{message}</p>}
-                <div className="row">
-                  <button type="submit" className="button" disabled={!valid}>
-                    {editing === null ? (
-                      <>
-                        <IconPlus /> Add it
-                      </>
-                    ) : (
-                      "Save"
-                    )}
-                  </button>
-                </div>
-              </form>
-            </Card>
-          </Can>
+                <aside className="countdown-preview" aria-label="How it will look">
+                  <span className="countdown-preview-label muted">How it will look</span>
+                  <CountdownCard countdown={previewOf(draft, scheduleItems, periodItems, typeItems)} serverRef={serverRef} />
+                  <p className="muted countdown-preview-note">
+                    {draft.show_on_overview ? "On the server's overview, among the others." : "Kept, but not on the overview."}
+                  </p>
+                </aside>
+              </div>
+              {message && <div className="state error" role="alert"><span>{message}</span></div>}
+              <div className="modal-foot form-dialog-foot">
+                <button type="button" className="button ghost" onClick={stopEditing}>
+                  Cancel
+                </button>
+                <button type="submit" className="button" disabled={!valid}>
+                  {editing === null ? (
+                    <>
+                      <IconPlus /> Add the countdown
+                    </>
+                  ) : (
+                    "Save"
+                  )}
+                </button>
+              </div>
+            </form>
+          </Modal>
         </>
       )}
       {confirmDialog}

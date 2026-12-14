@@ -2599,25 +2599,121 @@ a + .dot-label {
   z-index: 60;
 }
 
+/* a toast: its tone's icon in a lit disc, what happened, and - for anything but an error - a bar that runs down the
+   time it stays (resting the pointer on it pauses the bar, and with it the toast). It springs in from the side and
+   slips back out. */
 .toast {
+  --tone: var(--accent);
   align-items: flex-start;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--accent);
+  animation: toast-in 0.42s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--tone) 12%, transparent), transparent 55%),
+    var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--tone) 34%, var(--border-strong));
   border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), 0 10px 30px -18px var(--tone);
   display: flex;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-3);
   pointer-events: auto;
+  position: relative;
 }
 
 .toast.success {
-  border-left-color: var(--online);
+  --tone: var(--online);
 }
 
 .toast.error {
-  border-left-color: var(--danger);
+  --tone: var(--danger);
+}
+
+.toast.leaving {
+  animation: toast-out 0.22s ease-in both;
+}
+
+.toast-icon {
+  align-items: center;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent);
+  border-radius: 50%;
+  color: var(--tone);
+  display: inline-flex;
+  flex: none;
+  font-size: 1.05rem;
+  height: 2rem;
+  justify-content: center;
+  width: 2rem;
+}
+
+.toast.success .toast-icon svg {
+  animation: toast-check 0.45s 0.15s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.toast-body {
+  flex: 1;
+  padding-top: 0.2rem;
+}
+
+.toast-close {
+  flex: none;
+  margin: -0.15rem -0.2rem 0 0;
+}
+
+.toast-timer {
+  animation: toast-timer linear both;
+  background: var(--tone);
+  bottom: 0;
+  height: 2px;
+  left: 0;
+  opacity: 0.75;
+  position: absolute;
+  right: 0;
+  transform-origin: left center;
+}
+
+.toast:hover .toast-timer {
+  animation-play-state: paused;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(100% + 1rem)) scale(0.96);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    margin-bottom: -4rem;
+    opacity: 0;
+    transform: translateX(40%) scale(0.96);
+  }
+}
+
+@keyframes toast-check {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+}
+
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .toast.leaving,
+  .toast.success .toast-icon svg {
+    animation-name: none;
+  }
 }
 
 .toast-body {
@@ -7996,4 +8092,379 @@ td.compare-best {
 .period-filter > .search-picker {
   flex: 2 1 12rem;
   min-width: 0;
+}
+
+/* ---- a form in a dialog (UsersPage, RolesPage, CountdownsPage): titled sections, two columns of fields, and a
+   footer that stays in view while the sections scroll under it ------------------------------------------- */
+.form-dialog {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form-section {
+  animation: form-section-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.form-section + .form-section {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-4);
+}
+
+.form-section:nth-of-type(2) {
+  animation-delay: 0.05s;
+}
+
+.form-section:nth-of-type(3) {
+  animation-delay: 0.1s;
+}
+
+.form-section > header h3 {
+  font-size: 0.98rem;
+  margin: 0;
+}
+
+.form-section > header p {
+  font-size: var(--fs-sm);
+  margin: 0.15rem 0 0;
+}
+
+.form-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.form-grid > .field {
+  margin: 0;
+}
+
+.form-dialog .hint {
+  color: var(--text-muted);
+  display: block;
+  font-size: var(--fs-xs);
+  margin-top: 0.3rem;
+}
+
+.form-dialog-foot {
+  align-items: center;
+  background: var(--bg-elevated);
+  bottom: calc(-1 * var(--space-4));
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  position: sticky;
+  z-index: 1;
+}
+
+.form-dialog-summary {
+  font-size: var(--fs-sm);
+  margin-right: auto;
+}
+
+@keyframes form-section-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* choosing one of a few things with a sentence each (a user's role): cards rather than a bare list of names */
+.choice-cards {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+}
+
+.choice-card {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  padding: var(--space-3);
+  position: relative;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.choice-card input {
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.choice-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+
+.choice-card:has(input:focus-visible) {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 2px;
+}
+
+.choice-card.picked {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
+  border-color: var(--accent);
+  box-shadow: 0 8px 24px -16px var(--accent);
+}
+
+.choice-card-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  width: 100%;
+}
+
+.choice-card-check {
+  animation: toast-check 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  color: var(--accent);
+}
+
+.choice-card-text {
+  font-size: var(--fs-sm);
+}
+
+/* a password box with its eye button inside it */
+.password-input {
+  position: relative;
+}
+
+.password-input .input {
+  padding-right: 2.6rem;
+  width: 100%;
+}
+
+.password-input .button {
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.strength {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  margin-top: 0.35rem;
+}
+
+.strength .hint {
+  margin: 0;
+}
+
+.strength-bar {
+  display: grid;
+  flex: 0 0 7rem;
+  gap: 3px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.strength-bar > span {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: 999px;
+  height: 4px;
+  transition: background-color 0.25s ease;
+}
+
+.strength.level-1 .strength-bar > .on {
+  background: var(--danger);
+}
+
+.strength.level-2 .strength-bar > .on {
+  background: var(--warn);
+}
+
+.strength.level-3 .strength-bar > .on,
+.strength.level-4 .strength-bar > .on {
+  background: var(--online);
+}
+
+/* a switch: a checkbox drawn as a pill with a knob that slides */
+input.toggle {
+  appearance: none;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  flex: none;
+  height: 1.15rem;
+  margin: 0;
+  position: relative;
+  transition: background-color 0.18s ease;
+  width: 2rem;
+}
+
+input.toggle::after {
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  content: "";
+  height: 0.85rem;
+  left: 0.15rem;
+  position: absolute;
+  top: 0.15rem;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  width: 0.85rem;
+}
+
+input.toggle:checked {
+  background: var(--accent);
+}
+
+input.toggle:checked::after {
+  transform: translateX(0.85rem);
+}
+
+input.toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+input.toggle:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 2px;
+}
+
+.toggle-label {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  gap: 0.45rem;
+}
+
+/* a role's permissions: one card per group, its switches inside */
+.perm-groups {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+}
+
+.perm-group {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.perm-group.some {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.perm-group.all {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.perm-group-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  padding: 0;
+  width: 100%;
+}
+
+.perm-group-name {
+  font-weight: 650;
+}
+
+.perm-group-count {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+}
+
+.perm-row {
+  align-items: flex-start;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+}
+
+.perm-row:first-of-type {
+  border-top: 0;
+  margin-top: 0.35rem;
+}
+
+.perm-row > span {
+  display: grid;
+  min-width: 0;
+}
+
+.perm-row-text {
+  font-size: var(--fs-sm);
+}
+
+.perm-row code {
+  font-size: var(--fs-xs);
+}
+
+/* the countdown editor: the form, and beside it the card as it will look - updated as it is typed */
+.countdown-editor {
+  align-items: start;
+  display: grid;
+  gap: var(--space-5, 1.5rem);
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+}
+
+.countdown-editor-fields {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.countdown-editor-fields > .field {
+  margin: 0;
+}
+
+.countdown-preview {
+  display: grid;
+  gap: var(--space-2);
+  position: sticky;
+  top: 0;
+}
+
+.countdown-preview-label {
+  font-size: var(--fs-xs);
+}
+
+.countdown-preview .countdown-card {
+  animation: none;
+}
+
+.countdown-preview-note {
+  font-size: var(--fs-xs);
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .countdown-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .countdown-preview {
+    order: -1;
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-section,
+  .choice-card-check {
+    animation: none;
+  }
+
+  input.toggle::after {
+    transition: none;
+  }
 }
