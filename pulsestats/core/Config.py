@@ -104,7 +104,7 @@ class Config:
             "Tagline": "",                       # a line under the title on the dashboard
             "Logo": "",                          # the picture beside the title; "" = the PulseStats logo
             "Icon": "",                          # the browser tab's icon; "" = the panel's own
-            "Theme": "pulse",                    # system | a panel theme (pulse, dark, light, nebula, sandstone, armory, horizon) | custom-...
+            "Theme": "pulse",                    # system | a panel theme (pulse, aurora, dark, light, nebula, sandstone, armory, horizon) | custom-...
             "ThemeForced": False,                # True = everyone gets Theme, the visitor's picker is hidden
             "Accent": "",                        # a hex colour (#4c8dff) that replaces the panel's own, "" = keep it
             "Message": "",                       # a notice shown on the dashboard ("" = none)

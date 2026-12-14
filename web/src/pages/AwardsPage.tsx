@@ -124,6 +124,8 @@ const AWARDS_URL = {
   history: "",
   periods: "",
   per: "",
+  /** the kind of period the By period tab shows (its finest one when empty) */
+  pk: "",
 };
 
 /** A datetime-local value as the instant the API wants, or nothing while it is still half-typed. */
@@ -603,22 +605,35 @@ export default function AwardsPage() {
             None of this server&rsquo;s periods are about a map, so there is nothing to read one at a time.
           </Empty>
         ) : (
-          <div className="award-sections">
-            {(periods.data?.period_kinds ?? [])
-              .filter((kind) => !perScope || kind.scope_role)
-              .map((kind, index) => (
+          (() => {
+            // one kind of period at a time, chosen from a row of tabs: maps, days, weeks
+            const kinds = (periods.data?.period_kinds ?? []).filter((kind) => !perScope || kind.scope_role);
+            const chosen = kinds.find((kind) => kind.kind === url.pk) ?? kinds[0];
+            if (!chosen) return null;
+            return (
+              <div className="award-sections">
+                {kinds.length > 1 && (
+                  <Tabs
+                    value={chosen.kind}
+                    onChange={(next) => update({ pk: next === kinds[0].kind ? undefined : next }, true)}
+                    options={kinds.map((kind) => ({ value: kind.kind, label: kind.display_name }))}
+                    label="Which kind of period"
+                    idPrefix="award-kinds"
+                  />
+                )}
                 <AwardPeriodKind
-                  key={kind.kind}
+                  key={`${chosen.kind}-${perScope}-${periodChoice}`}
                   serverRef={serverRef}
-                  kind={kind}
+                  kind={chosen}
                   limit={periodChoice}
                   perScope={perScope}
-                  // the finest period is the one that just happened, and the only one already in hand
-                  defaultOpen={index === 0}
-                  preloaded={kind.kind === periods.data?.kind ? periods.data?.items : undefined}
+                  defaultOpen
+                  bare
+                  preloaded={chosen.kind === periods.data?.kind ? periods.data?.items : undefined}
                 />
-              ))}
-          </div>
+              </div>
+            );
+          })()
         ))}
 
       {tab === "wall" &&
@@ -938,8 +953,11 @@ function AwardPeriodKind({
   perScope,
   defaultOpen,
   preloaded,
+  bare = false,
 }: {
   serverRef: string;
+  /** No heading of its own: the page's tabs already say which kind this is. */
+  bare?: boolean;
   kind: PeriodKind;
   limit: number;
   /** Read the last period of each scope — each map — instead of the last periods. */
@@ -958,14 +976,18 @@ function AwardPeriodKind({
 
   return (
     <section className="award-kind-section">
-      <AwardPeriodHead
-        label={kind.display_name}
-        count={items?.length}
-        meta={newest ? `last ${formatAgo(newest.ended_at)}` : undefined}
-        open={open}
-        onToggle={() => setOpen(!open)}
-        level={2}
-      />
+      {bare ? (
+        <h2 className="visually-hidden">{kind.display_name}</h2>
+      ) : (
+        <AwardPeriodHead
+          label={kind.display_name}
+          count={items?.length}
+          meta={newest ? `last ${formatAgo(newest.ended_at)}` : undefined}
+          open={open}
+          onToggle={() => setOpen(!open)}
+          level={2}
+        />
+      )}
       {open &&
         (lazy.error ? (
           <ErrorBox error={lazy.error} onRetry={lazy.reload} />

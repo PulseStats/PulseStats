@@ -15,7 +15,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { Award, AwardGiven, AwardWinner, ImageFit, PeriodKind } from "../api/types";
-import { IconChevronDown } from "./icons";
+import { IconChevronDown, IconCrown, IconTrophy } from "./icons";
 import { Thumb, formatAgo, formatValue, imageSource } from "./ui";
 
 /** One section of awards: everything given by periods of one kind. `kind` is null for awards from no period. */
@@ -164,7 +164,7 @@ export function Medal({ rank }: { rank: number }) {
   if (!medal) return <span className="muted rank-plain">#{rank}</span>;
   return (
     <span className={`medal ${medal.className}`} title={`${medal.label} place`}>
-      <span aria-hidden="true">{rank === 1 ? "♛" : rank}</span>
+      <span aria-hidden="true" className="medal-mark">{rank === 1 ? <IconCrown /> : rank}</span>
       <span className="visually-hidden">{medal.label} place</span>
     </span>
   );
@@ -202,7 +202,7 @@ export function AwardMark({
         />
       ) : null}
       <span className="award-mark-glyph" aria-hidden="true" style={href ? { display: "none" } : undefined}>
-        🏆
+        <IconTrophy />
       </span>
     </span>
   );

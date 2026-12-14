@@ -69,6 +69,8 @@ export const THEME_GROUPS: readonly { id: ThemeGroupId; label: string; descripti
 export const THEMES: readonly ThemeDefinition[] = [
   { id: "pulse", label: "Pulse", scheme: "dark", group: "pulse",
     description: "Deep navy, edge-lit panels in a soft violet with the logo's cyan. The Accent colour recolours every glow." },
+  { id: "aurora", label: "Aurora", scheme: "dark", group: "pulse",
+    description: "Pulse lit up: glass panels over a violet, magenta and cyan sky, big Inter headings, first place ringed in light." },
   { id: "dark", label: "Dark", scheme: "dark", group: "colours", description: "The original: blue on near-black." },
   { id: "light", label: "Light", scheme: "light", group: "colours", description: "Blue on white, for bright rooms." },
   { id: "nebula", label: "Nebula", scheme: "dark", group: "colours",

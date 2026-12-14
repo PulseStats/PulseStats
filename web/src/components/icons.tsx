@@ -513,3 +513,13 @@ export function IconEyeOff(props: IconProps) {
     </Icon>
   );
 }
+
+/** A crown: first place, on a gold medal. */
+export function IconCrown(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3.5 8.5 7.5 12l4.5-6.5L16.5 12l4-3.5-1.8 9.5H5.3Z" />
+      <path d="M5.5 20.5h13" />
+    </Icon>
+  );
+}
