@@ -237,6 +237,8 @@ export interface OpenPeriod {
   scope_target_name: string | null;
   players_count: number;
   counters_count: number;
+  /** A window of days (1: a day, 7: a week); null for a period an event opens and closes (a map, a round). */
+  interval_days?: number | null;
   is_open: boolean;
 }
 

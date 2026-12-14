@@ -127,6 +127,8 @@ async def get_period(
     period_id: int,
     stat: str | None = Query(None, description="Only this stat's counters"),
     entity_type: str | None = Query(None, description="Only the counters of entities of this type"),
+    counters: bool = Query(True, description="false: no counters, only the period and its awards (a running "
+                                             "period's card on the periods page)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
@@ -177,7 +179,7 @@ async def get_period(
                           + [entity_id for _, entity_id, _, _ in computed]),
         )
         unnamed = _hidden_players(server, open_period, stored) if private else set()
-        payload["counters"] = _live_counters(server, open_period, stat_filter, stored, unnamed)
+        payload["counters"] = _live_counters(server, open_period, stat_filter, stored, unnamed) if counters else []
         payload["is_open"] = True
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
@@ -197,9 +199,9 @@ async def get_period(
                             "image": image, "image_fit": image_fit})
         payload["pending_awards"] = pending
     else:
-        counters = (await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter, private)
-                    if stat_filter is None or stat_filter else [])
-        payload["counters"] = [_counter_row(server, counter) for counter in counters]
+        rows = (await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter, private)
+                if counters and (stat_filter is None or stat_filter) else [])
+        payload["counters"] = [_counter_row(server, counter) for counter in rows]
         awards = _seen_awards(await context.run(repository.period_awards, period_id), unseen, private)
         definitions = {award.award_key: award for award in manager.applicable_awards(_period_stub(row))} \
             if period_type is not None else {}
