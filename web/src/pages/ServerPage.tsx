@@ -953,14 +953,14 @@ function TeamList({
       {players.length === 0 ? (
         <p className="muted team-list-empty">Nobody on this team.</p>
       ) : (
-        <ul className="team-players">
+        <ul className="team-players" style={{ "--values": valueColumns.length } as CSSProperties}>
           {/* The column labels, once per block, in cells as wide as the values under them: with the pack choosing
               the columns, an unlabelled row of numbers would leave everybody guessing which one is which. */}
           {valueColumns.length > 0 && (
             <li className="team-player team-columns" aria-hidden="true">
-              <span className="spacer" />
+              <span className="team-columns-who">Player</span>
               {valueColumns.map((column) => (
-                <span key={column.key} className="team-player-value truncate" title={column.description ?? column.display_name}>
+                <span key={column.key} className="team-player-value" title={column.description ?? column.display_name}>
                   {column.display_name}
                 </span>
               ))}
@@ -970,6 +970,7 @@ function TeamList({
           {players.map((player) => (
             <li key={player.target_name} className="team-player">
               <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
+              <span className="team-player-who">
               <Link
                 to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
                 className="truncate team-player-name"
@@ -990,7 +991,7 @@ function TeamList({
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <ScoreboardBadges columns={badgeColumns} player={player} />
-              <span className="spacer" />
+              </span>
               {/* The pack's columns, in its order. The first one leads with a chip — on the shipped packs it is
                   the game's own score, the number that moves while somebody watches — and the rest sit quietly
                   beside it, each in a cell as wide as its label above. */}
