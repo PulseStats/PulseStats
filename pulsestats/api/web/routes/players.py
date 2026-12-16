@@ -1240,11 +1240,15 @@ async def player_opponents(
     if profile and profile["hide_profile"] and not _sensitive(viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
 
+    main = server.main_stat(player_type)
+    main_payload = ({"stat_key": main.stat_key, "display_name": main.display_name,
+                     "type": main.stat_type.value} if main is not None else None)
     stats = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
     if stat is not None:
         stats = [section for section in stats if section.definition.stat_key == stat]
     if not stats:
-        return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX}
+        return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
+                "main_stat": main_payload}
     event_type_ids = sorted({event_type_id for stat in stats for event_type_id in stat.rules})
     entity_id = int(row["id"])
     events, capped = await context.run(repository.player_events, server.id, entity_id, event_type_ids)
@@ -1255,11 +1259,22 @@ async def player_opponents(
     # their picture, resolved like every other player's: only the named opponents are looked up, in one query
     wanted = {(player_type.id, str(one["target_name"])) for section in sections for one in section["opponents"]}
     pictures = await context.run(repository.entity_data_for, wanted) if wanted else {}
+    # the stat this server ranks players by (skill, by default): the table shows how each opponent stands in it
+    opponent_ids = sorted({int(one["entity_id"]) for section in sections for one in section["opponents"]})
+    main_values = await context.run(repository.stat_values_for, opponent_ids, [main.id]) \
+        if main is not None and opponent_ids else {}
     for section in sections:
         for one in section["opponents"]:
             data = pictures.get((player_type.id, str(one["target_name"])))
             one["image"] = ser.entity_image(data, player_type, one["target_name"])
-    return {"sections": sections, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX}
+            if main is not None:
+                stored = (main_values.get(int(one["entity_id"])) or {}).get(main.id)
+                one["main_stat_value"] = (ser.value_from_row(main.stat_type, stored) if stored is not None
+                                          else main.initial_value)
+            else:
+                one["main_stat_value"] = None
+    return {"sections": sections, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
+            "main_stat": main_payload}
 
 
 

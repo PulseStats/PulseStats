@@ -4813,7 +4813,8 @@ class PlayerOpponentsTests(WebBase):
         kills = sections["kills"]
         self.assertEqual(kills["display_name"], "Kills")
         self.assertEqual(kills["total"], 3)
-        self.assertEqual([(one["name"], one["count"]) for one in kills["opponents"]], [("Bob", 2), ("Carol", 1)])
+        self.assertEqual([(one["name"], one["rank"], one["count"]) for one in kills["opponents"]],
+                         [("Bob", 1, 2), ("Carol", 2, 1)])
         self.assertAlmostEqual(kills["opponents"][0]["share"], 2 / 3)
         self.assertAlmostEqual(kills["opponents"][1]["share"], 1 / 3)
 
@@ -4826,6 +4827,21 @@ class PlayerOpponentsTests(WebBase):
         self.assertEqual(headshots["total"], 2)
         # a tie is ordered by name, not by whichever event happened to be read last
         self.assertEqual([(one["name"], one["count"]) for one in headshots["opponents"]], [("Bob", 1), ("Carol", 1)])
+
+    async def test_opponents_carry_rank_and_the_servers_main_stat(self):
+        player_type = self.server.entity_manager.player_entity_type
+        main = self.server.main_stat(player_type)
+        bob_id = int(self.web_repo.get_entity_row(player_type.id, B)["id"])
+        carol_id = int(self.web_repo.get_entity_row(player_type.id, C)["id"])
+        self.repo.stat_values[(bob_id, main.id)] = {main.stat_type.column: 1500}
+        self.repo.stat_values[(carol_id, main.id)] = {main.stat_type.column: 900}
+        payload = (await self.opponents(**{"all": True})).json()
+        self.assertEqual(payload["main_stat"], {"stat_key": main.stat_key, "display_name": main.display_name,
+                                                "type": main.stat_type.value})
+        kills = next(section for section in payload["sections"] if section["stat_key"] == "kills")
+        self.assertEqual([(one["name"], one["rank"], one["count"], one["main_stat_value"])
+                          for one in kills["opponents"]],
+                         [("Bob", 1, 2, 1500), ("Carol", 2, 1, 900)])
 
     async def test_opponents_carry_their_picture(self):
         player_type = self.server.entity_manager.player_entity_type

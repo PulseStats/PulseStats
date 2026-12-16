@@ -170,7 +170,8 @@ def aggregate(server: Any, stats: list[OpponentStat], player_id: int, events: li
             totals[key] = totals.get(key, 0.0) + amount
             opponents = counts.setdefault(key, {})
             entry = opponents.setdefault(int(other["entity_id"]),
-                                         {"target_name": other.get("target_name") or "",
+                                         {"entity_id": int(other["entity_id"]),
+                                          "target_name": other.get("target_name") or "",
                                           "name": other.get("name") or other.get("target_name") or "", "count": 0.0})
             entry["count"] += amount
 
@@ -189,8 +190,8 @@ def aggregate(server: Any, stats: list[OpponentStat], player_id: int, events: li
             "total": _number(total),
             "opponents_count": len(ordered),
             "opponents": [
-                {**entry, "count": _number(entry["count"]), "share": entry["count"] / total}
-                for entry in (ordered if limit is None else ordered[:limit])
+                {**entry, "rank": index + 1, "count": _number(entry["count"]), "share": entry["count"] / total}
+                for index, entry in enumerate(ordered if limit is None else ordered[:limit])
             ],
         })
     return sections
