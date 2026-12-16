@@ -366,6 +366,10 @@ class EntityTypeUpdateBody(Body):
         None, description='A group of other entities (a country, a clan): how it is ranked by its members - '
                           '{"stat": "<member stat>" | null, "how": "average" | "total"}. {} or null goes back to '
                           "the default: the average of the members' main stat")
+    opponents: dict[str, Any] | None = Field(
+        None, description='The Opponents tab of its players\' pages: {"enabled": false} removes it; '
+                          '{"stats": ["kills", "deaths"]} shows exactly those stats in that order. {} or null goes '
+                          "back to the default: enabled, every stat the server can derive opponents from")
     data: dict[str, Any] | None = None
 
 

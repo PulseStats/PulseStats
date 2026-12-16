@@ -53,10 +53,30 @@ def _notable(definition: Any, include_hidden: bool) -> bool:
             and (include_hidden or not definition.is_hidden))
 
 
-def plan(server: Any, include_hidden: bool) -> list[OpponentStat]:
+def settings_for(server: Any) -> tuple[bool, list[str] | None]:
+    """The player type's Opponents tab choice: (enabled, ordered stat keys or None for every discovered stat)."""
+    return server.entity_manager.player_entity_type.opponents
+
+
+def config(player_type: Any) -> dict[str, Any]:
+    """The Opponents tab's configuration as the profile and the type's editor read it."""
+    enabled, stats = player_type.opponents
+    return {"enabled": enabled, "stats": stats}
+
+
+def select(stats: list[OpponentStat], chosen: list[str] | None) -> list[OpponentStat]:
+    """Filter and order discovered stats by an admin's choice; None keeps every discovered stat in its order."""
+    if chosen is None:
+        return list(stats)
+    by_key = {stat.definition.stat_key: stat for stat in stats}
+    return [by_key[key] for key in chosen if key in by_key]
+
+
+def plan(server: Any, include_hidden: bool, selected: list[str] | None = None) -> list[OpponentStat]:
     """
     The stats of this server's players that have a counterpart, with the event rule and the role to attribute
-    it to. A stat with no such rule is not in the list; the caller never has to know a stat key.
+    it to. A stat with no such rule is not in the list; the caller never has to know a stat key. `selected` (the
+    admin's data.opponents.stats) narrows and orders the result; None keeps every discovered stat.
     """
     player_type = server.entity_manager.player_entity_type
     out: list[OpponentStat] = []
@@ -87,7 +107,7 @@ def plan(server: Any, include_hidden: bool) -> list[OpponentStat]:
                     OpponentRule(rule=rule, role=role, opponent=second if role == first else first))
         if found:
             out.append(OpponentStat(definition=definition, rules=found))
-    return out
+    return select(out, selected)
 
 
 def _role_context(found: dict[str, Any]) -> dict[str, Any]:

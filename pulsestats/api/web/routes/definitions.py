@@ -153,6 +153,12 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data["group_ranking"] = choice
         else:
             data.pop("group_ranking", None)
+    # the Opponents tab's stats and whether it is shown at all (data.opponents): {} goes back to the default
+    if "opponents" in sent:
+        if sent["opponents"]:
+            data["opponents"] = dict(sent["opponents"])
+        else:
+            data.pop("opponents", None)
     return data
 
 

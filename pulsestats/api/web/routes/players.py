@@ -1203,6 +1203,8 @@ async def get_player(
     }
     # the tiles the profile leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(player_type, "player", include_hidden)
+    # the Opponents tab: whether an admin removed it, and which stats it shows in which order (data.opponents)
+    payload["opponents"] = opponents.config(player_type)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     # ...each with the bar its column has in the ranking tables (data.ranking_bars): Activity the admin's way
@@ -1243,12 +1245,17 @@ async def player_opponents(
     main = server.main_stat(player_type)
     main_payload = ({"stat_key": main.stat_key, "display_name": main.display_name,
                      "type": main.stat_type.value} if main is not None else None)
-    stats = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
+    enabled, chosen = opponents.settings_for(server)
+    config_payload = opponents.config(player_type)
+    if not enabled:
+        return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
+                "main_stat": main_payload, "opponents": config_payload}
+    stats = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW), chosen)
     if stat is not None:
         stats = [section for section in stats if section.definition.stat_key == stat]
     if not stats:
         return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
-                "main_stat": main_payload}
+                "main_stat": main_payload, "opponents": config_payload}
     event_type_ids = sorted({event_type_id for stat in stats for event_type_id in stat.rules})
     entity_id = int(row["id"])
     events, capped = await context.run(repository.player_events, server.id, entity_id, event_type_ids)
@@ -1274,7 +1281,7 @@ async def player_opponents(
             else:
                 one["main_stat_value"] = None
     return {"sections": sections, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
-            "main_stat": main_payload}
+            "main_stat": main_payload, "opponents": config_payload}
 
 
 

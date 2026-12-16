@@ -31,6 +31,7 @@ import PlayerSignature from "../components/PlayerSignature";
 import StatChanges from "../components/StatChanges";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
+import OpponentsEditor from "../components/OpponentsEditor";
 import { InfoTile, InfoValue, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
 import Opponents from "../components/Opponents";
 import { AwardGrid, MedalTally } from "../components/Awards";
@@ -105,11 +106,14 @@ export default function PlayerPage() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const requested = params.get("tab") ?? "";
-  // a breakdown tab is only known once the profile is loaded; until then the name in the URL is trusted
-  const tab = (TABS.find((entry) => entry.value === requested)?.value ??
-    (requested.startsWith("b-") || requested.startsWith("l-") ? requested : "overview")) as Tab;
   const path = serverPath(serverRef, `/players/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path, { sessions: 25 });
+  // a breakdown tab is only known once the profile is loaded; until then the name in the URL is trusted
+  const asked = (TABS.find((entry) => entry.value === requested)?.value ??
+    (requested.startsWith("b-") || requested.startsWith("l-") ? requested : "overview")) as Tab;
+  // an admin removed the Opponents tab (data.opponents.enabled): a bookmarked ?tab=opponents opens the overview
+  const opponentsEnabled = data?.opponents?.enabled !== false;
+  const tab = asked === "opponents" && !opponentsEnabled ? "overview" : asked;
   const [message, setMessage] = useState<string | null>(null);
 
   // the history is only for the overview: nothing else on the page draws it
@@ -121,6 +125,7 @@ export default function PlayerPage() {
   const [cumulative, setCumulative] = useState(true);
   const [editingImage, setEditingImage] = useState(false);
   const [editingTiles, setEditingTiles] = useState(false);
+  const [editingOpponents, setEditingOpponents] = useState(false);
 
   async function setPrivacy(field: "hide_rank" | "hide_profile", value: boolean) {
     try {
@@ -277,6 +282,9 @@ export default function PlayerPage() {
             <button type="button" className="button ghost small" onClick={() => setEditingTiles(true)}>
               Overview tiles
             </button>
+            <button type="button" className="button ghost small" onClick={() => setEditingOpponents(true)}>
+              Opponents tab
+            </button>
           </Can>
           <button type="button" className="button ghost small" onClick={reload}>
             Refresh
@@ -294,6 +302,15 @@ export default function PlayerPage() {
             reload();
             history.reload();
           }}
+        />
+      )}
+
+      {editingOpponents && (
+        <OpponentsEditor
+          serverRef={serverRef}
+          typeCode={data.type}
+          onClose={() => setEditingOpponents(false)}
+          onSaved={reload}
         />
       )}
 
@@ -319,7 +336,7 @@ export default function PlayerPage() {
               value: `b-${entry.entity_type}` as Tab,
               label: entry.display_name,
             })),
-            ...TABS.slice(2),
+            ...TABS.slice(2).filter((entry) => entry.value !== "opponents" || opponentsEnabled),
             // the logs about them, after the sections about what they did: a chat history is a record of them
             // rather than a measure of them (#202)
             ...(data.logs ?? []).map((entry) => ({

@@ -4897,6 +4897,57 @@ class PlayerOpponentsTests(WebBase):
         self.assertEqual((await self.opponents(player=B, client=admin)).status, 200)
         self.assertEqual((await self.opponents(player="76561190000000404")).status, 404)
 
+    async def test_an_admin_chooses_the_opponents_stats_and_their_order(self):
+        """data.opponents (the Opponents tab editor): which stats show, in which order, or the tab removed."""
+        admin = await self.as_admin()
+        detail = (await admin.get("/api/servers/test1/entity-types/player")).json()
+        discovered = [one["stat_key"] for one in detail["opponent_stats"]]
+        self.assertEqual(discovered[:3], ["kills", "deaths", "headshots"])
+        self.assertIn("action_domination", discovered)
+        self.assertEqual(detail["opponents"], {"enabled": True, "stats": None})
+
+        saved = await admin.patch("/api/servers/test1/entity-types/player",
+                                  {"opponents": {"stats": ["deaths", "kills"]}})
+        self.assertEqual(saved.status, 200, saved.text)
+        public = (await self.opponents()).json()
+        self.assertEqual([section["stat_key"] for section in public["sections"]], ["deaths", "kills"])
+        self.assertEqual(public["opponents"], {"enabled": True, "stats": ["deaths", "kills"]})
+        # a stat the admin took out is not reachable through ?stat= either
+        self.assertEqual((await self.opponents(stat="headshots")).json()["sections"], [])
+        profile = (await WebClient(self.app).get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["opponents"], {"enabled": True, "stats": ["deaths", "kills"]})
+
+        # the tab removed entirely
+        removed = await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {"enabled": False}})
+        self.assertEqual(removed.status, 200, removed.text)
+        public = (await self.opponents()).json()
+        self.assertEqual(public["sections"], [])
+        self.assertFalse(public["opponents"]["enabled"])
+        profile = (await WebClient(self.app).get(f"/api/servers/test1/players/{A}")).json()
+        self.assertFalse(profile["opponents"]["enabled"])
+
+        # {} clears the choice: back to every discovered stat, enabled
+        cleared = await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {}})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("opponents", cleared.json()["data"])
+        public = (await self.opponents()).json()
+        self.assertEqual([section["stat_key"] for section in public["sections"]], ["kills", "deaths", "headshots"])
+        self.assertEqual(public["opponents"], {"enabled": True, "stats": None})
+
+        # an empty stats list shows no section (the tab is there, empty)
+        await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {"stats": []}})
+        self.assertEqual((await self.opponents()).json()["sections"], [])
+        await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {}})
+
+        for wrong in ({"enabled": "yes"}, {"stats": "kills"}, {"stats": ["kills", "kills"]},
+                      {"stats": ["kills; drop"]}, {"nonsense": True}):
+            response = await admin.patch("/api/servers/test1/entity-types/player", {"opponents": wrong})
+            self.assertEqual(response.status, 400, (wrong, response.text))
+            self.assertIn("opponents", response.text)
+        visitor = await WebClient(self.app).patch("/api/servers/test1/entity-types/player",
+                                                 {"opponents": {"enabled": False}})
+        self.assertIn(visitor.status, (401, 403))
+
     async def test_the_players_event_read_is_newest_first_bounded_and_typed(self):
         player_type = self.server.entity_manager.player_entity_type
         alice = int(self.web_repo.get_entity_row(player_type.id, A)["id"])

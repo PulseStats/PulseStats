@@ -42,7 +42,7 @@ OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity
 
 # What an admin chooses in the panel and a pack may name too. The pack's value is kept beside the choice, as
 # `data.pack_<key>`, so loading the pack again never undoes it (EntityManager.manage_entity_type_registry).
-PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars")
+PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars", "opponents")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -176,6 +176,36 @@ def parse_group_ranking(raw: Any) -> tuple[str | None, str]:
     if how not in GROUP_RANKINGS:
         raise ValueError(f"data.group_ranking.how must be one of {', '.join(GROUP_RANKINGS)}")
     return stat or None, how
+
+
+# how many stats the Opponents tab of a type can be told to show (data.opponents.stats)
+MAX_OPPONENT_STATS = 32
+
+
+def parse_opponents(raw: Any) -> tuple[bool, list[str] | None]:
+    """
+    `data.opponents`: which stats the Opponents tab of a player page shows, in their order - or that the tab is
+    removed altogether. `{"enabled": false}` removes it; `{"stats": ["kills", "deaths"]}` shows exactly those, in
+    that order (an empty list shows none); without `stats` every stat the server can derive is shown. None (the
+    value absent) is the default: enabled, every discovered stat. ValueError says what is wrong with the shape.
+    """
+    if raw is None:
+        return True, None
+    if not isinstance(raw, dict) or set(raw) - {"enabled", "stats"}:
+        raise ValueError('data.opponents must be {"enabled": true|false, "stats": ["kills", ...]}')
+    enabled = raw.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError("data.opponents.enabled must be true or false")
+    stats = raw.get("stats")
+    if stats is not None:
+        if not isinstance(stats, list) or len(stats) > MAX_OPPONENT_STATS:
+            raise ValueError(f"data.opponents.stats must be a list of at most {MAX_OPPONENT_STATS} stat keys")
+        if not all(isinstance(key, str) and is_identifier(key) for key in stats):
+            raise ValueError("data.opponents.stats: every entry must be a stat key")
+        if len(set(stats)) != len(stats):
+            raise ValueError("data.opponents.stats: every stat key may be named once")
+        stats = list(stats)
+    return enabled, stats
 
 
 def parse_overview_tiles(raw: Any) -> list[tuple[str, str]]:
@@ -439,6 +469,22 @@ class EntityType:
         return None
 
     @property
+    def opponents(self) -> tuple[bool, list[str] | None]:
+        """
+        Whether this type's pages have an Opponents tab, and which stats it shows in which order: the admin's
+        choice (`data.opponents`), else the pack's (`data.pack_opponents`, PACK_DEFAULTS), else enabled with every
+        stat the server can derive. A stored value that does not parse is the default (the writes refuse one).
+        """
+        for raw in (self.data.get("opponents"), self.data.get("pack_opponents")):
+            if raw is None:
+                continue
+            try:
+                return parse_opponents(raw)
+            except ValueError:
+                continue
+        return True, None
+
+    @property
     def group_ranking(self) -> tuple[str | None, str]:
         """
         How a group of other entities (a country, a clan: #319) is ranked: `data.group_ranking`, as
@@ -523,6 +569,10 @@ class EntityType:
         for key in ("links", "pack_links"):
             if data.get(key) is not None:
                 parse_links(data[key], f"data.{key}")
+        # the stats the Opponents tab shows, and whether it is there at all (data.opponents)
+        for key in ("opponents", "pack_opponents"):
+            if data.get(key) is not None:
+                parse_opponents(data[key])
 
     @property
     def links(self) -> list[LinkSpec]:

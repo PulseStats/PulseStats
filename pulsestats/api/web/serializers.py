@@ -683,6 +683,9 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # what this type is a part of (#319): {"of", "rule", "info_key", "value", "groups"}, or null
         "subtype": entity_type.subtype.to_json() if entity_type.subtype is not None else None,
         "players_main_stat_display_name": by_players.display_name if by_players else None,
+        # the Opponents tab's configuration (data.opponents, else the pack's): enabled, and the chosen stat keys
+        # in their order (null: every stat the server can derive)
+        "opponents": {"enabled": entity_type.opponents[0], "stats": entity_type.opponents[1]},
     }
 
 
@@ -726,6 +729,15 @@ def entity_type_detail(entity_type: EntityType, entities_count: int | None = Non
     payload = entity_type_summary(entity_type, entities_count, server)
     payload["stats"] = [stat_definition(d) for d in entity_type.stats.values() if include_hidden or not d.is_hidden]
     payload["infos"] = [info_definition(d) for d in entity_type.infos.values() if include_hidden or not d.is_hidden]
+    if entity_type.is_player and server is not None:
+        # every stat the server's own rules can derive opponents for: the options an admin picks from in the
+        # Opponents tab editor (data.opponents.stats). Never a fixed list: the pack's rules decide.
+        from pulsestats.api.web import opponents as opponent_rules
+        payload["opponent_stats"] = [
+            {"stat_key": found.definition.stat_key, "display_name": found.definition.display_name,
+             "is_hidden": found.definition.is_hidden}
+            for found in opponent_rules.plan(server, include_hidden=True)
+        ]
     return payload
 
 

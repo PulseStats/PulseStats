@@ -171,6 +171,14 @@ export interface EntityTypeSummary {
   group_ranking?: { stat?: string | null; how?: "average" | "total" } | null;
   /** What this type is a part of, by its `data.subtype` rule (#319), or null. */
   subtype?: Subtype | null;
+  /** The Opponents tab's configuration (`data.opponents`, else the pack's). */
+  opponents?: OpponentsConfig;
+}
+
+/** The Opponents tab: whether an admin removed it, and the stats it shows in order (null: every derived one). */
+export interface OpponentsConfig {
+  enabled: boolean;
+  stats: string[] | null;
 }
 
 /**
@@ -193,6 +201,8 @@ export interface EntityTypeDetail extends EntityTypeSummary {
   stats: StatDefinition[];
   infos: InfoDefinition[];
   default_leaderboard_stat: string | null;
+  /** Players only: every stat the server's own rules can derive opponents from, for the Opponents tab editor. */
+  opponent_stats?: { stat_key: string; display_name: string; is_hidden?: boolean }[];
 }
 
 export interface EventType {
@@ -371,6 +381,8 @@ export interface PlayerOpponents {
   /** True when the player had more participant events than `scan_max`, so only the newest were counted. */
   capped: boolean;
   scan_max: number;
+  /** The Opponents tab's configuration: enabled, and the chosen stats in order (null: every discovered stat). */
+  opponents?: OpponentsConfig;
 }
 
 export interface EntityDetail {
@@ -406,6 +418,8 @@ export interface EntityDetail {
   }[];
   /** The tiles its page leads with, in order: an admin's choice (data.overview_tiles, #545) or the defaults. */
   tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
+  /** Players only: whether the Opponents tab is shown and which stats it lists (`data.opponents`). */
+  opponents?: OpponentsConfig;
   /** The rankings it links to ("Most FN P90 kills", data.links): each is a tab of its page. */
   links?: EntityLinkSummary[];
   /** Every ranking its type gives it, with whether this entity hides it (`data.hidden_links`): the editor's list. */
