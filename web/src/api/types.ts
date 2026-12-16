@@ -336,6 +336,43 @@ export interface FavouriteDetail extends Favourite {
   others: { group: string; display_name: string | null; entity_type_display_name: string | null }[];
 }
 
+/** One player another player's stat was counted against: GET .../players/{name}/opponents. */
+export interface Opponent {
+  entity_id: number;
+  target_name: string;
+  name: string;
+  /** Their picture, resolved like every player's: their own avatar or the player type's default. */
+  image: string | null;
+  /** Position among the stat's opponents, 1 for the one it happened most against. */
+  rank: number;
+  count: number;
+  /** Their part of the stat's total, 0..1. */
+  share: number;
+  /** Their value in the stat this server ranks players by (skill by default). */
+  main_stat_value: number | string | boolean | null;
+}
+
+/** One stat's opponents: the stat itself, its total over the counted events, and its biggest counterparts. */
+export interface OpponentSection {
+  stat_key: string;
+  display_name: string;
+  description: string | null;
+  total: number;
+  /** How many distinct opponents the stat has; `opponents` may name only the first few unless `all` was asked. */
+  opponents_count: number;
+  opponents: Opponent[];
+}
+
+/** Who a player's kills, deaths and other two-sided stats were against. */
+export interface PlayerOpponents {
+  sections: OpponentSection[];
+  /** The stat this server ranks players by (skill by default), or null when it has none. */
+  main_stat: { stat_key: string; display_name: string; type: string } | null;
+  /** True when the player had more participant events than `scan_max`, so only the newest were counted. */
+  capped: boolean;
+  scan_max: number;
+}
+
 export interface EntityDetail {
   /** Its tiles' bars: each tile takes the bar its column has in the ranking tables (data.ranking_bars). */
   bars?: Record<string, BarStyle>;

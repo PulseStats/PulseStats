@@ -438,7 +438,10 @@ class Repository:
             "FROM pulsestats_event_roles r "
             "JOIN pulsestats_event_types e ON e.id = r.event_type_id "
             "JOIN pulsestats_entity_types t ON t.id = r.role_entity_type_id "
-            "WHERE e.server_id = %s",
+            "WHERE e.server_id = %s "
+            # a pack's roles in the order it declared them (the ids are assigned in that order): the panel pairs
+            # the first two player roles of an event, and "the first two" has to be the same on every start
+            "ORDER BY r.id",
             (server_id,),
         )
 

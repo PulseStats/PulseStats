@@ -32,6 +32,7 @@ import StatChanges from "../components/StatChanges";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import { InfoTile, InfoValue, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
+import Opponents from "../components/Opponents";
 import { AwardGrid, MedalTally } from "../components/Awards";
 import { PlayerAwards } from "../components/AwardSearch";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
@@ -71,11 +72,23 @@ import {
 
 // `maps` and any other breakdown (`b-<type>`): one tab per type the server keeps a per-player breakdown of,
 // and `l-<type>` for a log about them - their chat history (#202)
-type Tab = "overview" | "stats" | "daily" | "changes" | "sessions" | "awards" | "about" | `b-${string}` | `l-${string}`;
+type Tab =
+  | "overview"
+  | "stats"
+  | "opponents"
+  | "daily"
+  | "changes"
+  | "sessions"
+  | "awards"
+  | "about"
+  | `b-${string}`
+  | `l-${string}`;
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "stats", label: "Stats" },
+  // who their kills, deaths and infections were against, derived from the pack's own rules
+  { value: "opponents", label: "Opponents" },
   { value: "daily", label: "Daily" },
   // why the main stat is what it is (#363)
   { value: "changes", label: "Stat changes" },
@@ -472,6 +485,8 @@ export default function PlayerPage() {
           </Table>
         </Card>
       )}
+
+      {tab === "opponents" && <Opponents serverRef={serverRef} targetName={targetName} />}
 
       {/* What they did on each map: a breakdown the server keeps per map and per player. */}
       {tab.startsWith("b-") && (

@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import signature as sig
-from pulsestats.api.web import bars, listings, serializers as ser
+from pulsestats.api.web import bars, listings, opponents, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
@@ -1208,6 +1208,73 @@ async def get_player(
     # ...each with the bar its column has in the ranking tables (data.ranking_bars): Activity the admin's way
     await bars.tile_bars(context, repository, server, player_type, target_name, payload)
     return payload
+
+
+@router.get("/{server_ref}/players/{target_name}/opponents")
+async def player_opponents(
+    target_name: str,
+    limit: int = Query(opponents.MAX_OPPONENTS, ge=1, le=50, description="How many opponents each stat names"),
+    stat: str | None = Query(None, description="Only this stat's section (its stat_key)"),
+    show_all: bool = Query(False, alias="all",
+                           description="Name every opponent of each section instead of the first `limit`"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Who this player's kills, deaths, infections and other two-sided stats were against (#?): per stat, the players
+    they did most of it to and the players who did most of it to them.
+
+    What a stat counts is the stat's own rules, not a list here: `kills` is counted for the event's `attacker`, so
+    its opponents are the `victim`s; `deaths` is counted for the `victim`, so its opponents are the `attacker`s.
+    A pack that calls an infection something else, or adds one, is answered by its own rules. The read is the
+    bounded one public pages use (#410): the player's newest `HEAD_TO_HEAD_SCAN_MAX` events of the types these
+    stats count, then participants by primary key, never an aggregation over the events table.
+    """
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+
+    main = server.main_stat(player_type)
+    main_payload = ({"stat_key": main.stat_key, "display_name": main.display_name,
+                     "type": main.stat_type.value} if main is not None else None)
+    stats = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
+    if stat is not None:
+        stats = [section for section in stats if section.definition.stat_key == stat]
+    if not stats:
+        return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
+                "main_stat": main_payload}
+    event_type_ids = sorted({event_type_id for stat in stats for event_type_id in stat.rules})
+    entity_id = int(row["id"])
+    events, capped = await context.run(repository.player_events, server.id, entity_id, event_type_ids)
+    participants = await context.run(repository.event_participants,
+                                     [int(found["id"]) for found in events]) if events else {}
+    sections = await context.run(opponents.aggregate, server, stats, entity_id, events, participants,
+                                 None if show_all else limit)
+    # their picture, resolved like every other player's: only the named opponents are looked up, in one query
+    wanted = {(player_type.id, str(one["target_name"])) for section in sections for one in section["opponents"]}
+    pictures = await context.run(repository.entity_data_for, wanted) if wanted else {}
+    # the stat this server ranks players by (skill, by default): the table shows how each opponent stands in it
+    opponent_ids = sorted({int(one["entity_id"]) for section in sections for one in section["opponents"]})
+    main_values = await context.run(repository.stat_values_for, opponent_ids, [main.id]) \
+        if main is not None and opponent_ids else {}
+    for section in sections:
+        for one in section["opponents"]:
+            data = pictures.get((player_type.id, str(one["target_name"])))
+            one["image"] = ser.entity_image(data, player_type, one["target_name"])
+            if main is not None:
+                stored = (main_values.get(int(one["entity_id"])) or {}).get(main.id)
+                one["main_stat_value"] = (ser.value_from_row(main.stat_type, stored) if stored is not None
+                                          else main.initial_value)
+            else:
+                one["main_stat_value"] = None
+    return {"sections": sections, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
+            "main_stat": main_payload}
 
 
 

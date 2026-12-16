@@ -6111,6 +6111,89 @@ a.team-player-name {
   padding: 0.35rem 0.6rem;
 }
 
+/* Who a player's stats were against: one full-width, sortable table chosen by the stat navbar. */
+.opponent-toolbar {
+  padding: var(--space-2) var(--space-3);
+}
+
+.opponent-card {
+  min-width: 0;
+}
+
+.opponent-description {
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+}
+
+.opponent-player {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.5rem;
+  max-width: 24rem;
+  min-width: 0;
+}
+
+.opponent-player a {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.opponent-rank {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  justify-content: center;
+  min-width: 1.75rem;
+  padding: 0.1rem 0.4rem;
+}
+
+.opponent-rank.top {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+
+.opponent-share-cell {
+  align-items: flex-end;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 4.5rem;
+}
+
+.opponent-share-track {
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  border-radius: 999px;
+  height: 4px;
+  overflow: hidden;
+  width: 4.5rem;
+}
+
+.opponent-share-track > span {
+  background: var(--accent);
+  border-radius: inherit;
+  display: block;
+  height: 100%;
+}
+
+.opponent-foot {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.opponent-error {
+  font-size: var(--fs-sm);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .period-stat-bar {
     transition: transform 160ms ease;
