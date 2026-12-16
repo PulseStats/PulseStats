@@ -1214,6 +1214,9 @@ async def get_player(
 async def player_opponents(
     target_name: str,
     limit: int = Query(opponents.MAX_OPPONENTS, ge=1, le=50, description="How many opponents each stat names"),
+    stat: str | None = Query(None, description="Only this stat's section (its stat_key)"),
+    show_all: bool = Query(False, alias="all",
+                           description="Name every opponent of each section instead of the first `limit`"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -1238,6 +1241,8 @@ async def player_opponents(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
 
     stats = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
+    if stat is not None:
+        stats = [section for section in stats if section.definition.stat_key == stat]
     if not stats:
         return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX}
     event_type_ids = sorted({event_type_id for stat in stats for event_type_id in stat.rules})
@@ -1245,7 +1250,15 @@ async def player_opponents(
     events, capped = await context.run(repository.player_events, server.id, entity_id, event_type_ids)
     participants = await context.run(repository.event_participants,
                                      [int(found["id"]) for found in events]) if events else {}
-    sections = await context.run(opponents.aggregate, server, stats, entity_id, events, participants, limit)
+    sections = await context.run(opponents.aggregate, server, stats, entity_id, events, participants,
+                                 None if show_all else limit)
+    # their picture, resolved like every other player's: only the named opponents are looked up, in one query
+    wanted = {(player_type.id, str(one["target_name"])) for section in sections for one in section["opponents"]}
+    pictures = await context.run(repository.entity_data_for, wanted) if wanted else {}
+    for section in sections:
+        for one in section["opponents"]:
+            data = pictures.get((player_type.id, str(one["target_name"])))
+            one["image"] = ser.entity_image(data, player_type, one["target_name"])
     return {"sections": sections, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX}
 
 

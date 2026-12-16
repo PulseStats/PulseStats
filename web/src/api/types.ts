@@ -340,6 +340,8 @@ export interface FavouriteDetail extends Favourite {
 export interface Opponent {
   target_name: string;
   name: string;
+  /** Their picture, resolved like every player's: their own avatar or the player type's default. */
+  image: string | null;
   count: number;
   /** Their part of the stat's total, 0..1. */
   share: number;
@@ -351,6 +353,8 @@ export interface OpponentSection {
   display_name: string;
   description: string | null;
   total: number;
+  /** How many distinct opponents the stat has; `opponents` may name only the first few unless `all` was asked. */
+  opponents_count: number;
   opponents: Opponent[];
 }
 

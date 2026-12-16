@@ -4827,11 +4827,41 @@ class PlayerOpponentsTests(WebBase):
         # a tie is ordered by name, not by whichever event happened to be read last
         self.assertEqual([(one["name"], one["count"]) for one in headshots["opponents"]], [("Bob", 1), ("Carol", 1)])
 
+    async def test_opponents_carry_their_picture(self):
+        player_type = self.server.entity_manager.player_entity_type
+        bob_id = int(self.web_repo.get_entity_row(player_type.id, B)["id"])
+        self.repo.set_entity_data(bob_id, {"image": "/images/players/bob.png"})
+        previous = player_type.data.get("image")
+        player_type.data["image"] = "/images/players/{target_name_lower}.png"
+        try:
+            payload = (await self.opponents()).json()
+        finally:
+            if previous is None:
+                player_type.data.pop("image", None)
+            else:
+                player_type.data["image"] = previous
+        kills = next(section for section in payload["sections"] if section["stat_key"] == "kills")
+        by_name = {one["name"]: one for one in kills["opponents"]}
+        # the opponent's own picture wins; without one the player type's default fills in their target name
+        self.assertEqual(by_name["Bob"]["image"], "/images/players/bob.png")
+        self.assertEqual(by_name["Carol"]["image"], f"/images/players/{C.lower()}.png")
+
     async def test_the_limit_only_truncates_the_named_opponents(self):
         payload = (await self.opponents(limit=1)).json()
         kills = next(section for section in payload["sections"] if section["stat_key"] == "kills")
         self.assertEqual(kills["total"], 3)
+        self.assertEqual(kills["opponents_count"], 2)
         self.assertEqual([(one["name"], one["count"]) for one in kills["opponents"]], [("Bob", 2)])
+
+    async def test_all_names_every_opponent_and_stat_picks_one_section(self):
+        payload = (await self.opponents(limit=1, stat="kills", **{"all": True})).json()
+        self.assertEqual([section["stat_key"] for section in payload["sections"]], ["kills"])
+        kills = payload["sections"][0]
+        self.assertEqual(kills["opponents_count"], 2)
+        self.assertEqual([(one["name"], one["count"]) for one in kills["opponents"]],
+                         [("Bob", 2), ("Carol", 1)])
+        # an unknown stat names no section rather than falling back to all of them
+        self.assertEqual((await self.opponents(stat="nonsense")).json()["sections"], [])
 
     async def test_hidden_stats_need_the_permission_and_hidden_profiles_are_404(self):
         definition = self.server.entity_manager.player_entity_type.stats["kills"]

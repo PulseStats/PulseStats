@@ -119,11 +119,11 @@ def _number(value: float) -> int | float:
 
 def aggregate(server: Any, stats: list[OpponentStat], player_id: int, events: list[dict[str, Any]],
               participants: dict[int, dict[str, dict[str, Any]]],
-              limit: int = MAX_OPPONENTS) -> list[dict[str, Any]]:
+              limit: int | None = MAX_OPPONENTS) -> list[dict[str, Any]]:
     """
     The top `limit` opponents of each stat over `events` (the player's newest, already bounded), biggest first,
-    with the stat's total over the same events. A section with nothing against another player is left out: a
-    suicide or a world death is not somebody's kill or somebody's killer.
+    with the stat's total over the same events; `limit=None` names every opponent. A section with nothing against
+    another player is left out: a suicide or a world death is not somebody's kill or somebody's killer.
 
     `events` are rows of `WebRepository.player_events` (id, event_type_id, event_data) and `participants` the
     `WebRepository.event_participants` of those ids.
@@ -187,9 +187,10 @@ def aggregate(server: Any, stats: list[OpponentStat], player_id: int, events: li
             "display_name": stat.definition.display_name,
             "description": stat.definition.description,
             "total": _number(total),
+            "opponents_count": len(ordered),
             "opponents": [
                 {**entry, "count": _number(entry["count"]), "share": entry["count"] / total}
-                for entry in ordered[:limit]
+                for entry in (ordered if limit is None else ordered[:limit])
             ],
         })
     return sections

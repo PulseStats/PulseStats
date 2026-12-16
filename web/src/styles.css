@@ -6133,6 +6133,24 @@ a.team-player-name {
   gap: 0.5rem;
 }
 
+/* Every opponent of a stat: scroll inside the card instead of stretching it to the length of the tail. */
+.opponent-rows-expanded {
+  max-height: 24rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.opponent-foot {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.opponent-error {
+  font-size: var(--fs-sm);
+}
+
 .opponent-share {
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
