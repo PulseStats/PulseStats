@@ -4781,3 +4781,84 @@ class PlayerCompareTests(WebBase):
         self.assertIsNotNone(payload["players"][0]["rank"]["position"])
         kills = next(stat for stat in payload["stats"] if stat["stat_key"] == "kills")
         self.assertEqual(kills["values"][1], 1)
+
+
+class PlayerOpponentsTests(WebBase):
+    """GET .../players/{name}/opponents: who a player's kills, deaths and headshots were against."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.connect_player(C, "Carol", 3)
+        await self.game_client.push_events(
+            death(1, A, B), death(2, A, B, headshot=True), death(3, B, A),
+            death(4, A, C, headshot=True), death(5, A, A),
+        )
+        await self.server.flush()
+
+    async def opponents(self, player=A, client=None, **params):
+        return await (client or WebClient(self.app)).get(
+            f"/api/servers/test1/players/{player}/opponents", **params)
+
+    async def test_kills_deaths_and_headshots_name_their_opponents(self):
+        response = await self.opponents()
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        sections = {section["stat_key"]: section for section in payload["sections"]}
+        # derived, single-player and hidden stats are not sections; the suicide is nobody's kill or killer
+        self.assertEqual(list(sections), ["kills", "deaths", "headshots"])
+
+        kills = sections["kills"]
+        self.assertEqual(kills["display_name"], "Kills")
+        self.assertEqual(kills["total"], 3)
+        self.assertEqual([(one["name"], one["count"]) for one in kills["opponents"]], [("Bob", 2), ("Carol", 1)])
+        self.assertAlmostEqual(kills["opponents"][0]["share"], 2 / 3)
+        self.assertAlmostEqual(kills["opponents"][1]["share"], 1 / 3)
+
+        deaths = sections["deaths"]
+        self.assertEqual(deaths["total"], 1)
+        self.assertEqual([(one["name"], one["count"], one["share"]) for one in deaths["opponents"]],
+                         [("Bob", 1, 1.0)])
+
+        headshots = sections["headshots"]
+        self.assertEqual(headshots["total"], 2)
+        # a tie is ordered by name, not by whichever event happened to be read last
+        self.assertEqual([(one["name"], one["count"]) for one in headshots["opponents"]], [("Bob", 1), ("Carol", 1)])
+
+    async def test_the_limit_only_truncates_the_named_opponents(self):
+        payload = (await self.opponents(limit=1)).json()
+        kills = next(section for section in payload["sections"] if section["stat_key"] == "kills")
+        self.assertEqual(kills["total"], 3)
+        self.assertEqual([(one["name"], one["count"]) for one in kills["opponents"]], [("Bob", 2)])
+
+    async def test_hidden_stats_need_the_permission_and_hidden_profiles_are_404(self):
+        definition = self.server.entity_manager.player_entity_type.stats["kills"]
+        definition.is_hidden = True
+        try:
+            public = (await self.opponents()).json()
+            self.assertNotIn("kills", [section["stat_key"] for section in public["sections"]])
+            admin = await self.as_admin()
+            seen = (await self.opponents(client=admin)).json()
+            self.assertIn("kills", [section["stat_key"] for section in seen["sections"]])
+        finally:
+            definition.is_hidden = False
+
+        await self.game_client.set_player_privacy(B, False, True)
+        self.assertEqual((await self.opponents(player=B)).status, 404)
+        admin = await self.as_admin()
+        self.assertEqual((await self.opponents(player=B, client=admin)).status, 200)
+        self.assertEqual((await self.opponents(player="76561190000000404")).status, 404)
+
+    async def test_the_players_event_read_is_newest_first_bounded_and_typed(self):
+        player_type = self.server.entity_manager.player_entity_type
+        alice = int(self.web_repo.get_entity_row(player_type.id, A)["id"])
+        death_type = self.server.event_manager.get_event_by_name("player_death").id
+        rows, capped = self.web_repo.player_events(self.server.id, alice, [death_type], scan_max=2)
+        self.assertTrue(capped)                           # Alice took part in five deaths, two were read
+        self.assertEqual([row["event_type_id"] for row in rows], [death_type, death_type])
+        self.assertGreater(rows[0]["id"], rows[1]["id"])  # newest first
+        self.assertEqual(len(rows), 2)
+        # the type filter is part of the bounded read: a different type sees none of these
+        self.assertEqual(self.web_repo.player_events(self.server.id, alice, [death_type + 999])[0], [])

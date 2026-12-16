@@ -336,6 +336,32 @@ export interface FavouriteDetail extends Favourite {
   others: { group: string; display_name: string | null; entity_type_display_name: string | null }[];
 }
 
+/** One player another player's stat was counted against: GET .../players/{name}/opponents. */
+export interface Opponent {
+  target_name: string;
+  name: string;
+  count: number;
+  /** Their part of the stat's total, 0..1. */
+  share: number;
+}
+
+/** One stat's opponents: the stat itself, its total over the counted events, and its biggest counterparts. */
+export interface OpponentSection {
+  stat_key: string;
+  display_name: string;
+  description: string | null;
+  total: number;
+  opponents: Opponent[];
+}
+
+/** Who a player's kills, deaths and other two-sided stats were against. */
+export interface PlayerOpponents {
+  sections: OpponentSection[];
+  /** True when the player had more participant events than `scan_max`, so only the newest were counted. */
+  capped: boolean;
+  scan_max: number;
+}
+
 export interface EntityDetail {
   /** Its tiles' bars: each tile takes the bar its column has in the ranking tables (data.ranking_bars). */
   bars?: Record<string, BarStyle>;

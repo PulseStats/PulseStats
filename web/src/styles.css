@@ -6111,6 +6111,35 @@ a.team-player-name {
   padding: 0.35rem 0.6rem;
 }
 
+/* Who a player's stats were against: one card per stat, its opponents with a share bar under each row. */
+.opponent-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+}
+
+.opponent-card {
+  min-width: 0;
+}
+
+.opponent-description {
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+}
+
+.opponent-rows li {
+  gap: 0.5rem;
+}
+
+.opponent-share {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+  text-align: right;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .period-stat-bar {
     transition: transform 160ms ease;

@@ -1555,6 +1555,21 @@ class MemoryWebRepository:
                     "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name}
         return result
 
+    def player_events(self, server_id: int, entity_id: int, event_type_ids: Collection[int],
+                      scan_max: int = 20_000) -> tuple[list[dict], bool]:
+        types = {int(one) for one in event_type_ids}
+        if not types:
+            return [], False
+        events = {event["id"]: event for event in self.repository.events}
+        # the player's own events of these types, newest first and at most scan_max of them, as the SQL reads them
+        mine = sorted({event_id for event_id, _role, eid in self.repository.participants
+                       if int(eid) == int(entity_id)
+                       and events.get(event_id, {}).get("server_id") == int(server_id)
+                       and events.get(event_id, {}).get("event_type_id") in types}, reverse=True)
+        capped = len(mine) > scan_max
+        return [{"id": event_id, "event_type_id": events[event_id]["event_type_id"],
+                 "event_data": events[event_id].get("event_data") or {}} for event_id in mine[:scan_max]], capped
+
     def head_to_head(self, server_id: int, player_ids: Sequence[int], event_type_ids: Collection[int],
                      attacker_role: str, victim_role: str, scan_max: int = 20_000) -> tuple[list[dict], bool]:
         ids = [int(one) for one in player_ids]

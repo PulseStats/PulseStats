@@ -2229,6 +2229,45 @@ class WebRepository:
             capped = capped or bool(scanned and int(scanned["scanned"]) > int(scan_max))
         return rows, capped
 
+    def player_events(self, server_id: int, entity_id: int, event_type_ids: Collection[int],
+                      scan_max: int = HEAD_TO_HEAD_SCAN_MAX) -> tuple[list[dict[str, Any]], bool]:
+        """
+        The newest events one player took part in, as rows of {id, event_type_id, event_data}, and whether they
+        had more than `scan_max` of them, so only their most recent ones were read.
+
+        This is `head_to_head`'s bounded read for one player: `idx_participant_entity (entity_id, event_id)`
+        gives at most `scan_max` ids, newest first, and the events and their payloads are primary-key lookups of
+        those ids only (#410: a public page never aggregates the events table). The event types are the ones a
+        caller asks for, so a page about kills does not load the chat or the connects.
+        """
+        types = [int(one) for one in event_type_ids]
+        if not types:
+            return [], False
+        # The bounded range, one statement: the player's newest at most `scan_max` events OF THESE TYPES (the
+        # index is on (entity_id, event_id), and the type filter is what makes "their newest 20,000 kills" mean
+        # that rather than "their newest 20,000 events, of which the kills may be older").
+        bounded = (
+            f"SELECT DISTINCT p.event_id FROM pulsestats_event_participants p "
+            f"JOIN pulsestats_events e ON e.id = p.event_id "
+            f"WHERE p.entity_id = %s AND e.server_id = %s AND e.event_type_id IN ({_placeholders(types)}) "
+            f"ORDER BY p.event_id DESC LIMIT %s"
+        )
+        rows = self.db.fetch_all(
+            f"SELECT ev.id, ev.event_type_id, ev.event_data "
+            f"FROM pulsestats_events ev "
+            f"JOIN ({bounded}) mine ON mine.event_id = ev.id "
+            f"ORDER BY ev.id DESC",
+            (int(entity_id), int(server_id), *types, int(scan_max)),
+        )
+        for row in rows:
+            row["event_data"] = json_loads_maybe(row["event_data"], {})
+        # the same bounded range, counted: did the LIMIT above leave older events out?
+        scanned = self.db.fetch_one(
+            f"SELECT COUNT(*) AS scanned FROM ({bounded}) bounded",
+            (int(entity_id), int(server_id), *types, int(scan_max) + 1),
+        )
+        return rows, bool(scanned and int(scanned["scanned"]) > int(scan_max))
+
     # ==================================================================================
     # Settings, server config, schedules
     # ==================================================================================

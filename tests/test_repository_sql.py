@@ -224,3 +224,37 @@ class HeadToHeadTests(unittest.TestCase):
         self.assertEqual(WebRepository(db).head_to_head(1, [10], [5], "attacker", "victim"), ([], False))
         self.assertEqual(WebRepository(db).head_to_head(1, [10, 20], [], "attacker", "victim"), ([], False))
         self.assertEqual(db.statements, [])
+
+
+class PlayerEventsTests(unittest.TestCase):
+    """WebRepository.player_events: the bounded read behind the opponents tab (#410)."""
+
+    class Db(RecordingDb):
+        def fetch_one(self, sql, params=()):
+            self.statements.append((sql, tuple(params)))
+            return {"scanned": 3}
+
+    def test_read_is_bounded_and_typed_for_one_player(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = self.Db()
+        rows, capped = WebRepository(db).player_events(1, 10, [5, 6], scan_max=2)
+        self.assertEqual(rows, [])
+        self.assertTrue(capped)                              # 3 kept for the player, 2 read
+        sql, params = db.statements[0]
+        self.assertIn("FROM pulsestats_event_participants p", sql)
+        self.assertIn("p.entity_id = %s", sql)
+        self.assertIn("e.server_id = %s", sql)
+        self.assertIn("e.event_type_id IN (%s, %s)", sql)
+        self.assertIn("ORDER BY p.event_id DESC LIMIT %s", sql)
+        self.assertEqual(params, (10, 1, 5, 6, 2))
+        count_sql, count_params = db.statements[1]
+        self.assertIn("COUNT(*) AS scanned", count_sql)
+        self.assertEqual(count_params, (10, 1, 5, 6, 3))
+
+    def test_no_event_types_reads_nothing(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = self.Db()
+        self.assertEqual(WebRepository(db).player_events(1, 10, []), ([], False))
+        self.assertEqual(db.statements, [])
