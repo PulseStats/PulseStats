@@ -93,7 +93,10 @@ public void OnPluginStart()
 	HookEvent("player_death", Event_PlayerDeath);
 	HookEvent("player_hurt", Event_PlayerHurt);
 	HookEvent("round_start", Event_RoundStart);
-	HookEvent("round_end", Event_RoundEnd);
+	// Pre: the round's winners are the players on the winning side when it ended. zombiereloaded balances the
+	// teams in its own (post) round_end hook (zr_roundend_balance_teams), and each move is a player_team: sent
+	// after it, round_end gave the humans' win to the zombies it moved to their team.
+	HookEvent("round_end", Event_RoundEnd, EventHookMode_Pre);
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
 	PulseStats_HookChat();
