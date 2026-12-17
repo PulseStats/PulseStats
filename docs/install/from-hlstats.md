@@ -83,14 +83,33 @@ anybody - a player already hidden in PulseStats stays hidden, whatever HLstats s
 
 ??? note "Imported with PulseStats 1.4.3 or older: the inactive players are hidden"
     Those imports hid every player HLstats had marked inactive (`3`), and **importing again does not
-    undo it** (see above). To repair, un-hide the players of the server whose rank is hidden in PulseStats while
-    HLstats does not hide them (`hideranking` 0 or 3), keeping anybody who hid themselves since:
+    undo it** (see above). To repair, un-hide only the players of the server that the import hid for being
+    inactive: an account HLstats has for the imported game, none of whose rows is `1` or `2`. A player who is in no
+    HLstats row of that game (never there, or only in another game) hid themselves in PulseStats and is left alone.
 
-    1. In HLstats, list the accounts that stay hidden, as SteamID64s:
-       `SELECT u.uniqueId FROM hlstats_PlayerUniqueIds u JOIN hlstats_Players p ON p.playerId = u.playerId
-       WHERE p.game = '<game>' AND p.hideranking IN (1, 2)` (a `1:2345` uniqueId is
-       76561197960265728 + 2345 × 2 + 1).
-    2. In PulseStats, load them into a table (`keep`), count first, then update with the same conditions:
+    1. In HLstats, one row per account of the game: its SteamID64 (from every spelling of the uniqueId: `1:2345`,
+       `STEAM_0:1:2345`, `[U:1:N]`, a SteamID64; bots and LAN addresses are left out) and whether any of its rows
+       hides it:
+
+        ```sql
+        SELECT CASE
+                 WHEN u.uniqueId REGEXP '^7656[0-9]{13}$' THEN CAST(u.uniqueId AS UNSIGNED)
+                 WHEN u.uniqueId LIKE '[U:1:%]'
+                   THEN 76561197960265728 + CAST(SUBSTRING(u.uniqueId, 6, CHAR_LENGTH(u.uniqueId) - 6) AS UNSIGNED)
+                 ELSE 76561197960265728 + CAST(SUBSTRING_INDEX(u.uniqueId, ':', -1) AS UNSIGNED) * 2
+                      + CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(u.uniqueId, ':', -2), ':', 1) AS UNSIGNED)
+               END AS steam64,
+               MAX(p.hideranking IN (1, 2)) AS kept
+        FROM hlstats_PlayerUniqueIds u JOIN hlstats_Players p ON p.playerId = u.playerId
+        WHERE p.game = '<game>'
+          AND (u.uniqueId REGEXP '^(STEAM_[0-9]:)?[01]:[0-9]+$' OR u.uniqueId REGEXP '^\\[U:1:[0-9]+\\]$'
+               OR u.uniqueId REGEXP '^7656[0-9]{13}$')
+        GROUP BY steam64;
+        ```
+
+    2. In the PulseStats database, load that result into a table
+       (`CREATE TABLE hl_accounts (steam64 VARCHAR(20) COLLATE utf8mb4_bin, kept TINYINT)`), then **count** the
+       players the repair would un-hide, and read the count before going on:
 
         ```sql
         SELECT COUNT(*) FROM pulsestats_players p
@@ -98,14 +117,21 @@ anybody - a player already hidden in PulseStats stays hidden, whatever HLstats s
           JOIN pulsestats_entity_types t ON t.id = e.type_id AND t.code = 'player'
           JOIN pulsestats_servers s ON s.id = e.server_id AND s.short_name = '<server>'
         WHERE p.hide_rank = 1 AND p.hide_profile = 0
-          AND e.target_name NOT IN (SELECT steam64 FROM keep);
-        -- then: UPDATE pulsestats_players p JOIN ... SET p.hide_rank = 0 WHERE <the same conditions>
+          AND EXISTS (SELECT 1 FROM hl_accounts h WHERE h.steam64 = e.target_name AND h.kept = 0)
+          AND NOT EXISTS (SELECT 1 FROM hl_accounts h WHERE h.steam64 = e.target_name AND h.kept = 1)
+          AND NOT EXISTS (SELECT 1 FROM pulsestats_web_audit a WHERE a.action = 'player.privacy'
+                          AND a.target = CONCAT('server:', s.short_name, '/', e.target_name));
         ```
 
-    `hide_profile = 0` keeps the players who hid their profile in PulseStats. A player who hid only their rank
-    since the import (the in-game `sm_ps_settings` menu, or the panel: its audit log says `player.privacy`) looks
-    the same as one the import hid: leave out those you know of. Stop the daemon first, or the players online
-    keep their old setting until they reconnect.
+    3. The same conditions un-hide them:
+       `UPDATE pulsestats_players p JOIN pulsestats_entities e ... SET p.hide_rank = 0 WHERE ...` (the joins and the
+       `WHERE` of step 2), then `DROP TABLE hl_accounts`.
+
+    What is left alone: `hide_profile = 1` (the import never sets it: that player chose it in PulseStats) and every
+    privacy change made from the panel since (its audit log, `player.privacy`). What cannot be told apart: **a player
+    who hid only their rank in game since the import** (the `sm_ps_settings` menu leaves no trace) looks exactly
+    like one the import hid, and is un-hidden too; leave out those you know of. Stop the daemon first, or the players
+    online keep their old setting until they reconnect.
 
 **Older HLstats.** Not every version has every column: HLstats 1.x has no last visit, connection time, flag or
 headshots on its players, no totals on its servers and weapons, and no `Maps_Counts`. The import reads which
