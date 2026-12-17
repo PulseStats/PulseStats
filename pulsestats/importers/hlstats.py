@@ -65,6 +65,11 @@ PLAYER_DEFAULTS: dict[str, Any] = {
     "shots": 0, "hits": 0, "teamkills": 0, "headshots": 0, "connection_time": 0, "hideranking": 0,
     "last_event": 0, "createdate": 0,
 }
+# hlstats_Players.hideranking values that hide a player's rank: 1 the player's own choice (hlx_hideranking) or an
+# admin's, 2 a banned player. 3 is HLstatsX:CE's own "inactive" flag (hlstats-awards.pl sets it once a player's
+# activity runs out, and their next event clears it back to 0): a player who comes back is not hiding, and
+# PulseStats leaves inactive players out of its rankings by itself (RankingInactiveDays).
+HIDDEN_RANKINGS = (1, 2)
 # hlstats_Events_Statsme2 column -> player stat key (games/css_default.json's hit groups)
 HITGROUP_COLUMNS = {
     "head": "head_hits", "chest": "chest_hits", "stomach": "stomach_hits", "leftarm": "left_arm_hits",
@@ -120,6 +125,18 @@ def _num(value: Any) -> float:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _hideranking(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def hides_rank(hideranking: Any) -> bool:
+    """Whether an hlstats_Players.hideranking hides the player's rank in PulseStats (HIDDEN_RANKINGS)."""
+    return _hideranking(hideranking) in HIDDEN_RANKINGS
 
 
 # ================================================================================================ the source
@@ -610,7 +627,9 @@ class HLstatsImporter:
                     kept[column] = row[column]
             created = [int(value) for value in (kept["createdate"], row["createdate"]) if int(value or 0) > 0]
             kept["createdate"] = min(created) if created else 0
-            kept["hideranking"] = max(int(kept["hideranking"] or 0), int(row["hideranking"] or 0))
+            # hidden when any of the account's rows is (an inactive 3 must not outweigh a chosen 1)
+            kept["hideranking"] = max(_hideranking(kept["hideranking"]), _hideranking(row["hideranking"]),
+                                      key=lambda value: (hides_rank(value), value))
         return players
 
     def _attach_events(self, players: dict[str, dict[str, Any]]) -> None:
@@ -671,7 +690,7 @@ class HLstatsImporter:
         if not self.options.dry_run:
             self.repository.import_player_profile(
                 entity_id, _text(row["lastName"] or steam)[:128], _text(row["lastAddress"] or "").split(":")[0][:45],
-                first_joined, last_seen, bool(int(row["hideranking"] or 0)))
+                first_joined, last_seen, hides_rank(row["hideranking"]))
         for name, entry in player["names"].items():
             self.report.names += 1
             if not self.options.dry_run:
