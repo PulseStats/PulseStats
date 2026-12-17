@@ -7,7 +7,8 @@
  *                   super (the player who infected 'attacker' within sm_pulsestats_zombie_super_infect_window,
  *                   a chain)
  *   player_hurt     human -> zombie damage, added up per attacker, victim, weapon and hitgroup and sent every
- *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc)
+ *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc). A hit
+ *                   that kills counts the health it took, not the damage the game says it carried (DamageTaken)
  *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here):
  *                   victim, attacker, weapon, headshot (the game's own; sent with the attacker only, a death
  *                   to the world is nobody's headshot)
@@ -43,6 +44,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <multicolors>
 #include <zombiereloaded>
 #include <pulsestats>
@@ -79,6 +81,9 @@ float g_fInfectedAt[MAXPLAYERS + 1];
 // ZR fires round_end for the team's win and then again for a draw: the podiums go out once per round
 bool g_bPodiumsSent;
 
+// the victim's health just before the hit being dealt (OnTakeDamageAlive), read back by that hit's player_hurt
+int g_iHealthBeforeHit[MAXPLAYERS + 1];
+
 public void OnPluginStart()
 {
 	AutoExecConfig(true, "pulsestats_zombie");
@@ -94,6 +99,41 @@ public void OnPluginStart()
 	PulseStats_HookChat();
 	PulseStats_InitHits();
 	CreateTimer(PulseStats_HitsInterval(), Timer_FlushHits);
+
+	for (int client = 1; client <= MaxClients; client++)     // late load: they are in game already
+	{
+		if (IsClientInGame(client))
+			OnClientPutInServer(client);
+	}
+}
+
+public void OnClientPutInServer(int client)
+{
+	g_iHealthBeforeHit[client] = 0;
+	SDKHook(client, SDKHook_OnTakeDamageAlive, OnTakeDamageAlive);
+}
+
+/** Before the hit: player_hurt fires inside the same call, once the health is already gone. */
+public Action OnTakeDamageAlive(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	g_iHealthBeforeHit[victim] = GetClientHealth(victim);
+	return Plugin_Continue;
+}
+
+/**
+ * The damage a hit took off the victim. The game's dmg_health is the damage the hit CARRIED, however little health
+ * was left: a map's point_hurt or trigger made to kill whatever touches it - 50,000,000 a hit, credited to the
+ * human who pressed its button - put a hundred million in one player's damage on one map. A hit the victim survived
+ * took all of it; the one that killed took the health they had left.
+ */
+int DamageTaken(Event event, int victim)
+{
+	int damage = event.GetInt("dmg_health");
+	int before = g_iHealthBeforeHit[victim];
+	g_iHealthBeforeHit[victim] = 0;
+	if (event.GetInt("health") <= 0 && before > 0 && damage > before)
+		return before;
+	return damage;
 }
 
 /** A reload loses no hit: what is pending goes to the core's queue (when the core is still there to take it). */
@@ -290,7 +330,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	char weapon[32];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	// an unauthorized attacker or victim is not added (nothing to name them by)
-	PulseStats_AddHit(attacker, victim, weapon, event.GetInt("hitgroup"), event.GetInt("dmg_health"));
+	PulseStats_AddHit(attacker, victim, weapon, event.GetInt("hitgroup"), DamageTaken(event, victim));
 }
 
 /** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all. */

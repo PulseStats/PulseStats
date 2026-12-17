@@ -850,6 +850,28 @@ class GamePluginTests(unittest.TestCase):
                 self.assertEqual(fields, {"headshot": {"type": "bool", "default": False}})
 
     @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
+    def test_a_hit_that_kills_a_zombie_counts_the_health_it_took(self):
+        """
+        player_hurt's dmg_health is the damage a hit carried, not what it took: a map's point_hurt of 50,000,000
+        credited to the human who pressed its button put 1e8 in one player's damage on one map. A hit the zombie
+        survived took all of it (its thousands of health and a boss's are untouched); the one that killed it, the
+        health it had left, read before the hit.
+        """
+        plugin = one("pulsestats_zombie.sp")
+        hurt = plugin.code["Event_PlayerHurt"][1]
+        self.assertIn('PulseStats_AddHit(attacker, victim, weapon, event.GetInt("hitgroup"), DamageTaken(event, victim))',
+                      hurt)
+        self.assertNotIn('"dmg_health"', hurt)
+        taken = plugin.code["DamageTaken"][1]
+        self.assertIn('int damage = event.GetInt("dmg_health");', taken)
+        self.assertIn('if (event.GetInt("health") <= 0 && before > 0 && damage > before)\n\t\treturn before;', taken)
+        self.assertIn("#include <sdkhooks>", plugin.source)
+        self.assertIn("SDKHook(client, SDKHook_OnTakeDamageAlive, OnTakeDamageAlive);",
+                      plugin.code["OnClientPutInServer"][1])
+        self.assertIn("g_iHealthBeforeHit[victim] = GetClientHealth(victim);", plugin.code["OnTakeDamageAlive"][1])
+        self.assertIn("OnClientPutInServer(client);", plugin.code["OnPluginStart"][1])     # a late load hooks them too
+
+    @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
         body = one("pulsestats_zombie.sp").code["Event_PlayerHurt"][1]
         self.assertLess(body.index("IsPlayerAlive(attacker)"), body.index("ZR_IsClientHuman(attacker)"))
