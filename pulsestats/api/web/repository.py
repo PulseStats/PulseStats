@@ -924,16 +924,18 @@ class WebRepository:
         The page is read in the order of idx_leaderboard_int/_real (stat, value DESC, entity), the ties by
         v.entity_id - the same number as e.id, but one the index has. STRAIGHT_JOIN makes MariaDB start from that
         index: left to itself it read every entity of the type, joined their values and sorted them all for 50
-        rows (~160 ms against 2 for a stat of 139k players). Not for the bots only: the few BOT names are found
-        faster from the entities' own index.
+        rows (~160 ms against 2 for a stat of 139k players). Not with a filter that keeps few of them - the bots
+        only, an info, a stat: from the index MariaDB would read the whole stat to find them (20 players of a
+        country: 37 ms -> 336), where left to itself it starts from the filter (17/12/2026).
         """
         sql, params = self._leaderboard_filter(stat_id, column, exclude_hidden_players, info_id, info_value,
                                                stat_filter, bots, rules)
         if total is None:
             total = self.leaderboard_total(stat_id, column, exclude_hidden_players, info_id, info_value,
                                            stat_filter, bots, rules)
+        index_first = not bots and info_id is None and stat_filter is None
         rows = self.db.fetch_all(
-            f"SELECT {'' if bots else 'STRAIGHT_JOIN '}e.id, e.target_name, e.data, e.created_at, "
+            f"SELECT {'STRAIGHT_JOIN ' if index_first else ''}e.id, e.target_name, e.data, e.created_at, "
             f"e.updated_at AS entity_updated_at, p.current_name, p.last_seen, v.{column} AS value, v.updated_at "
             f"{sql}"
             f"ORDER BY v.{column} {'DESC' if descending else 'ASC'}, v.entity_id LIMIT %s OFFSET %s",

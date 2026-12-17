@@ -2,7 +2,8 @@
 A ranking reads 50 rows, not the whole player table (17/12/2026):
 
 * the page is read in the order of idx_leaderboard_int/_real - ties by v.entity_id, STRAIGHT_JOIN from the values -
-  in the website's ranking and in the game's `!top`, except for the bots only, which the entities' index finds;
+  in the website's ranking and in the game's `!top`, except with a filter that keeps few entities (the bots only, an
+  info, a stat), which the optimizer finds faster from the filter;
 * the total, a COUNT(*) of every ranked row, is kept a minute: by the route for the website, by
   Repository.stat_ranked_count for `!rank` and the end-of-session summary, and never shown below a rank.
 
@@ -48,10 +49,22 @@ class LeaderboardSqlTests(unittest.TestCase):
         Repository(db).get_leaderboard(5, ValueType.INT, 50)
         self.assertTrue(db.statements[-1].startswith("SELECT STRAIGHT_JOIN "), db.statements[-1])
 
-    def test_the_bots_only_are_left_to_the_optimizer(self):
+    def test_a_narrowing_filter_is_left_to_the_optimizer(self):
+        """20 players of a country among 139k: 37 ms from the filter, 336 ms from the index (17/12/2026)."""
         db = RecordingDb()
-        WebRepository(db).leaderboard(5, "value_int", bots=True)
-        self.assertNotIn("STRAIGHT_JOIN", db.statements[-1])
+        stat_filter = (6, "value_int", ">=", 50)
+        for narrowed in (dict(bots=True), dict(info_id=4, info_value="LU"), dict(stat_filter=stat_filter)):
+            for descending in (True, False):
+                with self.subTest(**narrowed, descending=descending):
+                    WebRepository(db).leaderboard(5, "value_int", descending=descending, **narrowed)
+                    self.assertTrue(db.statements[-1].startswith("SELECT e.id, "), db.statements[-1])
+                    self.assertIn(", v.entity_id LIMIT %s OFFSET %s", db.statements[-1])
+        for narrowed in (dict(info_filter=(4, "LU")), dict(stat_filter=stat_filter)):
+            with self.subTest(**narrowed):
+                Repository(db).get_leaderboard(5, ValueType.INT, 10, **narrowed)
+                self.assertTrue(db.statements[-1].startswith("SELECT e.target_name, "), db.statements[-1])
+        WebRepository(db).leaderboard(5, "value_int", bots=False, rules=RankingRules(hide_bots=True))
+        self.assertTrue(db.statements[-1].startswith("SELECT STRAIGHT_JOIN "), db.statements[-1])
 
     def test_a_total_given_is_not_counted_again(self):
         db = RecordingDb()

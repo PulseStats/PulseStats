@@ -802,9 +802,11 @@ class Repository:
         ruled, ruled_params = (rules or RankingRules()).clause()
         conditions += ruled
         params += ruled_params
-        # STRAIGHT_JOIN: read in the order of idx_leaderboard_int/_real, see WebRepository.leaderboard()
+        # STRAIGHT_JOIN: read in the order of idx_leaderboard_int/_real, unless a filter keeps few entities, see
+        # WebRepository.leaderboard()
+        index_first = info_filter is None and stat_filter is None
         return self.db.fetch_all(
-            f"SELECT STRAIGHT_JOIN e.target_name, p.current_name AS name, v.{column} AS value "
+            f"SELECT {'STRAIGHT_JOIN ' if index_first else ''}e.target_name, p.current_name AS name, v.{column} AS value "
             f"FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
