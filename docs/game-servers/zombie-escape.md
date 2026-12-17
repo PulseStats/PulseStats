@@ -56,3 +56,17 @@ server just crowned is worse than rewarding nobody. So `rank` is their own rank,
 (once they have ranked the round), and the podium is exactly as deep as theirs — TopDefenders' three places (four
 from `sm_topdefenders_minimal_4` players on), and TopInfectors' `sm_topinfectors_players`. A round that ends in a
 draw has no podium.
+
+## The "connected from" line
+
+`css_ze.json` and `css_zombie.json` greet every human who joins with one chat line, `<name> (<skill>) connected from
+<country>`. A server that already announces connections with another plugin (ConnectAnnounce, for example) shows
+two lines per join. The pack's line is switched off per server by the config key **`ConnectAnnounce`**:
+
+- in the panel: the server's *Configuration* page, `ConnectAnnounce`, set to `false`;
+- or through the API: `PUT /api/servers/<server>/config` with `{"values": {"ConnectAnnounce": false}}`.
+
+Only that line goes: the `connections` stat still counts every join, and every other message of the pack stays.
+It is an override of this server, so *Load a pack* leaves it alone (a pack writes the **game's** defaults, which
+the overrides win over) and the other servers of the game keep their line. Setting it to `true`, or **Remove
+override**, brings the line back.
