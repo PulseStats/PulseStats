@@ -36,6 +36,12 @@ class Entity:
         # definitions_version with every definition, so a stale copy is never handed out.
         self._values_version: int = 0
         self._values_context: tuple[Any, dict[str, Any], dict[str, Any]] | None = None
+        # the same, for the stats and for the infos apart, and what they were when the infos worked out from stats
+        # (value_config.from_stats) last were: an event that left them as they were has nothing new for those
+        # (EntityInfoManager.apply_from_stats)
+        self.stats_version: int = 0
+        self.infos_version: int = 0
+        self.from_stats_key: tuple[int, int | None, int] | None = None
         self.last_used: float = time.monotonic()       # EntityManager.evict_offline_players() keeps recently used players
 
     @property
@@ -62,11 +68,13 @@ class Entity:
             return False
         self.stats[definition.stat_key] = EntityStat(definition, value, modified_at)
         self._values_version += 1
+        self.stats_version += 1
         return True
 
     def remove_stat(self, stat_key: str) -> bool:
         self.dirty_stats.discard(stat_key)
         self._values_version += 1
+        self.stats_version += 1
         return self.stats.pop(stat_key, None) is not None
 
     def get_stat_value(self, stat_key: str) -> Any:
@@ -88,6 +96,7 @@ class Entity:
         else:
             stat.value = value
         self._values_version += 1
+        self.stats_version += 1
         stat.modified_at = utcnow()
         if mark_dirty:
             self.dirty_stats.add(stat_key)
@@ -102,11 +111,13 @@ class Entity:
             return False
         self.infos[definition.info_key] = EntityInfo(definition, value)
         self._values_version += 1
+        self.infos_version += 1
         return True
 
     def remove_info(self, info_key: str) -> bool:
         self.dirty_infos.discard(info_key)
         self._values_version += 1
+        self.infos_version += 1
         return self.infos.pop(info_key, None) is not None
 
     def get_info_value(self, info_key: str) -> Any:
@@ -126,6 +137,7 @@ class Entity:
         else:
             info.value = value
         self._values_version += 1
+        self.infos_version += 1
         if mark_dirty:
             self.dirty_infos.add(info_key)
             self._mark_dirty()
