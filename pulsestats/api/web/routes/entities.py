@@ -61,6 +61,10 @@ from pulsestats.utils.common import valid_target_name
 
 router = APIRouter(prefix="/api/servers", tags=["entities"])
 
+# How long a ranking's total (WebRepository.leaderboard_total) is kept: it counts every ranked row, ~130 ms on a
+# server of 139k players, at every page of every ranking (17/12/2026)
+LEADERBOARD_TOTAL_SECONDS = 60.0
+
 
 def _hidden_allowed(viewer: Viewer) -> bool:
     return viewer.can(perms.PERM_HIDDEN_VIEW)
@@ -653,10 +657,18 @@ async def leaderboard(
         rows, total = await listings.page_by_formula(context, repository, entity_type, definition, listing,
                                                      order == "desc", paging.offset, paging.limit)
     else:
+        ranked = (definition.id, definition.stat_type.column, hide_privately, by_info[0] if by_info else None,
+                  by_info[1] if by_info else None, by_stat, bot_filter)
+        # the rules' active_since moves with the clock: the same minute is the same total
+        since = rules.active_since.replace(second=0, microsecond=0) if rules and rules.active_since else None
+        total = await context.cached(("leaderboard_total", repr(ranked), rules and rules.hide_bots, since),
+                                     LEADERBOARD_TOTAL_SECONDS, repository.leaderboard_total, *ranked, rules)
         rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                         paging.limit, paging.offset, hide_privately,
                                         by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
-                                        bot_filter, order == "desc", rules)
+                                        bot_filter, order == "desc", rules, total)
+        # a total kept from a minute ago can be behind the rows read now
+        total = max(total, paging.offset + len(rows))
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))

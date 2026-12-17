@@ -1,0 +1,104 @@
+"""
+A ranking reads 50 rows, not the whole player table (17/12/2026):
+
+* the page is read in the order of idx_leaderboard_int/_real - ties by v.entity_id, STRAIGHT_JOIN from the values -
+  in the website's ranking and in the game's `!top`, except for the bots only, which the entities' index finds;
+* the total, a COUNT(*) of every ranked row, is kept a minute: by the route for the website, by
+  Repository.stat_ranked_count for `!rank` and the end-of-session summary, and never shown below a rank.
+
+tools/ci_db_smoke.py runs the same statements on MySQL and checks their rows against the values sorted by hand, page
+by page and in both orders.
+"""
+import unittest
+from datetime import datetime
+from unittest import mock
+
+from pulsestats.Constants import ValueType
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.core import Repository as repository_module
+from pulsestats.core.Repository import RankingRules, Repository
+from tests.test_integration import A, B, death
+from tests.test_web_api import WebBase
+
+
+class RecordingDb:
+    def __init__(self, total=7):
+        self.statements: list[str] = []
+        self.total = total
+
+    def fetch_one(self, sql, params=()):
+        self.statements.append(sql)
+        return {"total": self.total}
+
+    def fetch_all(self, sql, params=()):
+        self.statements.append(sql)
+        return []
+
+
+class LeaderboardSqlTests(unittest.TestCase):
+    def test_the_page_is_read_from_the_values_index(self):
+        db = RecordingDb()
+        for descending in (True, False):
+            for bots in (None, False):
+                WebRepository(db).leaderboard(5, "value_int", descending=descending, bots=bots)
+                rows = db.statements[-1]
+                self.assertTrue(rows.startswith("SELECT STRAIGHT_JOIN "), rows)
+                self.assertTrue(rows.endswith(f"ORDER BY v.value_int {'DESC' if descending else 'ASC'}, v.entity_id "
+                                              "LIMIT %s OFFSET %s"), rows)
+        Repository(db).get_leaderboard(5, ValueType.INT, 50)
+        self.assertTrue(db.statements[-1].startswith("SELECT STRAIGHT_JOIN "), db.statements[-1])
+
+    def test_the_bots_only_are_left_to_the_optimizer(self):
+        db = RecordingDb()
+        WebRepository(db).leaderboard(5, "value_int", bots=True)
+        self.assertNotIn("STRAIGHT_JOIN", db.statements[-1])
+
+    def test_a_total_given_is_not_counted_again(self):
+        db = RecordingDb()
+        self.assertEqual(WebRepository(db).leaderboard(5, "value_int", total=42), ([], 42))
+        self.assertEqual(len(db.statements), 1)
+        self.assertEqual(WebRepository(db).leaderboard(5, "value_int"), ([], 7))
+        self.assertTrue(db.statements[1].startswith("SELECT COUNT(*) AS total FROM "), db.statements[1])
+        self.assertEqual(WebRepository(db).leaderboard_total(5, "value_int"), 7)
+
+
+class RankedCountTests(unittest.TestCase):
+    def test_kept_a_minute_by_stat_and_rules(self):
+        db = RecordingDb()
+        repository = Repository(db)
+        rules = RankingRules(hide_bots=True, active_since=datetime(2026, 12, 1, 10, 0, 5))
+        same_minute = RankingRules(hide_bots=True, active_since=datetime(2026, 12, 1, 10, 0, 50))
+        self.assertEqual(repository.stat_ranked_count(5, ValueType.INT, True, rules), 7)
+        db.total = 8
+        self.assertEqual(repository.stat_ranked_count(5, ValueType.INT, True, same_minute), 7)
+        self.assertEqual(len(db.statements), 1)
+        for other in ((6, ValueType.INT, True, rules), (5, ValueType.FLOAT, True, rules),
+                      (5, ValueType.INT, False, rules), (5, ValueType.INT, True, RankingRules())):
+            self.assertEqual(repository.stat_ranked_count(*other), 8)
+        self.assertEqual(len(db.statements), 5)
+        with mock.patch.object(repository_module, "RANKED_COUNT_SECONDS", 0.0):
+            self.assertEqual(repository.stat_ranked_count(5, ValueType.INT, True, rules), 8)
+        self.assertEqual(len(db.statements), 6)
+
+
+class LeaderboardTotalTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B), death(2, B, A))
+        await self.server.flush()
+
+    async def test_the_total_is_counted_once_a_minute_and_never_below_the_rows(self):
+        url = "/api/servers/test1/entity-types/player/leaderboard"
+        with mock.patch.object(self.web_repo, "leaderboard_total", wraps=self.web_repo.leaderboard_total) as counted:
+            first = (await self.web.get(url, stat="kills")).json()
+            again = (await self.web.get(url, stat="kills", order="asc")).json()
+            self.assertEqual(counted.call_count, 1)
+            self.assertEqual((first["total"], again["total"]), (2, 2))
+            await self.web.get(url, stat="deaths")                   # another ranking: its own total
+            self.assertEqual(counted.call_count, 2)
+        self.context._cache.clear()
+        with mock.patch.object(self.web_repo, "leaderboard_total", return_value=1):     # kept from before a join
+            self.assertEqual((await self.web.get(url, stat="kills")).json()["total"], 2)

@@ -244,6 +244,27 @@ async def main() -> int:
     # the website's own award queries, which no unit test sends to a real server: the per-scope one numbers the
     # periods of each map in a window, and "the last period of each map" is only right if MySQL agrees it is
     web = WebRepository(db)
+    # a ranking is read from idx_leaderboard_int (STRAIGHT_JOIN, ties by v.entity_id): the same rows as the values
+    # sorted here, page by page, in both orders, and in game (`!top`)
+    bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE target_name = %s", (B,)))
+    tied = db.execute("INSERT IGNORE INTO pulsestats_stat_values (entity_id, stat_id, value_int) VALUES (%s, %s, 3)",
+                      (bob, kills.id))                                 # Bob ties with Alice for a moment
+    values = db.fetch_all("SELECT entity_id, value_int FROM pulsestats_stat_values WHERE stat_id = %s "
+                          "AND value_int IS NOT NULL", (kills.id,))
+    for descending in (True, False):
+        expected = [int(row["entity_id"]) for row in sorted(
+            values, key=lambda row: (-row["value_int"] if descending else row["value_int"], row["entity_id"]))]
+        rows, total = web.leaderboard(kills.id, "value_int", 50, 0, False, descending=descending)
+        paged = [int(row["id"]) for n in range(len(expected))
+                 for row in web.leaderboard(kills.id, "value_int", 1, n, False, descending=descending, total=0)[0]]
+        check(f"a ranking {'highest' if descending else 'lowest'} first: rows, pages and total",
+              [int(row["id"]) for row in rows] == expected == paged and total == len(expected) >= 2,
+              (rows, expected, paged, total))
+    in_game = [row["target_name"] for row in repo.get_leaderboard(kills.id, kills.stat_type, 50)]
+    check("`!top` reads the same ranking", in_game == [row["target_name"] for row in web.leaderboard(
+        kills.id, "value_int", 50, 0, False)[0]], in_game)
+    if tied:
+        db.execute("DELETE FROM pulsestats_stat_values WHERE entity_id = %s AND stat_id = %s", (bob, kills.id))
     # the new-players chart (#260): its hour buckets must be readable by the route, whatever type the driver
     # answers them as, and add up to what the dashboard's tile counts
     joined = hourly_points(web.new_players_per_hour(srv, 24), 24)

@@ -867,17 +867,10 @@ class WebRepository:
         )
         return int(row["above"]) + 1 if row else None
 
-    def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
-                    exclude_hidden_players: bool = True, info_id: int | None = None,
-                    info_value: str | None = None,
-                    stat_filter: tuple[int, str, str, Any] | None = None,
-                    bots: bool | None = None, descending: bool = True,
-                    rules: RankingRules | None = None) -> tuple[list[dict[str, Any]], int]:
-        """
-        The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
-        the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
-        whose stat compares to a value (#329): the maps played 50 times.
-        """
+    def _leaderboard_filter(self, stat_id: int, column: str, exclude_hidden_players: bool, info_id: int | None,
+                            info_value: str | None, stat_filter: tuple[int, str, str, Any] | None, bots: bool | None,
+                            rules: RankingRules | None) -> tuple[str, tuple[Any, ...]]:
+        """The FROM and WHERE of leaderboard() and leaderboard_total(), with their parameters."""
         if column not in _VALUE_COLUMNS:
             raise ValueError(f"Cannot rank by {column!r}")
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
@@ -898,26 +891,57 @@ class WebRepository:
         ruled, ruled_params = (rules or RankingRules()).clause()
         visibility += ruled
         params = (*params, *ruled_params)
-        total = self.db.fetch_one(
-            f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
-            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
-            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}",
-            params,
-        )
+        return (f"FROM pulsestats_stat_values v "
+                f"JOIN pulsestats_entities e ON e.id = v.entity_id "
+                f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+                f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"), params
+
+    def leaderboard_total(self, stat_id: int, column: str, exclude_hidden_players: bool = True,
+                          info_id: int | None = None, info_value: str | None = None,
+                          stat_filter: tuple[int, str, str, Any] | None = None, bots: bool | None = None,
+                          rules: RankingRules | None = None) -> int:
+        """
+        How many entities leaderboard() ranks. It reads every ranked row (~130 ms for a stat of 139k players): the
+        route keeps it a minute (LEADERBOARD_TOTAL_SECONDS).
+        """
+        sql, params = self._leaderboard_filter(stat_id, column, exclude_hidden_players, info_id, info_value,
+                                               stat_filter, bots, rules)
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS total {sql}", params)
+        return int(total["total"]) if total else 0
+
+    def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
+                    exclude_hidden_players: bool = True, info_id: int | None = None,
+                    info_value: str | None = None,
+                    stat_filter: tuple[int, str, str, Any] | None = None,
+                    bots: bool | None = None, descending: bool = True,
+                    rules: RankingRules | None = None, total: int | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
+        the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
+        whose stat compares to a value (#329): the maps played 50 times. `total` is leaderboard_total() when the
+        caller has it already (a cached one): it is not counted again.
+
+        The page is read in the order of idx_leaderboard_int/_real (stat, value DESC, entity), the ties by
+        v.entity_id - the same number as e.id, but one the index has. STRAIGHT_JOIN makes MariaDB start from that
+        index: left to itself it read every entity of the type, joined their values and sorted them all for 50
+        rows (~160 ms against 2 for a stat of 139k players). Not for the bots only: the few BOT names are found
+        faster from the entities' own index.
+        """
+        sql, params = self._leaderboard_filter(stat_id, column, exclude_hidden_players, info_id, info_value,
+                                               stat_filter, bots, rules)
+        if total is None:
+            total = self.leaderboard_total(stat_id, column, exclude_hidden_players, info_id, info_value,
+                                           stat_filter, bots, rules)
         rows = self.db.fetch_all(
-            f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at AS entity_updated_at, p.current_name, "
-            f"p.last_seen, v.{column} AS value, v.updated_at "
-            f"FROM pulsestats_stat_values v "
-            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
-            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"
-            f"ORDER BY v.{column} {'DESC' if descending else 'ASC'}, e.id LIMIT %s OFFSET %s",
+            f"SELECT {'' if bots else 'STRAIGHT_JOIN '}e.id, e.target_name, e.data, e.created_at, "
+            f"e.updated_at AS entity_updated_at, p.current_name, p.last_seen, v.{column} AS value, v.updated_at "
+            f"{sql}"
+            f"ORDER BY v.{column} {'DESC' if descending else 'ASC'}, v.entity_id LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
-        return rows, int(total["total"]) if total else 0
+        return rows, int(total)
 
     def delete_entity(self, entity_id: int) -> int:
         """Values, sessions, participants and period rows go with it (ON DELETE CASCADE)."""

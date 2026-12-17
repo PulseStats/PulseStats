@@ -457,7 +457,8 @@ class MemoryWebRepository:
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None, stat_filter: Any = None,
-                    bots: bool | None = None, descending: bool = True, rules: Any = None) -> tuple[list[dict], int]:
+                    bots: bool | None = None, descending: bool = True, rules: Any = None,
+                    total: int | None = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
@@ -477,7 +478,13 @@ class MemoryWebRepository:
                          "value": row[column], "updated_at": None, "created_at": None,
                          "entity_updated_at": None})
         rows.sort(key=lambda r: (-r["value"] if descending else r["value"], r["id"]))
-        return rows[offset:offset + limit], len(rows)
+        return rows[offset:offset + limit], len(rows) if total is None else total
+
+    def leaderboard_total(self, stat_id: int, column: str, exclude_hidden_players: bool = True,
+                          info_id: int | None = None, info_value: str | None = None, stat_filter: Any = None,
+                          bots: bool | None = None, rules: Any = None) -> int:
+        return self.leaderboard(stat_id, column, 0, 0, exclude_hidden_players, info_id, info_value, stat_filter,
+                                bots, True, rules)[1]
 
     def create_entity(self, server_id: int, type_id: int, target_name: str, data: Any = None) -> int:
         key = (int(type_id), target_name)

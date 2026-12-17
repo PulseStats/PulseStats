@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Collection
@@ -40,6 +41,10 @@ def _placeholders(values: Collection[Any]) -> str:
 
 
 VALUE_COLUMNS = ("value_int", "value_real", "value_text")
+
+# How long stat_ranked_count() is kept: it counts every ranked row (~130 ms for a stat of 139k players), and `!rank`
+# and every end-of-session summary ask it (17/12/2026)
+RANKED_COUNT_SECONDS = 60.0
 FILTER_OPS = ("==", "!=", ">", ">=", "<", "<=")
 
 
@@ -271,6 +276,7 @@ class Repository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.db = db
+        self._ranked_counts: dict[tuple, tuple[float, int]] = {}       # stat_ranked_count(): key -> (when, total)
 
     # ======================================================================================
     # Games / servers
@@ -718,10 +724,18 @@ class Repository:
         so the two never disagree.
         """
         column = value_type.column  # comes from an enum -> safe to put into the query
+        rules = rules or RankingRules()
+        # kept RANKED_COUNT_SECONDS; the rules' active_since moves with the clock: the same minute is the same count
+        since = rules.active_since.replace(second=0, microsecond=0) if rules.active_since else None
+        key = (stat_id, column, exclude_hidden_players, rules.hide_bots, since)
+        now = time.monotonic()
+        kept = self._ranked_counts.get(key)
+        if kept is not None and now - kept[0] < RANKED_COUNT_SECONDS:
+            return kept[1]
         visibility = ""
         if exclude_hidden_players:
             visibility = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
-        ruled, ruled_params = (rules or RankingRules()).clause()
+        ruled, ruled_params = rules.clause()
         row = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
@@ -729,7 +743,11 @@ class Repository:
             f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}{ruled}",
             (stat_id, *ruled_params),
         )
-        return int(row["total"]) if row else 0
+        total = int(row["total"]) if row else 0
+        if len(self._ranked_counts) > 1_000:
+            self._ranked_counts.clear()
+        self._ranked_counts[key] = (now, total)
+        return total
 
     def entity_awards(self, entity_id: int, limit: int = 10) -> list[dict[str, Any]]:
         """
@@ -784,8 +802,9 @@ class Repository:
         ruled, ruled_params = (rules or RankingRules()).clause()
         conditions += ruled
         params += ruled_params
+        # STRAIGHT_JOIN: read in the order of idx_leaderboard_int/_real, see WebRepository.leaderboard()
         return self.db.fetch_all(
-            f"SELECT e.target_name, p.current_name AS name, v.{column} AS value "
+            f"SELECT STRAIGHT_JOIN e.target_name, p.current_name AS name, v.{column} AS value "
             f"FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "

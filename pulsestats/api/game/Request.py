@@ -571,6 +571,7 @@ class GetRequest(Request):
         if value is not None and not hidden:
             position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
                                                definition.stat_type, value, entity.id, True, rules)
+            total = max(total, position)            # the total is kept a minute (stat_ranked_count): never "#5 of 4"
         return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
                         "name": entity.display_name, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "value": value,
@@ -760,8 +761,8 @@ class GetRequest(Request):
             **_display(definition.stat_type, value),
             "position": position, "start": start,
             "moved": None if (position is None or start is None) else start - position,
-            "total": await asyncio.to_thread(self.handler.repository.stat_ranked_count,
-                                             definition.id, definition.stat_type, True, rules),
+            "total": max(position or 0, await asyncio.to_thread(self.handler.repository.stat_ranked_count,
+                                                                definition.id, definition.stat_type, True, rules)),
         }
 
     async def _get_period(self, get: dict[str, Any]) -> Response:
