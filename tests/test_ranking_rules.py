@@ -75,6 +75,22 @@ class RankingRulesTests(WebBase):
         alice = (await self.web.get(f"{PLAYERS}/{A}")).json()
         self.assertFalse(alice["rank"]["not_ranked"])
 
+    async def test_a_player_back_after_too_long_is_ranked_again_in_game(self):
+        # Carol last played 120 days ago, and her entity has left the daemon's cache since (OFFLINE_PLAYER_TTL)
+        await self.game.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                            "player": {"unique_id": C}}})
+        await self.server.flush()
+        self.away(C, 120)
+        player_type = self.server.entity_manager.player_entity_type
+        player_type.remove_entity(player_type.get_entity_by_targetname(C))
+        await self.game.connect_player(C, "Carol", 7)                 # she is back, and playing
+        rank = (await self.game.request({"method": "get", "get": {"type": "rank", "entity_type": "player",
+                                                                  "target_name": C, "stat_key": "kills"}}))["data"]
+        self.assertFalse(rank["hidden"])
+        self.assertEqual(rank["position"], 1)                         # what her profile on the website says
+        profile = (await self.web.get(f"{PLAYERS}/{C}")).json()
+        self.assertEqual(profile["rank"]["position"], 1)
+
     async def test_zero_days_keeps_everybody(self):
         self.away(C, 400)
         self.server.config.set_override("RankingInactiveDays", 0)

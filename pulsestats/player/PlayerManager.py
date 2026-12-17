@@ -638,6 +638,9 @@ class PlayerManager:
 
         profile = await asyncio.to_thread(work)
         player.apply_profile(profile)
+        # the row was read BEFORE upsert_player_profile wrote last_seen = now: its date is their previous visit.
+        # Kept, it told RankingRules.keeps (!rank) that a player back after RankingInactiveDays was still away.
+        player.last_seen = utcnow()
         player.current_name = name
         if ip:
             player.current_ip = ip
@@ -973,6 +976,7 @@ class PlayerManager:
             player_id = session.player.id
             try:
                 await asyncio.to_thread(self.server.repository.touch_player, player_id)
+                session.player.last_seen = utcnow()          # what touch_player wrote, while they stay cached
                 if session.db_id is not None:
                     await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
             except Exception:
