@@ -1204,6 +1204,21 @@ class ZombieEscapeTests(unittest.TestCase):
         self.assertEqual(names & self.PODIUM_EVENTS, self.PODIUM_EVENTS)    # any zombie server can run them
         self.assertNotIn("boss", {entry["code"] for entry in pack["entity_types"]})
 
+    # ---- the round's winners -------------------------------------------------------------------------
+    def test_a_round_is_won_by_the_side_each_player_was_on_when_it_ended(self):
+        """
+        The pack gives a round's wins to the players alive on the winning side (round_winners, small_team_winners),
+        and a player's side is their last player_team. Zombie:Reloaded balances the teams in its own round_end hook
+        (zr_roundend_balance_teams, on by default): everybody to the zombies' team, then every other player back to
+        the humans', each move a player_team. Sent from a post hook that ran after ZR's, round_end reached the daemon
+        after those moves: a zombie the balance put on the humans' team got the humans' win, and a human it put on
+        the other team got nothing - about half of every round's winners on a Zombie:Reloaded server. A pre hook runs
+        before every plugin's post hook, ZR's included, whatever order the plugins were loaded in.
+        """
+        source = code(SCRIPTING / self.zombie.name)
+        hooks = re.findall(r'HookEvent\("round_end",[^)]*\)', source)
+        self.assertEqual(hooks, ['HookEvent("round_end", Event_RoundEnd, EventHookMode_Pre)'])
+
     # ---- the podiums ---------------------------------------------------------------------------------
     def test_the_podium_that_is_rewarded_is_the_one_the_plugin_crowned(self):
         """
