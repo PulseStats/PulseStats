@@ -850,6 +850,20 @@ class GamePluginTests(unittest.TestCase):
                 self.assertEqual(fields, {"headshot": {"type": "bool", "default": False}})
 
     @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
+    def test_a_bot_the_daemon_drops_is_never_the_super_infector(self):
+        """
+        `super` is credit on top of the infection, and the daemon drops the WHOLE event that names a bot unless the
+        server counts them (IncludeBotsInvoled): a human infected by a bot who infected another human within the
+        window lost that infection, and the victim their death. On a server with bots it was most of the infections
+        the logs had and PulseStats did not.
+        """
+        infect = one("pulsestats_zombie.sp").code["ZR_OnClientInfected"][1]
+        self.assertRegex(infect, r"if \(infectedBy > 0 && PulseStats_IsCountedVictim\(infectedBy\)\n"
+                                 r"\t+&& \(GetGameTime\(\) - g_fInfectedAt\[attacker\]\)")
+        self.assertLess(infect.index("superClient = infectedBy"), infect.index('data.SetClient("super", superClient)'))
+        self.assertEqual(infect.count('SetClient("super"'), 1)
+
+    @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
         body = one("pulsestats_zombie.sp").code["Event_PlayerHurt"][1]
         self.assertLess(body.index("IsPlayerAlive(attacker)"), body.index("ZR_IsClientHuman(attacker)"))
