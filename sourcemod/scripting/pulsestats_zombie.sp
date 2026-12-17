@@ -240,7 +240,10 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 		// g_iInfectedBy holds a userid (it survives a reconnect into another slot), so the chain is only
 		// credited once that userid still resolves to somebody in the game
 		int infectedBy = GetClientOfUserId(g_iInfectedBy[attacker]);
-		if (infectedBy > 0 && IsClientInGame(infectedBy)
+		// a bot is only named where the daemon counts events with bots in them (IncludeBotsInvoled): it drops the
+		// WHOLE event that names one, so a chain started by a bot cost the human's infection and their victim's death
+		// - most of the infections missing on a server with bots, against its logs
+		if (infectedBy > 0 && PulseStats_IsCountedVictim(infectedBy)
 			&& (GetGameTime() - g_fInfectedAt[attacker]) <= g_cvSuperInfectWindow.FloatValue)
 			superClient = infectedBy;
 	}

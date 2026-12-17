@@ -1,8 +1,11 @@
 """
 Badges: a ladder of what a player has reached - their skill by default, any stat a badge names (games/css_default.json, games/source_default.json) - a group type, "badge",
 whose members are the players whose `badge` info names it. The info is worked out from their skill by
-`value_config.from_stats` each time an event involves them, so a player has one from their first connect.
+`value_config.from_stats` when an event involves them and their stats changed since (and at every connect), so a
+player has one from their first connect.
 """
+from unittest import mock
+
 from tests.test_integration import A, B, ROOT, death
 from tests.test_round_wins import PackBase
 
@@ -85,6 +88,54 @@ class BadgeTests(PackBase):
         player.set_stat_value("playtime", 40000)
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         self.assertEqual(self.badge(A), "regular")              # both reached: Regular is higher on the ladder
+
+    def evaluations(self):
+        """Counts how many times the badge is worked out."""
+        resolver = self.server.entity_manager.player_entity_type.infos["badge"].value_resolver
+        return mock.patch.object(resolver, "evaluate_operand", wraps=resolver.evaluate_operand)
+
+    async def test_an_event_that_moves_none_of_their_stats_leaves_the_badge_alone(self):
+        """player_score changes the scoreboard's infos and no stat: nothing new for a badge worked out from stats."""
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        with self.evaluations() as evaluated:
+            await self.push("player_score", player=A, score=7, deaths=1)
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.assertEqual(player.get_info_value("current_score"), 7)
+        self.assertEqual(evaluated.call_count, 0)
+        with self.evaluations() as evaluated:
+            await self.push("player_death", **death(self.seq + 1, B, A)["data"])     # theirs move
+        self.assertEqual(evaluated.call_count, 2)                                   # the killer's and hers
+
+    async def test_a_change_made_outside_an_event_counts_at_the_next_one(self):
+        """A plugin's `push stat`, a reset, an admin's edit: the next event that involves them, stats moved or not."""
+        await self.join(A, "ct")
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).set_stat_value("skill", 6000)
+        await self.push("player_score", player=A, score=1, deaths=0)
+        self.assertEqual(self.badge(A), "master")
+
+    async def test_a_from_stats_that_reads_infos_follows_them(self):
+        """from_stats may read `infos.*` too: an info that moves is reason enough, with no stat moving."""
+        _counts, errors = await self.server.apply_schema_bundle({"infos": [{
+            "entity_type": "player", "info_key": "score_twice", "display_name": "Score twice",
+            "value_config": {"type": "int", "initial": 0, "from_stats": "infos.current_score * 2"}}]})
+        self.assertEqual(errors, [])
+        await self.join(A, "ct")
+        await self.push("player_score", player=A, score=7, deaths=1)
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.assertEqual(player.get_info_value("score_twice"), 14)
+
+    async def test_a_player_who_connects_again_reads_the_ladder_as_it_is_now(self):
+        """An admin's edit of what a badge needs reaches a player who did not play since at their next connect."""
+        await self.join(A, "ct")
+        self.assertEqual(self.badge(A), "recruit")
+        reply = await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                                 "player": {"unique_id": A}}})
+        self.assertTrue(reply["success"], reply)
+        badge_type = self.server.entity_manager.get_entity_type(code="badge")
+        badge_type.get_entity_by_targetname("soldier").set_info_value("needed", 0)
+        await self.join(A, "ct")                                     # still in the daemon's cache
+        self.assertEqual(self.badge(A), "soldier")
 
     async def get(self, get_type, target=A):
         reply = await self.c.request({"method": "get", "get": {"type": get_type, "target_name": target}})

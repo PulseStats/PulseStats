@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_players (
     INDEX idx_players_last_seen (last_seen),
     -- the global player search (WebRepository.search_players): a name typed in the header is a prefix range here
     INDEX idx_players_name (current_name),
+    -- the new players of the last hours (WebRepository.new_players_per_hour / new_players_count): a range here
+    INDEX idx_players_first_joined (first_joined),
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

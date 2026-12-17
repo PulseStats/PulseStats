@@ -12,6 +12,7 @@ so use a database you do not mind: in CI it is a throw-away container.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import struct
 import sys
@@ -128,6 +129,44 @@ async def main() -> int:
     reader._run_statements(["SET @smoke_session = 1"])
     check("statements that set the session leave nothing to the next user",
           one(reader, "SELECT @smoke_session AS v") is None)
+
+    print("2c. reads in autocommit, writes in one transaction, a dead connection comes back")
+    session = "SELECT CONNECTION_ID() AS id, @@session.time_zone AS tz, @@session.autocommit AS ac, " \
+              "@@session.character_set_connection AS cs"
+    settings = lambda row: (row["tz"], int(row["ac"]), row["cs"])
+    first = reader.fetch_one(session)                                  # the session was reset just above
+    check("session: UTC, autocommit, utf8mb4, after a reset too", settings(first) == ("+00:00", 1, "utf8mb4"), first)
+    db.execute("CREATE TABLE IF NOT EXISTS smoke_tx (id INT PRIMARY KEY)")
+    try:
+        with db.transaction() as cur:
+            cur.execute("INSERT INTO smoke_tx (id) VALUES (1)")
+            check("an open transaction is not seen by another connection",
+                  int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 0)
+            cur.execute("INSERT INTO smoke_tx (id) VALUES (1)")         # duplicate key
+    except Exception:                                                  # noqa: BLE001
+        pass
+    check("a failed transaction is rolled back as a whole", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 0)
+    with db.transaction() as cur:
+        cur.execute("INSERT INTO smoke_tx (id) VALUES (2)")
+        cur.execute("SELECT COUNT(*) AS n FROM smoke_tx")
+        check("a transaction reads its own writes", int(cur.fetchone()["n"]) == 1)
+    check("a committed write is read at once elsewhere", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
+    try:
+        db._run_statements(["INSERT INTO smoke_tx (id) VALUES (3)", "INSERT INTO smoke_tx (id) VALUES (2)"])
+    except Exception:                                                  # noqa: BLE001
+        pass
+    check("a failed migration keeps none of its writes", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
+    db.execute("KILL %s", (int(first["id"]),))                         # the reader's only connection
+    after_kill = reader.fetch_one(session)
+    check("a read on a killed connection reconnects", int(after_kill["id"]) != int(first["id"]), after_kill)
+    check("session settings kept after a reconnect", settings(after_kill) == settings(first), after_kill)
+    db.execute("KILL %s", (int(after_kill["id"]),))
+    reader.execute("INSERT INTO smoke_tx (id) VALUES (4)")
+    check("a write on a killed connection reconnects first", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 2)
+    with concurrent.futures.ThreadPoolExecutor(8) as threads:            # 8 workers, 1 connection: they queue
+        counts = list(threads.map(lambda _: int(one(reader, "SELECT COUNT(*) FROM smoke_tx")), range(16)))
+    check("more readers than connections wait their turn", counts == [2] * 16, counts)
+    db.execute("DROP TABLE smoke_tx")
 
     print("3. the daemon over TCP")
     repo = Repository(db)

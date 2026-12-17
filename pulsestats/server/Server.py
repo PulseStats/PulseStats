@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import functools
 import logging
+import time
 from collections import deque
 from datetime import datetime, timedelta
 from typing import Any, Mapping, TYPE_CHECKING
@@ -45,8 +46,11 @@ if TYPE_CHECKING:
     from pulsestats.entity.stat.stat import EntityStatDefinition
     from pulsestats.game.Game import Game
 
-# Safety valve: if the database is down for a long time, raw events pile up in memory.
+# Safety valve: if the database is down for a long time, raw events pile up in memory. The cap holds for the raw
+# events and for the main stat's change rows alike, the oldest going first, a failed flush's batch included.
 MAX_BUFFERED_EVENTS = 50_000
+# A full buffer drops on every event: it says so when it starts, then at most once per this many seconds, with counts.
+BUFFER_DROP_LOG_SECONDS = 60.0
 
 
 class Server:
@@ -125,7 +129,10 @@ class Server:
         self.flushed_seq: int = self.last_seq                # highest seq written to the database
         self.event_buffer: deque[BufferedEvent] = deque()
         # the main player stat's changes since the last flush, with why each happened (#363)
-        self.stat_change_buffer: list[StatChangeRow] = []
+        self.stat_change_buffer: deque[StatChangeRow] = deque()
+        # what MAX_BUFFERED_EVENTS dropped since the last warning about it, and when that warning was (monotonic)
+        self._dropped: dict[str, int] = {"events": 0, "stat changes": 0}
+        self._dropped_logged_at: float | None = None
 
         # ---- runtime info reported by the plugin -------------------------------------------------
         self.max_players_count: int = 0
@@ -236,7 +243,8 @@ class Server:
             period_restore = self.period_manager.collect_dirty(batch)      # counters, values and players of the open periods
             events = self.take_buffered_events()
             batch.events.extend(events)
-            stat_changes, self.stat_change_buffer = self.stat_change_buffer, []
+            stat_changes = list(self.stat_change_buffer)
+            self.stat_change_buffer.clear()
             batch.stat_changes.extend(stat_changes)
             if self.processed_seq > self.flushed_seq:
                 batch.server_seqs[self.id] = self.processed_seq
@@ -250,11 +258,14 @@ class Server:
                 self.entity_manager.restore_dirty(restore)
                 self.period_manager.restore_dirty(period_restore)
                 self.requeue_events(events)
-                self.stat_change_buffer[:0] = stat_changes
+                self._requeue(self.stat_change_buffer, stat_changes, "stat changes")
                 raise
 
             if self.id in batch.server_seqs:
                 self.flushed_seq = batch.server_seqs[self.id]
+            if self._dropped_logged_at is not None:
+                self._log_dropped()                 # the rest of the count, and the next outage warns at once
+                self._dropped_logged_at = None
             self._evict_after_flush()
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
                     + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes))
@@ -410,7 +421,7 @@ class Server:
     def buffer_event(self, event: BufferedEvent) -> None:
         if len(self.event_buffer) >= MAX_BUFFERED_EVENTS:
             self.event_buffer.popleft()
-            self.logger.warning("[%s] event buffer is full, dropping the oldest event (is the database down?)", self.short_name)
+            self._note_dropped("events", 1)
         self.event_buffer.append(event)
 
     def count_stat_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
@@ -434,7 +445,8 @@ class Server:
         if after == before:
             return
         if len(self.stat_change_buffer) >= MAX_BUFFERED_EVENTS:
-            del self.stat_change_buffer[0]
+            self.stat_change_buffer.popleft()
+            self._note_dropped("stat changes", 1)
         period = self.period_manager.finest_open()
         self.stat_change_buffer.append(StatChangeRow(
             server_id=self.id, entity_id=int(entity.id), stat_id=int(main.id),
@@ -448,7 +460,40 @@ class Server:
 
     def requeue_events(self, events: list[BufferedEvent]) -> None:
         """A flush failed: put the events back in FRONT of anything buffered meanwhile."""
-        self.event_buffer.extendleft(reversed(events))
+        self._requeue(self.event_buffer, events, "events")
+
+    def _requeue(self, buffer: deque, items: list, kind: str) -> None:
+        """
+        Put a failed flush's `items` back in front of `buffer`, within MAX_BUFFERED_EVENTS.
+
+        They are older than anything buffered while the flush waited on the database, so past the cap the oldest
+        of them go, as `buffer_event` drops the oldest. Putting them all back let a database that times out (each
+        flush taking long enough for events to pile up behind it) grow the buffers by a flush's worth every time.
+        Only the raw rows go: what the events did to the stats is in memory, and the seq written with the next
+        flush is still the last one processed, so the plugin is not asked to send them again.
+        """
+        excess = len(items) + len(buffer) - MAX_BUFFERED_EVENTS
+        if excess > 0:
+            self._note_dropped(kind, min(excess, len(items)))
+            items = items[excess:]
+        buffer.extendleft(reversed(items))
+
+    def _note_dropped(self, kind: str, count: int) -> None:
+        """Count rows the cap dropped; warn at once the first time, then at most every BUFFER_DROP_LOG_SECONDS."""
+        self._dropped[kind] += count
+        now = time.monotonic()
+        if self._dropped_logged_at is not None and now - self._dropped_logged_at < BUFFER_DROP_LOG_SECONDS:
+            return
+        self._dropped_logged_at = now
+        self._log_dropped()
+
+    def _log_dropped(self) -> None:
+        dropped = ", ".join(f"{count} {kind}" for kind, count in self._dropped.items() if count)
+        if not dropped:
+            return
+        self.logger.warning("[%s] the in-memory buffers are full (%d each, is the database down?): dropped the oldest "
+                            "%s since the last warning", self.short_name, MAX_BUFFERED_EVENTS, dropped)
+        self._dropped = dict.fromkeys(self._dropped, 0)
 
     async def save_runtime(self, **columns: Any) -> None:
         """

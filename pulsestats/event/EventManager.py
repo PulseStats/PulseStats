@@ -1048,9 +1048,12 @@ class EventManager:
             changes = [] if below_minimum else self._apply_rules(event, payload, participants)
             notifications.moved.extend(changes)     # after what the rules gave others, before what the listeners will
             # the infos worked out from stats (value_config.from_stats: a player's badge), for everybody the event
-            # involved or moved - a player who connects gets theirs even before they score
+            # involved or moved whose values changed since theirs were last worked out (a rule's set_entity_stat
+            # included) - and every time a player connects, so they get theirs even before they score, and a
+            # setting or a badge's threshold changed since their last visit counts
             await server.entity_manager.info_manager.apply_from_stats(
-                [*participants.values(), *(change.entity for change in changes)], event.event_name)
+                [*participants.values(), *(change.entity for change in notifications.moved)], event.event_name,
+                recheck="player_connect" in (event.event_name, event.event_override_name))
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:
                 self._run_listeners(event, payload, participants)

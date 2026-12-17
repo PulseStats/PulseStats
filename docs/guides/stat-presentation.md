@@ -362,7 +362,7 @@ Badges are optional. Remove them all and players wear none. **ShowBadgesOnOvervi
 shows or hides the ladder on the server's overview.
 
 A player's `badge` info is worked out from their stats by `value_config.from_stats` - an operand like any rule's -
-each time an event involves them:
+when an event involves them and their stats have changed since it was last worked out, and each time they connect:
 
 ```json
 {"entity_type": "player", "info_key": "badge", "display_name": "Badge",
@@ -374,6 +374,7 @@ each time an event involves them:
 entity of that type furthest up the ladder whose need these stats have met. `entity_manager.highest_reached(type,
 info, value)` is the simpler one-number form (the entity whose number in that info is the highest `value` has
 reached). Any info can follow the stats the same way (`from_stats` reads `stats.*`, `infos.*` and `config.*`).
+A change of a setting, or of what a badge needs, reaches a player at their next stat change or their next connect.
 
 ## The tiles of an overview (`overview_tiles`)
 
