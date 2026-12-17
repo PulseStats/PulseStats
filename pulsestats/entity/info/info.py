@@ -9,7 +9,7 @@ from typing import Any, TYPE_CHECKING, Mapping
 
 from pulsestats.Constants import ValueType, parse_duration_value
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation
-from pulsestats.resolvers.ValueResolver import ValueResolver
+from pulsestats.resolvers.ValueResolver import ValueResolver, operand_expressions
 from pulsestats.utils.common import is_identifier, parse_column_flag, parse_scoreboard, valid_target_name
 
 if TYPE_CHECKING:
@@ -125,13 +125,15 @@ class EntityInfoDefinition:
         self.ranking: bool | int | None = parse_column_flag(self.value_config.get("ranking"), info_key, "ranking")
         # `value_config.from_stats`: worked out from the entity's own stats (a player's badge from their skill)
         self.from_stats: Any = self._parse_from_stats(self.value_config, info_key)
+        self.from_stats_reads_infos: bool = _reads_infos(self.from_stats)
 
     @staticmethod
     def _parse_from_stats(config: Mapping[str, Any], info_key: str) -> Any:
         """
         `value_config.from_stats`: an operand - a value, an expression, an if / elif / else list - worked out from
-        the entity's own `stats.*` and `infos.*` (and `config.*`) each time an event involves it or changes one
-        of its stats (EntityInfoManager.apply_from_stats). A player's badge is one: the ladder of their skill.
+        the entity's own `stats.*` and `infos.*` (and `config.*`) when an event involves it or changes one of
+        its stats, and they changed since (EntityInfoManager.apply_from_stats). A player's badge is one: the ladder
+        of their skill.
         None when the info has none.
         """
         raw = config.get("from_stats")
@@ -192,6 +194,7 @@ class EntityInfoDefinition:
         self.scoreboard = scoreboard
         self.ranking = ranking
         self.from_stats = from_stats
+        self.from_stats_reads_infos = _reads_infos(from_stats)
         # its default may have changed: the cached entity contexts are stale (#263)
         if self.entity_type is not None:
             self.entity_type.definitions_changed()
@@ -260,3 +263,12 @@ class EntityInfo:
             return False
         self.value = new_val
         return True
+
+
+def _reads_infos(from_stats: Any) -> bool:
+    """
+    Whether a `from_stats` operand reads the entity's infos: when it does not (a badge reads `stats`), a change of
+    one of them - a scoreboard's score on every player_score - is no reason to work it out again. Read from the
+    text, as `reads_online_players` is: a false yes costs an evaluation, a false no would cost a stale value.
+    """
+    return from_stats is not None and any("infos" in expression for expression in operand_expressions(from_stats))

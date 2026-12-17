@@ -210,11 +210,19 @@ class EntityInfoManager:
             except (ValueError, TypeError, ArithmeticError) as e:
                 self._warn_once(event.event_name, definition.info_key, str(e))
 
-    async def apply_from_stats(self, entities: Any, event_name: str = "") -> None:
+    async def apply_from_stats(self, entities: Any, event_name: str = "", recheck: bool = False) -> None:
         """
         The infos worked out from an entity's own stats (`value_config.from_stats`), for the entities an event
         involved or changed: a player's badge follows their skill. Written like an event rule's change - counted
         in the periods, announced to the plugin - and only when it is different.
+
+        An entity whose stats (and infos, for a `from_stats` that reads them) are what they were the last time this
+        worked them out is skipped: an event that hit a player without moving any of their numbers has nothing new
+        for their badge, and working it out again for every participant of every event was a fifth to a third of
+        the event's cost. Any change counts, whoever made it (a rule, a plugin's push, a reset, an import, an
+        admin's edit), and so does a new definition of the type. What it cannot see - a setting, the badges' own
+        thresholds, the clock - is read again at the entity's next change, or at once with `recheck` (a player who
+        connects).
         """
         server = self.entity_manager.server
         config = None
@@ -225,6 +233,9 @@ class EntityInfoManager:
             seen.add(id(entity))
             definitions = [definition for definition in entity.type.infos.values() if definition.from_stats is not None]
             if not definitions:
+                continue
+            reads_infos = any(definition.from_stats_reads_infos for definition in definitions)
+            if not recheck and entity.from_stats_key == _from_stats_key(entity, reads_infos):
                 continue
             if config is None:
                 config = server.config.to_context()
@@ -248,6 +259,7 @@ class EntityInfoManager:
                         await server.player_manager.note_info_change(entity, definition.info_key, value)
                 except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
                     self._warn_once(event_name or "from_stats", definition.info_key, str(e))
+            entity.from_stats_key = _from_stats_key(entity, reads_infos)    # after its own writes: nothing to redo
 
     def _warn_once(self, event_name: str, info_key: str, message: str) -> None:
         key = (event_name, info_key, message)
@@ -270,3 +282,8 @@ class EntityInfoManager:
                 except ValueError:
                     value = definition.default_value
             entity.add_info(definition, value)
+
+
+def _from_stats_key(entity: Entity, reads_infos: bool) -> tuple[int, int | None, int]:
+    """What `apply_from_stats` compares: the entity's stats, its infos when a from_stats reads them, its type."""
+    return entity.stats_version, entity.infos_version if reads_infos else None, entity.type.definitions_version
