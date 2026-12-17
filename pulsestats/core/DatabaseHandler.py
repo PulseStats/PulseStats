@@ -6,8 +6,10 @@ Handles the MYSQL database connection and applies the startup mysql or migration
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
+import queue
 import random
 import re
 import threading
@@ -28,6 +30,70 @@ _ACQUIRE_TIMEOUT = 30.0
 # more recently is handed out as it is. Pinging every time was one more round trip per query: with the database on
 # another host (15 ms away), a third of what the reset below had left (measured 10/12/2026).
 _PING_AFTER_IDLE = 30.0
+
+try:
+    from mysql.connector.connection import MySQLConnection
+    from mysql.connector.cursor import MySQLCursor, MySQLCursorDict
+    _CURSOR_CLASSES: list[tuple[type, type, type]] = [(MySQLConnection, MySQLCursor, MySQLCursorDict)]
+    try:
+        from mysql.connector.connection_cext import CMySQLConnection
+        from mysql.connector.cursor_cext import CMySQLCursor, CMySQLCursorDict
+        _CURSOR_CLASSES.insert(0, (CMySQLConnection, CMySQLCursor, CMySQLCursorDict))
+    except ImportError:                     # no C extension for this platform: the pure Python driver
+        pass
+except ImportError:                         # connect() says what is missing
+    _CURSOR_CLASSES = []
+
+
+def _cursor(conn: Any, dictionary: bool = False) -> Any:
+    """
+    The cursor conn.cursor() would give, without the ping conn.cursor() sends first: that ping was one more round
+    trip on every query, after the one mysql-connector's pool sent when it handed the connection out (17/12/2026).
+    """
+    for connection_class, plain, as_dict in _CURSOR_CLASSES:
+        if isinstance(conn, connection_class):
+            conn.handle_unread_result()
+            return (as_dict if dictionary else plain)(conn)
+    return conn.cursor(dictionary=dictionary)
+
+
+def _is_connected(conn: Any) -> bool:
+    try:
+        return bool(conn.is_connected())
+    except Exception:                       # noqa: BLE001 - whatever it raises, the connection is not usable
+        return False
+
+
+class _Pool:
+    """
+    The connections, handed out as they are: connection() pings one only when it sat idle or failed last time.
+    mysql-connector's own pool pinged every connection it handed out, whatever _PING_AFTER_IDLE said.
+    """
+
+    def __init__(self, size: int, settings: dict[str, Any]) -> None:
+        import mysql.connector
+        self._idle: queue.LifoQueue[Any] = queue.LifoQueue()   # the last one used first: it is the least likely to be stale
+        for _ in range(size):
+            try:
+                self._idle.put(mysql.connector.connect(**settings))
+            except Exception:
+                self.close()
+                raise
+
+    def get_connection(self) -> Any:
+        return self._idle.get_nowait()      # connection() holds a slot of its semaphore: there is one
+
+    def put(self, conn: Any) -> None:
+        self._idle.put(conn)
+
+    def close(self) -> None:
+        while True:
+            try:
+                conn = self._idle.get_nowait()
+            except queue.Empty:
+                return
+            with contextlib.suppress(Exception):
+                conn.close()
 
 
 class DatabaseError(RuntimeError):
@@ -72,17 +138,17 @@ class DatabaseHandler:
     def __init__(self, config: Config, auto_connect: bool = True, pool_name: str = "pulsestats",
                  pool_size: int | None = None):
         """
-        `pool_name`/`pool_size` let the web API open its own, smaller pool next to the daemon's: mysql-connector's
-        pool does not wait for a free connection (it raises "pool exhausted"), so the panel must not share it.
+        `pool_name`/`pool_size` let the web API open its own, smaller pool next to the daemon's, so the panel never
+        waits for a connection the daemon holds.
         """
         self.logger = logging.getLogger(self.__class__.__name__)
         self.config = config
         self._pool: Any = None
-        # mysql-connector's pool never waits: with every connection busy, get_connection raises "pool exhausted".
         # The daemon's database work runs in worker threads (asyncio.to_thread), many more of them than the pool
-        # has connections, so under load the extra calls failed instead of waiting their turn - a load test with
-        # eight servers lost requests, session rows and the opening and closing of map periods that way. This
-        # semaphore has one slot per connection: a worker waits for one (at most _ACQUIRE_TIMEOUT seconds).
+        # has connections. mysql-connector's pool never waited (with every connection busy it raised "pool
+        # exhausted"), and a load test with eight servers lost requests, session rows and the opening and closing
+        # of map periods that way. This semaphore has one slot per connection: a worker waits for one (at most
+        # _ACQUIRE_TIMEOUT seconds).
         self._slots: threading.BoundedSemaphore | None = None
         # the underlying connection (its id) -> when it went back to the pool (connection()); 0 = ping it first
         self._returned_at: dict[int, float] = {}
@@ -96,7 +162,7 @@ class DatabaseHandler:
     # ----------------------------------------------------------------------------------
     def connect(self) -> None:
         try:
-            from mysql.connector import pooling # To make sure that the mysql connector module exists
+            import mysql.connector  # noqa: F401 - to make sure that the mysql connector module exists
         except ImportError as e:
             raise DatabaseError("mysql-connector-python is not installed (pip install -r requirements.txt)") from e
 
@@ -106,19 +172,13 @@ class DatabaseHandler:
             pool_size = self._pool_size
         pool_size = max(1, min(pool_size, 32))
         try:
-            self._pool = pooling.MySQLConnectionPool(
-                pool_name=self._pool_name,
-                pool_size=pool_size,
-                # Not on every return: resetting a session is COM_RESET_CONNECTION and then the charset, the time
-                # zone and autocommit sent again, ~60 ms of the ~110 every query cost against a database 15 ms away
-                # (10/12/2026, MariaDB 10.11). connection() puts back what a reset was for: it rolls an open
-                # transaction back, and resets the session itself after an error or when asked.
-                pool_reset_session=False,
-                charset="utf8mb4",
-                time_zone="+00:00",
-                autocommit=False,
-                **settings,
-            )
+            # No session reset on every return: it is COM_RESET_CONNECTION and then the charset, the time zone and
+            # autocommit sent again, ~60 ms of the ~110 every query cost against a database 15 ms away (10/12/2026,
+            # MariaDB 10.11). connection() resets the session itself after an error or when asked.
+            # autocommit: a read is over with its statement, where it used to open a transaction that had to be
+            # rolled back before anyone else used the connection (one more round trip per read); a write opens
+            # its own transaction (transaction()).
+            self._pool = _Pool(pool_size, dict(charset="utf8mb4", time_zone="+00:00", autocommit=True, **settings))
         except Exception as e:
             raise DatabaseError(f"Could not connect to the database: {e}") from e
         self._slots = threading.BoundedSemaphore(pool_size)
@@ -129,18 +189,19 @@ class DatabaseHandler:
     def connection(self, reset: bool = False) -> Generator[Any]:
         """
         A pooled connection, for the block. It is pinged first only when it sat unused for _PING_AFTER_IDLE or
-        the last use failed. When it goes back: a transaction left open is rolled back (a read opens one, as
-        autocommit is off, and the next user would read that old snapshot), and after an error - or with
-        `reset`, for statements that may change the session, the migrations' `SET @...` - the session is reset.
+        the last use failed; one that died in between is reconnected by the first statement (_first()). When it
+        goes back: a transaction left open is rolled back, and after an error - or with `reset`, for statements
+        that may change the session, the migrations' `SET @...` - the session is reset.
         """
-        if self._pool is None or self._slots is None:
+        pool = self._pool
+        if pool is None or self._slots is None:
             raise DatabaseError("Database is not connected")
         if not self._slots.acquire(timeout=_ACQUIRE_TIMEOUT):
             raise DatabaseError(f"No database connection became free within {_ACQUIRE_TIMEOUT:.0f} s "
                                 f"(pool '{self._pool_name}')")
         try:
-            conn = self._pool.get_connection()
-            key = id(getattr(conn, "_cnx", conn))
+            conn = pool.get_connection()
+            key = id(conn)
             failed = True
             try:
                 if time.monotonic() - self._returned_at.get(key, 0.0) > _PING_AFTER_IDLE:
@@ -148,11 +209,33 @@ class DatabaseHandler:
                 yield conn
                 failed = False
             finally:
-                self._put_back(conn, key, reset or failed)
+                self._put_back(pool, conn, key, reset or failed)
         finally:
             self._slots.release()
 
-    def _put_back(self, conn: Any, key: int, reset: bool) -> None:
+    def _first(self, conn: Any, statement: str, params: Sequence[Any] = (), dictionary: bool = True) -> Any:
+        """
+        A cursor that has run `statement`, the first one of a connection handed out without a ping. When the
+        connection turns out to be gone (the database restarted, the connection was killed or timed out), it is
+        reconnected and the statement sent once more - so only a statement that is safe to send twice comes here:
+        a read, or START TRANSACTION. A failure on a connection that is still up (a bad query) is raised as it is.
+        """
+        cursor = _cursor(conn, dictionary)
+        try:
+            cursor.execute(statement, params)
+            return cursor
+        except Exception:
+            with contextlib.suppress(Exception):
+                cursor.close()
+            if _is_connected(conn):
+                raise
+            self.logger.info("Database connection lost (pool '%s'), reconnecting", self._pool_name)
+            conn.reconnect(attempts=3, delay=1)
+        cursor = _cursor(conn, dictionary)
+        cursor.execute(statement, params)
+        return cursor
+
+    def _put_back(self, pool: _Pool, conn: Any, key: int, reset: bool) -> None:
         returned_at = time.monotonic()
         try:
             if reset:
@@ -164,12 +247,13 @@ class DatabaseHandler:
             returned_at = 0.0
         finally:
             self._returned_at[key] = returned_at
-            conn.close()
+            pool.put(conn)
 
     @contextmanager
     def transaction(self) -> Generator[Any]:
+        """A dictionary cursor in ONE transaction: committed at the end of the block, rolled back on an error."""
         with self.connection() as conn:
-            cursor = conn.cursor(dictionary=True)
+            cursor = self._first(conn, "START TRANSACTION")
             try:
                 yield cursor
                 conn.commit()
@@ -180,17 +264,18 @@ class DatabaseHandler:
                 cursor.close()
 
     def close(self) -> None:
-        """Called on shutdown. (MySQLConnectionPool has no close(); connections close with the process.)"""
-        self._pool = None
+        """Called on shutdown: closes the connections nobody is using (one in use closes with the process)."""
+        pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.close()
 
     # ----------------------------------------------------------------------------------
     # Query helpers
     # ----------------------------------------------------------------------------------
     def fetch_all(self, query: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         with self.connection() as conn:
-            cursor = conn.cursor(dictionary=True)
+            cursor = self._first(conn, query, params or ())
             try:
-                cursor.execute(query, params or ())
                 return list(cursor.fetchall())
             finally:
                 cursor.close()
@@ -253,10 +338,15 @@ class DatabaseHandler:
 
     def _run_statements(self, statements: list[str]) -> None:
         with self.connection(reset=True) as conn:
-            cursor = conn.cursor()
+            cursor = _cursor(conn)
             try:
                 for statement in statements:
                     try:
+                        # what autocommit off did: the writes since the last DDL statement (which commits by
+                        # itself) are kept only if every statement goes through; the reset after a failure rolls
+                        # them back
+                        if not conn.in_transaction:
+                            cursor.execute("START TRANSACTION")
                         cursor.execute(statement)
                     except Exception as e:
                         raise DatabaseError(f"SQL statement failed: {e}\n--> {statement[:200]}") from e

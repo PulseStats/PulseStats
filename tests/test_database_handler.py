@@ -1,7 +1,9 @@
 """
 DatabaseHandler under load, without MySQL:
 - a worker thread waits for a free pooled connection instead of failing with mysql-connector's "pool exhausted";
-- a transaction MySQL rolled back for a deadlock or a lock wait timeout is run again, anything else is not.
+- a transaction MySQL rolled back for a deadlock or a lock wait timeout is run again, anything else is not;
+- a connection handed out without a ping that turns out dead is reconnected by its first statement, when that
+  statement is safe to send twice (a read, START TRANSACTION). tools/ci_db_smoke.py checks the same on MySQL.
 """
 import threading
 import time
@@ -24,9 +26,6 @@ class FakeConnection:
     def reset_session(self):
         pass
 
-    def close(self):
-        FakePool.busy -= 1
-
 
 class FakePool:
     """Like mysql-connector's pool: never waits, raises when every connection is taken."""
@@ -38,6 +37,9 @@ class FakePool:
             raise RuntimeError("Failed getting connection; pool exhausted")
         FakePool.busy += 1
         return FakeConnection()
+
+    def put(self, conn):
+        FakePool.busy -= 1
 
 
 def handler_with_fake_pool(size=2):
@@ -162,6 +164,9 @@ class OneConnectionPool:
     def get_connection(self):
         return self.conn
 
+    def put(self, conn):
+        pass
+
 
 class ConnectionReuseTests(unittest.TestCase):
     """A connection goes back to the pool clean, without a reset and a ping on every query (10/12/2026)."""
@@ -213,3 +218,92 @@ class ConnectionReuseTests(unittest.TestCase):
         self.use()
         self.assertEqual(self.conn.pings, 2)
         self.assertFalse(self.conn.broken)
+
+
+class FakeCursor:
+    rowcount = 1
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, statement, params=()):
+        self.conn.sent.append(statement)
+        if self.conn.dead:
+            raise RuntimeError("Lost connection to MySQL server during query")
+        if statement == "BAD":
+            raise ValueError("You have an error in your SQL syntax")
+        if statement == "START TRANSACTION":
+            self.conn.in_transaction = True
+
+    def fetchall(self):
+        return [{"x": 1}]
+
+    def close(self):
+        pass
+
+
+class StatementConnection(CountingConnection):
+    """A connection that runs statements, and can die (a restart, a KILL) while it sits in the pool."""
+    def __init__(self):
+        super().__init__()
+        self.dead = False
+        self.sent = []
+        self.reconnects = self.commits = 0
+
+    def cursor(self, dictionary=False):
+        return FakeCursor(self)
+
+    def is_connected(self):
+        return not self.dead
+
+    def reconnect(self, **kwargs):
+        self.reconnects += 1
+        self.dead = False
+
+    def commit(self):
+        self.commits += 1
+        self.in_transaction = False
+
+
+class DeadConnectionTests(unittest.TestCase):
+    """A connection used less than _PING_AFTER_IDLE ago is handed out without a ping (17/12/2026)."""
+
+    def setUp(self):
+        self.handler = DatabaseHandler.__new__(DatabaseHandler)
+        self.handler._pool = OneConnectionPool()
+        self.handler._pool.conn = self.conn = StatementConnection()
+        self.handler._pool_name = "test"
+        self.handler._slots = threading.BoundedSemaphore(1)
+        self.handler._returned_at = {}
+        self.handler.logger = database_module.logging.getLogger("test")
+        self.handler.fetch_all("SELECT 1")             # pinged once, now in use: the next ones are not pinged
+        self.conn.sent.clear()
+
+    def test_a_read_on_a_dead_connection_reconnects_and_reads_again(self):
+        self.conn.dead = True
+        self.assertEqual(self.handler.fetch_all("SELECT 1"), [{"x": 1}])
+        self.assertEqual((self.conn.reconnects, self.conn.sent), (1, ["SELECT 1", "SELECT 1"]))
+
+    def test_a_transaction_on_a_dead_connection_reconnects_before_it_writes(self):
+        self.conn.dead = True
+        self.handler.execute("UPDATE t SET x = x + 1")
+        self.assertEqual(self.conn.reconnects, 1)
+        self.assertEqual(self.conn.sent, ["START TRANSACTION", "START TRANSACTION", "UPDATE t SET x = x + 1"])
+        self.assertEqual(self.conn.commits, 1)
+
+    def test_a_bad_query_on_a_live_connection_is_not_sent_again(self):
+        with self.assertRaises(ValueError):
+            self.handler.fetch_all("BAD")
+        self.assertEqual((self.conn.reconnects, self.conn.sent), (0, ["BAD"]))
+
+    def test_a_write_that_fails_is_rolled_back_and_not_sent_again(self):
+        with self.assertRaises(ValueError):
+            with self.handler.transaction() as cursor:
+                cursor.execute("INSERT INTO t VALUES (1)")
+                cursor.execute("BAD")
+        self.assertEqual(self.conn.sent, ["START TRANSACTION", "INSERT INTO t VALUES (1)", "BAD"])
+        self.assertEqual((self.conn.commits, self.conn.rollbacks), (0, 1))
+
+    def test_a_read_sends_one_statement_and_nothing_else(self):
+        self.handler.fetch_all("SELECT 1")
+        self.assertEqual((self.conn.sent, self.conn.pings, self.conn.rollbacks), (["SELECT 1"], 1, 0))
