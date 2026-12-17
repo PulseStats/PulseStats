@@ -62,7 +62,7 @@ Import several HLstats servers of one game into one PulseStats server with **thi
 | `hlstats_PlayerUniqueIds` (`1:2345`, `STEAM_0:1:2345`, `[U:1:N]`) | the player's SteamID64. Bots and LAN-mode ids are skipped; several HLstats players of one account are added together. |
 | `hlstats_Players`: kills, deaths, suicides, headshots, teamkills, skill, shots, hits | the player stats of the same keys |
 | `connection_time` | `playtime` |
-| `lastName`, `lastAddress`, `createdate`, `last_event`, `hideranking` | the profile: name, IP, first joined, last seen, hidden rank |
+| `lastName`, `lastAddress`, `createdate`, `last_event`, `hideranking` | the profile: name, IP, first joined, last seen, hidden rank (see below) |
 | `flag` | the `country` info |
 | `hlstats_PlayerNames` | the name history |
 | `hlstats_Events_Frags` per weapon | `kills_<weapon>`, `headshots_<weapon>` |
@@ -74,6 +74,38 @@ Import several HLstats servers of one game into one PulseStats server with **thi
 
 A value is written only where the server has a stat of that key; the rest is listed as `unmapped` in the
 report (add those stats to your pack and import again with **Replace** to bring them over).
+
+**Hidden ranks.** HLstats' `hideranking` hides a player's rank in PulseStats when it is `1` (the player's own
+`hlx_hideranking`, or an admin's choice) or `2` (banned). `3` is HLstatsX:CE's "inactive": its awards script sets
+it once a player has not played for a while, and their next game clears it. Those players come over visible:
+PulseStats leaves inactive players out of its rankings by itself (`RankingInactiveDays`). An import never un-hides
+anybody - a player already hidden in PulseStats stays hidden, whatever HLstats says.
+
+??? note "Imported with PulseStats 1.4.3 or older: the inactive players are hidden"
+    Those imports hid every player HLstats had marked inactive (`3`), and **importing again does not
+    undo it** (see above). To repair, un-hide the players of the server whose rank is hidden in PulseStats while
+    HLstats does not hide them (`hideranking` 0 or 3), keeping anybody who hid themselves since:
+
+    1. In HLstats, list the accounts that stay hidden, as SteamID64s:
+       `SELECT u.uniqueId FROM hlstats_PlayerUniqueIds u JOIN hlstats_Players p ON p.playerId = u.playerId
+       WHERE p.game = '<game>' AND p.hideranking IN (1, 2)` (a `1:2345` uniqueId is
+       76561197960265728 + 2345 × 2 + 1).
+    2. In PulseStats, load them into a table (`keep`), count first, then update with the same conditions:
+
+        ```sql
+        SELECT COUNT(*) FROM pulsestats_players p
+          JOIN pulsestats_entities e ON e.id = p.entity_id
+          JOIN pulsestats_entity_types t ON t.id = e.type_id AND t.code = 'player'
+          JOIN pulsestats_servers s ON s.id = e.server_id AND s.short_name = '<server>'
+        WHERE p.hide_rank = 1 AND p.hide_profile = 0
+          AND e.target_name NOT IN (SELECT steam64 FROM keep);
+        -- then: UPDATE pulsestats_players p JOIN ... SET p.hide_rank = 0 WHERE <the same conditions>
+        ```
+
+    `hide_profile = 0` keeps the players who hid their profile in PulseStats. A player who hid only their rank
+    since the import (the in-game `sm_ps_settings` menu, or the panel: its audit log says `player.privacy`) looks
+    the same as one the import hid: leave out those you know of. Stop the daemon first, or the players online
+    keep their old setting until they reconnect.
 
 **Older HLstats.** Not every version has every column: HLstats 1.x has no last visit, connection time, flag or
 headshots on its players, no totals on its servers and weapons, and no `Maps_Counts`. The import reads which

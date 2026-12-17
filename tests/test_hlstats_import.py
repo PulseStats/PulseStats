@@ -116,6 +116,31 @@ class HLstatsImportTests(IntegrationBase):
         return next(row["id"] for (server, type_code), row in self.repo.entity_types.items()
                     if server == 1 and type_code == code)
 
+    async def test_only_a_chosen_or_banned_hideranking_hides_the_rank(self):
+        """
+        HLstatsX:CE's hideranking: 1 hidden (the player's hlx_hideranking, or an admin), 2 banned, 3 inactive - set by
+        hlstats-awards.pl once a player's activity runs out, cleared by their next event. An inactive player who
+        comes back to the PulseStats server is not hiding (PulseStats leaves the inactive out of its rankings itself).
+        """
+        carol, dave, erin = "76561197960265768", "76561197960265788", "76561197960265808"     # [U:1:40] [U:1:60] [U:1:80]
+        source = FakeSource()
+        source.rows["players"] = [player(1, "Alice", hideranking=3), player(3, "Bob", hideranking=1),
+                                  player(5, "Carol", hideranking=2), player(6, "Dave", hideranking=0),
+                                  player(7, "Erin", hideranking=3), player(8, "Erin old", hideranking=1)]
+        source.rows["unique_ids"] = [{"playerId": 1, "uniqueId": "1:2"}, {"playerId": 3, "uniqueId": "[U:1:20]"},
+                                     {"playerId": 5, "uniqueId": "[U:1:40]"}, {"playerId": 6, "uniqueId": "[U:1:60]"},
+                                     {"playerId": 7, "uniqueId": "[U:1:80]"}, {"playerId": 8, "uniqueId": "0:40"}]
+        HLstatsImporter(self.repo, 1, "test1", source, ImportOptions()).run()
+
+        def hidden(steam):
+            return bool(self.repo.players[self.repo.find_entity(self.type_id("player"), steam)]["hide_rank"])
+
+        self.assertFalse(hidden(ALICE))         # 3: inactive in HLstatsX, not hidden
+        self.assertTrue(hidden(BOB))            # 1: hidden
+        self.assertTrue(hidden(carol))          # 2: banned
+        self.assertFalse(hidden(dave))
+        self.assertTrue(hidden(erin))           # one account, an inactive row and a hidden one: hidden
+
     async def test_existing_players_are_skipped_added_to_or_replaced(self):
         self.run_import()
         report = self.run_import()                            # skip: nothing changes
