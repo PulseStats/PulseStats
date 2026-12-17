@@ -370,6 +370,21 @@ public Action Timer_FlushHits(Handle timer)
 	return Plugin_Stop;
 }
 
+/**
+ * The ranking was paused or resumed for an event (#753): the hits being added up are dropped, not sent - an event
+ * begins with slays, respawns and godmode, and the last interval before the pause is on its side of it - and no
+ * infection chain goes across the line, so a super infection is never credited to an infection of the other side.
+ */
+public void PulseStats_OnRankingPauseChanged(bool paused)
+{
+	delete PulseStats_TakeHits();
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		g_iInfectedBy[client] = 0;
+		g_fInfectedAt[client] = 0.0;
+	}
+}
+
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	// what was hit after round_end is not the next round's

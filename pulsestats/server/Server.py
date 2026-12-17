@@ -30,6 +30,7 @@ from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent, FlushBatch,
 from pulsestats.core.Repository import RankingRules
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
+from pulsestats.event.builtin import RANKING_PAUSE_EVENT
 from pulsestats.period.PeriodManager import PeriodManager
 from pulsestats.player.PlayerManager import PlayerManager
 from pulsestats.resolvers.ContextResolver import LazyView
@@ -37,7 +38,7 @@ from pulsestats.schedule.ScheduleManager import ScheduleManager
 from pulsestats.server.ConfigGroups import ConfigGroupManager
 from pulsestats.server.Connection import Connection
 from pulsestats.server.ServerConfig import ServerConfig
-from pulsestats.utils.common import utcnow
+from pulsestats.utils.common import from_unix, utcnow
 
 if TYPE_CHECKING:
     from pulsestats.core.PulseStatsHandler import PulseStatsHandler
@@ -51,6 +52,8 @@ if TYPE_CHECKING:
 MAX_BUFFERED_EVENTS = 50_000
 # A full buffer drops on every event: it says so when it starts, then at most once per this many seconds, with counts.
 BUFFER_DROP_LOG_SECONDS = 60.0
+# The ranking pause (#753) starts when the game server says it did, at most this many seconds before the daemon heard
+MAX_PAUSE_LAG_SECONDS = 600.0
 
 
 class Server:
@@ -139,6 +142,14 @@ class Server:
         self._runtime_saved: dict[str, int] = {}             # the player counts as last written to pulsestats_servers
         # the counting state as the plugin last heard it (#254): the notice is only sent when it changed
         self._counting_sent: dict[str, Any] | None = None
+
+        # ---- the ranking pause of an event (#753) ------------------------------------------------------
+        # The game server decides it (sm_pulsestats_paused) and says so in its event stream, so a pause and
+        # the events around it are processed in the order they were played. In memory only: the plugin tells
+        # a new connection in its first `push server`, and an older plugin that does not know it ends it.
+        self.ranking_paused: bool = False
+        self.ranking_paused_since: datetime | None = None
+        self._pause_confirmed: bool = False           # this connection's plugin has said whether it is paused
 
     # ----------------------------------------------------------------------------------
     # Namespaces: this server's managers, callable from a rule
@@ -397,6 +408,85 @@ class Server:
         """The connection ended: the next one gets the state in its handshake, whatever it was before."""
         self._counting_sent = None
 
+    # ----------------------------------------------------------------------------------
+    # The ranking pause of an event (#753)
+    # ----------------------------------------------------------------------------------
+    async def set_ranking_paused(self, paused: bool, since: Any = None, announce: bool = True) -> bool:
+        """
+        Pause or resume the ranking of this server. True when the state changed.
+
+        What a pause stops is everything a ranking is made of, and only that: the events played during it are
+        processed as `paused` (EventManager._process_event), the sessions stop adding seconds
+        (PlayerSession.pause), and the periods are handled so no award is ever worked out from the pause:
+          * the periods an EVENT opened (the map, the round) close now, at the moment it started, with their
+            awards from what was counted before. The map or round being played goes on unranked, and the next
+            `map_start` / `round_start` after the resume opens the next one;
+          * the calendar windows (day, week) stay open and closing them waits for the resume (PeriodManager.tick):
+            their counters do not move meanwhile, and an award given at midnight would be a stat change in the
+            middle of the event.
+
+        `since` is the unix time the game server paused it (the time of its marker): the seconds of a session
+        stop from then, not from when the daemon got to it. `announce` fires the built-in `ranking_pause`, whose
+        listeners say it in chat; the state a new connection restores is not news, so it does not.
+        """
+        paused = bool(paused)
+        if paused == self.ranking_paused:
+            return False
+        now_wall, now = utcnow(), time.monotonic()
+        # how far back the plugin's time is: a marker processed after a backlog still stops the seconds at its
+        # time. Capped: the two clocks are two machines', and a game server set to the wrong day is not a reason
+        # to take hours off everybody's session.
+        stamp = None if isinstance(since, bool) or not isinstance(since, (int, float)) else from_unix(since)
+        lag = min(MAX_PAUSE_LAG_SECONDS, max(0.0, (now_wall - stamp).total_seconds())) if stamp is not None else 0.0
+        started = now_wall - timedelta(seconds=lag)
+        if paused:
+            await self.period_manager.close_event_periods(started)
+            # what the API shows is when it really began (a daemon restarted hours into an event is told so)
+            self.ranking_paused, self.ranking_paused_since = True, min(stamp, now_wall) if stamp is not None else started
+            self.player_manager.pause_sessions(now - lag)
+            self.logger.info("[%s] ranking paused%s", self.short_name, "" if announce else " (restored)")
+            if announce:
+                await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": True, "seconds": 0})
+            return True
+        lasted = int(max(0.0, (started - self.ranking_paused_since).total_seconds())) \
+            if self.ranking_paused_since is not None else 0
+        self.player_manager.resume_sessions(now - lag)
+        self.ranking_paused, self.ranking_paused_since = False, None
+        # who is online plays in the open periods again (they were not added while it was paused)
+        for session in list(self.player_manager.sessions.values()):
+            if session.player is not None:
+                self.period_manager.add_player(session.player)
+        self.logger.info("[%s] ranking resumed after %ds%s", self.short_name, lasted, "" if announce else " (restored)")
+        if announce:
+            await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": False, "seconds": lasted})
+        # the calendar windows that ended during the pause close now, with what was counted before it
+        try:
+            await self.period_manager.tick()
+        except Exception:
+            self.logger.exception("[%s] period tick after the ranking pause failed", self.short_name)
+        return True
+
+    async def confirm_ranking_pause(self, info: Mapping[str, Any]) -> None:
+        """
+        A `push server` of the plugin: its `ranking_paused` is the state of the events it has not sent yet.
+
+        It comes first on every connection, before the players are announced again, so a daemon that was
+        restarted in the middle of an event knows it before the first session opens. A plugin that never sends
+        the key (an older one) is not pausing anything: a pause the daemon still holds from before ends,
+        quietly, on the first push of the connection. The ones after it (a map change) do not touch it.
+        """
+        if "ranking_paused" in info:
+            self._pause_confirmed = True
+            await self.set_ranking_paused(info.get("ranking_paused") is True, info.get("paused_since"),
+                                          announce=False)
+        elif not self._pause_confirmed:
+            self._pause_confirmed = True
+            await self.set_ranking_paused(False, announce=False)
+
+    def new_connection(self) -> None:
+        """A connection was made: its plugin has not said yet whether the ranking is paused (confirm_ranking_pause)."""
+        self._pause_confirmed = False
+
     def accept_seq(self, seq: Any) -> bool:
         """
         True if this event is new. The plugin numbers events 1,2,3,... per server and resends everything
@@ -591,6 +681,8 @@ class Server:
             "counted": counted, "players": players, "min_players": minimum, "needed": max(0, minimum - players),
             "active_only": bool(self.config.get("MinPlayersActive", True)),
             "bots": bool(self.config.get("MinPlayersBot", False)),
+            # the ranking pause of an event (#753): nothing counts, whatever MinPlayers says
+            "paused": self.ranking_paused,
         }
         if self.entity is not None:
             entity_context = self.entity.to_context()

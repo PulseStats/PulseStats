@@ -35,6 +35,10 @@ class BufferedEvent:
 # plugin's direct push says it is for. Server.count_stat_change reads it for the main stat's log (#363).
 STAT_CHANGE_REASON: ContextVar[str | None] = ContextVar("stat_change_reason", default=None)
 
+# The event whose listeners are running was played while the ranking was paused (#753): a listener's
+# `entity_manager.set_entity_stat` changes nothing then, the way the event's own stat rules do not run.
+RANKING_PAUSED: ContextVar[bool] = ContextVar("ranking_paused", default=False)
+
 
 @dataclass
 class StatChangeRow:

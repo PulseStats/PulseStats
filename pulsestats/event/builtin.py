@@ -11,6 +11,7 @@ Events every server has by default, fired by the DAEMON (not pushed by the plugi
     period_start       {"srv": <role>, period_*}                       a period opened (PeriodManager)
     period_end         {"srv": <role>, period_*, period_ended_at ...}  a period closed, its awards written
     award_given        {"srv": <role>, "player": <role>, award_*, period_*}  one rank of an award of a closed period
+    ranking_pause      {"srv": <role>, paused, seconds}                the ranking was paused / resumed (#753)
 
 `player_alive` is `dont_save` (#265): its rules run, its rows are never written to the event log.
 
@@ -188,7 +189,31 @@ BUILTIN_EVENTS += [
     },
 ]
 
+BUILTIN_EVENTS += [
+    {
+        "event_name": "ranking_pause",
+        "event_displayname": "Ranking paused or resumed",
+        "roles": {"srv": "server"},
+        "event_data": {
+            "paused": {"type": "bool", "default": False},            # paused NOW (false: it just resumed)
+            "seconds": {"type": "int", "default": 0},                # on a resume, how long the pause lasted
+        },
+        "description": "Fired by the daemon when the game server pauses the ranking for an event "
+                       "(sm_pulsestats_paused) and when it resumes it. Its listeners say so in chat; "
+                       "nothing a rule does with it while paused counts.",
+    },
+]
+
 # fired by PeriodManager; they never open or close a period (a period type bound to them could loop)
 PERIOD_EVENT_NAMES: frozenset[str] = frozenset({"period_start", "period_end", "award_given"})
+
+# The ranking pause (#753): sm_pulsestats_paused on the game server stops every stat, the daemon's own events'
+# included. These built-ins still count while it is on, because what they carry was earned BEFORE it: the
+# seconds of a session, a state or a team span exclude the paused time (PlayerSession), and a period's close and
+# its awards are worked out from what was counted before the pause (the event periods close when it starts, the
+# calendar windows wait for its end).
+RANKING_PAUSE_EVENT = "ranking_pause"
+COUNTED_WHILE_PAUSED: frozenset[str] = frozenset({"player_disconnect", "player_state", "player_team_time",
+                                                  *PERIOD_EVENT_NAMES})
 
 BUILTIN_EVENT_NAMES: frozenset[str] = frozenset(e["event_name"] for e in BUILTIN_EVENTS)

@@ -128,6 +128,7 @@ class Period:
     dirty_infos: set[tuple[int, int]] = field(default_factory=set)           # (entity_id, info_id) not written yet
     dirty_players: set[int] = field(default_factory=set)
     offline: bool = False                                                    # closed because its server went offline (data.offline)
+    paused: bool = False                                                     # closed because the ranking was paused (data.paused, #753)
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -818,6 +819,8 @@ class PeriodManager:
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
                 "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
                 "replaced": replaced, "offline": period.offline}
+        if period.paused:
+            data["paused"] = True                 # only when it was: the rows of every other period stay as they were
         return data, stats, infos, players, awards
 
     def breakdown_type_id(self, period: Period) -> int | None:
@@ -1037,14 +1040,39 @@ class PeriodManager:
         closed = [period for period in closed if period is not None]
         return closed
 
+    async def close_event_periods(self, ended_at: datetime) -> list[Period]:
+        """
+        The ranking was paused (#753): close every period an EVENT opened (map, round...), ended at `ended_at`,
+        narrowest first, the way close_offline_periods does. What they counted until then is real and gets its
+        awards; what is played during the pause is no period's. The calendar windows stay open (tick).
+        """
+        order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
+        kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
+        closed = []
+        for kind in sorted(kinds, key=lambda k: order.get(k, -1)):
+            period = self.open.get(kind)
+            if period is None:
+                continue        # already closed by the one it is stacked on (#255), earlier in this loop
+            period.paused = True
+            self.logger.info("[%s] the ranking is paused: closing the '%s' period #%d", self.server.short_name, kind,
+                             period.id)
+            closed.append(await self.close_period(kind, max(ended_at, period.started_at)))
+        return [period for period in closed if period is not None]
+
     async def tick(self, now: datetime | None = None) -> None:
         """
         Fixed-window periods (interval_days): close the finished window and open the current one. The periods of a
         server that went offline are closed first (close_offline_periods).
+
+        Not while the ranking is paused (#753): a window that ends during the pause closes when it is over, at
+        the end of its window and with the awards of what was counted before the pause - given at midnight, they
+        would be points won in the middle of the event.
         """
         now = now or utcnow()
         await self.retry_closes()
         await self.close_offline_periods(now)
+        if self.server.ranking_paused:
+            return
         for ptype in widest_first(self.types.values()):          # the week opens before the day that nests in it
             if not ptype.is_active or not ptype.interval_days:
                 continue

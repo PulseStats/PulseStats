@@ -10,6 +10,23 @@ next to SourceMod's includes to compile against them. Neither needs sm-json: onl
 
 The listings below are the files themselves, as they are in the repository.
 
+## The ranking pause of an event
+
+For a plugin that runs events and must stop the ranking while one is on ([Pausing the ranking for an
+event](../game-servers/configuration.md#pausing-the-ranking-for-an-event)):
+
+| | |
+|---|---|
+| `bool PulseStats_SetRankingPaused(bool paused)` | Pause or resume, at once: the events queued after the call are on the new side. True when the state changed. Pausing while paused only renews the pause (`sm_pulsestats_pause_map_grace`); no second message, no forward. |
+| `bool PulseStats_IsRankingPaused()` | Whether it is on. |
+| `int PulseStats_GetRankingPausedSince()` | Unix time it began, 0 when it is off. |
+| `forward PulseStats_OnRankingPauseChanged(bool paused)` | After every real change (never on a renewal). A game plugin drops here what it was adding up and has not sent. |
+
+The three natives are optional (`MarkNativeAsOptional`): check `GetFeatureStatus` before calling them, an older core
+has none. There is one pause for every writer - the cvar, the command and the natives - and the last one wins: a
+plugin that wants to leave an admin's manual pause alone resumes only a pause its own call started (the call
+returned true). `PulseStats_ShouldPushPoints` already says no while it is on.
+
 ## `pulsestats.inc`
 
 ```c

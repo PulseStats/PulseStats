@@ -350,6 +350,21 @@ public void PulseStats_OnCountingChanged(bool counted, int players, int minPlaye
 		g_iKillStreak[client] = 0;
 }
 
+/**
+ * The ranking was paused or resumed for an event (#753): what was being added up is dropped, not sent. The hits
+ * and shots of the last interval before a pause starts are on the event's side of it (an event begins with slays
+ * and respawns), and no streak goes across the line either way.
+ */
+public void PulseStats_OnRankingPauseChanged(bool paused)
+{
+	delete PulseStats_TakeHits();
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		g_iKillStreak[client] = 0;
+		g_iShots[client] = 0;
+	}
+}
+
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));

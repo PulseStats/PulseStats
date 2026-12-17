@@ -19,6 +19,7 @@ from pathlib import Path
 
 from pulsestats.Constants import HANDSHAKE_TIMEOUT_SECONDS, MAX_EVENTS_PER_PUSH, MAX_PACKET_SIZE, PROTOCOL_VERSION
 from pulsestats.event.EventManager import MAX_RULE_NOTIFICATION_BYTES
+from pulsestats.event.builtin import BUILTIN_EVENT_NAMES
 from pulsestats.utils.common import is_identifier
 from tests.packs import plugin_packs
 
@@ -465,6 +466,59 @@ class CoreWarmupTests(unittest.TestCase):
     def test_a_warmup_follows_a_change_of_its_mode(self):
         self.assertIn("g_cvWarmupMode.AddChangeHook(OnWarmupModeChanged);", self.source)
         self.assertIn("StartWarmup();", self.code["OnWarmupModeChanged"][1])
+
+
+class CoreRankingPauseTests(unittest.TestCase):
+    """The ranking pause of an event (#753): what the core and the game plugins must do for the daemon's half."""
+    source = read(SCRIPTING / "pulsestats_core.sp")
+    code = functions(source)
+    inc = read(SCRIPTING / "include" / "pulsestats.inc")
+
+    def test_the_pause_item_is_the_event_the_daemon_reads_as_the_pause(self):
+        from pulsestats.event.builtin import RANKING_PAUSE_EVENT
+        self.assertEqual(DEFINE_RE.findall(self.source).count(("PS_PAUSE_EVENT", f'"{RANKING_PAUSE_EVENT}"')), 1)
+        # a game plugin cannot push it: only the core's own pause does (internal)
+        self.assertIn("!internal && StrEqual(event.name, PS_PAUSE_EVENT)", self.code["QueueEvent"][1])
+
+    def test_every_event_keeps_the_side_it_was_queued_on(self):
+        self.assertIn("event.paused = g_bPaused;", self.code["QueueEvent"][1])
+        send = self.code["SendQueuedEvents"][1]
+        self.assertIn('\\"paused\\":true,', send)
+        # an older daemon would count a paused event: it is not sent one
+        self.assertIn("if (!g_bDaemonPauses && (event.paused || marker))", send)
+        self.assertIn('g_bDaemonPauses = reply.GetBool("ranking_pause", false);', self.code["HandleHandshake"][1])
+
+    def test_the_item_is_queued_before_the_state_moves_and_the_forward_comes_after(self):
+        body = self.code["SetRankingPaused"][1]
+        self.assertLess(body.index("QueueEvent("), body.index("g_bPaused = paused;"))
+        self.assertLess(body.index("g_bPaused = paused;"), body.index("Call_StartForward(g_fwdOnRankingPause);"))
+        # pausing twice is one pause: the second only renews it
+        self.assertLess(body.index("g_iPauseRenewed = now;"), body.index("if (paused == g_bPaused)"))
+
+    def test_a_new_connection_is_told_the_state_before_the_players(self):
+        handshake = self.code["HandleHandshake"][1]
+        self.assertLess(handshake.index("PushServerInfo(true);"), handshake.index("PushPlayerConnect(client);"))
+        self.assertIn('server.SetBool("ranking_paused", paused);', self.code["PushServerInfo"][1])
+
+    def test_a_map_change_does_not_end_it(self):
+        self.assertRegex(self.source, r'CreateConVar\("sm_pulsestats_paused", "0", "[^"]+", FCVAR_DONTRECORD')
+        self.assertIn('RegAdminCmd("sm_pulsestats_pause", Command_Pause, ADMFLAG_CONVARS', self.source)
+
+    def test_the_natives_are_optional_and_point_events_are_held(self):
+        for native in ("PulseStats_IsRankingPaused", "PulseStats_SetRankingPaused", "PulseStats_GetRankingPausedSince"):
+            with self.subTest(native=native):
+                self.assertIn(f'CreateNative("{native}"', self.source)
+                self.assertIn(f'MarkNativeAsOptional("{native}")', self.inc)
+        self.assertIn('GlobalForward("PulseStats_OnRankingPauseChanged", ET_Ignore, Param_Cell)', self.source)
+        self.assertIn("forward void PulseStats_OnRankingPauseChanged(bool paused);", self.inc)
+        should = self.inc[self.inc.index("stock bool PulseStats_ShouldPushPoints"):]
+        self.assertLess(should.index("PulseStats_IsRankingPaused()"), should.index("PulseStats_AreStatsCounted()"))
+
+    def test_the_game_plugins_drop_what_they_were_adding_up(self):
+        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
+            with self.subTest(plugin=name):
+                body = functions(read(SCRIPTING / name))["PulseStats_OnRankingPauseChanged"][1]
+                self.assertIn("delete PulseStats_TakeHits();", body)
 
 
 class GamePluginTests(unittest.TestCase):
@@ -965,7 +1019,7 @@ class GamePluginTests(unittest.TestCase):
                 "player_team", "chat_message",     # its own buffered path (PulseStats_HookChat), not an action
                 "team_score", "player_score",      # the game's scoreboard, pushed by PushScores(), not an action
                 "team_kill",                       # a teammate killed, sent instead of player_death (below)
-            }
+            } and event["event_name"] not in BUILTIN_EVENT_NAMES      # the daemon's own: the pack sets listeners
         }
         self.assertIn("PulseStats_PushTeamKill(attacker, victim, weapon, g_sMap)", source)
         emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))

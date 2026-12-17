@@ -56,3 +56,12 @@ server just crowned is worse than rewarding nobody. So `rank` is their own rank,
 (once they have ranked the round), and the podium is exactly as deep as theirs — TopDefenders' three places (four
 from `sm_topdefenders_minimal_4` players on), and TopInfectors' `sm_topinfectors_players`. A round that ends in a
 draw has no podium.
+
+## Events
+
+An event (a special map rotation, an evening of admin games) should not move anybody's ranking: pause it with
+`sm_pulsestats_pause 1` or `PulseStats_SetRankingPaused(true)` and see [Pausing the ranking for an
+event](configuration.md#pausing-the-ranking-for-an-event). `pulsestats_zombie` drops the hits it was adding up and
+forgets who infected whom when the pause starts, so the slays and respawns that begin an event are never counted. An
+event that is loaded again on each of its maps fits `sm_pulsestats_pause_map_grace`: renew the pause on each map,
+and the first map that is not an event resumes the ranking a few minutes in.

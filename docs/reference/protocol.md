@@ -20,8 +20,12 @@ one IP (256 in all) may be waiting for their handshake.
 ← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1},
    "main_player_stat": "skill",
    "counting": {"counted": true, "players": 7, "min_players": 4, "min_players_active": true, "min_players_bot": false, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
-                "notify_events": ["player_death", "player_hurt"]}}
+                "notify_events": ["player_death", "player_hurt"]},
+   "ranking_pause": true}
 ```
+
+`ranking_pause` says the daemon knows [the ranking pause of an event](#the-ranking-pause-of-an-event); a plugin
+connected to a daemon that does not say it sends none of its paused events.
 
 `counting` is [what the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers), sent again on
 its own whenever it changes.
@@ -70,6 +74,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "clan", "player": {"unique_id": "76561198000000001", "clan_id": "4242", "clan_tag": "EOD |", "clan_name": "Elite Of Dust"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
+{"method": "push", "push": {"type": "server", "server": {"max_players": 64, "ranking_paused": true, "paused_since": 1761730000}}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "entities": [{"target_name": "ze_boss_mako", "display_name": "Mako"}, {"target_name": "ze_boss_tyrant", "display_name": "Tyrant"}]}}
 {"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
@@ -213,3 +218,32 @@ its periods still open and close, so holding those back would stop a map period 
 The damage is not even added up while nothing counts, so the first line sent after the minimum is reached does
 not carry hits from before it; a plugin's own bookkeeping (a kill streak, who infected whom) goes on either way,
 because that is what happened on the server.
+
+## The ranking pause of an event
+
+`sm_pulsestats_paused` on the game server ([Pausing the ranking for an
+event](../game-servers/configuration.md#pausing-the-ranking-for-an-event)) is told to the daemon **in the event
+stream**, so it splits the events exactly where the game server split them:
+
+```json
+{"name": "player_death", "seq": 41, "time": 1761730000, "data": {...}}
+{"name": "ranking_pause", "seq": 42, "time": 1761730001, "data": {"paused": true}}
+{"name": "player_death", "seq": 43, "time": 1761730005, "paused": true, "data": {...}}
+{"name": "ranking_pause", "seq": 44, "time": 1761733600, "data": {"paused": false}}
+```
+
+- The `ranking_pause` item is the pause starting or ending, at its `time`: the sessions stop adding seconds from
+  then, the periods an event opened (map, round) close then, and the built-in event `ranking_pause` (`paused`, and
+  on a resume the `seconds` it lasted) fires for the pack's chat messages. Pausing twice is one pause. A game plugin
+  cannot push an event of that name; the core does.
+- `"paused": true` on an event: it was queued while the ranking was paused. The daemon applies its info rules (state)
+  and runs its listeners (a `set_entity_stat` in them changes nothing), and nothing else: no stat rule, no badge, no
+  period, no row in the event log.
+- Both are numbered like any event, so a resend after a reconnection keeps each event on its side: what was queued
+  before the pause counts whenever it arrives, what was queued during it never does.
+- The first `push server` of a connection carries `ranking_paused` (and `paused_since`, unix seconds): the state the
+  events not sent yet start from. A daemon restarted during an event learns it there, before the players are
+  announced again. A first `push server` without the key (an older plugin) ends a pause the daemon still holds.
+- While it is paused, `trigger` changes nothing and `push entity_stat` is answered `{"ignored": "paused"}`.
+- `server.counting.paused` is true in a rule's or a listener's context, and `GET /api/servers/<server>` has
+  `ranking_paused` and `ranking_paused_since`.
