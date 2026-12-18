@@ -319,7 +319,14 @@ export default function PlayerPage() {
               value: `b-${entry.entity_type}` as Tab,
               label: entry.display_name,
             })),
-            ...TABS.slice(2),
+            // the Opponents tab is the admin's to switch off (data.opponents): they still see it, marked, to turn it on
+            ...TABS.slice(2)
+              .filter((entry) => entry.value !== "opponents" || data.opponents_tab !== false || can("definitions.manage"))
+              .map((entry) =>
+                entry.value === "opponents" && data.opponents_tab === false
+                  ? { ...entry, label: "Opponents (hidden)" }
+                  : entry,
+              ),
             // the logs about them, after the sections about what they did: a chat history is a record of them
             // rather than a measure of them (#202)
             ...(data.logs ?? []).map((entry) => ({

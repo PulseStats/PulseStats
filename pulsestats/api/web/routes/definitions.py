@@ -41,6 +41,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation, ValueType
 from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import opponents
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.entity.EntityType import IMAGE_FIT_DEFAULT
@@ -147,6 +148,17 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data["links"] = list(sent["links"])
     # how a group (a country, a clan) is ranked by its members: their average (the default) or their total, of
     # their main stat or another one. Empty goes back to the default; the shape is checked with the rest of data.
+    # the player profiles' Opponents tab (opponents.settings): shown or not, and which stats in which order.
+    # Empty goes back to the default - shown, with every stat that has a counterpart
+    if "opponents" in sent:
+        try:
+            choice = opponents.normalize_settings(sent["opponents"])
+        except ValueError as error:
+            raise _bad_request(error) from None
+        if choice:
+            data["opponents"] = choice
+        else:
+            data.pop("opponents", None)
     if "group_ranking" in sent:
         choice = {key: value for key, value in (sent["group_ranking"] or {}).items() if value not in (None, "")}
         if choice and choice != {"how": "average"}:

@@ -8866,3 +8866,17 @@ input.toggle:focus-visible {
     display: none;
   }
 }
+
+/* the admin's editor of the Opponents tab (Opponents.tsx): one stat a row, its tick, its name and up/down */
+.opponent-settings-list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+
+.opponent-settings-list .grow {
+  flex: 1;
+  min-width: 0;
+}

@@ -371,6 +371,12 @@ export interface PlayerOpponents {
   /** True when the player had more participant events than `scan_max`, so only the newest were counted. */
   capped: boolean;
   scan_max: number;
+  /** True when an admin switched the tab off (the player type's data.opponents): no sections then. */
+  hidden?: boolean;
+  /** The admin's choice: the tab shown or not, and its stats in order (null: every stat in `available`). */
+  settings?: { show: boolean; stats: string[] | null };
+  /** Every stat the pack's rules give a counterpart, which the admin's editor picks from. */
+  available?: { stat_key: string; display_name: string }[];
 }
 
 export interface EntityDetail {
@@ -456,6 +462,8 @@ export interface EntityDetail {
   breakdowns?: BreakdownType[];
   /** The logs that are ABOUT this player - their chat history: one section each (#202). Players only. */
   logs?: LogType[];
+  /** False when an admin switched the profiles' Opponents tab off (the player type's data.opponents). Players only. */
+  opponents_tab?: boolean;
   /** Set when this entity is what a breakdown is kept per (a map): its page lists its players. */
   breakdown?: { period: string } | null;
   /**
