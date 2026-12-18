@@ -571,7 +571,17 @@ stock bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)
 #if defined PULSESTATS_CORE
 	return Core_GetClientIdentity(client, buffer, maxlen) != PulseStatsIdentity_None;
 #else
-	if (GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available)
+	// asked once per game tick, not at every hit or shot: SourceMod unloads a plugin between two frames, never
+	// inside the tick a caller is in, so the answer of this tick is still the truth for the rest of it
+	static int checkedTick = -1;
+	static bool hasIdentity;
+	int tick = GetGameTickCount();
+	if (tick != checkedTick)
+	{
+		checkedTick = tick;
+		hasIdentity = GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available;
+	}
+	if (hasIdentity)
 		return PulseStats_GetClientIdentity(client, buffer, maxlen) != PulseStatsIdentity_None;
 	return PulseStats_GetClientSteamId(client, buffer, maxlen);
 #endif

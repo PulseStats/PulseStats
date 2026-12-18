@@ -30,7 +30,9 @@ from pulsestats.core.Batch import STAT_CHANGE_REASON
 from pulsestats.entity import breakdown, combined
 from pulsestats.event.builtin import RANKING_PAUSE_EVENT
 from pulsestats.period.PeriodManager import is_part
-from pulsestats.player.PlayerManager import is_bot_id
+from pulsestats.player.PlayerManager import (
+    IDENTITY_IP_MATCH, IDENTITY_STEAM, IDENTITY_UNVALIDATED, is_anonymous_id, is_bot_id,
+)
 from pulsestats.utils.common import from_unix, utcnow
 
 # the packs' badge ladder (optional): the type of the badges, and the player info that says which one a player wears
@@ -157,8 +159,9 @@ class PushRequest(Request):
             (`"resumed": true` = announced again after a reconnection: a session, but no player_connect event;
             `"alive": true` = they are alive in the round already)
       {"method":"push","push":{"type":"player","action":"unvalidated","player":{"userid":12,"name":"x","ip":"198.51.100.7"}}}
-            (#737: a human Steam has not validated; the reply is the id their events go by, from UnvalidatedPlayers;
-            `"action":"validated"` with their `unique_id`: Steam validated them as that account after all)
+            (#737: a human Steam has not validated; the reply is the id their events go by, from UnvalidatedPlayers,
+            which the core takes with a `connect` carrying `"identity"`; `"action":"validated"` with their
+            `unique_id`: Steam validated them as that account after all)
       {"method":"push","push":{"type":"server","server":{"max_players":64,"ranking_paused":false}}}
             (`ranking_paused`, with `paused_since` in unix seconds: the pause the events it has not sent yet start
             from, in the first push of a connection - #753)
@@ -308,10 +311,14 @@ class PushRequest(Request):
             if action != "connect":     # #753: its clock on the side of the pause the plugin was on
                 self.server.follow_pushed_pause(pm.find(info.get("unique_id")) or pm.find(info.get("userid")))
             if action == "connect":
+                # #737: `"identity": "ip_match" | "unvalidated"` takes the id an `unvalidated` push was offered
+                identity = info.get("identity") if info.get("identity") in (IDENTITY_IP_MATCH, IDENTITY_UNVALIDATED) \
+                    else IDENTITY_STEAM
                 session = await pm.add_player(
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
                     resumed=info.get("resumed") is True, clan_id=info.get("clan_id"),
                     clan_tag=info.get("clan_tag"), clan_name=info.get("clan_name"), alive=info.get("alive") is True,
+                    identity=identity,
                 )
                 accepted += 1 if session else 0
             elif action == "clan":      # {"unique_id" or "userid", "clan_id": their cl_clanid, "clan_tag", "clan_name"}
@@ -541,7 +548,19 @@ class GetRequest(Request):
         is_admin = get.get("admin", False)
         if not isinstance(is_admin, bool):
             raise RequestError("'admin' must be a boolean")
-        return viewer_id, is_admin
+        return self._self_viewer(viewer_id), is_admin
+
+    def _self_viewer(self, viewer_id: str | None) -> str | None:
+        """
+        The `viewer_id` a request may treat as "the player themself" (a hidden profile, their privacy, their own
+        row of a leaderboard), or None. #737: the id a client is counted under without Steam's word - an IP
+        match's guess, an id they announced, `ANON_<userid>` - is not them, whatever it says: their live session
+        on this server must be a validated one. With no live session the id is taken as it was before.
+        """
+        if viewer_id is None or is_anonymous_id(viewer_id):
+            return None
+        session = self.server.player_manager.sessions.get(viewer_id)
+        return viewer_id if session is None or session.trusted else None
 
     async def _target(self, get: dict[str, Any]) -> tuple[Any, Any, str | None, bool]:
         """
@@ -875,13 +894,7 @@ class GetRequest(Request):
         if entity_type in em.group_types():
             return await self._get_group({**get, "entity_type": entity_type.code})
         entity_type = self._filter_super_type(entity_type)[0]   # a Nemesis map is a map
-        viewer_raw = get.get("viewer_id")
-        viewer_id = viewer_raw.strip() if isinstance(viewer_raw, str) else None
-        if viewer_raw is not None and (viewer_id is None or not viewer_id or len(viewer_id) > 64):
-            raise RequestError("'viewer_id' must be a valid player id")
-        viewer_is_admin = get.get("admin", False)
-        if not isinstance(viewer_is_admin, bool):
-            raise RequestError("'admin' must be a boolean")
+        viewer_id, viewer_is_admin = self._viewer(get)
         if entity_type.code == SERVER_ENTITY_TYPE and get.get("target_name") is None:
             entity = self.server.entity                       # this server's own entity
         else:
@@ -1027,12 +1040,7 @@ class GetRequest(Request):
             raise RequestError("Unknown stat, or it is not a leaderboard stat")
         limit = get.get("limit", 10)
         offset = get.get("offset", 0)
-        viewer_id = get.get("viewer_id")
-        if viewer_id is not None and (not isinstance(viewer_id, str) or not viewer_id.strip() or len(viewer_id) > 64):
-            raise RequestError("'viewer_id' must be a valid player id")
-        viewer_is_admin = get.get("admin", False)
-        if not isinstance(viewer_is_admin, bool):
-            raise RequestError("'admin' must be a boolean")
+        viewer_id, viewer_is_admin = self._viewer(get)
         if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (limit, offset)) or limit > 100:
             raise RequestError("limit must be 0-100 and offset >= 0")
 
@@ -1040,7 +1048,7 @@ class GetRequest(Request):
         await self.server.flush()
         rows = await asyncio.to_thread(
             self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset,
-            viewer_id.strip() if isinstance(viewer_id, str) else None,
+            viewer_id,
             entity_type.is_player and not viewer_is_admin, info_filter, stat_filter,
             self.server.ranking_rules() if entity_type.is_player else None,
         )

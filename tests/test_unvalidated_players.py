@@ -3,11 +3,13 @@
 
 The core asks the daemon about a human still without a validated SteamID 10 seconds after joining (an
 `unvalidated` player push); the daemon answers with the id their events go by, from the server's setting:
-  * 1 (default), IP match: the one player of the server whose last address is theirs, not hidden, seen in the
-    last 30 days and not online - a session as that player, which never rewrites their profile;
+  * 1 (default), IP match: the one player of the server whose last address is theirs, not hidden, validated in
+    the last 30 days, online nowhere, and not contradicted by the id the client announced - offered, then a
+    session as that player once the core takes it (a `connect` with the identity), which never rewrites their
+    profile nor their last_seen;
   * 2, counted around: `ANON_<userid>`, no player, no session; the events count for the others they name, the
     rules reading a stand-in where that player would be;
-  * 3, unvalidated id: a session as the SteamID64 their client gave;
+  * 3, unvalidated id: offered, then a session as the SteamID64 their client gave, never a hidden player's;
   * 0: ignored, as before.
 Steam validating them later is a `validated` push (the same account: the visit goes on) or, for another account,
 a disconnect of the fallback id and the connect of the real one.
@@ -17,10 +19,14 @@ Addresses are documentation ranges (192.0.2.0/24, 198.51.100.0/24), the SteamIDs
 import time
 from datetime import timedelta
 
+import logging
+
 from pulsestats.core.Config import Config
-from pulsestats.player.PlayerManager import IP_MATCH_MAX_AGE_DAYS
+from pulsestats.player.PlayerManager import IP_MATCH_MAX_AGE_DAYS, OFFER_SECONDS
 from pulsestats.utils.common import utcnow
-from tests.test_integration import A, B, C, IntegrationBase, death
+from tests.packs import load_pack, pack_tests, start_pack_server
+from tests.test_integration import A, B, C, FakeGameServer, IntegrationBase, death
+from tests.test_pack_scenarios import aliases, substitute
 from tests.test_ranking_pause import marker, paused, server_push
 from tests.test_web_api import WebBase
 
@@ -52,11 +58,27 @@ class UnvalidatedBase(IntegrationBase):
         self.assertTrue(reply["success"], reply)
         await self.c.request(player_push("disconnect", unique_id=unique_id))
 
-    async def ask(self, userid=31, name="Newcomer", ip=f"{HOME}:27005", **extra):
+    async def ask(self, userid=31, name="Newcomer", ip=f"{HOME}:27005", take=True, **extra):
+        """
+        The core's question about a client Steam has not validated, then - `take` - what it does with an offered id:
+        a `connect` with that identity (self.taken is the daemon's reply to it).
+        """
         info = {"userid": userid, "name": name, **extra}
         if ip is not None:
             info["ip"] = ip
         reply = await self.c.request(player_push("unvalidated", **info))
+        self.assertTrue(reply["success"], reply)
+        data = reply["data"]
+        self.taken = None
+        if take and data.get("identity") in ("ip_match", "unvalidated"):
+            self.taken = await self.take(data, userid, name, ip)
+        return data
+
+    async def take(self, data, userid, name="Newcomer", ip=f"{HOME}:27005"):
+        connect = {"unique_id": data["unique_id"], "name": name, "userid": userid, "identity": data["identity"]}
+        if ip is not None:
+            connect["ip"] = ip
+        reply = await self.c.request(player_push("connect", **connect))
         self.assertTrue(reply["success"], reply)
         return reply["data"]
 
@@ -115,7 +137,9 @@ class IpMatchTests(UnvalidatedBase):
     async def test_the_one_player_of_that_address_is_who_they_are(self):
         await self.visit(P, HOME, 21, name="Pat")
         data = await self.ask(name="Someone else")
-        self.assertEqual(data, {"accepted": 1, "mode": 1, "identity": "ip_match", "unique_id": P, "online": 3})
+        # an offer: nothing is open until the core takes it
+        self.assertEqual(data, {"accepted": 1, "mode": 1, "identity": "ip_match", "unique_id": P, "online": 2})
+        self.assertEqual((self.taken["accepted"], self.taken["online"]), (1, 3))
         session = self.server.player_manager.sessions[P]
         self.assertEqual((session.identity, session.userid), ("ip_match", 31))
         self.assertEqual([row["identified_by"] for row in self.sessions_of(P)], [None, "ip_match"])
@@ -337,6 +361,297 @@ class UnvalidatedIdTests(UnvalidatedBase):
         self.assertEqual(self.server.player_manager.sessions[A].to_context(time.monotonic())["identity"], "steam")
 
 
+H = "76561198000000043"         # a player who hid their profile
+
+
+class GuessedVisitTests(UnvalidatedBase):
+    """What an IP match does to the player it names, after review: nothing that keeps them "seen" or lets it be them."""
+
+    async def test_the_guess_never_renews_the_window_it_is_judged_by(self):
+        await self.visit(P, HOME, 21)
+        validated = utcnow() - timedelta(days=IP_MATCH_MAX_AGE_DAYS - 1)
+        self.profile(P)["last_seen"] = validated
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(P).last_seen = validated
+        self.assertEqual((await self.ask(userid=31))["identity"], "ip_match")
+        await self.c.push_events(death(1, P, A))
+        await self.c.request(player_push("disconnect", unique_id=P))
+        # their last validated visit, 29 days ago, is still what last_seen says, in the database and in memory
+        self.assertEqual(self.profile(P)["last_seen"], validated)
+        self.assertEqual(self.server.entity_manager.player_entity_type.get_entity_by_targetname(P).last_seen, validated)
+        # so two days later the address is somebody else's
+        self.profile(P)["last_seen"] = utcnow() - timedelta(days=IP_MATCH_MAX_AGE_DAYS + 1)
+        self.assertEqual((await self.ask(userid=32))["reason"], "stale")
+
+    async def test_a_guessed_visit_keeps_nobody_ranked_or_active(self):
+        await self.visit(P, HOME, 21)
+        self.server.config.set_override("RankingInactiveDays", 20)
+        away = utcnow() - timedelta(days=25)
+        self.profile(P)["last_seen"] = away
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(P).last_seen = away
+        await self.ask(userid=31)
+        manager = self.server.player_manager
+        self.assertTrue(manager.is_online(P))
+        self.assertTrue(manager.is_guessed(P))            # what the panel's activity reads instead of "online"
+        entity = self.server.entity_manager.player_entity_type.get_entity_by_targetname(P)
+        self.assertFalse(self.server.ranking_rules().keeps(P, entity.last_seen))
+        await self.c.request(player_push("disconnect", unique_id=P))
+        self.assertFalse(self.server.ranking_rules().keeps(P, entity.last_seen))
+        self.assertFalse(manager.is_guessed(A))
+
+    async def test_an_announced_id_of_another_account_is_never_attached(self):
+        await self.visit(P, HOME, 21)
+        # a sibling on the owner's network whose own SteamID the engine has, unchecked: not the owner
+        self.assertEqual((await self.ask(userid=31, steamid=Q))["reason"], "other_account")
+        self.assertNotIn(P, self.server.player_manager.sessions)
+        # the owner's own id, or none at all (or not a SteamID64): the address decides, as before
+        self.assertEqual((await self.ask(userid=32, steamid=P))["unique_id"], P)
+        await self.c.request(player_push("disconnect", unique_id=P))
+        self.assertEqual((await self.ask(userid=33))["unique_id"], P)
+        await self.c.request(player_push("disconnect", unique_id=P))
+        for pending in ("STEAM_ID_PENDING", "STEAM_ID_LAN", "BOT", "0"):
+            self.assertEqual((await self.ask(userid=34, steamid=pending))["unique_id"], P, pending)
+            await self.c.request(player_push("disconnect", unique_id=P))
+        # never the identity: the announced id of an address with no owner is still nobody
+        self.assertEqual((await self.ask(userid=35, ip="192.0.2.99", steamid=Q))["reason"], "no_match")
+        self.assertIsNone(self.server.entity_manager.player_entity_type.get_entity_by_targetname(Q))
+
+    async def test_the_owner_online_on_another_server_means_somebody_else(self):
+        await self.visit(P, HOME, 21)
+        servers = self.handler.server_manager.servers
+        other = type("Other", (), {})()
+        other.player_manager = type("Manager", (), {"sessions": {P: object()}})()
+        servers[99] = other
+        try:
+            self.assertEqual((await self.ask(userid=31))["reason"], "online")
+            # nor can an offer made before they joined there be taken after
+            del other.player_manager.sessions[P]
+            data = await self.ask(userid=32, take=False)
+            other.player_manager.sessions[P] = object()
+            self.assertEqual((await self.take(data, 32))["accepted"], 0)
+        finally:
+            del servers[99]
+        self.assertNotIn(P, self.server.player_manager.sessions)
+
+    async def test_the_bots_of_an_address_are_left_out_before_the_limit(self):
+        await self.visit(P, HOME, 21)
+        em = self.server.entity_manager
+        for name in ("BOT_Ann", "BOT_Ben"):
+            bot = await em.get_or_create_entity(em.player_entity_type, name, create=True)
+            self.repo.upsert_player_profile(bot.id, name, HOME)
+        self.assertEqual([row["target_name"] for row in self.repo.players_with_ip(em.player_entity_type.id, HOME, 2)],
+                         [P])
+        self.assertEqual((await self.ask(userid=31))["unique_id"], P)
+
+    async def test_a_validation_during_the_question_counts_one_connection(self):
+        await self.visit(P, HOME, 21)
+        before = self.stat("player", P, "connections")
+        data = await self.ask(userid=31, take=False)
+        self.assertEqual(data["identity"], "ip_match")
+        self.assertNotIn(P, self.server.player_manager.sessions)       # an offer opens nothing
+        # Steam validates them before the reply reaches the core: it announces them as who they are, and never
+        # takes the offer (and a late take is refused: the offer went with the validated connect)
+        await self.c.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=31))
+        self.assertEqual((await self.take(data, 31))["accepted"], 0)
+        self.assertEqual(self.stat("player", P, "connections") - before, 1)
+        self.assertEqual([row["identified_by"] for row in self.sessions_of(P)], [None, None])
+        self.assertEqual(self.server.player_manager.sessions[P].identity, "steam")
+
+    async def test_an_offer_is_taken_once_by_its_own_client_in_time(self):
+        await self.visit(P, HOME, 21)
+        manager = self.server.player_manager
+        # no question asked: a connect that claims an identity opens nothing
+        refused = await self.c.request(player_push("connect", unique_id=P, name="x", userid=31, identity="ip_match"))
+        self.assertEqual(refused["data"]["accepted"], 0)
+        data = await self.ask(userid=31, take=False)
+        self.assertEqual((await self.take(data, 32))["accepted"], 0)                       # another client
+        self.assertEqual((await self.take({**data, "identity": "unvalidated"}, 31))["accepted"], 0)
+        data = await self.ask(userid=31, take=False)
+        self.assertEqual((await self.take({**data, "unique_id": Q}, 31))["accepted"], 0)   # another id
+        data = await self.ask(userid=31, take=False)
+        manager._offers[31] = (*manager._offers[31][:3], time.monotonic() - OFFER_SECONDS - 1)
+        self.assertEqual((await self.take(data, 31))["accepted"], 0)                       # too late
+        data = await self.ask(userid=31, take=False)
+        self.mode(3)
+        self.assertEqual((await self.take(data, 31))["accepted"], 0)                       # the setting changed
+        self.mode(1)
+        data = await self.ask(userid=31, take=False)
+        self.assertEqual((await self.take(data, 31))["accepted"], 1)
+        self.assertEqual((await self.take(data, 31))["accepted"], 0)                       # once
+        self.assertEqual(manager.sessions[P].identity, "ip_match")
+
+    async def test_two_clients_of_one_address_only_the_first_is_the_owner(self):
+        await self.visit(P, HOME, 21)
+        self.assertEqual((await self.ask(userid=31))["identity"], "ip_match")
+        self.assertEqual((await self.ask(userid=32))["reason"], "online")
+        # the owner joins: the guess is replaced, and its userid no longer finds the owner
+        await self.c.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=21))
+        self.assertIsNone(self.server.player_manager.find(31))
+        self.assertEqual(self.server.player_manager.find(21).identity, "steam")
+
+    async def test_documented_a_guess_plays_as_the_owner(self):
+        # what the docs say plainly: the owner's skill moves (SkillMode 1) and the chat lines name the owner
+        await self.visit(P, HOME, 21, name="Pat")
+        self.server.config.set_override("SkillMode", 1)
+        before = self.stat("player", P, "skill")
+        await self.ask(userid=31, name="Stranger")
+        reply = await self.c.push_events(*[death(i, A, 31) for i in range(1, 6)])
+        self.assertEqual(self.stat("player", P, "deaths"), 5)
+        self.assertLess(self.stat("player", P, "skill"), before)
+        messages = [n["message"] for r in reply["data"]["reports"] for n in r.get("notifications") or []]
+        self.assertTrue(any("Pat" in m for m in messages), messages)
+        self.assertFalse([m for m in messages if "Stranger" in m], messages)
+
+
+class SelfViewerTests(UnvalidatedBase):
+    """Whoever a client is counted as without Steam's word, the daemon never takes them for that player themself."""
+
+    async def hide_while_guessed(self):
+        # the owner hid their profile (from the website, say) while a guess plays under their id
+        await self.visit(P, HOME, 21)
+        await self.ask(userid=31)
+        entity = self.server.entity_manager.player_entity_type.get_entity_by_targetname(P)
+        entity.hide_profile = entity.hide_rank = True
+        self.profile(P)["hide_profile"] = self.profile(P)["hide_rank"] = True
+
+    async def test_a_guessed_session_never_reads_a_hidden_profile_as_its_own(self):
+        await self.hide_while_guessed()
+        self.assertFalse((await self.c.get_entity("player", P, viewer_id=P))["success"])
+        rank = await self.c.request({"method": "get", "get": {"type": "rank", "entity_type": "player",
+                                                              "target_name": P, "viewer_id": P}})
+        self.assertFalse(rank["success"], rank)
+        # an admin still can, and the owner validated can
+        self.assertTrue((await self.c.get_entity("player", P, viewer_id=A, admin=True))["success"])
+        await self.c.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=21))
+        own = await self.c.get_entity("player", P, viewer_id=P)
+        self.assertTrue(own["success"], own)
+        self.assertIn("privacy", own["data"])
+
+    async def test_a_guessed_session_gets_no_privacy_and_no_own_row(self):
+        await self.visit(P, HOME, 21)
+        await self.ask(userid=31)
+        reply = await self.c.get_entity("player", P, viewer_id=P)
+        self.assertTrue(reply["success"], reply)
+        self.assertNotIn("privacy", reply["data"])
+        # nor can it change the player's settings
+        refused = await self.c.set_player_privacy(P, True, True)
+        self.assertEqual(refused["data"]["accepted"], 0, refused)
+        self.assertFalse(self.profile(P)["hide_rank"])
+
+    async def test_an_anonymous_name_is_never_a_viewer(self):
+        self.mode(2)
+        anon = (await self.ask(userid=31, ip=None))["unique_id"]
+        reply = await self.c.get_entity("player", A, viewer_id=anon)
+        self.assertTrue(reply["success"], reply)
+        self.assertNotIn("privacy", reply["data"])
+
+
+class ReviewedUnvalidatedIdTests(UnvalidatedBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.c.request(player_push("connect", unique_id=H, name="Hidden", ip="192.0.2.50", userid=25))
+        await self.c.set_player_privacy(H, True, True)
+        await self.c.request(player_push("disconnect", unique_id=H))
+        self.mode(3)
+
+    async def test_a_hidden_player_is_never_claimed(self):
+        data = await self.ask(userid=31, name="Claimer", steamid=H, ip=None)
+        self.assertEqual((data["accepted"], data["reason"]), (0, "hidden"))
+        self.assertNotIn(H, self.server.player_manager.sessions)
+        # a connect that claims it without the question opens nothing either
+        refused = await self.c.request(player_push("connect", unique_id=H, name="x", userid=31, identity="unvalidated"))
+        self.assertEqual(refused["data"]["accepted"], 0)
+
+    async def test_an_unvalidated_session_is_never_the_player_themself(self):
+        await self.visit(C, HOME, 23, name="Carol")
+        await self.ask(userid=31, name="Claimer", steamid=C, ip=None)
+        self.assertEqual(self.server.player_manager.sessions[C].identity, "unvalidated")
+        reply = await self.c.get_entity("player", C, viewer_id=C)
+        self.assertNotIn("privacy", reply["data"])
+
+    async def test_documented_every_invented_id_is_a_profile(self):
+        # the mode 3 warning in the docs: each id a client invents is a player of the server
+        before = len(self.repo.players)
+        for i in range(3):
+            await self.ask(userid=40 + i, name=f"farm{i}", steamid=f"7656119800000{1000 + i}", ip=None)
+        self.assertEqual(len(self.repo.players), before + 3)
+
+
+class _Warnings(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(f"{record.name}: {record.getMessage()}")
+
+
+class AnonymousThroughThePacksTests(UnvalidatedBase):
+    """Every scenario of the shipped packs, played with UnvalidatedPlayers 2 and anonymous players in it."""
+
+    async def asyncSetUp(self):
+        pass
+
+    async def run_pack(self, pack_name, replace_all):
+        pack = load_pack(pack_name)
+        tests = pack_tests(pack)
+        bad = []
+        for scenario in tests.get("scenarios") or []:
+            names = aliases(scenario)
+            config = {**(tests.get("config") or {}), **(scenario.get("config") or {}), "UnvalidatedPlayers": 2}
+            handler, repo = await start_pack_server(pack, config)
+            client = await FakeGameServer.connect(handler.server.bound_port)
+            grab = _Warnings()
+            warnings = grab.lines
+            logging.getLogger().addHandler(grab)
+            try:
+                logging.getLogger("EventManager").warning("self-check")      # the warnings do reach the handler
+                self.assertEqual(warnings.pop(), "EventManager: self-check")
+                server = handler.server_manager.get_server_by_id(1)
+                for index, (alias, name) in enumerate((scenario.get("players") or {}).items()):
+                    userid = 11 + index
+                    if index == 0 or replace_all:
+                        reply = await client.request(player_push("unvalidated", userid=userid, name=name))
+                        self.assertEqual(reply["data"]["accepted"], 1, reply)
+                        names[f"${alias}"] = reply["data"]["unique_id"]
+                    else:
+                        await client.connect_player(names[f"${alias}"], name, userid=userid)
+                seq, errors = 0, []
+                for step in substitute(scenario.get("steps") or [], names):
+                    if "push" in step:
+                        reply = await client.request({"method": "push", "push": step["push"]})
+                        if not reply["success"]:
+                            errors.append(reply)
+                        continue
+                    seq += 1
+                    reply = await client.push_events({"name": step["event"], "seq": seq, "data": step.get("data") or {}})
+                    if not reply["success"] or reply["data"]["errors"]:
+                        errors.append(reply)
+                await server.flush()
+                cached = [t for et in server.entity_manager.entity_types.values() for t in list(et.entities)
+                          if isinstance(t, str) and t.upper().startswith("ANON_")]
+                rows = [key for key in repo.entities if isinstance(key[1], str) and key[1].upper().startswith("ANON_")]
+                if errors or warnings or cached or rows:
+                    bad.append({"scenario": scenario["name"], "errors": errors[:2], "warnings": warnings[:4],
+                                "cached": cached, "rows": rows})
+            finally:
+                logging.getLogger().removeHandler(grab)
+                await client.close()
+                await handler.shutdown()
+        self.assertEqual(bad, [])
+
+    async def test_css_default(self):
+        await self.run_pack("css_default.json", False)
+        await self.run_pack("css_default.json", True)
+
+    async def test_css_ze(self):
+        await self.run_pack("css_ze.json", False)
+        await self.run_pack("css_ze.json", True)
+
+    async def test_css_zombie(self):
+        await self.run_pack("css_zombie.json", False)
+        await self.run_pack("css_zombie.json", True)
+
+
 class WebTests(WebBase):
     async def test_a_session_says_how_the_player_was_counted(self):
         game = await self.client()
@@ -344,6 +659,8 @@ class WebTests(WebBase):
         self.server.config.set_overrides(dict(self.repo.server_config[1]))
         reply = await game.request(player_push("unvalidated", userid=31, name="Quinn", steamid=Q))
         self.assertEqual(reply["data"]["accepted"], 1, reply)
+        taken = await game.request(player_push("connect", unique_id=Q, name="Quinn", userid=31, identity="unvalidated"))
+        self.assertEqual(taken["data"]["accepted"], 1, taken)
         admin = await self.as_admin()
         response = await admin.get(f"/api/servers/test1/players/{Q}/sessions")
         self.assertEqual(response.status, 200, response.text)

@@ -954,17 +954,15 @@ class Repository:
 
     def players_with_ip(self, player_type_id: int, ip: str, limit: int = 2) -> list[dict[str, Any]]:
         """
-        The players of a server (its player type) whose last address is `ip`, at most `limit` of them: the IP match
-        of a client Steam has not validated (#737), which only needs to know whether there is exactly one.
-
-        `current_ip` has no index: this runs for the few clients Steam never validates (34 connections in a week on
-        a busy server), and an index would be paid on every connect of everybody else.
+        The players of a server (its player type) whose last address is `ip`, bots left out, at most `limit` of
+        them: the IP match of a client Steam has not validated (#737), which only needs to know whether there is
+        exactly one. Read through idx_players_current_ip (migration 033): any client can cause this lookup.
         """
         return self.db.fetch_all(
             "SELECT e.id AS entity_id, e.target_name, p.hide_rank, p.hide_profile, p.last_seen "
             "FROM pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id "
-            "WHERE e.type_id = %s AND p.current_ip = %s LIMIT %s",
-            (player_type_id, ip, int(limit)),
+            "WHERE p.current_ip = %s AND e.type_id = %s AND e.target_name NOT LIKE %s LIMIT %s",
+            (ip, player_type_id, "BOT%", int(limit)),          # a bot's target name is "BOT..." (is_bot_id)
         )
 
     def update_session_state(self, session_id: int, state: str, now: Any, seconds: dict) -> None:

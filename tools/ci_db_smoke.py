@@ -623,6 +623,27 @@ async def main() -> int:
     check("the players whose last address it is, at most two", sorted(row["target_name"] for row in sharing) == sorted([A, B])
           and all({"entity_id", "hide_rank", "hide_profile", "last_seen"} <= set(row) for row in sharing), sharing)
     check("an address nobody has is nobody", repo.players_with_ip(server.entity_manager.player_entity_type.id, "192.0.2.99", 2) == [])
+    # bots with Alice's address are left out by the query itself, before its limit (#737 review), and the lookup is
+    # read from idx_players_current_ip (migration 033), whoever causes it
+    player_type_id = server.entity_manager.player_entity_type.id
+    bots = []
+    for name in ("BOT_Smoke1", "BOT_Smoke2"):
+        db.execute("INSERT INTO pulsestats_entities (server_id, type_id, target_name, data) VALUES (%s, %s, %s, '{}')",
+                   (srv, player_type_id, name))
+        bots.append(int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s",
+                            (player_type_id, name))))
+        repo.upsert_player_profile(bots[-1], name, "192.0.2.61")
+    alice_name = one(db, "SELECT current_name FROM pulsestats_players WHERE entity_id = %s", (alice,))
+    alice_ip = one(db, "SELECT current_ip FROM pulsestats_players WHERE entity_id = %s", (alice,))
+    repo.upsert_player_profile(alice, alice_name, "192.0.2.61")
+    with_bots = repo.players_with_ip(player_type_id, "192.0.2.61", 2)
+    check("the bots of an address are left out before the limit", [row["target_name"] for row in with_bots] == [A],
+          with_bots)
+    plan = db.fetch_all("EXPLAIN SELECT p.entity_id FROM pulsestats_players p WHERE p.current_ip = %s", ("192.0.2.61",))
+    check("the players of one address are read from an index",
+          any("idx_players_current_ip" in str(row.get("possible_keys") or "") for row in plan), plan)
+    repo.upsert_player_profile(alice, alice_name, alice_ip)
+    db.execute(f"DELETE FROM pulsestats_entities WHERE id IN ({', '.join(['%s'] * len(bots))})", tuple(bots))
     guessed = repo.open_player_session(srv, alice, now, "ip_match")
     marks = lambda: {int(row["id"]): row["identified_by"] for row in web.player_sessions(alice, 100)}
     before_validation = marks()

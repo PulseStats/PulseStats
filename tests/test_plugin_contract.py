@@ -470,7 +470,37 @@ class CoreUnvalidatedPlayersTests(unittest.TestCase):
     def test_only_what_the_setting_needs_leaves_the_server(self):
         ask = self.code["AskAboutUnvalidated"][1]
         self.assertIn('if (g_iUnvalidatedMode == 1 && GetClientIP(client, value, sizeof(value)))', ask)
-        self.assertIn('if (g_iUnvalidatedMode == 3 && GetClientAuthId(client, AuthId_SteamID64, value, sizeof(value), false))', ask)
+        # the announced id goes for 1 too: only a reason to refuse an IP match there (never for 2)
+        self.assertIn('if ((g_iUnvalidatedMode == 1 || g_iUnvalidatedMode == 3) && GetClientAuthId(client, AuthId_SteamID64, value, sizeof(value), false))', ask)
+
+    def test_an_offered_id_is_taken_with_a_connect_that_says_how(self):
+        reply = self.code["Core_OnUnvalidatedReply"][1]
+        self.assertIn("TakeOfferedId(client);", reply)
+        # never opened by the reply itself: a client validated or gone meanwhile just does not take it
+        self.assertNotIn('PushPlayer("disconnect"', reply)
+        self.assertIn("FindClientWithDaemonId(id, client) > 0", reply)
+        take = self.code["TakeOfferedId"][1]
+        self.assertIn('push.SetString("action", "connect");', take)
+        self.assertIn('player.SetString("identity", g_Clients[client].identity == view_as<int>(PulseStatsIdentity_IpMatch) ? "ip_match" : "unvalidated");', take)
+        self.assertIn("SendRequest(\"push\", buffer, null, Core_OnTakeReply, g_Clients[client].userid);", take)
+        taken = self.code["Core_OnTakeReply"][1]
+        self.assertIn("g_Clients[client].counted = true;", taken)
+        self.assertIn("AnnounceClient(client);", taken)        # refused while Steam validated them: announced now
+        self.assertIn("RetryUnvalidated(userid);", taken)
+
+    def test_a_question_the_daemon_could_not_answer_is_asked_again_a_few_times(self):
+        self.assertEqual(float(CORE_DEFINES["PS_UNVALIDATED_RETRY"]), 30.0)
+        self.assertEqual(int(CORE_DEFINES["PS_UNVALIDATED_TRIES"]), 3)
+        reply = self.code["Core_OnUnvalidatedReply"][1]
+        self.assertLess(reply.index("if (!success)"), reply.index("RetryUnvalidated(userid);"))
+        self.assertIn('if (StrEqual(reason, "error"))', reply)
+        retry = self.code["RetryUnvalidated"][1]
+        self.assertIn("g_Clients[client].unvalidatedAsked = false;", retry)
+        self.assertIn("g_Clients[client].nextAskAt = GetEngineTime() + PS_UNVALIDATED_RETRY;", retry)
+        should = self.code["ShouldAskAboutUnvalidated"][1]
+        self.assertIn("now < g_Clients[client].nextAskAt", should)
+        self.assertIn("g_Clients[client].askTries >= PS_UNVALIDATED_TRIES", should)
+        self.assertIn("g_Clients[client].askTries++;", self.code["AskAboutUnvalidated"][1])
 
     def test_a_validation_switches_and_a_real_player_takes_their_id_back(self):
         self.assertIn("ApplyValidation(client);", self.code["AnnounceClient"][1])
@@ -489,6 +519,9 @@ class CoreUnvalidatedPlayersTests(unittest.TestCase):
         # a game plugin with an older core keeps the validated id
         self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available', stock)
         self.assertIn("return PulseStats_GetClientSteamId(client, buffer, maxlen);", stock)
+        # asked once per game tick, not at every hit or shot
+        self.assertIn("static int checkedTick = -1;", stock)
+        self.assertLess(stock.index("if (tick != checkedTick)"), stock.index("GetFeatureStatus("))
 
 
 class CoreWarmupTests(unittest.TestCase):

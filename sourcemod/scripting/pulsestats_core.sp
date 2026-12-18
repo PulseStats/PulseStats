@@ -82,6 +82,10 @@
 // `connected` line and 99% within 2 s; the few late ones 13 to 87 s after the player entered the game, which the
 // switch below handles (ApplyValidation).
 #define PS_UNVALIDATED_WAIT   10.0
+// #737: a question the daemon could not answer (refused past its rate limit, or a database error) is asked again
+// this many seconds later, at most PS_UNVALIDATED_TRIES times per client and connection
+#define PS_UNVALIDATED_RETRY  30.0
+#define PS_UNVALIDATED_TRIES  3
 
 enum struct QueuedEvent
 {
@@ -106,6 +110,8 @@ enum struct ClientInfo
 	int identity;                         // #737: how the daemon knows them, a PulseStatsIdentity (None: no id yet)
 	bool unvalidatedAsked;                // #737: the daemon was asked about them on this connection (asked once)
 	float connectedAt;                    // GetEngineTime() of their player_connect (PS_UNVALIDATED_WAIT)
+	float nextAskAt;                      // #737: GetEngineTime() before which they are not asked about again
+	int askTries;                         // #737: questions about them on this connection (PS_UNVALIDATED_TRIES)
 	char clanId[PS_CLAN_SIZE];            // the last cl_clanid pushed (#304): the Steam group they wear the tag of
 	char clanTag[PS_CLAN_TAG_SIZE];       // what the game says that group is called: the clan's name while Steam
 	char clanName[PS_CLAN_NAME_SIZE];     // does not answer (ClanTagChanged)
@@ -713,6 +719,8 @@ void CloseConnection()
 			g_Clients[client].id[0] = '\0';
 		}
 		g_Clients[client].unvalidatedAsked = false;
+		g_Clients[client].askTries = 0;
+		g_Clients[client].nextAskAt = 0.0;
 	}
 
 	FailPendingRequests();
@@ -1104,6 +1112,8 @@ void ReadCounting(JSON_Object counting, bool announce)
 		{
 			EndFallback(client, true);
 			g_Clients[client].unvalidatedAsked = false;
+			g_Clients[client].askTries = 0;
+			g_Clients[client].nextAskAt = 0.0;
 		}
 	}
 
@@ -2875,6 +2885,8 @@ void ForgetClient(int client)
 	g_Clients[client].id[0] = '\0';
 	g_Clients[client].identity = view_as<int>(PulseStatsIdentity_None);
 	g_Clients[client].unvalidatedAsked = false;
+	g_Clients[client].nextAskAt = 0.0;
+	g_Clients[client].askTries = 0;
 	g_Clients[client].userid = 0;
 	g_Clients[client].name[0] = '\0';
 	g_Clients[client].clanId[0] = '\0';
@@ -3037,7 +3049,8 @@ bool ShouldAskAboutUnvalidated(int client, float now)
 		return false;
 	if (!IsClientInGame(client) || IsFakeClient(client) || IsClientSourceTV(client) || IsClientReplay(client))
 		return false;
-	if (now - g_Clients[client].connectedAt < PS_UNVALIDATED_WAIT)
+	if (now - g_Clients[client].connectedAt < PS_UNVALIDATED_WAIT || now < g_Clients[client].nextAskAt
+		|| g_Clients[client].askTries >= PS_UNVALIDATED_TRIES)
 		return false;
 	char id[PS_ID_SIZE];
 	if (GetConnectedClientId(client, id, sizeof(id)))
@@ -3050,12 +3063,14 @@ bool ShouldAskAboutUnvalidated(int client, float now)
 
 /**
  * Ask the daemon about a human Steam has not validated. Only what the server's UnvalidatedPlayers needs goes:
- * their address for an IP match (1), the SteamID their client gave for 3, neither for 2. The reply
+ * their address for an IP match (1), the SteamID their client announced for 1 (a reason to refuse an IP match
+ * that would be somebody else, never their identity there) and 3 (their identity), neither for 2. The reply
  * (Core_OnUnvalidatedReply) is what their events go by.
  */
 void AskAboutUnvalidated(int client)
 {
 	g_Clients[client].unvalidatedAsked = true;
+	g_Clients[client].askTries++;
 	int userid = GetClientUserId(client);
 	JSON_Object player = new JSON_Object();
 	player.SetInt("userid", userid);
@@ -3065,7 +3080,8 @@ void AskAboutUnvalidated(int client)
 	char value[64];
 	if (g_iUnvalidatedMode == 1 && GetClientIP(client, value, sizeof(value)))
 		player.SetString("ip", value);
-	if (g_iUnvalidatedMode == 3 && GetClientAuthId(client, AuthId_SteamID64, value, sizeof(value), false))
+	// the id the engine has for them without Steam's word; the daemon takes a SteamID64 and nothing else
+	if ((g_iUnvalidatedMode == 1 || g_iUnvalidatedMode == 3) && GetClientAuthId(client, AuthId_SteamID64, value, sizeof(value), false))
 		player.SetString("steamid", value);
 	if (g_Clients[client].counted)
 		player.SetBool("resumed", true);
@@ -3082,53 +3098,134 @@ void AskAboutUnvalidated(int client)
 	SendRequest("push", buffer, null, Core_OnUnvalidatedReply, userid);
 }
 
+/** The daemon could not answer about `userid` (refused, or failed): asked again later, a few times at most. */
+void RetryUnvalidated(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client < 1 || client > MaxClients || g_Clients[client].identity != view_as<int>(PulseStatsIdentity_None))
+		return;
+	g_Clients[client].unvalidatedAsked = false;
+	g_Clients[client].nextAskAt = GetEngineTime() + PS_UNVALIDATED_RETRY;
+}
+
 /**
  * The daemon's answer about an unvalidated client: {"accepted": 1, "identity": "ip_match" | "anonymous" |
  * "unvalidated", "unique_id": "..."}, or {"accepted": 0, "reason": "..."} - they stay without an id.
+ *
+ * An IP match or an unvalidated id is only an offer: nothing exists under it on the daemon until the core takes it
+ * with a `connect` that says the identity (TakeOfferedId). So when Steam validated the client while the answer was
+ * on its way, or that player joined, the offer is simply not taken - no connection, no session was counted.
  */
 public void Core_OnUnvalidatedReply(int requestId, bool success, const char[] response, any userid)
 {
 	if (!success)
-		return;                                   // the connection dropped: the next one asks again
+	{
+		RetryUnvalidated(userid);                 // refused past the daemon's rate limit, or the connection dropped
+		return;
+	}
 	JSON_Object reply = json_decode(response);
 	if (reply == null)
 		return;
 	JSON_Object data = reply.GetObject("data");
-	char id[PS_ID_SIZE], identity[16];
+	char id[PS_ID_SIZE], identity[16], reason[24];
 	bool accepted = data != null && data.GetInt("accepted", 0) == 1 && data.GetString("unique_id", id, sizeof(id))
 		&& data.GetString("identity", identity, sizeof(identity));
+	if (data != null)
+		data.GetString("reason", reason, sizeof(reason));
 	json_cleanup_and_delete(reply);
 	if (!accepted || id[0] == '\0')
+	{
+		if (StrEqual(reason, "error"))
+			RetryUnvalidated(userid);
 		return;
+	}
 
 	int client = GetClientOfUserId(userid);
 	int kind = StrEqual(identity, "ip_match") ? view_as<int>(PulseStatsIdentity_IpMatch)
 		: StrEqual(identity, "anonymous") ? view_as<int>(PulseStatsIdentity_Anonymous)
 		: StrEqual(identity, "unvalidated") ? view_as<int>(PulseStatsIdentity_Unvalidated) : view_as<int>(PulseStatsIdentity_None);
-	bool usable = client >= 1 && client <= MaxClients && kind != view_as<int>(PulseStatsIdentity_None)
-		&& g_Clients[client].identity == view_as<int>(PulseStatsIdentity_None) && g_Clients[client].connected;
-	// announced under that id since it was asked (Steam validated them, or that player joined): the daemon's
-	// session under it is that client's now, and nothing is to be done
-	if (FindClientWithDaemonId(id, usable ? client : 0) > 0)
+	// they left, Steam validated them meanwhile, or somebody is known by that id now (that player joined): not taken
+	if (client < 1 || client > MaxClients || kind == view_as<int>(PulseStatsIdentity_None) || !g_Clients[client].connected
+		|| g_Clients[client].identity != view_as<int>(PulseStatsIdentity_None) || FindClientWithDaemonId(id, client) > 0)
 		return;
-	if (!usable)
-	{
-		// they left, or Steam validated them as somebody else while the daemon was answering: what it opened ends
-		JSON_Object player = new JSON_Object();
-		player.SetString("unique_id", id);
-		PushPlayer("disconnect", player);
-		return;
-	}
 	strcopy(g_Clients[client].id, PS_ID_SIZE, id);
 	g_Clients[client].identity = kind;
 	g_Clients[client].userid = userid;
-	if (kind == view_as<int>(PulseStatsIdentity_Anonymous))
-		return;                                   // no session: nothing is pushed about them but their leaving
-	// a session, as PushPlayerConnect leaves one: the state timer and the alive pushes follow it from here
-	g_Clients[client].announced = true;
-	g_Clients[client].counted = true;
-	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
+	if (kind != view_as<int>(PulseStatsIdentity_Anonymous))
+		TakeOfferedId(client);                    // an anonymous name has no session: nothing more is pushed
+}
+
+/**
+ * Take the id the daemon offered for `client`: a `connect` like PushPlayerConnect's, with the identity, which the
+ * daemon opens only if its offer still holds (Core_OnTakeReply). The session's pushes (state, alive) follow it
+ * from here, as for any session.
+ */
+void TakeOfferedId(int client)
+{
+	JSON_Object player = new JSON_Object();
+	player.SetString("unique_id", g_Clients[client].id);
+	char name[MAX_NAME_LENGTH];
+	GetClientName(client, name, sizeof(name));
+	player.SetString("name", name);
+	player.SetInt("userid", g_Clients[client].userid);
+	player.SetBool("bot", false);
+	player.SetString("identity", g_Clients[client].identity == view_as<int>(PulseStatsIdentity_IpMatch) ? "ip_match" : "unvalidated");
+	char ip[64];
+	if (GetClientIP(client, ip, sizeof(ip)))
+		player.SetString("ip", ip);
+	if (g_Clients[client].counted)
+		player.SetBool("resumed", true);
 	g_Clients[client].alive = !IsSpectating(client) && IsPlayerAlive(client);
+	player.SetBool("alive", g_Clients[client].alive);
+
+	JSON_Object push = new JSON_Object();
+	push.SetString("type", "player");
+	push.SetString("action", "connect");
+	push.SetObject("player", player);
+	int size = JsonSize(push) + 1;
+	char[] buffer = new char[size];
+	EncodeJson(push, buffer, size);
+	json_cleanup_and_delete(push);
+	SendRequest("push", buffer, null, Core_OnTakeReply, g_Clients[client].userid);
+	g_Clients[client].announced = true;
+	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
+}
+
+/** The daemon opened the offered id ({"accepted": 1}), or no longer could: then the client has no id again. */
+public void Core_OnTakeReply(int requestId, bool success, const char[] response, any userid)
+{
+	bool opened = false;
+	JSON_Object reply = success ? json_decode(response) : null;
+	if (reply != null)
+	{
+		JSON_Object data = reply.GetObject("data");
+		opened = data != null && data.GetInt("accepted", 0) > 0;
+		json_cleanup_and_delete(reply);
+	}
+	int client = GetClientOfUserId(userid);
+	if (client < 1 || client > MaxClients || !g_Clients[client].announced)
+		return;                                   // left, or Steam validated them as somebody else since
+	if (opened)
+	{
+		g_Clients[client].counted = true;         // also when Steam validated them since as that very account
+		return;
+	}
+	if (g_Clients[client].identity == view_as<int>(PulseStatsIdentity_Steam))
+	{
+		// Steam validated them as that account while the offer was refused: their `validated` found no session,
+		// so they are announced now, as anybody Steam validated
+		g_Clients[client].announced = false;
+		AnnounceClient(client);
+		return;
+	}
+	if (g_Clients[client].identity != view_as<int>(PulseStatsIdentity_IpMatch)
+		&& g_Clients[client].identity != view_as<int>(PulseStatsIdentity_Unvalidated))
+		return;
+	g_Clients[client].announced = false;
+	g_Clients[client].identity = view_as<int>(PulseStatsIdentity_None);
+	g_Clients[client].id[0] = '\0';
+	// the offer no longer held (that player joined, it expired), or the push was refused: asked again later
+	RetryUnvalidated(userid);
 }
 
 /**

@@ -67,6 +67,9 @@ UNVALIDATED_MODES = (UNVALIDATED_OFF, UNVALIDATED_IP_MATCH, UNVALIDATED_ANONYMOU
 # player who last had it would then be credited with a stranger's visit. A player not seen for this long is no match.
 IP_MATCH_MAX_AGE_DAYS = 30
 ANONYMOUS_NAMES_KEPT = 256
+# #737: how long the core has to take an id offered for a client Steam has not validated (it answers at once: the
+# offer only waits for the reply to reach it and its `connect` to come back)
+OFFER_SECONDS = 60.0
 
 # A player's cl_clanid is theirs to set, as often as their client sends it, and every new value was a clan row, a
 # clan kept in memory and Steam lookups: a client cycling it flooded all three. A player's clan now changes once
@@ -302,6 +305,9 @@ class PlayerManager:
         # (anonymous_standin). Kept after they leave, the last ANONYMOUS_NAMES_KEPT of them: their last events can
         # come after their disconnect (the core sends events and player pushes on their own).
         self._anonymous: dict[str, str] = {}
+        # #737: the ids offered for a client Steam has not validated (modes 1 and 3), by userid, until the core
+        # takes one with its `connect`: {userid: (unique_id, identity, mode, monotonic time of the offer)}
+        self._offers: dict[int, tuple[str, str, int, float]] = {}
         self._warned_mode: Any = None
 
     # ----------------------------------------------------------------------------------
@@ -372,6 +378,15 @@ class PlayerManager:
     def is_online(self, unique_id: str) -> bool:
         return unique_id in self.sessions
 
+    def is_guessed(self, unique_id: str) -> bool:
+        """
+        #737: whether that player's session here was opened without Steam's word (an IP match, an unvalidated id).
+        Somebody else may be playing under their id: it does not make the player themself "active" (the panel's
+        activity) - their last validated visit does.
+        """
+        session = self.sessions.get(unique_id)
+        return session is not None and not session.trusted
+
     # ----------------------------------------------------------------------------------
     async def add_player(
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False,
@@ -391,10 +406,12 @@ class PlayerManager:
         plugin only pushes a change: without it they were dead here, in every round, until they died and spawned
         again. It is not a change, so it does not fire `player_alive`.
 
-        `identity` is how the player is known (#737): IDENTITY_STEAM, or a session the server's
-        `UnvalidatedPlayers` opened for a client Steam has not validated (add_unvalidated). Such a session never
-        rewrites the player's profile - name, address, alias history, country, clan, picture - because it is a
-        guess or an id nobody checked; a player seen for the first time still gets a name.
+        `identity` is how the player is known (#737): IDENTITY_STEAM, or the id the server's `UnvalidatedPlayers`
+        offered for a client Steam has not validated (add_unvalidated), which the core takes with this connect.
+        It opens only on such an offer, still valid, for that userid, and while that player is online nowhere.
+        Such a session never rewrites the player's profile - name, address, alias history, country, clan,
+        picture - nor their `last_seen`, because it is a guess or an id nobody checked; a player seen for the
+        first time still gets a name.
         """
         raw_id, unique_id = unique_id, normalize_unique_id(unique_id)
         if unique_id is None:
@@ -410,13 +427,19 @@ class PlayerManager:
             userid = None
         is_bot = bool(is_bot) or is_bot_id(unique_id)
 
+        trusted = identity == IDENTITY_STEAM
+        if trusted:
+            if userid is not None:
+                self._offers.pop(userid, None)      # Steam validated them before the core took an offered id
+        elif not self._take_offer(unique_id, userid, identity):
+            return None
+
         # a reconnect before the old disconnect was processed: drop the old session first
         if unique_id in self.sessions:
             await self.remove_player(unique_id)
 
         include_bots = bool(self.server.config.get("IncludeBotsPlayers", False))
         player: Player | None = None
-        trusted = identity == IDENTITY_STEAM
         if not is_bot or include_bots:
             player = await self._load_player(unique_id, name, ip, trusted=trusted)
             if player is None:
@@ -551,13 +574,18 @@ class PlayerManager:
         happens is this server's `UnvalidatedPlayers`, read now, and the reply says it, so the core takes the id the
         daemon chose for their events without knowing the rules:
 
-          {"accepted": 1, "mode": 1, "identity": "ip_match", "unique_id": "7656..."}   a session, as that player
-          {"accepted": 1, "mode": 2, "identity": "anonymous", "unique_id": "ANON_12"}  no session: a name for events
-          {"accepted": 1, "mode": 3, "identity": "unvalidated", "unique_id": "7656..."} a session, as the id they gave
+          {"accepted": 1, "mode": 1, "identity": "ip_match", "unique_id": "7656..."}   offered: that player
+          {"accepted": 1, "mode": 2, "identity": "anonymous", "unique_id": "ANON_12"}  a name for events, no session
+          {"accepted": 1, "mode": 3, "identity": "unvalidated", "unique_id": "7656..."} offered: the id they gave
           {"accepted": 0, "mode": 1, "reason": "ambiguous"}                            nothing: they stay ignored
 
-        `info`: {"userid", "name", "ip", "steamid" (the id Steam has not checked, when the client gave one),
-        "alive", "resumed"}. A bot is never one of them.
+        An offered id is only a session once the core takes it, with a `connect` that says the identity
+        (add_player): if Steam validates the client while this answer is on its way, the core announces who they
+        really are instead, and nothing was opened, counted or written under the offer - not a connection, not
+        a session row.
+
+        `info`: {"userid", "name", "ip" (mode 1), "steamid" (the id the client announced, which Steam has not
+        checked: mode 3's identity, and mode 1's counter-evidence), "alive", "resumed"}. A bot is never one of them.
         """
         mode = self.unvalidated_mode()
         reply: dict[str, Any] = {"accepted": 0, "mode": mode}
@@ -574,7 +602,11 @@ class PlayerManager:
             ip = str(ipaddress.ip_address(raw_ip.split(":")[0] if raw_ip.count(":") == 1 else raw_ip))
         except ValueError:
             ip = ""
-        resumed, alive = info.get("resumed") is True, info.get("alive") is True
+        raw_id = info.get("steamid")
+        text = raw_id.strip() if isinstance(raw_id, str) else ""
+        # a SteamID64 and nothing else (never STEAM_ID_PENDING, STEAM_ID_LAN, a bot's name)
+        announced = text if steam_account_id(text) is not None and str(int(text)) == text else None
+        self._prune_offers()
 
         if mode == UNVALIDATED_OFF:
             return {**reply, "reason": "off"}
@@ -588,38 +620,83 @@ class PlayerManager:
         if mode == UNVALIDATED_IP_MATCH:
             if not ip:
                 return {**reply, "reason": "no_address"}
-            unique_id, reason = await self._ip_match(ip)
+            unique_id, reason = await self._ip_match(ip, announced)
             identity = IDENTITY_IP_MATCH
         else:
-            raw_id = info.get("steamid")
-            text = raw_id.strip() if isinstance(raw_id, str) else ""
-            # a SteamID64 and nothing else: an id this mode creates a player for must at least be one
-            unique_id = text if steam_account_id(text) is not None and str(int(text)) == text else None
-            reason = None if unique_id is not None else "no_id"
-            if unique_id is not None and unique_id in self.sessions:
-                unique_id, reason = None, "online"
+            unique_id, reason = (announced, None) if announced is not None else (None, "no_id")
+            if unique_id is not None:
+                reason = self._online_anywhere(unique_id) or await self._hidden(unique_id)
+                if reason is not None:
+                    unique_id = None
             identity = IDENTITY_UNVALIDATED
         if unique_id is None:
             self.logger.info("[%s] userid %d: Steam has not validated them and UnvalidatedPlayers %d does not count "
                              "them (%s)", self.server.short_name, userid, mode, reason)
             return {**reply, "reason": reason}
-        session = await self.add_player(unique_id, name, ip, userid, resumed=resumed, alive=alive, identity=identity)
-        if session is None:
-            return {**reply, "reason": "refused"}
-        self.logger.info("[%s] userid %d: Steam has not validated them, counted as %s (%s)", self.server.short_name,
+        self._offers[userid] = (unique_id, identity, mode, time.monotonic())
+        self.logger.info("[%s] userid %d: Steam has not validated them, offered %s (%s)", self.server.short_name,
                          userid, unique_id, identity)
         return {**reply, "accepted": 1, "identity": identity, "unique_id": unique_id}
 
-    async def _ip_match(self, ip: str) -> tuple[str | None, str | None]:
+    def _prune_offers(self) -> None:
+        limit = time.monotonic() - OFFER_SECONDS
+        for userid in [userid for userid, offer in self._offers.items() if offer[3] < limit]:
+            del self._offers[userid]
+
+    def _take_offer(self, unique_id: str, userid: int | None, identity: str) -> bool:
+        """
+        Whether a `connect` that says an identity other than Steam may open (add_player): it takes the offer made
+        for that userid (add_unvalidated) - the same id and identity, under the same value of the setting, less
+        than OFFER_SECONDS ago - and that player is online nowhere since.
+        """
+        offer = self._offers.pop(userid, None) if userid is not None else None
+        if offer is None or (offer[0], offer[1]) != (unique_id, identity) or offer[2] != self.unvalidated_mode() \
+                or offer[3] < time.monotonic() - OFFER_SECONDS:
+            self.logger.info("[%s] userid %s: no valid offer of %s (%s), not opened", self.server.short_name, userid,
+                             unique_id, identity)
+            return False
+        reason = self._online_anywhere(unique_id)
+        if reason is not None:
+            self.logger.info("[%s] userid %s: %s is %s since it was offered, not opened", self.server.short_name,
+                             userid, unique_id, reason)
+            return False
+        return True
+
+    def _online_anywhere(self, unique_id: str) -> str | None:
+        """'online' when that player has a session on this server or on another one of this daemon, else None."""
+        servers = getattr(self.server.pulsestats_handler.server_manager, "servers", {}) or {}
+        for server in [self.server, *[other for other in servers.values() if other is not self.server]]:
+            if unique_id in server.player_manager.sessions:
+                return "online"
+        return None
+
+    async def _hidden(self, unique_id: str) -> str | None:
+        """'hidden' when that player hid their rank or their profile on this server, else None."""
+        player_type = self.server.entity_manager.player_entity_type
+        entity = await self.server.entity_manager.get_or_create_entity(player_type, unique_id, create=False) \
+            if player_type is not None else None
+        if entity is None:
+            return None
+        try:
+            profile = await asyncio.to_thread(self.server.repository.load_player_profile, entity.id)
+        except Exception:
+            self.logger.exception("[%s] could not read a profile", self.server.short_name)
+            return "error"
+        return "hidden" if profile and (profile.get("hide_rank") or profile.get("hide_profile")) else None
+
+    async def _ip_match(self, ip: str, announced: str | None = None) -> tuple[str | None, str | None]:
         """
         (the player a client with this address is, None) or (None, why there is none). The rules (#737):
           * exactly one player of this server has it as their last address: two or more is a shared address (a
             family, a flat, a LAN party, a carrier's NAT) and nobody can tell which of them it is;
           * that player has not hidden their rank or their profile: they chose not to be seen, and a guess must not
             put anybody else's play under their name;
-          * they were seen in the last IP_MATCH_MAX_AGE_DAYS days: an address is somebody else's after a while;
-          * they are not online: then this client is somebody else on the same network (or the same person twice,
-            which a game server does not let happen).
+          * their last Steam-validated visit is less than IP_MATCH_MAX_AGE_DAYS days old: an address is somebody
+            else's after a while (`last_seen`, which only a validated visit writes);
+          * they are online on no server of this daemon: then this client is somebody else on the same network;
+          * the client announced no SteamID, or announced theirs: an announced id that is somebody else's (a
+            sibling, a flatmate, a second account) is never attached to the owner of the address. The announced
+            id is only ever a reason to refuse here, never the identity.
         A player's last address is only written by a visit Steam validated (_sync_profile), so a match is never
         made on an address a guess or an unvalidated id left.
         """
@@ -644,8 +721,11 @@ class PlayerManager:
                 utcnow() - last_seen.replace(tzinfo=None) > timedelta(days=IP_MATCH_MAX_AGE_DAYS):
             return None, "stale"
         target_name = str(row["target_name"])
-        if target_name in self.sessions:
-            return None, "online"
+        if announced is not None and announced != target_name:
+            return None, "other_account"
+        reason = self._online_anywhere(target_name)
+        if reason is not None:
+            return None, reason
         return target_name, None
 
     async def confirm_validated(self, unique_id: Any) -> bool:
@@ -892,11 +972,12 @@ class PlayerManager:
         """
         Update the profile row and the alias history (all database work in ONE worker-thread call).
 
-        Not `trusted` (#737: Steam has not validated the client): the visit is only recorded in `last_seen`. The
-        name, the address and the alias history stay what Steam-validated visits left - an IP match is a guess
-        and an unvalidated id can be anybody's, and neither may rename a player or give them somebody else's
-        address (the address the next IP match would go by). A player seen for the first time gets a name and
-        no address.
+        Not `trusted` (#737: Steam has not validated the client): nothing is written. The name, the address, the
+        alias history and `last_seen` stay what Steam-validated visits left - an IP match is a guess and an
+        unvalidated id can be anybody's, and neither may rename a player, give them somebody else's address (the
+        address the next IP match would go by) or keep them "seen" (the IP match's 30 days, RankingInactiveDays
+        and the activity read last_seen). A player seen for the first time gets a profile with a name, no
+        address, dated from this visit.
         """
         repo = self.server.repository
         entity_id, known_ip = player.id, player.current_ip
@@ -906,15 +987,13 @@ class PlayerManager:
                 profile = repo.load_player_profile(entity_id)
                 if profile is None:
                     repo.upsert_player_profile(entity_id, name, "")
-                else:
-                    repo.touch_player(entity_id)
                 return profile
 
             profile = await asyncio.to_thread(untrusted)
             player.apply_profile(profile)
-            player.last_seen = utcnow()
             if profile is None:
                 player.current_name = name
+                player.last_seen = utcnow()
             return
 
         def work() -> dict[str, Any] | None:
@@ -1269,8 +1348,11 @@ class PlayerManager:
         if session.player is not None:
             player_id = session.player.id
             try:
-                await asyncio.to_thread(self.server.repository.touch_player, player_id)
-                session.player.last_seen = utcnow()          # what touch_player wrote, while they stay cached
+                # #737: a visit Steam has not vouched for is not the player's: their last_seen stays their own
+                # last validated visit (RankingInactiveDays, the activity, the IP match's 30 days read it)
+                if session.trusted:
+                    await asyncio.to_thread(self.server.repository.touch_player, player_id)
+                    session.player.last_seen = utcnow()      # what touch_player wrote, while they stay cached
                 if session.db_id is not None:
                     await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
             except Exception:

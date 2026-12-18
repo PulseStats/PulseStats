@@ -132,6 +132,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_players (
     INDEX idx_players_name (current_name),
     -- the new players of the last hours (WebRepository.new_players_per_hour / new_players_count): a range here
     INDEX idx_players_first_joined (first_joined),
+    -- the players of one address (#737: Repository.players_with_ip, a client Steam has not validated)
+    INDEX idx_players_current_ip (current_ip),
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

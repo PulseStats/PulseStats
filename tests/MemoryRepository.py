@@ -16,7 +16,7 @@ from typing import Any
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Batch import FlushBatch
-from pulsestats.utils.common import hash_token, utcnow
+from pulsestats.utils.common import hash_token, is_bot_id, utcnow
 
 
 class MemoryRepository:
@@ -631,7 +631,8 @@ class MemoryRepository:
             rows = []
             for (type_id, target_name), entity_id in sorted(self.entities.items(), key=lambda item: item[1]):
                 profile = self.players.get(entity_id)
-                if type_id == player_type_id and profile is not None and profile.get("current_ip") == ip:
+                if type_id == player_type_id and profile is not None and profile.get("current_ip") == ip \
+                        and not is_bot_id(target_name):
                     rows.append({"entity_id": entity_id, "target_name": target_name,
                                  "hide_rank": profile.get("hide_rank", False),
                                  "hide_profile": profile.get("hide_profile", False),
