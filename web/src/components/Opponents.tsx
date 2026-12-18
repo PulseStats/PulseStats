@@ -81,7 +81,7 @@ function OpponentTable({
     <Card
       title={section.display_name}
       action={<span className="muted">{formatValue(section.total)} counted</span>}
-      className="opponent-card"
+      className="opponent-card page-enter"
       bodyClassName="flush"
     >
       {section.description && <p className="opponent-description muted">{section.description}</p>}
