@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
@@ -80,6 +81,17 @@ STAT_CHANGE_LOG_ORDERS = {
     "lost": "delta ASC, changed_at DESC, id DESC",          # the biggest losses first
 }
 STAT_CHANGE_DIRECTIONS = ("gained", "lost")
+
+# The players listing (list_players) reads its page in the order of the index of its sort column - by last seen,
+# first joined, name, activity or a stat - and stops there, where MariaDB read and sorted every player of the server:
+# 330-450 ms for 50 rows of a server of 139k players, 800 by activity (18/12/2026). The players' indexes hold every
+# server's players, so a filter that keeps few of them would have it read through most of the table: the index is
+# read only while about (offset + limit) * players / total rows - what it takes to meet the page at the listing's
+# density - stay under total / PLAYERS_INDEX_SHARE.
+PLAYERS_INDEX_SHARE = 2
+_PLAYER_INDEXED_COLUMNS = ("p.last_seen", "p.first_joined", "p.current_name")
+# How long the size of pulsestats_players, the `players` above, is kept: ~15 ms to count, and an estimate is enough
+PLAYERS_TABLE_SECONDS = 600.0
 
 # How a page of the award log can be ordered. `newest` is the log as it always read; `value` is "the biggest
 # winning scores" - most useful narrowed to one award, where the values are one kind of number.
@@ -233,6 +245,7 @@ class WebRepository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.db = db
+        self._players_in_table: tuple[float, int] | None = None     # players_in_table(): (when, rows)
 
     # ==================================================================================
     # Roles
@@ -952,31 +965,24 @@ class WebRepository:
     # ==================================================================================
     # Players
     # ==================================================================================
-    def list_players(self, server_id: int, player_type_id: int, search: str | None = None,
-                     sort: str = "last_seen", descending: bool = True, limit: int = 50, offset: int = 0,
-                     include_hidden: bool = False, seen_since: datetime | None = None,
-                     seen_before: datetime | None = None, online: bool | None = None,
-                     min_sessions: int | None = None, sort_stat_id: int | None = None,
-                     sort_column: str | None = None, info_id: int | None = None,
-                     info_value: str | None = None, bots: bool | None = None,
-                     joined_since: datetime | None = None,
-                     joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
-                     entity_ids: Collection[int] | None = None,
-                     ids_only: bool = False, rules: RankingRules | None = None) -> tuple[list[dict[str, Any]], int]:
+    def _players_filter(self, server_id: int, player_type_id: int, search: str | None, include_hidden: bool,
+                        seen_since: datetime | None, seen_before: datetime | None, online: bool | None,
+                        min_sessions: int | None, info_id: int | None, info_value: str | None, bots: bool | None,
+                        joined_since: datetime | None, joined_before: datetime | None, exclude_hidden_ranks: bool,
+                        entity_ids: Collection[int] | None, rules: RankingRules | None,
+                        probes: bool = False) -> tuple[str, list[Any]]:
         """
-        One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
-        idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
-        covers) and a minimum number of sessions - "who actually plays here" rather than "who connected once".
+        The WHERE of list_players() and players_total() (`e` the entity, `p` its player row), with its parameters.
 
-        With `sort_stat_id` the page is ranked by that stat instead - the skill column of the players page - as a
-        LEFT JOIN, so a player who has no row for it yet still appears, after the ones who do.
-
-        `info_id` + `info_value` is an exact match on one of their infos, the same filter list_entities() has.
-        It is how "the players of one country" is asked for: their country IS an info on them
-        (`entity_country`), so the country's own page is this listing with that filter and nothing else new.
-
-        `ids_only` and `entity_ids` are list_entities()'s, for a ranking by a formula.
+        `probes` writes an EXISTS as the COUNT(*) of the same rows, which means the same: a walk down an index
+        (_page_from_index) asks it of a few players, where MariaDB turned the EXISTS into a table of every open
+        session or every country first (70 ms for a page of 5 ms, 18/12/2026).
         """
+        def exists(subquery: str, negated: bool = False) -> str:
+            if probes:
+                return f"(SELECT COUNT(*) {subquery}) {'=' if negated else '>'} 0"
+            return f"{'NOT ' if negated else ''}EXISTS(SELECT 1 {subquery})"
+
         conditions = ["e.server_id = %s", "e.type_id = %s"]
         params: list[Any] = [server_id, player_type_id]
         if entity_ids is not None:
@@ -1003,9 +1009,8 @@ class WebRepository:
             conditions.append("p.first_joined <= %s")
             params.append(joined_before)
         if online is not None:
-            negation = "" if online else "NOT "
-            conditions.append(f"{negation}EXISTS(SELECT 1 FROM pulsestats_player_sessions s3 "
-                              f"WHERE s3.player_id = e.id AND s3.disconnected_at IS NULL)")
+            conditions.append(exists("FROM pulsestats_player_sessions s3 WHERE s3.player_id = e.id "
+                                     "AND s3.disconnected_at IS NULL", negated=not online))
         if bots is not None:
             # a bot's target name is "BOT..." (utils.common.is_bot_id), whatever its in-game name (#300)
             conditions.append("e.target_name LIKE %s" if bots else "e.target_name NOT LIKE %s")
@@ -1015,8 +1020,8 @@ class WebRepository:
             params.append(int(min_sessions))
         if info_id is not None and info_value is not None:
             # info_value is a JSON column, so a stored string is quoted inside it
-            conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
-                              "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
+            conditions.append(exists("FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                                     "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s"))
             params += [int(info_id), str(info_value)]
         # the server's ranking rules (Server.ranking_rules), as the route applies them: the bots, the players away
         # for too long
@@ -1024,7 +1029,68 @@ class WebRepository:
         if ruled:
             conditions.append(ruled.removeprefix("AND ").strip())
             params += ruled_params
-        where = " AND ".join(conditions)
+        return " AND ".join(conditions), params
+
+    def players_total(self, server_id: int, player_type_id: int, search: str | None = None,
+                      include_hidden: bool = False, seen_since: datetime | None = None,
+                      seen_before: datetime | None = None, online: bool | None = None,
+                      min_sessions: int | None = None, info_id: int | None = None, info_value: str | None = None,
+                      bots: bool | None = None, joined_since: datetime | None = None,
+                      joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
+                      entity_ids: Collection[int] | None = None, rules: RankingRules | None = None) -> int:
+        """
+        How many players list_players() lists with these filters. It reads every one of them (~200 ms for a server
+        of 139k players): the players page keeps it a minute (routes/players.py, PLAYERS_TOTAL_SECONDS).
+        """
+        where, params = self._players_filter(server_id, player_type_id, search, include_hidden, seen_since,
+                                             seen_before, online, min_sessions, info_id, info_value, bots,
+                                             joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules)
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
+                                  f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
+        return int(total["total"]) if total else 0
+
+    def players_in_table(self) -> int:
+        """The rows of pulsestats_players, every server's: kept PLAYERS_TABLE_SECONDS, it is only an estimate."""
+        now = time.monotonic()
+        kept = self._players_in_table
+        if kept is None or now - kept[0] >= PLAYERS_TABLE_SECONDS:
+            row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_players")
+            kept = self._players_in_table = (now, int(row["total"]) if row else 0)
+        return kept[1]
+
+    def list_players(self, server_id: int, player_type_id: int, search: str | None = None,
+                     sort: str = "last_seen", descending: bool = True, limit: int = 50, offset: int = 0,
+                     include_hidden: bool = False, seen_since: datetime | None = None,
+                     seen_before: datetime | None = None, online: bool | None = None,
+                     min_sessions: int | None = None, sort_stat_id: int | None = None,
+                     sort_column: str | None = None, info_id: int | None = None,
+                     info_value: str | None = None, bots: bool | None = None,
+                     joined_since: datetime | None = None,
+                     joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
+                     entity_ids: Collection[int] | None = None,
+                     ids_only: bool = False, rules: RankingRules | None = None,
+                     total: int | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
+        idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
+        covers) and a minimum number of sessions - "who actually plays here" rather than "who connected once".
+
+        With `sort_stat_id` the page is ranked by that stat instead - the skill column of the players page - as a
+        LEFT JOIN, so a player who has no row for it yet still appears, after the ones who do.
+
+        `info_id` + `info_value` is an exact match on one of their infos, the same filter list_entities() has.
+        It is how "the players of one country" is asked for: their country IS an info on them
+        (`entity_country`), so the country's own page is this listing with that filter and nothing else new.
+
+        `ids_only` and `entity_ids` are list_entities()'s, for a ranking by a formula. `total` is players_total()
+        when the caller has it already (a cached one): it is not counted again.
+
+        By last seen, first joined, name or a stat, the page is read in the order of that column's index when the
+        filters keep enough of it (_page_from_index): the rows and their order are the same.
+        """
+        where, params = self._players_filter(server_id, player_type_id, search, include_hidden, seen_since,
+                                             seen_before, online, min_sessions, info_id, info_value, bots,
+                                             joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules)
         if ids_only:
             found = self._ids(f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
             return found, len(found)
@@ -1032,15 +1098,18 @@ class WebRepository:
 
         # the join's placeholder comes before the WHERE ones in the statement, so it comes first in the params
         join, join_params = "", []
+        key = None              # the column the page is ordered by, when an index has it in that order
         if sort_stat_id is not None and sort_column in _VALUE_COLUMNS:
             join = "LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s "
             join_params = [int(sort_stat_id)]
             order = f"sv.{sort_column} IS NULL, sv.{sort_column} {direction}"
+            key = f"sv.{sort_column}"
         elif sort == "activity":
             # the activity bar (#339) only falls with the days since they were last here, and is full while they
             # play: so the ones online first, then by when they were last seen
             order = (f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s6 WHERE s6.player_id = e.id "
                      f"AND s6.disconnected_at IS NULL) {direction}, p.last_seen IS NULL, p.last_seen {direction}")
+            key = "p.last_seen"
         else:
             column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name",
                       # every closed session's seconds (#315), what the Playtime column shows minus a live sitting
@@ -1052,28 +1121,115 @@ class WebRepository:
                                          "'$.active')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s7 "
                                          "WHERE s7.player_id = e.id)"}.get(sort, "p.last_seen")
             order = f"{column} {direction}"
+            if column in _PLAYER_INDEXED_COLUMNS:
+                key = column
 
-        total = self.db.fetch_one(
-            f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
-            f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
+        if total is None:
+            total = self.players_total(server_id, player_type_id, search, include_hidden, seen_since, seen_before,
+                                       online, min_sessions, info_id, info_value, bots, joined_since,
+                                       joined_before, exclude_hidden_ranks, entity_ids, rules)
+        # a filter that keeps the players of one end of the index would have it read through the other end before
+        # they come: the ones online, a date range on another column than the key (the players who joined this
+        # week are the last seen ones too), a search by name ordered by name, and the players seen lately from the
+        # first who joined (the oldest players are the ones gone)
+        correlated = (online or entity_ids is not None
+                      or (key != "p.last_seen" and (seen_since is not None or seen_before is not None))
+                      or (key != "p.first_joined" and (joined_since is not None or joined_before is not None))
+                      or (key == "p.current_name" and bool(search))
+                      or (key == "p.first_joined" and not descending and rules is not None
+                          and rules.active_since is not None))
+        page = None
+        if key is not None and not correlated:
+            probing, _ = self._players_filter(server_id, player_type_id, search, include_hidden, seen_since,
+                                              seen_before, online, min_sessions, info_id, info_value, bots,
+                                              joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules,
+                                              probes=True)
+            page = self._page_from_index(key, int(sort_stat_id or 0), descending, probing, params, order,
+                                         int(limit), int(offset), int(total),
+                                         int(server_id) if sort == "activity" and not join else None)
+        if page == "empty":
+            return [], int(total)
         # The page is chosen first, as ids: beside the LIMIT, the sessions of every player of the server were
         # counted to keep the counts of one page.
+        chosen, chosen_params = page or (
+            f"SELECT e.id FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id {join}"
+            f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
+            (*join_params, *params, int(limit), int(offset)))
         rows = self.db.fetch_all(
             f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.first_joined, "
             f"p.last_seen, p.hide_rank, p.hide_profile, p.current_ip, "
             f"(SELECT COUNT(*) FROM pulsestats_player_sessions s WHERE s.player_id = e.id) AS sessions_count, "
             f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
             f"       AND s2.disconnected_at IS NULL) AS is_online "
-            f"FROM (SELECT e.id FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id {join}"
-            f"      WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s) page "
+            f"FROM ({chosen}) page "
             f"JOIN pulsestats_entities e ON e.id = page.id JOIN pulsestats_players p ON p.entity_id = e.id {join}"
             f"ORDER BY {order}, e.id",
-            (*join_params, *params, int(limit), int(offset), *join_params),
+            (*chosen_params, *join_params),
         )
         for row in rows:
             # a JSON column is text to mysql.connector: a computed column (a KPD) builds an entity from it
             row["data"] = json_loads_maybe(row["data"], {})
-        return rows, int(total["total"]) if total else 0
+        return rows, int(total)
+
+    def _page_from_index(self, key: str, stat_id: int, descending: bool, where: str, params: Sequence[Any],
+                         order: str, limit: int, offset: int, total: int,
+                         online_first_on: int | None = None) -> tuple[str, tuple] | str | None:
+        """
+        The ids of list_players()'s page read in the order of the index of its sort `key` (idx_players_last_seen,
+        _first_joined, _name; idx_leaderboard_int/_real for a stat), or None when the listing reads them as it did.
+        `where` is the listing's, written with `probes` (_players_filter).
+
+        First the `offset + limit` first players in the key's order, from its index (STRAIGHT_JOIN, read from the
+        top and stopped there): the key of the last of them is the edge of the page. Every player of the page is
+        on the near side of it, and every player tied with the edge too: the page is those, ordered and cut as
+        the listing does (ties by e.id). On MariaDB < 10.8, or by a stat from its lowest, the index is read in
+        the other direction, which only reverses the ties - the edge is the same.
+
+        Not when the walk would read more of the index than the listing has players (PLAYERS_INDEX_SHARE): the
+        index holds every server's players, and a filter that keeps few of them would have it read through most
+        of it. By a stat, a page that reaches past the players who have a value for it (they come after, by id)
+        is read as before. "empty" when nobody is listed at all.
+
+        By activity (`online_first_on`, the listing's server) the ones online come first - last from the lowest -
+        wherever they are in the index: the walk is of the others, and the ones online are added to the near side
+        of its edge, from the server's open sessions (idx_sessions_open). A session is always its player's server's
+        (PlayerManager opens it for one of its own players).
+        """
+        wanted = offset + limit
+        if total <= 0 or wanted * self.players_in_table() * PLAYERS_INDEX_SHARE > total * total:
+            return None
+        direction = "DESC" if descending else "ASC"
+        if key.startswith("sv."):
+            walked = (f"pulsestats_stat_values sv JOIN pulsestats_entities e ON e.id = sv.entity_id "
+                      f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE sv.stat_id = %s AND {key} IS NOT NULL")
+            walked_params: tuple = (stat_id,)
+        else:
+            walked = "pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id WHERE 1 = 1"
+            walked_params = ()
+        offline = (" AND (SELECT COUNT(*) FROM pulsestats_player_sessions s8 WHERE s8.player_id = e.id "
+                   "AND s8.disconnected_at IS NULL) = 0") if online_first_on is not None else ""
+        edge = self.db.fetch_one(
+            f"SELECT COUNT(*) AS found, {'MIN' if descending else 'MAX'}(walk.k) AS edge FROM ("
+            f"SELECT STRAIGHT_JOIN {key} AS k FROM {walked} AND {where}{offline} ORDER BY {key} {direction} "
+            f"LIMIT %s) walk",
+            (*walked_params, *params, wanted))
+        found = int(edge["found"]) if edge else 0
+        near_side = ">=" if descending else "<="
+        if online_first_on is not None:
+            near = (f"SELECT STRAIGHT_JOIN e.id AS id FROM {walked} AND {key} {near_side} %s AND {where} UNION "
+                    if found else "")
+            return (f"SELECT STRAIGHT_JOIN e.id FROM ({near}SELECT DISTINCT s.player_id AS id "
+                    f"FROM pulsestats_player_sessions s WHERE s.server_id = %s AND s.disconnected_at IS NULL) near "
+                    f"JOIN pulsestats_entities e ON e.id = near.id JOIN pulsestats_players p ON p.entity_id = e.id "
+                    f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
+                    (*((edge["edge"], *params) if found else ()), online_first_on, *params, limit, offset))
+        if found < wanted and key.startswith("sv."):
+            return None         # the page reaches the players without a value, if there are any
+        if found == 0:
+            return "empty"
+        return (f"SELECT STRAIGHT_JOIN e.id FROM {walked} AND {key} {near_side} %s AND {where} "
+                f"ORDER BY {order}, e.id LIMIT %s OFFSET %s",
+                (*walked_params, edge["edge"], *params, limit, offset))
 
     def search_players(self, player_type_ids: Collection[int], name: str | None = None, steam64: str | None = None,
                        include_hidden: bool = False, limit: int = 80) -> list[dict[str, Any]]:

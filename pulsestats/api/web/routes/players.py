@@ -66,6 +66,9 @@ ACTIVITY_DAYS = 14
 # every further day away - three days away is 95%, a week 75%, three weeks and more 0%
 ACTIVITY_GRACE_DAYS = 2
 ACTIVITY_DECAY_PER_DAY = 5
+# How long the players page keeps its total (WebRepository.players_total): it counts every player the filters keep,
+# ~200 ms on a server of 139k players, at every page (18/12/2026)
+PLAYERS_TOTAL_SECONDS = 60.0
 
 
 def activity_percent(last_seen: datetime | None, online: bool, now: datetime, grace_days: int = ACTIVITY_GRACE_DAYS,
@@ -238,20 +241,28 @@ async def list_players(
     # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
     by_formula = ranked is not None and ranked.is_derived
     stored = ranked if ranked is not None and not by_formula else None
-    listing = functools.partial(repository.list_players, server.id, player_type.id, search,
-                                "last_seen" if by_formula else sort, order == "desc",
-                                include_hidden=_sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
-                                online=online, min_sessions=min_sessions,
+    filters = dict(search=search, include_hidden=_sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
+                   online=online, min_sessions=min_sessions, info_id=group_id, info_value=group_value,
+                   bots={None: None, "with": None, "without": False, "only": True}[bots],
+                   joined_since=joined_since, joined_before=joined_before, rules=rules)
+    listing = functools.partial(repository.list_players, server.id, player_type.id,
+                                sort="last_seen" if by_formula else sort, descending=order == "desc",
                                 sort_stat_id=stored.id if stored else None,
-                                sort_column=stored.stat_type.column if stored else None,
-                                info_id=group_id, info_value=group_value,
-                                bots={None: None, "with": None, "without": False, "only": True}[bots],
-                                joined_since=joined_since, joined_before=joined_before, rules=rules)
+                                sort_column=stored.stat_type.column if stored else None, **filters)
     if by_formula:
         rows, total = await listings.page_by_formula(context, repository, player_type, ranked, listing,
                                                      order == "desc", offset, paging.limit)
     else:
-        rows, total = await context.run(listing, limit=paging.limit, offset=offset)
+        # the total counts every player the filters keep: kept a minute, by the filters (the rules' active_since
+        # moves with the clock: the same minute is the same total)
+        since = rules.active_since.replace(second=0, microsecond=0) if rules.active_since else None
+        counted = {name: value for name, value in filters.items() if name != "rules"}
+        total = await context.cached(("players_total", server.id, player_type.id, repr(sorted(counted.items())),
+                                      rules.hide_bots, since), PLAYERS_TOTAL_SECONDS,
+                                     functools.partial(repository.players_total, server.id, player_type.id, **filters))
+        rows, total = await context.run(listing, limit=paging.limit, offset=offset, total=total)
+        # a total kept from a minute ago can be behind the rows read now
+        total = max(total, offset + len(rows))
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     # who the server's ranking leaves out (a search still lists them): the page marks them and offers no place
     for row, item in zip(rows, items, strict=False):
