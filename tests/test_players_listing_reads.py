@@ -102,16 +102,18 @@ class PageFromIndexTests(unittest.TestCase):
         (walk, walk_params), (page, page_params) = db.statements[-2:]
         self.assertEqual(walk, (
             "SELECT COUNT(*) AS found, MIN(walk.k) AS edge FROM (SELECT STRAIGHT_JOIN p.last_seen AS k FROM "
-            "(SELECT COALESCE((SELECT last_seen FROM pulsestats_players FORCE INDEX (idx_players_last_seen) WHERE "
-            "1 = 1 AND last_seen >= %s ORDER BY last_seen DESC LIMIT 1 OFFSET %s), (SELECT last_seen FROM "
-            "pulsestats_players FORCE INDEX (idx_players_last_seen) WHERE 1 = 1 AND last_seen >= %s ORDER BY "
-            "last_seen ASC LIMIT 1)) AS b) bound JOIN pulsestats_players p FORCE INDEX (idx_players_last_seen) JOIN "
-            "pulsestats_entities e ON e.id = p.entity_id WHERE 1 = 1 AND p.last_seen >= bound.b AND "
+            "(SELECT CASE WHEN (SELECT 1 FROM pulsestats_players FORCE INDEX (idx_players_last_seen) WHERE 1 = 1 AND "
+            "last_seen >= %s ORDER BY last_seen DESC LIMIT 1 OFFSET %s) IS NULL THEN (SELECT MIN(last_seen) FROM "
+            "pulsestats_players FORCE INDEX (idx_players_last_seen) WHERE 1 = 1 AND last_seen >= %s) ELSE (SELECT "
+            "last_seen FROM pulsestats_players FORCE INDEX (idx_players_last_seen) WHERE 1 = 1 AND last_seen >= %s "
+            "ORDER BY last_seen DESC LIMIT 1 OFFSET %s) END AS b) bound JOIN pulsestats_players p FORCE INDEX "
+            "(idx_players_last_seen) JOIN pulsestats_entities e ON e.id = p.entity_id WHERE 1 = 1 AND "
+            "p.last_seen >= bound.b AND "
             "e.server_id = %s AND e.type_id = %s "
             "AND p.hide_profile = 0 AND e.target_name NOT LIKE %s AND (p.entity_id IS NULL OR p.last_seen IS NULL "
             "OR p.last_seen >= %s) ORDER BY p.last_seen DESC LIMIT %s) walk"))
-        self.assertEqual(walk_params, (RULES.active_since, 1_336, RULES.active_since, 1, 3, "BOT%",
-                                       RULES.active_since, 150))
+        self.assertEqual(walk_params, (RULES.active_since, 1_336, RULES.active_since, RULES.active_since, 1_336, 1, 3,
+                                       "BOT%", RULES.active_since, 150))
         chosen = page[page.index("FROM (SELECT"):page.index(") page")]
         self.assertTrue(chosen.startswith("FROM (SELECT STRAIGHT_JOIN e.id FROM pulsestats_players p FORCE INDEX "
                                           "(idx_players_last_seen) "), chosen)
@@ -129,8 +131,9 @@ class PageFromIndexTests(unittest.TestCase):
                                                rules=RankingRules(hide_bots=True))
                 walk, page = db.statements[-2][0], db.statements[-1][0]
                 self.assertTrue(walk.startswith("SELECT COUNT(*) AS found, MAX(walk.k)"), walk)
-                self.assertIn(f"ORDER BY {column[2:]} ASC LIMIT 1 OFFSET %s), (SELECT {column[2:]} FROM ", walk)
-                self.assertIn(f"ORDER BY {column[2:]} DESC LIMIT 1)) AS b) bound", walk)
+                self.assertIn(f"ORDER BY {column[2:]} ASC LIMIT 1 OFFSET %s) IS NULL THEN (SELECT MAX({column[2:]}) ",
+                              walk)
+                self.assertIn(f"ORDER BY {column[2:]} ASC LIMIT 1 OFFSET %s) END AS b) bound", walk)
                 self.assertIn(f" AND {column} <= bound.b AND ", walk)
                 self.assertIn(f"ORDER BY {column} ASC LIMIT %s) walk", walk)
                 self.assertIn(f" AND {column} <= %s AND ", page)
@@ -142,15 +145,16 @@ class PageFromIndexTests(unittest.TestCase):
         WebRepository(db).list_players(1, 3, seen_since=since, seen_before=before, rules=RULES)
         walk, walk_params = db.statements[-2]
         self.assertIn("WHERE 1 = 1 AND last_seen >= %s AND last_seen >= %s AND last_seen <= %s ORDER BY last_seen "
-                      "DESC LIMIT 1 OFFSET %s), ", walk)
-        self.assertEqual(walk_params[:7], (since, RULES.active_since, before, 448, since, RULES.active_since, before))
+                      "DESC LIMIT 1 OFFSET %s) IS NULL", walk)
+        self.assertEqual(walk_params[:11], (since, RULES.active_since, before, 448) + (since, RULES.active_since, before)
+                         + (since, RULES.active_since, before, 448))
         db = RecordingDb()
         WebRepository(db).list_players(1, 3, sort="first_joined", joined_since=since, joined_before=before,
                                        rules=RULES)
         walk, walk_params = db.statements[-2]
         self.assertIn("FROM pulsestats_players FORCE INDEX (idx_players_first_joined) WHERE 1 = 1 AND first_joined "
-                      ">= %s AND first_joined <= %s ORDER BY first_joined DESC LIMIT 1 OFFSET %s), ", walk)
-        self.assertEqual(walk_params[:5], (since, before, 448, since, before))
+                      ">= %s AND first_joined <= %s ORDER BY first_joined DESC LIMIT 1 OFFSET %s) IS NULL", walk)
+        self.assertEqual(walk_params[:7], (since, before, 448, since, before, since, before))
 
     def test_by_a_stat_the_walk_starts_from_its_values(self):
         for descending, column in ((True, "value_int"), (False, "value_real")):
@@ -161,16 +165,19 @@ class PageFromIndexTests(unittest.TestCase):
                 (walk, walk_params), (page, page_params) = db.statements[-2:]
                 index = "idx_leaderboard_int" if column == "value_int" else "idx_leaderboard_real"
                 way = "DESC" if descending else "ASC"
-                back = "ASC" if descending else "DESC"
-                self.assertIn(f"FROM (SELECT COALESCE((SELECT {column} FROM pulsestats_stat_values FORCE INDEX "
-                              f"({index}) WHERE stat_id = %s ORDER BY {column} {way} LIMIT 1 OFFSET %s), (SELECT "
-                              f"{column} FROM pulsestats_stat_values FORCE INDEX ({index}) WHERE stat_id = %s ORDER BY "
-                              f"{column} {back} LIMIT 1)) AS b) bound JOIN pulsestats_stat_values sv FORCE INDEX "
+                far = "MIN" if descending else "MAX"
+                values = f"pulsestats_stat_values FORCE INDEX ({index}) WHERE stat_id = %s"
+                # no IS NOT NULL in the bound (MySQL would sort every value from the lowest), and an entry there
+                # without a value leaves it NULL - an empty range - rather than the far end (COALESCE did, #761)
+                self.assertIn(f"FROM (SELECT CASE WHEN (SELECT 1 FROM {values} ORDER BY {column} {way} LIMIT 1 "
+                              f"OFFSET %s) IS NULL THEN (SELECT {far}({column}) FROM {values}) ELSE (SELECT {column} "
+                              f"FROM {values} ORDER BY {column} {way} LIMIT 1 OFFSET %s) END AS b) bound JOIN "
+                              f"pulsestats_stat_values sv FORCE INDEX "
                               f"({index}) JOIN pulsestats_entities e ON e.id = sv.entity_id JOIN pulsestats_players p "
                               f"ON p.entity_id = e.id WHERE sv.stat_id = %s AND sv.{column} IS NOT NULL AND "
                               f"sv.{column} {'>=' if descending else '<='} bound.b AND ", walk)
                 # the values are the server's (140k): ~94 entries to meet the page, read up to 376
-                self.assertEqual(walk_params, (9, 376, 9, 9, 1, 3, "BOT%", RULES.active_since, 50))
+                self.assertEqual(walk_params, (9, 376, 9, 9, 376, 9, 1, 3, "BOT%", RULES.active_since, 50))
                 self.assertIn(f" AND sv.{column} {'>=' if descending else '<='} %s AND e.server_id = %s", page)
                 self.assertIn(f"ORDER BY sv.{column} IS NULL, sv.{column} {way}, e.id LIMIT %s OFFSET %s) page",
                               page)
@@ -247,7 +254,7 @@ class PageFromIndexTests(unittest.TestCase):
                           "AND s3.disconnected_at IS NULL) = 0", sql)
             self.assertIn("(SELECT COUNT(*) FROM pulsestats_info_values iv WHERE iv.entity_id = e.id AND "
                           "iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s) > 0", sql)
-        self.assertEqual(walk_params, (448, 1, 3, 4, "FR", "BOT%", RULES.active_since, 50))
+        self.assertEqual(walk_params, (448, 448, 1, 3, 4, "FR", "BOT%", RULES.active_since, 50))
         WebRepository(db).players_total(1, 3, info_id=4, info_value="FR", online=True)
         self.assertIn("AND EXISTS(SELECT 1 FROM pulsestats_player_sessions s3 WHERE s3.player_id = e.id "
                       "AND s3.disconnected_at IS NULL) AND EXISTS(SELECT 1 FROM pulsestats_info_values iv ",

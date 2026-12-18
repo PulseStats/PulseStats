@@ -494,9 +494,22 @@ async def main() -> int:
                     same.append(before == after and [row for row in before[0][0]] == before[1])
                     if not same[-1]:
                         print("    differs:", mode, asked, [r["id"] for r in before[0][0]], [r["id"] for r in after[0][0]])
+    # by kills from the lowest, the first entry of the index has no value (one tie player's is NULL): with the bound
+    # there, the walk must not run to the far end - the page is read as before - while from the highest it walks
+    by_kills = {"sort": "stat", "sort_stat_id": kills.id, "sort_column": kills.stat_type.column, "limit": 1}
+    nulls_first = []
+    for descending in (False, True):
+        web_repository_module.players_walk_bound = lambda *args: None
+        before = web.list_players(srv, player_type.id, descending=descending, **by_kills)
+        web_repository_module.players_walk_bound = lambda *args: 0
+        web._page_from_index = lambda *args: walks["never"].append(page_from_index(*args)) or walks["never"][-1]
+        after = web.list_players(srv, player_type.id, descending=descending, **by_kills)
+        nulls_first.append((walks["never"][-1] is not None, before == after))
     web_repository_module.players_walk_bound = players_walk_bound
     web._page_from_index = page_from_index
     check(f"a page from the index is the page read as before ({len(same)} listings, page by page)", all(same))
+    check("...a stat from its lowest with no value at the bound is read as before, from its highest walked",
+          nulls_first == [(False, True), (True, True)], nulls_first)
     check("...and it was read from the index, whole and bounded",
           sum(1 for walk in walks["whole"] if walk) >= 100 and sum(1 for walk in walks["bounded"] if walk) >= 10
           and sum(1 for walk in walks["bounded"] if walk is None) >= 10,

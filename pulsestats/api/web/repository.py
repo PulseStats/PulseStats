@@ -1238,10 +1238,13 @@ class WebRepository:
 
         The walk reads at most players_walk_bound() entries, and the ones tied with the last: their key, `bound` (a
         derived table of one row, a constant both engines turn into the range), ends the range; the far end of it
-        when it holds fewer. When the walk comes back short - the server's players are past the bound (a server
-        newer or older than the others), or the listing ends before it, or by a stat the page reaches the players
-        without a value (they come after, by id) - the page is read as before. Whatever the bound, a walk that comes
-        back whole has its edge right: every player on the near side of the edge is inside the range.
+        when it holds fewer. Ties make it longer than the bound: 10,000 players of a server sharing one last_seen at
+        the bound are all read before the walk comes back short (+19-22 ms on ~200, 18/12/2026). When the walk
+        comes back short - the server's players are past the bound (a server newer or older than the others), or
+        the listing ends before it, or by a stat the page reaches the players without a value (they come after, by
+        id), or more of them than the bound come first from the lowest - the page is read as before. Whatever the
+        bound, a walk that comes back whole has its edge right: every player on the near side of the edge is inside
+        the range.
 
         By activity (`online_first_on`, the listing's server) the ones online come first - last from the lowest -
         wherever they are in the index: the walk is of the others, and the ones online are added to the near side
@@ -1262,8 +1265,8 @@ class WebRepository:
             walked = (f"pulsestats_stat_values sv FORCE INDEX ({index}) JOIN pulsestats_entities e ON e.id = sv.entity_id "
                       f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE sv.stat_id = %s AND {key} IS NOT NULL")
             walked_params: tuple = (stat_id,)
-            # no IS NOT NULL: MySQL 8.0 sorts every value of the stat to read them from their lowest with it (42 ms
-            # against 1, 18/12/2026). The values without one come first from the lowest: the bound is only tighter
+            # no IS NOT NULL, nor any range on the value: MySQL 8.0 sorts every value of the stat to read them from
+            # their lowest with one (42 ms against 1, 18/12/2026). The ones without a value come first from the lowest
             bounded = f"pulsestats_stat_values FORCE INDEX ({index}) WHERE stat_id = %s"
             bounded_params: tuple = (stat_id,)
         else:
@@ -1275,15 +1278,18 @@ class WebRepository:
             bounded_params = tuple(value for _, value in span)
         offline = (" AND (SELECT COUNT(*) FROM pulsestats_player_sessions s8 WHERE s8.player_id = e.id "
                    "AND s8.disconnected_at IS NULL) = 0") if online_first_on is not None else ""
-        # the bound: the key `bound` entries in, or the far end of the range when it holds fewer
+        # the bound: the key `bound` entries in; the far end of the range when it holds fewer (MIN/MAX: a value).
+        # An entry there without a value (a stat from its lowest, more players without it than the bound) is NULL:
+        # the range is empty, and the page is read as before rather than walked to the far end
         near_side = ">=" if descending else "<="
         edge = self.db.fetch_one(
             f"SELECT COUNT(*) AS found, {'MIN' if descending else 'MAX'}(walk.k) AS edge FROM ("
-            f"SELECT STRAIGHT_JOIN {key} AS k FROM (SELECT COALESCE((SELECT {column} FROM {bounded} "
-            f"ORDER BY {column} {direction} LIMIT 1 OFFSET %s), (SELECT {column} FROM {bounded} "
-            f"ORDER BY {column} {'ASC' if descending else 'DESC'} LIMIT 1)) AS b) bound JOIN {walked} "
+            f"SELECT STRAIGHT_JOIN {key} AS k FROM (SELECT CASE WHEN (SELECT 1 FROM {bounded} "
+            f"ORDER BY {column} {direction} LIMIT 1 OFFSET %s) IS NULL THEN (SELECT {'MIN' if descending else 'MAX'}"
+            f"({column}) FROM {bounded}) ELSE (SELECT {column} FROM {bounded} ORDER BY {column} {direction} "
+            f"LIMIT 1 OFFSET %s) END AS b) bound JOIN {walked} "
             f"AND {key} {near_side} bound.b AND {where}{offline} ORDER BY {key} {direction} LIMIT %s) walk",
-            (*bounded_params, bound, *bounded_params, *walked_params, *params, wanted))
+            (*bounded_params, bound, *bounded_params, *bounded_params, bound, *walked_params, *params, wanted))
         if not edge or int(edge["found"]) < wanted:
             return None
         if online_first_on is not None:
