@@ -37,7 +37,7 @@ to, `ANON_<userid>`, the SteamID their client gave, or nothing.
 
 | | |
 |---|---|
-| `bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)` | The id, false when the client has none. A stock: with a core that has the native below it asks the core, with an older one it is the validated id, as before. |
+| `bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)` | The id, false when the client has none. A stock: with a core that has the native below it asks the core, with an older one it is the validated id, as before (whether the native is there is checked once per game tick, not at every call). |
 | `PulseStatsIdentity PulseStats_GetClientIdentity(int client, char[] buffer, int maxlen)` | The same id, and how the daemon knows it: `PulseStatsIdentity_Steam` (validated, or a bot), `_IpMatch`, `_Anonymous`, `_Unvalidated`, or `_None` with an empty buffer. Optional: check `GetFeatureStatus` first. |
 | `bool PulseStats_GetClientSteamId(int client, char[] buffer, int maxlen)` | Only the validated SteamID64 (or `BOT_<name>`), for a plugin that must never act on anything else. |
 
