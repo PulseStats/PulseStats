@@ -64,7 +64,7 @@ the other one it sends by itself: `MinPlayers` and whether anything is being cou
 Registering the same definition again is free (nothing is written), so a plugin registers its schema on every connection.
 
 ```json
-{"method": "push", "push": {"type": "event", "events": [
+{"method": "push", "push": {"type": "event", "sent_at": 1761730003, "events": [
     {"name": "player_death", "seq": 42, "time": 1761730000, "data": {"attacker": "76561198000000001", "victim": "76561198000000002", "weapon": "ak47", "headshot": true}}]}}
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "userid": 12, "resumed": true, "alive": true}}}
@@ -119,6 +119,17 @@ out: it is always the server that sends the request, and another name is refused
   has no `request_id`, and the connection is closed. When that frame was an event push, `pulsestats_core` sends its
   events again one at a time and drops the one that is refused alone (an error in the SourceMod log names it), so one
   bad event never stops the others.
+  `sent_at` (optional, unix seconds) is when the game server sent the push. Against an event's `time`, both on the
+  game server's clock, it says how long the event waited in the queue: a team change an event makes is counted from
+  when it was played, not from when the daemon processed it. That holds for every event push, whatever kept it
+  waiting: the start hold, a backlog after a reconnection, a daemon slow to answer. The change is never counted from
+  before the visit began (after a reconnection: when the session was resumed, so a backlog never adds time beyond
+  the visit), the span it ends began, or the last ranking pause began or ended, and never from after the
+  processing. Both clocks count whole seconds, so a second is taken off: an event sent as it happened is counted
+  from the processing. An event that waited more than 600 s (the bound the ranking pause's own time has) is counted
+  from the processing too: it cannot be told from a game server clock stepped forward while it waited, and the
+  processing is what the daemon used before `sent_at`. Without `sent_at` the daemon counts from the processing, as
+  it did before.
 - **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
   per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
   `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots
