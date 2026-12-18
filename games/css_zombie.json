@@ -1443,7 +1443,8 @@
             "description": "Rounds the zombies won with 1 of them alive, this player the only one. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
             "value_config": {
                 "type": "int",
-                "initial": 0
+                "initial": 0,
+                "period_tracked": true
             }
         },
         {
@@ -1453,7 +1454,8 @@
             "description": "Rounds the zombies won with 2 of them alive, this player one of the last two. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
             "value_config": {
                 "type": "int",
-                "initial": 0
+                "initial": 0,
+                "period_tracked": true
             }
         },
         {
@@ -1463,7 +1465,8 @@
             "description": "Rounds the zombies won with 3 of them alive, this player one of the last three. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
             "value_config": {
                 "type": "int",
-                "initial": 0
+                "initial": 0,
+                "period_tracked": true
             }
         },
         {
