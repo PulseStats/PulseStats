@@ -60,7 +60,9 @@ methodmap RequestManager
  *                    "duplicate"  the daemon had already processed it (its changes were in a reply that was lost);
  *                    "dropped"    the queue was full (sm_pulsestats_queue_size) before it could be sent, or the
  *                                 ranking was paused and the daemon is too old for the pause: a paused event is
- *                                 then never queued, and its callback runs on the next frame.
+ *                                 then never queued, and its callback runs on the next frame. Also every event
+ *                                 queued on a startup map that the server left within sm_pulsestats_start_hold
+ *                                 seconds of starting: none of that map is sent, whichever plugin queued it.
  * @param data      The value given to PulseStats_PushEvent.
  */
 typedef PulseStats_EventCallback = function void (const char[] name, bool success, const char[] result, any data);
@@ -68,11 +70,16 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
 /**
  * Queue an event for the daemon. Events get a sequence number and are sent in batches; after a reconnection the
  * ones the daemon has not processed are sent again (the daemon ignores duplicates). Works while disconnected too:
- * the queue keeps the most recent events (sm_pulsestats_queue_size).
+ * the queue keeps the most recent events (sm_pulsestats_queue_size). At a server start nothing is sent for
+ * sm_pulsestats_start_hold seconds (10): the events keep their own time, and are dropped if the startup map ends
+ * within them. The drop happens as the next map loads: an event queued from OnPluginStart by a plugin loaded at that
+ * map change, or from an OnMapInit that runs before the core's, is dropped with them. Unloading or reloading
+ * pulsestats_core during the hold loses what it held (as it loses events queued while disconnected).
  *
  * A batch carries many events under one request id, so a callback is given per event: the core remembers the seq of
  * each event that has one, and the daemon's reply has a report per event (matched by seq). The callback runs once the
- * daemon answered, a fraction of a second after the event (later when it was queued while disconnected).
+ * daemon answered, a fraction of a second after the event (later when it was queued while disconnected
+ * or during the start hold).
  *
  * @param name         Event name, e.g. "player_death".
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.

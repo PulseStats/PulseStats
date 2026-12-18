@@ -257,7 +257,13 @@ export default function EntityTypePage() {
   const linkedSearch = Boolean(
     url.q || url.min || url.max || url.since || url.before || url.info_value || url.period || url.subtype || around,
   );
-  const tab: Tab = tabState ?? (type.data ? (canRank && !linkedSearch ? "ranking" : "entities") : "ranking");
+  // A group of players - a clan, a badge, a country - is ranked by its members' stats rather than by a stat of its
+  // own: its Ranking tab is that listing, best first under a podium, so it reads like every other ranking.
+  const groupRanks = !canRank && Boolean(own.data?.subtype?.groups);
+  const tab: Tab =
+    tabState ?? (type.data ? ((canRank || groupRanks) && !linkedSearch ? "ranking" : "entities") : "ranking");
+  // the tabs that read the listing of the entities: Entities, and a group's Ranking
+  const listing = tab === "entities" || (groupRanks && tab === "ranking");
 
   // only the definitions tab and the editors need it, and it is one request per server
   const reference = useRuleReference(serverRef, tab === "definitions");
@@ -277,7 +283,7 @@ export default function EntityTypePage() {
       bars?: Record<string, BarStyle>;
     }
   >(
-    tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
+    tab === "ranking" && !groupRanks ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
     { stat: stat || undefined, subtype: subtypeFilter || undefined, order: filters.order, limit: 50, offset },
   );
   const entities = useApi<
@@ -296,9 +302,10 @@ export default function EntityTypePage() {
       period?: Period | null;
     }
   >(
-    tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
+    listing ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
     {
-      search: debounced || undefined,
+      // a group's Ranking is the whole ranking: the Entities tab's search does not narrow it
+      search: tab === "entities" ? debounced || undefined : undefined,
       stat: stat || undefined,
       players_stat: playersStat || undefined,
       by_players_count: byPlayersCount || undefined,
@@ -309,10 +316,10 @@ export default function EntityTypePage() {
       created_since: asMoment(filters.createdSince),
       created_before: asMoment(filters.createdBefore),
       // "only the ones this entity is attached to" — the messages one player sent
-      info: filters.infoKey || undefined,
-      info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
+      info: tab === "entities" ? filters.infoKey || undefined : undefined,
+      info_value: tab === "entities" && filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
       // what was said during one period (#273): the API turns it into that period's window of time
-      period: filters.period || undefined,
+      period: tab === "entities" ? filters.period || undefined : undefined,
       subtype: subtypeFilter || undefined,
       // "Go to message": the API picks the page that holds it, so no offset is sent with it
       around: around || undefined,
@@ -378,8 +385,8 @@ export default function EntityTypePage() {
 
   function reloadAll() {
     type.reload();
-    if (tab === "entities") entities.reload();
-    if (tab === "ranking") ranking.reload();
+    if (listing) entities.reload();
+    else if (tab === "ranking") ranking.reload();
   }
 
   async function deleteStat(definition: StatDefinition) {
@@ -645,6 +652,26 @@ export default function EntityTypePage() {
   // What the listing is actually ranked by, which for a country with nothing chosen is the server's choice of
   // player stat rather than nothing at all (#208): the API answers it as `players_sorted_by`.
   const sortedByPlayersStat = playersStat || entities.data?.players_sorted_by || "";
+  // a group's Ranking (groupRanks): the members' stat it is ranked by, for its title and its podium
+  const rankedColumn = (entities.data?.players_stats ?? []).find((one) => one.stat_key === entities.data?.players_sorted_by);
+  const groupRankingTitle = byPlayersCount
+    ? "Top by players"
+    : rankedColumn
+      ? `Top by ${rankedColumn.display_name}${averaged ? " (per member, on average)" : " (all members together)"}`
+      : "Ranking";
+  const groupPodiumValue = (row: EntityRow) => {
+    if (byPlayersCount || !rankedColumn) {
+      const count = row.players_count ?? 0;
+      return `${count.toLocaleString()} player${count === 1 ? "" : "s"}`;
+    }
+    const combined = (row.players_stats ?? []).find((one) => one.stat_key === rankedColumn.stat_key);
+    const shown = averaged && combined?.average != null ? combined.average : combined?.value;
+    return (
+      <>
+        {combined ? formatTypedValue(shown, combined.type) : "—"} <span className="muted">{rankedColumn.display_name}</span>
+      </>
+    );
+  };
 
   /**
    * Clicking a column header orders the listing by it.
@@ -837,7 +864,7 @@ export default function EntityTypePage() {
           }}
           options={[
             // no leaderboard stat, no ranking: see canRank
-            ...(canRank ? [{ value: "ranking" as const, label: "Ranking" }] : []),
+            ...(canRank || groupRanks ? [{ value: "ranking" as const, label: "Ranking" }] : []),
             { value: "entities", label: "Entities", count: (part ? entities.data?.total : detail.entities_count) ?? undefined },
             { value: "definitions", label: "Definitions", count: detail.stats_count + detail.infos_count },
             // the raw definition is a schema author's tool, and the one view that shows what the page filters:
@@ -1012,7 +1039,8 @@ export default function EntityTypePage() {
         )}
       </div>
 
-      <div role="tabpanel" aria-labelledby={`entity-type-tab-${tab}`}>
+      {/* each tab arrives the way a page does (.page-enter), keyed by the tab so it plays per tab */}
+      <div role="tabpanel" aria-labelledby={`entity-type-tab-${tab}`} className="page-enter" key={tab}>
         {tab === "ranking" && (
           <Card
             title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}
@@ -1198,10 +1226,12 @@ export default function EntityTypePage() {
           </Card>
         )}
 
-        {tab === "entities" && (
+        {listing && (
           <Card
             title={
-              entities.data?.period
+              tab === "ranking"
+                ? groupRankingTitle
+                : entities.data?.period
                 ? `During ${entities.data.period.display_name.toLowerCase()}${
                     entities.data.period.scope_target_name ? ` · ${entities.data.period.scope_target_name}` : ""
                   }`
@@ -1254,6 +1284,24 @@ export default function EntityTypePage() {
                     row. Everything else keeps the name-first listing it had, with its infos as extra columns
                     after its stats. Which one a type is comes from the daemon (`is_log`), so the panel cannot
                     mistake a team for a feed. */}
+                {/* a group's Ranking: its first three on a podium over the table, as every other ranking */}
+                {tab === "ranking" && !isLog && offset === 0 && filters.order !== "asc" &&
+                  (entities.data?.items ?? []).length >= 3 && (
+                  <Podium
+                    className="podium-in-card"
+                    label={`The top three: ${groupRankingTitle}`}
+                    entries={(entities.data?.items ?? []).slice(0, 3).map((row, index) => ({
+                      key: row.target_name,
+                      place: index + 1,
+                      name: row.name,
+                      image: row.image ?? detail.image,
+                      href: entityHref(row.target_name),
+                      rounded: detail.is_player,
+                      fit: detail.image_fit,
+                      value: groupPodiumValue(row),
+                    }))}
+                  />
+                )}
                 {isLog ? (
                   <Table
                     columns={[

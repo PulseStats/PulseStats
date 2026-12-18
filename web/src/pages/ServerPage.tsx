@@ -981,6 +981,9 @@ function TeamList({
                 {player.name}
               </Link>
               <CountryFlag country={player.country} />
+              {/* what is said about them (clan, bot, AFK, the pack's yes/no columns): beside the name on a wide
+                  screen, on a line of its own under it on a phone (display: contents until then) */}
+              <span className="team-player-meta">
               {player.clan && (
                 <Link
                   to={`/servers/${serverRef}/types/clan/${encodeURIComponent(player.clan.target_name)}`}
@@ -994,6 +997,10 @@ function TeamList({
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <ScoreboardBadges columns={badgeColumns} player={player} />
               </span>
+              </span>
+              {/* the numbers: cells of the block's columns on a wide screen, labelled chips under the name on a
+                  phone, where the columns left the name no room (display: contents until then) */}
+              <span className="team-player-stats">
               {/* The pack's columns, in its order. The first one leads with a chip — on the shipped packs it is
                   the game's own score, the number that moves while somebody watches — and the rest sit quietly
                   beside it, each in a cell as wide as its label above. */}
@@ -1002,12 +1009,14 @@ function TeamList({
                   key={column.key}
                   className={`team-player-value${index === 0 ? " lead" : ""}`}
                   title={`${column.display_name}: ${scoreboardText(column, player)}`}
+                  data-label={column.display_name}
                 >
                   <ScoreboardValue column={column} player={player} />
                 </span>
               ))}
-              <span className="muted team-player-time">
+              <span className="muted team-player-time" data-label="Session">
                 <LiveDuration seconds={player.seconds?.total} live={live} />
+              </span>
               </span>
             </li>
           ))}

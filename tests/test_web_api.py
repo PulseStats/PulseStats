@@ -4879,6 +4879,42 @@ class PlayerOpponentsTests(WebBase):
         # an unknown stat names no section rather than falling back to all of them
         self.assertEqual((await self.opponents(stat="nonsense")).json()["sections"], [])
 
+    async def test_an_admin_picks_the_stats_of_the_tab_and_their_order(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player",
+                                     {"opponents": {"stats": ["deaths", "kills", "nonsense"]}})
+        self.assertEqual(response.status, 200, response.text)
+        payload = (await self.opponents()).json()
+        # their order, the ones they left out gone, and a key the rules do not know simply missing
+        self.assertEqual([section["stat_key"] for section in payload["sections"]], ["deaths", "kills"])
+        self.assertEqual(payload["settings"], {"show": True, "stats": ["deaths", "kills", "nonsense"]})
+        self.assertIn("headshots", [one["stat_key"] for one in payload["available"]])
+        # {} goes back to every stat
+        await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {}})
+        self.assertNotIn("opponents", self.server.entity_manager.player_entity_type.data)
+        self.assertIn("headshots", [section["stat_key"] for section in (await self.opponents()).json()["sections"]])
+
+    async def test_an_admin_hides_the_tab(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {"show": False}})
+        self.assertEqual(response.status, 200, response.text)
+        try:
+            payload = (await self.opponents()).json()
+            self.assertTrue(payload["hidden"])
+            self.assertEqual(payload["sections"], [])
+            profile = (await WebClient(self.app).get(f"/api/servers/test1/players/{A}")).json()
+            self.assertFalse(profile["opponents_tab"])
+        finally:
+            await admin.patch("/api/servers/test1/entity-types/player", {"opponents": None})
+        profile = (await WebClient(self.app).get(f"/api/servers/test1/players/{A}")).json()
+        self.assertTrue(profile["opponents_tab"])
+
+    async def test_a_malformed_choice_is_refused(self):
+        admin = await self.as_admin()
+        for bad in ({"show": "no"}, {"stats": "kills"}, {"colour": "red"}):
+            response = await admin.patch("/api/servers/test1/entity-types/player", {"opponents": bad})
+            self.assertEqual(response.status, 400, (bad, response.text))
+
     async def test_hidden_stats_need_the_permission_and_hidden_profiles_are_404(self):
         definition = self.server.entity_manager.player_entity_type.stats["kills"]
         definition.is_hidden = True

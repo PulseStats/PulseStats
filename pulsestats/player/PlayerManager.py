@@ -16,6 +16,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 
 import geoip2
 
+from pulsestats.core.Batch import EVENT_LAG
 from pulsestats.Constants import (
     CLAN_ENTITY_TYPE,
     CLAN_HEADLINE_INFO,
@@ -147,6 +148,9 @@ class PlayerSession:
     paused_since: float | None = None
     state_paused: float = 0.0
     team_paused: float = 0.0
+    # when the pause last began or ended (monotonic, 0: never): paused_clock() is right for any moment after it, so a
+    # span is never backdated before it (PlayerManager.set_team, #736)
+    pause_changed_at: float = 0.0
     # how this player was known (#737): Steam validated the id, or the session is the server's choice for a client
     # Steam has not validated (IDENTITY_IP_MATCH, IDENTITY_UNVALIDATED), which never rewrites the player's profile
     identity: str = IDENTITY_STEAM
@@ -168,11 +172,12 @@ class PlayerSession:
     def pause(self, now: float) -> None:
         """The ranking is paused: from `now` on (not before the visit began) nothing of this visit adds up."""
         if self.paused_since is None:
-            self.paused_since = max(now, self.connected_at)
+            self.paused_since = self.pause_changed_at = max(now, self.connected_at)
 
     def resume(self, now: float) -> None:
         if self.paused_since is not None:
             self.paused_seconds += max(0.0, now - self.paused_since)
+            self.pause_changed_at = max(now, self.paused_since)
             self.paused_since = None
 
     def team_totals(self, now: float) -> dict[str, int]:
@@ -1468,14 +1473,23 @@ class PlayerManager:
         The seconds leave as a `player_team_time` event rather than as a field on the disconnect, because the
         number is final when the team is LEFT - somebody who is a human for two maps and a zombie for one has
         three answers, not one - and a pack keeps the stat per team by reading `event.team`.
+
+        The change happened when the event that made it was played, which is not now for an event the game server
+        queued (#736: the start hold, a reconnection, a backlog): it is timed back by the event's lag (EVENT_LAG),
+        and never to before the visit began, the span it closes began, or the pause last began or ended - the
+        seconds on each side stay what the pause clock says. A plugin's direct `push info` happens now.
         """
         team = team.strip() if isinstance(team, str) else ""
         if team == session.team:
             return False
         now = time.monotonic()
-        await self._close_team_span(session, now)
-        session.team, session.team_since = team, now
-        session.team_paused = session.paused_clock(now)
+        at = now
+        lag = EVENT_LAG.get()
+        if lag > 0.0:
+            at = min(now, max(now - lag, session.connected_at, session.team_since, session.pause_changed_at))
+        await self._close_team_span(session, at)
+        session.team, session.team_since = team, at
+        session.team_paused = session.paused_clock(at)
         return True
 
     async def _close_team_span(self, session: PlayerSession, now: float) -> None:

@@ -28,6 +28,56 @@ from pulsestats.utils.common import now_ts
 
 # How many opponents a section names. The rest are still in its total, which is what the shares are of.
 MAX_OPPONENTS = 10
+# How many stats an admin may list in the tab (data.opponents.stats).
+MAX_CHOSEN_STATS = 32
+
+
+def normalize_settings(raw: Any) -> dict[str, Any]:
+    """
+    The admin's choice for the Opponents tab of the player profiles (the player type's `data.opponents`), checked
+    and stored only where it differs from the default: `{"show": False}` hides the tab, `{"stats": [...]}` lists
+    those stats in that order. {} is the default - shown, every stat `plan` finds. Raises ValueError.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("opponents must be an object: {\"show\": bool, \"stats\": [stat keys] | null}")
+    unknown = set(raw) - {"show", "stats"}
+    if unknown:
+        raise ValueError(f"opponents: unknown field(s) {', '.join(sorted(unknown))}")
+    out: dict[str, Any] = {}
+    if "show" in raw and raw["show"] is not None:
+        if not isinstance(raw["show"], bool):
+            raise ValueError("opponents.show must be true or false")
+        if not raw["show"]:
+            out["show"] = False
+    stats = raw.get("stats")
+    if stats is not None:
+        if not isinstance(stats, list) or not all(isinstance(key, str) and key.strip() for key in stats):
+            raise ValueError("opponents.stats must be a list of stat keys")
+        keys = list(dict.fromkeys(key.strip() for key in stats))
+        if len(keys) > MAX_CHOSEN_STATS:
+            raise ValueError(f"opponents.stats: at most {MAX_CHOSEN_STATS} stats")
+        out["stats"] = keys
+    return out
+
+
+def settings(player_type: Any) -> tuple[bool, list[str] | None]:
+    """Whether the profiles show the tab, and the stats it lists in order (None: every one `plan` finds)."""
+    raw = (getattr(player_type, "data", None) or {}).get("opponents")
+    try:
+        choice = normalize_settings(raw)
+    except ValueError:
+        choice = {}         # a hand-edited value that does not parse: the default rather than a broken tab
+    return choice.get("show", True), choice.get("stats")
+
+
+def chosen(stats: list["OpponentStat"], keys: list[str] | None) -> list["OpponentStat"]:
+    """`stats` narrowed to the admin's keys, in the admin's order; all of them when there is no choice."""
+    if keys is None:
+        return stats
+    by_key = {stat.definition.stat_key: stat for stat in stats}
+    return [by_key[key] for key in keys if key in by_key]
 
 
 @dataclass

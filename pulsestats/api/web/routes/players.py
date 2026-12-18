@@ -1226,6 +1226,8 @@ async def get_player(
     }
     # the tiles the profile leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(player_type, "player", include_hidden)
+    # whether the profile has an Opponents tab: an admin can switch it off (the player type's data.opponents)
+    payload["opponents_tab"] = opponents.settings(player_type)[0]
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     # ...each with the bar its column has in the ranking tables (data.ranking_bars): Activity the admin's way
@@ -1266,12 +1268,25 @@ async def player_opponents(
     main = server.main_stat(player_type)
     main_payload = ({"stat_key": main.stat_key, "display_name": main.display_name,
                      "type": main.stat_type.value} if main is not None else None)
-    stats = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
+    # what the admin chose for the tab (the player type's data.opponents): shown or not, which stats, their order.
+    # `available` is every stat the rules allow, which the panel's editor picks from
+    show, keys = opponents.settings(player_type)
+    every = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
+    extra = {
+        "settings": {"show": show, "stats": keys},
+        "available": [{"stat_key": one.definition.stat_key, "display_name": one.definition.display_name}
+                      for one in every],
+    }
+    if not show:
+        # hidden by an admin: nobody reads it, the admin still gets the settings to turn it back on
+        return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
+                "main_stat": main_payload, "hidden": True, **extra}
+    stats = opponents.chosen(every, keys)
     if stat is not None:
         stats = [section for section in stats if section.definition.stat_key == stat]
     if not stats:
         return {"sections": [], "capped": False, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
-                "main_stat": main_payload}
+                "main_stat": main_payload, **extra}
     event_type_ids = sorted({event_type_id for stat in stats for event_type_id in stat.rules})
     entity_id = int(row["id"])
     events, capped = await context.run(repository.player_events, server.id, entity_id, event_type_ids)
@@ -1297,7 +1312,7 @@ async def player_opponents(
             else:
                 one["main_stat_value"] = None
     return {"sections": sections, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX,
-            "main_stat": main_payload}
+            "main_stat": main_payload, **extra}
 
 
 

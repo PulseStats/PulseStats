@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
-from pulsestats.core.Batch import RANKING_PAUSED, STAT_CHANGE_REASON, BufferedEvent
+from pulsestats.core.Batch import EVENT_LAG, RANKING_PAUSED, STAT_CHANGE_REASON, BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, COUNTED_WHILE_PAUSED, PERIOD_EVENT_NAMES
 from pulsestats.event.listeners import evaluate as evaluate_listener_value, parse_listeners
@@ -984,14 +984,19 @@ class EventManager:
         occurred_at: datetime | None = None,
         internal: bool = False,
         paused: bool = False,
+        lag: float = 0.0,
     ) -> list[StatChange]:
         # every stat its rules change was changed BY this event, which is what the main stat's log says (#363);
         # a period_end it fires on the way sets its own name and puts this one back
         token = STAT_CHANGE_REASON.set(event_name)
         paused_token = RANKING_PAUSED.set(paused)
+        # `lag`: how long before its push the game server played it (EVENT_LAG). Not for the daemon's own events,
+        # which happen now, even the ones a queued event fires on its way
+        lag_token = EVENT_LAG.set(0.0 if internal else max(0.0, lag))
         try:
             return await self._process_event(event_name, data, seq, occurred_at, internal, paused)
         finally:
+            EVENT_LAG.reset(lag_token)
             RANKING_PAUSED.reset(paused_token)
             STAT_CHANGE_REASON.reset(token)
 
