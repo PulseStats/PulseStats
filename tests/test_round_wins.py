@@ -25,11 +25,15 @@ ZE_WIN_STATS = [f"{side}_{size}wins" for side in ("human", "zombie") for size in
 class PackBase(unittest.IsolatedAsyncioTestCase):
     """A daemon with a shipped pack installed the way the defaults import does it, its entities seeded."""
     PACK_FILE = None
+    PERIODS = False         # the pack's period types too (a round opens a period), as a clone of the defaults has them
 
     async def asyncSetUp(self):
         self.pack = read_pack(ROOT / "games" / self.PACK_FILE)
         repo = MemoryRepository()
         repo.server_config.setdefault(1, {**self.pack.get("server_config", {}), **ZE_CONFIG})
+        for row in self.pack.get("period_types", []) if self.PERIODS else []:
+            repo.period_types.append({"server_id": 1, "open_event": None, "close_event": None, "scope_role": None,
+                                      "interval_days": None, "is_active": True, "level": None, **row})
         handler = PulseStatsHandler(Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}}),
                                     repository=repo)
         await handler.start()
@@ -67,6 +71,48 @@ class PackBase(unittest.IsolatedAsyncioTestCase):
     def logged(self, name):
         type_id = self.server.event_manager.get_event_by_name(name).id
         return [event for event in self.server.event_buffer if event.event_type_id == type_id]
+
+
+class PeriodsKeepTheWins:
+    """
+    A win counts in a round, a map, a day and a week only when the periods keep its stat (PeriodManager.tracks: its
+    `period_tracked`, else whether it is ranked). The humans' wins are ranked, the zombies' solo, duo and trio wins
+    were neither: the players' totals had them, every period had none, and on a Zombie:Reloaded server six days of
+    round periods showed 0 of the ~540 the rounds' rosters gave.
+    """
+
+    async def test_every_win_stat_is_kept_by_the_periods(self):
+        stats = self.server.entity_manager.get_entity_type(code="player").stats
+        self.assertEqual([key for key in ZE_WIN_STATS if key not in stats], [])
+        self.assertEqual([key for key in ZE_WIN_STATS if not self.server.period_manager.tracks(stats[key])], [])
+
+    async def test_a_round_the_zombies_won_as_a_duo_counts_in_the_round(self):
+        await self.push("map_start", map="zm_test")
+        await self.push("round_start", map="zm_test")
+        round_period = self.server.period_manager.open["round"]
+        await self.join(A, "zombies")
+        await self.join(B, "zombies")
+        await self.join(C, "humans", alive=False)
+
+        await self.push("round_end", winner="zombies", team="zombies", map="zm_test")
+
+        stats = self.server.entity_manager.get_entity_type(code="player").stats
+        for player in (A, B):
+            entity = self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(player)
+            with self.subTest(player=player):
+                self.assertEqual(self.stat("player", player, "zombie_duo_wins"), 1)
+                self.assertEqual(round_period.counters.get((entity.id, stats["zombie_wins"].id)), 1.0)
+                self.assertEqual(round_period.counters.get((entity.id, stats["zombie_duo_wins"].id)), 1.0)
+
+
+class ZombieRoundWinsInPeriodsTests(PeriodsKeepTheWins, PackBase):
+    PACK_FILE = "css_zombie.json"
+    PERIODS = True
+
+
+class ZombieEscapeRoundWinsInPeriodsTests(PeriodsKeepTheWins, PackBase):
+    PACK_FILE = "css_ze.json"
+    PERIODS = True
 
 
 class ZombieEscapeRoundWinsTests(PackBase):
