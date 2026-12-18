@@ -134,6 +134,7 @@ ConVar g_cvPauseMapGrace;
 ConVar g_cvPauseTimeout;
 ConVar g_cvPauseReminder;
 ConVar g_cvStartHold;
+ConVar g_cvCoreRan;
 
 GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
@@ -358,6 +359,10 @@ public void OnPluginStart()
 	g_cvPauseReminder = CreateConVar("sm_pulsestats_pause_reminder", "10", "Minutes between two chat reminders to the admins who may use sm_pulsestats_pause, while the ranking is paused. 0 = none.", _, true, 0.0);
 	g_cvStartHold = CreateConVar("sm_pulsestats_start_hold", "10", "Seconds. At a server start the events of the startup map are held that long: if the map changes within them (a plugin that changes it at once), nothing of that map is recorded. 0 = off, everything is sent at once.", _, true, 0.0, true, 60.0);
 	g_cvStartHold.AddChangeHook(OnStartHoldChanged);
+	// #736: "this server process has run the core already". SourceMod keeps a plugin's convar registered after the
+	// plugin is unloaded, until the process ends, so a reload - or a new .smx loaded at a map change - finds it at 1,
+	// and a restart at 0. FCVAR_DONTRECORD: never written to the auto-generated cfg.
+	g_cvCoreRan = CreateConVar("sm_pulsestats_core_ran", "0", "Set to 1 by pulsestats_core once it has run in this server process: a reload or a map change then never starts the start hold. Not a setting.", FCVAR_DONTRECORD);
 	AutoExecConfig(true, "pulsestats_core");
 
 	RegAdminCmd("sm_pulsestats_status", Command_Status, ADMFLAG_RCON, "Show the connection to the PulseStats daemon.");
@@ -403,10 +408,13 @@ public void OnPluginStart()
 		g_iPausedSince = g_iPauseRenewed = g_iLastPauseReminder = g_iHeadPauseSince = GetTime();
 	}
 
-	// #736: a server start, and only that. Not a late load (a reload in the middle of a map), and no map before this
-	// one: SourceMod loads a new or updated .smx at a map change with late = false too, and the history then has the
-	// map that ended (it skips the first map of the server).
-	g_bStartHold = !g_bLateLoad && GetMapHistorySize() == 0;
+	// #736: a server start, and only that: not a late load (a reload in the middle of a map), and the first time the
+	// core runs in this process. SourceMod also loads a new or updated .smx at a map change with late = false; its map
+	// history has the map that ended then, but a negative sm_maphistory_size keeps the history empty for good, so the
+	// convar is what says it. (GetEngineTime() counts from the process start, but how long a server takes to reach
+	// its first map - plugins, map size, disk - has no bound to pick.)
+	g_bStartHold = !g_bLateLoad && !g_cvCoreRan.BoolValue && GetMapHistorySize() == 0;
+	g_cvCoreRan.SetBool(true);
 	g_fStartHoldSince = GetEngineTime();
 
 	for (int client = 1; client <= MaxClients; client++)     // late load: their player_connect is long gone
@@ -2397,7 +2405,10 @@ void SendQueuedEvents()
 	int size = count * itemSize + 128;
 	char[] request = new char[size];
 	int requestId = NextRequestId();
-	int written = FormatEx(request, size, "{\"request_id\":%d,\"method\":\"push\",\"push\":{\"type\":\"event\",\"events\":[", requestId);
+	// sent_at (#736): against the time of each event, on the same clock, how long it waited here - the daemon times
+	// a team change of a queued event from when it was played
+	int written = FormatEx(request, size, "{\"request_id\":%d,\"method\":\"push\",\"push\":{\"type\":\"event\",\"sent_at\":%d,\"events\":[",
+		requestId, GetTime());
 
 	QueuedEvent event;
 	char[] item = new char[itemSize];

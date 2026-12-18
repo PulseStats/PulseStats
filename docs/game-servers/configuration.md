@@ -119,18 +119,34 @@ nobody in it, one more "Times played" for that map, and a round period under it,
 So at a server start `pulsestats_core` holds its event queue for `sm_pulsestats_start_hold` seconds (10 by default),
 counted from the start of the startup map:
 
-- **The map changes within them**: everything queued on the startup map is dropped, never sent. The daemon never
-  hears of that map: no map or round period, no "Times played", no round or map counter, no event log row. The next
-  map starts as usual (its `map_start` says `is_change`, since it is one).
+- **The map changes within them**: everything queued on the startup map is dropped, never sent: no map or round
+  period, no "Times played", no round or map counter, no event log row. The next map starts as usual (its
+  `map_start` says `is_change`, since it is one). One trace is left: the game plugin tells the daemon the current
+  map as soon as it is connected, and that push is not held, so the startup map has a map entity (listed among the
+  maps with 0 "Times played", absent from their leaderboard) and is the server's current map until the next one.
 - **The server stays on its map**: once the time is up, what was held is sent exactly as it was queued, in the same
-  order and with the time each event happened. The map's period, its rounds and every stat are the same as without
-  the hold; only the moment the daemon receives them is later (the event log's *received* column, and a time stat
-  set to `now`, such as a map's "Last played", are those seconds later).
+  order and with the time each event happened. The map's period starts when the map did, and its rounds and stats
+  are what they would have been, with these differences:
+    - the moment the daemon receives them is later: the event log's *received* column, and a time stat set to
+      `now`, such as a map's "Last played", are those seconds later;
+    - a team change is counted from when it was played (each push says when it was sent, and the daemon takes the
+      difference): a team time can be up to a second shorter, since the game server's clock counts whole seconds.
+      A daemon older than this release counts it from when it receives it, up to the whole hold less;
+    - the map and round periods open when the held events arrive, so they count nothing of what came before
+      without being held: the stats a player's connect changes (the built-in `player_connect`) are in the day and
+      week periods only. Who is online then plays in them from the start; somebody who joined and left within the
+      hold is in them only through what their held events changed, and has no team time for that map (their visit
+      was over when their team change arrived).
 
 **What is held.** Every event of the queue, whichever plugin queued it: the game plugins' map, round, team and score
 events, `pulsestats_commands`, and other plugins that push events (BossHP and the like). They all share the
 startup map's fate. A plugin that asked for an event's result gets `"status": "dropped"` when it is dropped,
 and its report once it is sent when it is not ([Plugin API](../contributing/plugin-api.md#pulsestatsinc)).
+The drop happens when the next map is being loaded, so what a plugin queues between the end of the startup map and
+that moment goes with it, even if it is about the next map: an event pushed from `OnPluginStart` by a plugin
+SourceMod loads at that change (a new or updated `.smx`), or from an `OnMapInit` that runs before the core's.
+And the queue lives in `pulsestats_core`: unloading or reloading it during the hold loses what it held, as it loses
+a queue that waits for the daemon.
 
 **What is not held.** A player joining or leaving, their state and clan, the current map, a plugin's own pushes and
 requests (`!rank`, `!top`) go at once, as always: somebody who joins during the hold has their session from the moment
@@ -139,7 +155,9 @@ they joined, and it goes on into the next map if the startup map is dropped. A r
 told the state instead, as after a full queue.
 
 **Only at a server start.** A map change, a reload of `pulsestats_core` in the middle of a map, or a new
-`pulsestats_core.smx` that SourceMod loads at a map change never hold anything. `sm_pulsestats_status` shows the
+`pulsestats_core.smx` that SourceMod loads at a map change never hold anything, whatever `sm_maphistory_size` says:
+the core sets `sm_pulsestats_core_ran` to 1 the first time it runs, and SourceMod keeps that cvar until the server
+process ends (it is not a setting, and is never written to the cfg). `sm_pulsestats_status` shows the
 hold while it lasts. Set the cvar in `cfg/sourcemod/pulsestats_core.cfg`: it is read when the startup map's configs
 have run, and `0` there turns the hold off before anything could have been sent. A map changed within that first
 moment, before the configs ran, is held with the default.

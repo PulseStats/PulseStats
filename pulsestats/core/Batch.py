@@ -44,6 +44,13 @@ RANKING_PAUSED: ContextVar[bool] = ContextVar("ranking_paused", default=False)
 # item travels in the event queue behind whatever is not sent yet, so the daemon may not have it yet.
 PUSHED_PAUSE: ContextVar[int | None] = ContextVar("pushed_pause", default=None)
 
+# How many seconds before it was sent the event whose rules are running was played, by the game server's own clock
+# (#736): the `time` of the event against the `sent_at` of its push. 0 for an event pushed as it happened, for the
+# daemon's own events and for a plugin that does not send `sent_at`. A queued event - the start hold, a reconnection,
+# a backlog - is processed seconds after it was played, and a team change it makes is timed from then
+# (PlayerManager.set_team), not from when the daemon got to it.
+EVENT_LAG: ContextVar[float] = ContextVar("event_lag", default=0.0)
+
 
 @dataclass
 class StatChangeRow:

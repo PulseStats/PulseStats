@@ -72,7 +72,9 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  * ones the daemon has not processed are sent again (the daemon ignores duplicates). Works while disconnected too:
  * the queue keeps the most recent events (sm_pulsestats_queue_size). At a server start nothing is sent for
  * sm_pulsestats_start_hold seconds (10): the events keep their own time, and are dropped if the startup map ends
- * within them.
+ * within them. The drop happens as the next map loads: an event queued from OnPluginStart by a plugin loaded at that
+ * map change, or from an OnMapInit that runs before the core's, is dropped with them. Unloading or reloading
+ * pulsestats_core during the hold loses what it held (as it loses events queued while disconnected).
  *
  * A batch carries many events under one request id, so a callback is given per event: the core remembers the seq of
  * each event that has one, and the daemon's reply has a report per event (matched by seq). The callback runs once the

@@ -1,19 +1,34 @@
 """
 The start hold (#736): at a server start pulsestats_core holds its event queue for sm_pulsestats_start_hold seconds.
 
-The daemon is not changed for it; these tests pin what it relies on there:
+What the daemon does with it:
 - released, the held events arrive after the sessions of the players who joined meanwhile (their pushes are not held),
   carrying their own older times: the map period starts when the map did, and those players are in it;
 - dropped, nothing of the startup map arrives: the next map's map_start opens the only map period, and the startup
-  map has no `played`.
+  map has no `played`;
+- a team change a held event makes is timed from when it was played (the push's `sent_at` against the event's
+  `time`), within the visit, the span it closes and the ranking pause - not from the release, which took up to the
+  whole hold off the first team span of everybody who joined during it.
 
-The plugin half (when the hold starts, what it holds, the drop at the next map) is tests/test_plugin_contract.py.
+The plugin half (when the hold starts, what it holds, the drop at the next map) is tests/test_plugin_contract.py and
+a local game server: nothing here runs pulsestats_core.
 """
+import math
 import time
 
+from pulsestats.api.game.Request import _event_lag
 from pulsestats.utils.common import from_unix
 from tests.test_integration import A, B, C
 from tests.test_periods_awards import PeriodBase
+
+TEAM_EVENTS = {
+    "events": [{"event_name": "player_team", "event_displayname": "Team", "roles": {"player": "player"}}],
+    "infos": [{"entity_type": "player", "info_key": "current_team", "display_name": "Team", "value_config": {
+        "type": "string", "initial": "", "events": {"player_team": {"role": "player", "absolute": "event.team"}}}}],
+    "stats": [{"entity_type": "player", "stat_key": "humans_time", "display_name": "Humans", "value_config": {
+        "type": "int", "initial": 0, "period_tracked": True, "events": {"player_team_time": {
+            "increment": [{"if": "event.team == 'humans'", "then": "event.seconds"}]}}}}],
+}
 
 
 class StartHoldTests(PeriodBase):
@@ -48,3 +63,114 @@ class StartHoldTests(PeriodBase):
         self.assertLessEqual(self.player_ids(A, B, C), self.pm.open["map"].players)
         self.assertEqual(self.stat("map", "ze_next", "played"), 1)
         self.assertIsNone(self.server.entity_manager.get_entity_type(code="map").get_entity_by_targetname("ze_start"))
+
+
+class EventLagTests(PeriodBase):
+    def test_the_lag_is_read_on_the_game_servers_clock_and_never_overstated(self):
+        self.assertEqual(_event_lag(1000, 992), 7.0)        # whole seconds: played by the end of second 992 at the latest
+        self.assertEqual(_event_lag(1000, 999), 0.0)        # sent as it happened (the second rolled over meanwhile)
+        self.assertEqual(_event_lag(1000, 1000), 0.0)
+        self.assertEqual(_event_lag(1000, 1005), 0.0)       # a time after the push: not a lag
+        for sent_at, played in ((None, 992), (1000, None), (True, 992), ("1000", 992), (1000, math.nan),
+                                (math.inf, 992)):
+            self.assertEqual(_event_lag(sent_at, played), 0.0, (sent_at, played))
+
+
+class HeldTeamChangeTests(PeriodBase):
+    """
+    #736: the team changes of the players who join during the start hold reach the daemon with the release, up to
+    sm_pulsestats_start_hold seconds after they happened. Timed from the processing, the first span of each of them
+    lost that much (map period humans_time 16/16/6 instead of 20/19/8 on a local server), and a player infected
+    before the release had no humans_time at all in the first round.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.server.apply_schema_bundle(TEAM_EVENTS)
+        self.session = self.server.player_manager.sessions[A]
+        # the visit began a minute ago: the bound of the visit is not what these tests are about (except the one)
+        self.session.connected_at -= 60
+        self.spans = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            if name == "player_team_time":
+                self.spans.append((data["player"], data["team"], data["seconds"]))
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+
+    async def push(self, *events, sent_at=None):
+        push = {"type": "event", "events": list(events)}
+        if sent_at is not None:
+            push["sent_at"] = sent_at
+        reply = await self.c.request({"method": "push", "push": push})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["errors"], [], reply)
+
+    def team(self, seq, played, team, player=A):
+        return {"name": "player_team", "seq": seq, "time": played, "data": {"player": player, "team": team}}
+
+    async def test_a_held_team_change_is_timed_from_when_it_was_played(self):
+        now = int(time.time())
+        await self.push({"name": "round_start", "seq": 1, "time": now - 10, "data": {}},
+                        self.team(2, now - 8, "humans"), sent_at=now)
+        round_period = self.pm.open["round"]
+        # 8 s in the queue, one taken off for the whole seconds: the span began 7 s before it was processed
+        self.assertAlmostEqual(time.monotonic() - self.session.team_since, 7.0, delta=0.5)
+        await self.push(self.team(3, now, "zombies"), sent_at=now)              # infected as the hold ends
+        self.assertEqual(self.spans, [(A, "humans", 7)])
+        self.assertEqual(self.stat("player", A, "humans_time"), 7)
+        alice = self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(A)
+        stat_id = alice.type.stats["humans_time"].id
+        self.assertEqual(round_period.counters.get((alice.id, stat_id)), 7)     # counted in the first round, too
+
+    async def test_without_sent_at_a_team_change_is_timed_from_the_processing_as_before(self):
+        now = int(time.time())
+        await self.push(self.team(1, now - 8, "humans"))                       # a pulsestats_core from before
+        self.assertLess(time.monotonic() - self.session.team_since, 0.5)
+        await self.push(self.team(2, now, "zombies"))
+        self.assertEqual(self.spans, [(A, "humans", 0)])
+
+    async def test_a_direct_team_push_happens_now(self):
+        reply = await self.c.request({"method": "push", "push": {
+            "type": "info", "entity_type": "player", "target_name": A, "info_key": "current_team", "value": "humans"}})
+        self.assertTrue(reply["success"], reply)
+        self.assertLess(time.monotonic() - self.session.team_since, 0.5)
+
+    async def test_never_before_the_visit_began(self):
+        self.session.connected_at = time.monotonic() - 3                       # joined 3 s ago
+        now = int(time.time())
+        await self.push(self.team(1, now - 30, "humans"), sent_at=now)          # a time from before they joined
+        self.assertEqual(self.session.team_since, self.session.connected_at)
+
+    async def test_never_before_the_span_it_closes_and_never_in_the_future(self):
+        now = int(time.time())
+        await self.push(self.team(1, now, "humans"), sent_at=now)
+        self.session.team_since -= 5                                            # humans for 5 s
+        opened = self.session.team_since
+        await self.push(self.team(2, now - 30, "zombies"), sent_at=now)          # an older time than that span
+        self.assertEqual(self.spans, [(A, "humans", 0)])                        # closed where it began, not before
+        self.assertEqual(self.session.team_since, opened)
+        await self.push(self.team(3, now + 30, "humans"), sent_at=now)          # a time after the push
+        self.assertLessEqual(self.session.team_since, time.monotonic())
+        self.assertEqual(self.spans[-1][1:], ("zombies", 5))                    # the 5 s since `opened`, no more
+
+    async def test_never_before_the_ranking_pause_began_or_ended(self):
+        pm = self.server.player_manager
+        now = int(time.time())
+        mono = time.monotonic()
+        # paused 20 s ago for 10 s: a team change played 30 s ago starts at the resume
+        pm.pause_sessions(mono - 20)
+        pm.resume_sessions(mono - 10)
+        await self.push(self.team(1, now - 30, "humans"), sent_at=now)
+        self.assertAlmostEqual(self.session.team_since, mono - 10, delta=0.01)
+        self.assertEqual(self.session.team_totals(time.monotonic()), {"humans": 10})
+
+        # paused again 4 s ago, still on: a change played 8 s ago starts when it began, and adds nothing meanwhile
+        pm.pause_sessions(time.monotonic() - 4)
+        paused_at = self.session.paused_since
+        await self.push(self.team(2, int(time.time()) - 8, "zombies"), sent_at=int(time.time()))
+        self.assertEqual(self.session.team_since, paused_at)
+        self.assertEqual(self.spans[-1][1:], ("humans", 6))                     # 10 s, then 4 s of it were paused
+        self.assertEqual(self.session.team_totals(time.monotonic()).get("zombies"), 0)

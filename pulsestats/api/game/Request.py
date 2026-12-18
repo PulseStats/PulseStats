@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import math
 import time
 from datetime import UTC, datetime
 from typing import Any, TYPE_CHECKING
@@ -141,6 +142,20 @@ class RegisterRequest(Request):
         return self.ok({"ids": ids})
 
 
+def _event_lag(sent_at: Any, played_at: Any) -> float:
+    """
+    How many seconds before its push an event was played (#736): `sent_at` of the push minus `time` of the event,
+    both read on the game server's clock, so a game server whose clock is off from the daemon's changes nothing. Both
+    are whole seconds (GetTime): the event may have been played up to the end of its second, so one is taken off,
+    and an event sent as it happened is 0 - never earlier than it can have been played. 0 when either is missing
+    (a plugin from before `sent_at`).
+    """
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+               for value in (sent_at, played_at)):
+        return 0.0
+    return max(0.0, float(sent_at) - float(played_at) - 1.0)
+
+
 # ======================================================================================
 # push
 # ======================================================================================
@@ -150,6 +165,8 @@ class PushRequest(Request):
 
       {"method":"push","push":{"type":"event","events":[
             {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
+            (`"sent_at"` next to `events`, in unix seconds, is when the game server sent the push: an event's `time`
+            against it, the same clock, is how long it waited in the queue - #736, see _event_lag)
             (`"paused": true` on an event = it was played while the ranking was paused, #753: state only. The
             pause itself is an item of the stream, `{"name":"ranking_pause","seq":42,"time":...,"data":{"paused":true}}`,
             so what was queued before it counts and what was queued after it does not, resent or not)
@@ -196,6 +213,7 @@ class PushRequest(Request):
             raise RequestError(f"Too many events in one push (max {MAX_EVENTS_PER_PUSH})")
 
         manager = self.server.event_manager
+        sent_at = push.get("sent_at")
         processed = duplicates = crashed = 0
         errors: list[dict[str, Any]] = []
         # one entry per event that has a `report`: what happened to it and the stat changes it asked for. A push carries
@@ -225,7 +243,7 @@ class PushRequest(Request):
                     continue
                 changes = await manager.process_event(
                     item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time")),
-                    paused=item.get("paused") is True,
+                    paused=item.get("paused") is True, lag=_event_lag(sent_at, item.get("time")),
                 )
                 self.server.seq_processed(seq)
                 processed += 1

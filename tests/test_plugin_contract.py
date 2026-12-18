@@ -578,9 +578,19 @@ class CoreStartHoldTests(unittest.TestCase):
     inc = read(SCRIPTING / "include" / "pulsestats.inc")
 
     def test_it_holds_only_at_a_server_start(self):
-        # not a reload mid-map (late), not a new .smx SourceMod loads at a map change (late is false, the history is not)
-        self.assertIn("g_bStartHold = !g_bLateLoad && GetMapHistorySize() == 0;", self.code["OnPluginStart"][1])
+        # not a reload mid-map (late), not a new .smx SourceMod loads at a map change (late is false; the history says
+        # it unless sm_maphistory_size is negative, the convar the core leaves registered says it always)
+        start = self.code["OnPluginStart"][1]
+        self.assertRegex(start, r'g_cvCoreRan = CreateConVar\("sm_pulsestats_core_ran", "0", "[^"]+", FCVAR_DONTRECORD\);')
+        self.assertIn("g_bStartHold = !g_bLateLoad && !g_cvCoreRan.BoolValue && GetMapHistorySize() == 0;\n"
+                      "\tg_cvCoreRan.SetBool(true);", start)
         self.assertEqual(len(re.findall(r"g_bStartHold = (?!false)", self.source)), 1)
+        self.assertEqual(len(re.findall(r"g_cvCoreRan\.SetBool\(", self.source)), 1)     # nothing sets it back to 0
+
+    def test_every_event_push_says_when_it_was_sent(self):
+        # the daemon times a team change of a queued event from its `time` against this, on the same clock
+        self.assertIn('\\"push\\":{\\"type\\":\\"event\\",\\"sent_at\\":%d,\\"events\\":[",\n\t\trequestId, GetTime());',
+                      self.code["SendQueuedEvents"][1])
 
     def test_the_cvar_is_the_cores_and_zero_turns_it_off(self):
         start = self.code["OnPluginStart"][1]
