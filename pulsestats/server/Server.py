@@ -445,10 +445,7 @@ class Server:
             self.ranking_paused, self.ranking_paused_since = True, min(stamp, now_wall) if stamp is not None else started
             self.player_manager.pause_sessions(now - lag)
             self.logger.info("[%s] ranking paused%s", self.short_name, "" if announce else " (restored)")
-            try:
-                await self.period_manager.close_event_periods(started)
-            except Exception:       # a period that could not close stays open and takes nothing in (paused)
-                self.logger.exception("[%s] closing the periods at the ranking pause failed", self.short_name)
+            await self.period_manager.close_event_periods(started)     # guards each close itself
             if announce:
                 await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": True, "seconds": 0})
             return True
@@ -511,6 +508,18 @@ class Server:
             session.pause(now - min(MAX_PAUSE_LAG_SECONDS, max(0.0, time.time() - pushed)))
         elif pushed == 0 and session.paused_since is not None and self.ranking_paused:
             session.resume(now)
+
+    async def catch_up_resume(self) -> None:
+        """
+        A direct request says the plugin has resumed while the daemon has not got to the resume item yet (a backlog
+        after a reconnection): what it counts goes to the open periods at once. A calendar window that ended
+        during the event closes first, with what was counted before the pause, so it does not take that in.
+        """
+        if PUSHED_PAUSE.get() == 0 and self.ranking_paused:
+            try:
+                await self.period_manager.tick(even_paused=True)
+            except Exception:
+                self.logger.exception("[%s] closing the windows that ended during the pause failed", self.short_name)
 
     def new_connection(self) -> None:
         """A connection was made: its plugin has not said yet whether the ranking is paused (confirm_ranking_pause)."""
@@ -711,7 +720,7 @@ class Server:
             "active_only": bool(self.config.get("MinPlayersActive", True)),
             "bots": bool(self.config.get("MinPlayersBot", False)),
             # the ranking pause of an event (#753): nothing counts, whatever MinPlayers says
-            "paused": self.ranking_paused,
+            "paused": self.pause_in_effect(),
         }
         if self.entity is not None:
             entity_context = self.entity.to_context()

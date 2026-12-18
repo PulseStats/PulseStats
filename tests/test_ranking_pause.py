@@ -212,6 +212,27 @@ class DirectPushTests(PauseBase):
         self.assertEqual(self.stat("player", C, "connections"), 1)
         self.assertIsNone(self.server.player_manager.sessions[C].paused_since)
 
+    async def test_a_join_is_told_the_pause_it_was_sent_under(self):
+        await self.c.request(self.player_push("connect", C, int(time.time()), name="Carl", userid=13))
+        await self.c.request({"method": "ping"})
+        told = [m["message"] for n in self.c.notified if n["event"] == "player_connect" for m in n["notifications"]]
+        self.assertTrue(any("The ranking is paused" in message for message in told), told)
+        self.c.notified.clear()
+        await self.c.push_events(marker(1))
+        await self.c.request(self.player_push("connect", D, 0, name="Dave", userid=14))
+        await self.c.request({"method": "ping"})
+        told = [m["message"] for n in self.c.notified if n["event"] == "player_connect" for m in n["notifications"]]
+        self.assertFalse(any("The ranking is paused" in message for message in told), told)
+
+    async def test_a_stamp_that_is_no_unix_time_is_no_stamp(self):
+        for stamp in (10 ** 309, 2 ** 31, -5, 1.5, "1", True):
+            with self.subTest(stamp=stamp):
+                request = self.player_push("state", A, state="afk")
+                request["paused_since"] = stamp
+                reply = await self.c.request(request)
+                self.assertTrue(reply["success"], reply)
+                self.assertIsNone(self.server.player_manager.sessions[A].paused_since)
+
     async def test_a_stat_push_ahead_of_the_pause_item_is_ignored(self):
         reply = await self.c.request({"method": "push", "paused_since": int(time.time()), "push": {
             "type": "entity_stat", "entity_type": "player", "target_name": A, "stat_key": "kills",
@@ -329,23 +350,21 @@ class PausePeriodTests(PeriodEventBase):
         await self.c.push_events({"name": "round_start", "data": {}})
         await self.play_a_map()
         round_id = self.pm.open["round"].id
-        failing = self.pm.close_period
+        rows = self.pm._close_rows
 
-        async def close_period(kind, *args, **kwargs):
-            if kind == "map":
-                raise RuntimeError("the database is gone")
-            return await failing(kind, *args, **kwargs)
-        self.pm.close_period = close_period
+        def close_rows(period, *args, **kwargs):          # a close that fails after the period left `open`
+            if period.kind == "map":
+                raise RuntimeError("an award could not be worked out")
+            return rows(period, *args, **kwargs)
+        self.pm._close_rows = close_rows
         reply = await self.c.push_events(marker(None))
         self.assertEqual(reply["data"]["errors"], [])
         self.assertTrue(self.server.ranking_paused)
         self.assertIsNotNone(self.server.player_manager.sessions[A].paused_since)
-        # the map stayed open, and takes in nothing played during the pause
-        counted = self.pm.open["map"].counters.get((self.entity_id(A), self.kills_id()))
-        await self.c.push_events(paused(death(None, A, C)))
-        self.assertEqual(self.stat("player", A, "kills"), 2)
-        self.assertEqual(self.pm.open["map"].counters.get((self.entity_id(A), self.kills_id())), counted)
         self.assertIsNotNone(self.repo.periods[round_id]["ended_at"])     # the other one still closed
+        # the daemon's own events follow the pause: a join during it counts no connection
+        await self.c.connect_player(D, "Dave", userid=14)
+        self.assertEqual(self.stat("player", D, "connections"), 0)
 
     async def test_a_day_that_ended_during_the_pause_does_not_get_its_players(self):
         day = self.pm.open["day"]
@@ -357,6 +376,23 @@ class PausePeriodTests(PeriodEventBase):
         dave = self.entity_id(D)
         self.assertNotIn((day.id, dave), self.repo.period_players)
         self.assertIn(dave, self.pm.open["day"].players)   # the new day has him
+
+    async def test_a_join_after_a_resume_the_daemon_has_not_got_to_counts_in_the_new_day(self):
+        day = self.pm.open["day"]
+        await self.play_a_map()
+        await self.c.push_events(marker(None))
+        day.started_at -= timedelta(days=2)
+        # the plugin resumed; its resume item is still behind a backlog: the join says it is counted
+        await self.c.request({"method": "push", "paused_since": 0, "push": {"type": "player", "action": "connect",
+                              "player": {"unique_id": D, "name": "Dave", "userid": 14}}})
+        dave = self.entity_id(D)
+        self.assertEqual(self.stat("player", D, "connections"), 1)
+        self.assertIsNotNone(self.repo.periods[day.id]["ended_at"])       # the event is over: the day closed first
+        self.assertNotIn(dave, day.players)
+        await self.c.push_events(marker(None, False))
+        self.assertNotIn((day.id, dave), self.repo.period_players)
+        self.assertNotIn(dave, day.players)
+        self.assertIn(dave, self.pm.open["day"].players)
 
     def entity_id(self, unique_id):
         return self.server.player_manager.get_player(unique_id).id

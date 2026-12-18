@@ -42,10 +42,12 @@ class API:
             self.logger.warning("Server %s sent an unknown request.", server)
             return self._error(request_id, "Unknown request") if wants_reply else None
 
+        # #753: the pause a push or a trigger was sent under. Anything but a unix time is no answer at all.
         pushed = data.get("paused_since")
-        token = PUSHED_PAUSE.set(pushed if isinstance(pushed, int) and not isinstance(pushed, bool) and pushed >= 0
-                                 else None)
+        token = PUSHED_PAUSE.set(pushed if isinstance(pushed, int) and not isinstance(pushed, bool)
+                                 and 0 <= pushed < 2 ** 31 else None)
         try:
+            await server.catch_up_resume()
             response = await request.run()
         except (RequestError, ValueError) as e:
             self.logger.warning("Request %s failed for server %s: %s", request_id, server, e)

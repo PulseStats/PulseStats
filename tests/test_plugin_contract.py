@@ -518,10 +518,19 @@ class CoreRankingPauseTests(unittest.TestCase):
         # resumed while the daemon was down: the current pause is over, the queue's first events are still in it
         body = self.code["PushServerInfo"][1]
         self.assertIn("int since = queued ? g_iHeadPauseSince : g_iPausedSince;", body)
-        drop = self.code["DropFirstEvents"][1]
-        self.assertIn("g_iHeadPauseSince = g_alEvents.Get(i, PS_EVENT_TIME_BLOCK);", drop)
-        self.assertIn("case PS_PAUSE_ENDS:", drop)
+        passed = self.code["PassHeadPauseItem"][1]
+        self.assertIn("case PS_PAUSE_STARTS: g_iHeadPauseSince = time;", passed)
+        self.assertIn("case PS_PAUSE_ENDS: g_iHeadPauseSince = 0;", passed)
+        self.assertIn("PassHeadPauseItem(g_alEvents.Get(i, PS_EVENT_PAUSE_ITEM_BLOCK)", self.code["DropFirstEvents"][1])
         self.assertIn("? (g_bPaused ? PS_PAUSE_ENDS : PS_PAUSE_STARTS) : 0;", self.code["QueueEvent"][1])
+
+    def test_the_head_of_the_queue_never_keeps_a_stale_pause(self):
+        # an item the queue never kept (an older daemon) or refused alone: the head follows the current state again
+        queue = self.code["QueueEvent"][1]
+        resync = queue.index("if (g_alEvents.Length == 0)\n\t\tg_iHeadPauseSince = g_bPaused ? g_iPausedSince : 0;")
+        self.assertLess(resync, queue.index("g_alEvents.PushArray(event);"))
+        self.assertIn("if (index == 0)\n\t\tPassHeadPauseItem(event.pauseItem, event.time);",
+                      self.code["NoteRefusedFrame"][1])
 
     def test_a_full_queue_does_not_lose_the_pause(self):
         self.assertIn('if (DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full") '
@@ -533,8 +542,13 @@ class CoreRankingPauseTests(unittest.TestCase):
         self.assertIn('\\"paused_since\\":%d', body)
 
     def test_an_older_daemon_is_not_queued_what_it_cannot_be_sent(self):
-        self.assertIn("if (g_bReady && !g_bDaemonPauses && (event.paused || event.pauseItem != 0))",
-                      self.code["QueueEvent"][1])
+        queue = self.code["QueueEvent"][1]
+        self.assertIn("if (g_bReady && !g_bDaemonPauses && (event.paused || event.pauseItem != 0))", queue)
+        # its callback runs a frame later, as a reply would: never inside PulseStats_PushEvent
+        self.assertIn("RequestFrame(Frame_DropPausedEvent, AddEventCallback(plugin, callback, cbdata, event.name));",
+                      queue)
+        self.assertNotIn("FailEventCallback", queue)
+        self.assertIn('FailEventCallback(callbackId, 0, "dropped"', self.code["Frame_DropPausedEvent"][1])
         self.assertIn("g_iLastRequestId = requestId > 1 ? requestId - 1 : 2000000000;", self.code["SendQueuedEvents"][1])
 
     def test_a_round_that_ended_paused_sends_nothing_after_it(self):

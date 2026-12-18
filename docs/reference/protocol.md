@@ -249,6 +249,8 @@ stream**, so it splits the events exactly where the game server split them:
   (by 0.25 s, or by a whole backlog after a reconnection). The core adds `"paused_since"` beside `request_id`: the
   unix time the pause it was sent under began, `0` when the ranking counts. A player push follows it (a join counts
   no connection, a leave counts the seconds before that time), and a stat push or a trigger under a pause changes
-  nothing. Without the key, the daemon's own state decides.
-- `server.counting.paused` is true in a rule's or a listener's context, and `GET /api/servers/<server>` has
-  `ranking_paused` and `ranking_paused_since`.
+  nothing. A request sent once the plugin has resumed (`0`) while the daemon is still paused closes the calendar
+  windows that ended during the event first, so what it counts lands in the open ones. Without the key, or with
+  anything but a unix time (`0 <= paused_since < 2^31`), the daemon's own state decides.
+- `server.counting.paused` is true in a rule's or a listener's context (the side of the pause the request was sent
+  on), and `GET /api/servers/<server>` has `ranking_paused` and `ranking_paused_since`.

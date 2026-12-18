@@ -58,7 +58,9 @@ methodmap RequestManager
  *                    "failed"     the connection was lost before the reply: the event is sent again after the
  *                                 reconnection, without its callback;
  *                    "duplicate"  the daemon had already processed it (its changes were in a reply that was lost);
- *                    "dropped"    the queue was full (sm_pulsestats_queue_size) before it could be sent.
+ *                    "dropped"    the queue was full (sm_pulsestats_queue_size) before it could be sent, or the
+ *                                 ranking was paused and the daemon is too old for the pause: a paused event is
+ *                                 then never queued, and its callback runs on the next frame.
  * @param data      The value given to PulseStats_PushEvent.
  */
 typedef PulseStats_EventCallback = function void (const char[] name, bool success, const char[] result, any data);

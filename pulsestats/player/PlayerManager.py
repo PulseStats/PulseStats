@@ -418,7 +418,8 @@ class PlayerManager:
             self._by_userid[userid] = unique_id
         if player is not None:
             # it plays in every open period - not during a ranking pause, whose end adds who is still there (#753)
-            if not self.server.pause_in_effect():
+            # (#753) both sides: the daemon's own pause too, which the resume ends by adding who is still there
+            if not self.server.ranking_paused and not self.server.pause_in_effect():
                 self.server.period_manager.add_player(player)
         else:
             # a bot nobody is counting yet: remember it, IncludeBotsPlayers may still be turned on mid-map

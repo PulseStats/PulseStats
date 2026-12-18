@@ -1003,6 +1003,8 @@ void NoteRefusedFrame()
 	QueuedEvent event;
 	g_alEvents.GetArray(index, event);
 	LogError("The PulseStats daemon cannot read the event '%s', it is dropped: %s", event.name, event.data);
+	if (index == 0)
+		PassHeadPauseItem(event.pauseItem, event.time);
 	for (int i = index + 1; i < g_alEvents.Length; i++)
 		g_alEvents.SwapAt(i - 1, i);
 	g_alEvents.Resize(g_alEvents.Length - 1);
@@ -1470,11 +1472,14 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 	// a long pause would fill the queue with what can never go, and say the daemon is unreachable
 	if (g_bReady && !g_bDaemonPauses && (event.paused || event.pauseItem != 0))
 	{
-		if (callback != INVALID_FUNCTION)
-			FailEventCallback(AddEventCallback(plugin, callback, cbdata, event.name), 0, "dropped",
-				"the ranking is paused and the daemon is too old for it");
+		if (callback != INVALID_FUNCTION)             // a frame later, as a reply would be: never inside the push
+			RequestFrame(Frame_DropPausedEvent, AddEventCallback(plugin, callback, cbdata, event.name));
 		return true;
 	}
+	// the pause state at the head of the queue (PushServerInfo) is the current one when nothing is queued before
+	// this event: it does not stay behind after an item the queue never kept (an older daemon, a refused item)
+	if (g_alEvents.Length == 0)
+		g_iHeadPauseSince = g_bPaused ? g_iPausedSince : 0;
 
 	if (callback != INVALID_FUNCTION)
 	{
@@ -2222,6 +2227,23 @@ int CountEventsUpTo(int seq)
  * 500 events a flush acknowledges on a busy server. Here each kept entry moves once. The callbacks run after
  * the queue is consistent again, because a callback may push an event.
  */
+public void Frame_DropPausedEvent(int callbackId)
+{
+	FailEventCallback(callbackId, 0, "dropped", "the ranking is paused and the daemon is too old for it");
+}
+
+/** A pause item leaves the front of the queue: the head is now on its side of the pause (PushServerInfo). */
+bool PassHeadPauseItem(int pauseItem, int time)
+{
+	switch (pauseItem)
+	{
+		case PS_PAUSE_STARTS: g_iHeadPauseSince = time;
+		case PS_PAUSE_ENDS: g_iHeadPauseSince = 0;
+		default: return false;
+	}
+	return true;
+}
+
 bool DropFirstEvents(int count, const char[] status, const char[] error)
 {
 	int length = g_alEvents.Length;
@@ -2234,19 +2256,8 @@ bool DropFirstEvents(int count, const char[] status, const char[] error)
 	bool pauseItem = false;
 	for (int i = 0; i < count; i++)
 	{
-		switch (g_alEvents.Get(i, PS_EVENT_PAUSE_ITEM_BLOCK))
-		{
-			case PS_PAUSE_STARTS:
-			{
-				g_iHeadPauseSince = g_alEvents.Get(i, PS_EVENT_TIME_BLOCK);
-				pauseItem = true;
-			}
-			case PS_PAUSE_ENDS:
-			{
-				g_iHeadPauseSince = 0;
-				pauseItem = true;
-			}
-		}
+		if (PassHeadPauseItem(g_alEvents.Get(i, PS_EVENT_PAUSE_ITEM_BLOCK), g_alEvents.Get(i, PS_EVENT_TIME_BLOCK)))
+			pauseItem = true;
 		int callback = g_alEvents.Get(i, PS_EVENT_CALLBACK_BLOCK);
 		if (callback == 0)
 			continue;

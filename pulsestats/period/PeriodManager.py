@@ -1063,19 +1063,20 @@ class PeriodManager:
                                       kind)
         return [period for period in closed if period is not None]
 
-    async def tick(self, now: datetime | None = None) -> None:
+    async def tick(self, now: datetime | None = None, even_paused: bool = False) -> None:
         """
         Fixed-window periods (interval_days): close the finished window and open the current one. The periods of a
         server that went offline are closed first (close_offline_periods).
 
         Not while the ranking is paused (#753): a window that ends during the pause closes when it is over, at
         the end of its window and with the awards of what was counted before the pause - given at midnight, they
-        would be points won in the middle of the event.
+        would be points won in the middle of the event. `even_paused`: the plugin has resumed already, the daemon
+        has not got to it yet (Server.catch_up_resume).
         """
         now = now or utcnow()
         await self.retry_closes()
         await self.close_offline_periods(now)
-        if self.server.ranking_paused:
+        if self.server.ranking_paused and not even_paused:
             return
         for ptype in widest_first(self.types.values()):          # the week opens before the day that nests in it
             if not ptype.is_active or not ptype.interval_days:
