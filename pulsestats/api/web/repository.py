@@ -85,13 +85,40 @@ STAT_CHANGE_DIRECTIONS = ("gained", "lost")
 # The players listing (list_players) reads its page in the order of the index of its sort column - by last seen,
 # first joined, name, activity or a stat - and stops there, where MariaDB read and sorted every player of the server:
 # 330-450 ms for 50 rows of a server of 139k players, 800 by activity (18/12/2026). The players' indexes hold every
-# server's players, so a filter that keeps few of them would have it read through most of the table: the index is
-# read only while about (offset + limit) * players / total rows - what it takes to meet the page at the listing's
-# density - stay under total / PLAYERS_INDEX_SHARE.
-PLAYERS_INDEX_SHARE = 2
-_PLAYER_INDEXED_COLUMNS = ("p.last_seen", "p.first_joined", "p.current_name")
-# How long the size of pulsestats_players, the `players` above, is kept: ~15 ms to count, and an estimate is enough
+# server's players, and a server newer or older than the others has all of its own at one end of them: the walk
+# reads at most PLAYERS_WALK_SHARE of the server's players' worth of index entries, then the page is read as before.
+# An entry costs 2.5-3.4 us to walk, the listing 1-2.4 us per player of the server read as before (MySQL 8.0, MariaDB
+# 10.11): a walk that comes back short adds at most ~5 % (players_walk_bound()).
+PLAYERS_WALK_SHARE = 0.02
+_PLAYER_INDEXES = {"p.last_seen": "idx_players_last_seen", "p.first_joined": "idx_players_first_joined",
+                   "p.current_name": "idx_players_name"}
+# How long the sizes players_walk_bound() is given are kept: ~15 ms to count, and an estimate is enough
 PLAYERS_TABLE_SECONDS = 600.0
+
+
+def players_walk_bound(wanted: int, index_rows: int, total: int, server_players: int,
+                       spanned: bool = False) -> int | None:
+    """
+    How many entries of its index list_players() may read to find the `wanted` (offset + limit) first players of a
+    listing of `total` players, or None when it reads the page as it did. `index_rows` are the entries the index
+    holds (every server's players; a stat's values), `server_players` the players of the listing's server.
+
+    At the listing's density the walk meets the page after about `need = wanted * index_rows / total` entries: it is
+    tried when that is half of PLAYERS_WALK_SHARE of the server's players or less, and reads at most four times
+    `need` (the key of the entry after them is found with an OFFSET: ~0.2 us an entry).
+
+    Not when the filters bound the key itself (`spanned`: a date range by the same date) to a range of about a tenth
+    of the server's players or less: the listing's own plan reads that range from the index already (2-5 ms, where
+    the walk and its page take 3-7, 25 ms against 36 by activity when its players share one last_seen; 18/12/2026).
+    """
+    most = int(server_players * PLAYERS_WALK_SHARE)
+    if total <= 0 or most <= 0:
+        return None
+    need = -(-wanted * index_rows // total)
+    if 2 * need > most or (spanned and 10 * total * index_rows <= server_players * server_players):
+        return None
+    return min(most, 4 * need)
+
 
 # How a page of the award log can be ordered. `newest` is the log as it always read; `value` is "the biggest
 # winning scores" - most useful narrowed to one award, where the values are one kind of number.
@@ -245,7 +272,8 @@ class WebRepository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.db = db
-        self._players_in_table: tuple[float, int] | None = None     # players_in_table(): (when, rows)
+        # players_sizes(): player type -> (when, rows of pulsestats_players, players of that type)
+        self._players_sizes: dict[int, tuple[float, int, int]] = {}
 
     # ==================================================================================
     # Roles
@@ -1049,14 +1077,20 @@ class WebRepository:
                                   f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
         return int(total["total"]) if total else 0
 
-    def players_in_table(self) -> int:
-        """The rows of pulsestats_players, every server's: kept PLAYERS_TABLE_SECONDS, it is only an estimate."""
+    def players_sizes(self, player_type_id: int) -> tuple[int, int]:
+        """
+        The rows of pulsestats_players, every server's, and the players of one server (its player type, uq_entity):
+        kept PLAYERS_TABLE_SECONDS, they are only estimates.
+        """
         now = time.monotonic()
-        kept = self._players_in_table
+        kept = self._players_sizes.get(player_type_id)
         if kept is None or now - kept[0] >= PLAYERS_TABLE_SECONDS:
-            row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_players")
-            kept = self._players_in_table = (now, int(row["total"]) if row else 0)
-        return kept[1]
+            row = self.db.fetch_one(
+                "SELECT (SELECT COUNT(*) FROM pulsestats_players) AS players, "
+                "(SELECT COUNT(*) FROM pulsestats_entities WHERE type_id = %s) AS listed", (player_type_id,))
+            kept = (now, int(row["players"]) if row else 0, int(row["listed"]) if row else 0)
+            self._players_sizes[player_type_id] = kept
+        return kept[1], kept[2]
 
     def list_players(self, server_id: int, player_type_id: int, search: str | None = None,
                      sort: str = "last_seen", descending: bool = True, limit: int = 50, offset: int = 0,
@@ -1121,7 +1155,7 @@ class WebRepository:
                                          "'$.active')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s7 "
                                          "WHERE s7.player_id = e.id)"}.get(sort, "p.last_seen")
             order = f"{column} {direction}"
-            if column in _PLAYER_INDEXED_COLUMNS:
+            if column in _PLAYER_INDEXES:
                 key = column
 
         if total is None:
@@ -1144,51 +1178,70 @@ class WebRepository:
                                               seen_before, online, min_sessions, info_id, info_value, bots,
                                               joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules,
                                               probes=True)
+            # the range of the key the filters keep, where the walk starts
+            span: list[tuple[str, Any]] = []
+            if key == "p.last_seen":
+                span += [(">=", since) for since in (seen_since, rules.active_since if rules else None) if since]
+                span += [("<=", seen_before)] if seen_before is not None else []
+            elif key == "p.first_joined":
+                span += [(">=", joined_since)] if joined_since is not None else []
+                span += [("<=", joined_before)] if joined_before is not None else []
             page = self._page_from_index(key, int(sort_stat_id or 0), descending, probing, params, order,
-                                         int(limit), int(offset), int(total),
+                                         int(limit), int(offset), int(total), int(player_type_id), span,
                                          int(server_id) if sort == "activity" and not join else None)
-        if page == "empty":
-            return [], int(total)
-        # The page is chosen first, as ids: beside the LIMIT, the sessions of every player of the server were
-        # counted to keep the counts of one page.
-        chosen, chosen_params = page or (
-            f"SELECT e.id FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id {join}"
-            f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
-            (*join_params, *params, int(limit), int(offset)))
-        rows = self.db.fetch_all(
-            f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.first_joined, "
-            f"p.last_seen, p.hide_rank, p.hide_profile, p.current_ip, "
-            f"(SELECT COUNT(*) FROM pulsestats_player_sessions s WHERE s.player_id = e.id) AS sessions_count, "
-            f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
-            f"       AND s2.disconnected_at IS NULL) AS is_online "
-            f"FROM ({chosen}) page "
-            f"JOIN pulsestats_entities e ON e.id = page.id JOIN pulsestats_players p ON p.entity_id = e.id {join}"
-            f"ORDER BY {order}, e.id",
-            (*chosen_params, *join_params),
-        )
+        old_page = (f"SELECT e.id FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id {join}"
+                    f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
+                    (*join_params, *params, int(limit), int(offset)))
+        rows = self._players_page(page or old_page, join, join_params, order)
+        if page is not None and len(rows) < limit:
+            # the walk saw a whole page on the near side of its edge: the players who made it moved since (a
+            # value changed between the two statements), and the page is read again as it always was
+            rows = self._players_page(old_page, join, join_params, order)
         for row in rows:
             # a JSON column is text to mysql.connector: a computed column (a KPD) builds an entity from it
             row["data"] = json_loads_maybe(row["data"], {})
         return rows, int(total)
 
+    def _players_page(self, chosen: tuple[str, tuple], join: str, join_params: Sequence[Any],
+                      order: str) -> list[dict[str, Any]]:
+        """list_players()'s rows of the page `chosen` (the statement of their ids, and its params)."""
+        # The page is chosen first, as ids: beside the LIMIT, the sessions of every player of the server were
+        # counted to keep the counts of one page.
+        return self.db.fetch_all(
+            f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.first_joined, "
+            f"p.last_seen, p.hide_rank, p.hide_profile, p.current_ip, "
+            f"(SELECT COUNT(*) FROM pulsestats_player_sessions s WHERE s.player_id = e.id) AS sessions_count, "
+            f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
+            f"       AND s2.disconnected_at IS NULL) AS is_online "
+            f"FROM ({chosen[0]}) page "
+            f"JOIN pulsestats_entities e ON e.id = page.id JOIN pulsestats_players p ON p.entity_id = e.id {join}"
+            f"ORDER BY {order}, e.id",
+            (*chosen[1], *join_params),
+        )
+
     def _page_from_index(self, key: str, stat_id: int, descending: bool, where: str, params: Sequence[Any],
-                         order: str, limit: int, offset: int, total: int,
-                         online_first_on: int | None = None) -> tuple[str, tuple] | str | None:
+                         order: str, limit: int, offset: int, total: int, player_type_id: int,
+                         span: Sequence[tuple[str, Any]] = (),
+                         online_first_on: int | None = None) -> tuple[str, tuple] | None:
         """
         The ids of list_players()'s page read in the order of the index of its sort `key` (idx_players_last_seen,
         _first_joined, _name; idx_leaderboard_int/_real for a stat), or None when the listing reads them as it did.
-        `where` is the listing's, written with `probes` (_players_filter).
+        `where` is the listing's, written with `probes` (_players_filter); `span` the bounds the filters put on the
+        key, as (operator, value).
 
-        First the `offset + limit` first players in the key's order, from its index (STRAIGHT_JOIN, read from the
-        top and stopped there): the key of the last of them is the edge of the page. Every player of the page is
-        on the near side of it, and every player tied with the edge too: the page is those, ordered and cut as
-        the listing does (ties by e.id). On MariaDB < 10.8, or by a stat from its lowest, the index is read in
-        the other direction, which only reverses the ties - the edge is the same.
+        First the `offset + limit` first players in the key's order, from its index (STRAIGHT_JOIN, FORCE INDEX:
+        MariaDB scans the table past 100 rows when nothing bounds the key), read from the top and stopped there: the
+        key of the last of them is the edge of the page. Every player of the page is on the near side of it, and
+        every player tied with the edge too: the page is those, ordered and cut as the listing does (ties by e.id).
+        On MariaDB < 10.8, or by a stat from its lowest, the index is read in the other direction, which only
+        reverses the ties - the edge is the same.
 
-        Not when the walk would read more of the index than the listing has players (PLAYERS_INDEX_SHARE): the
-        index holds every server's players, and a filter that keeps few of them would have it read through most
-        of it. By a stat, a page that reaches past the players who have a value for it (they come after, by id)
-        is read as before. "empty" when nobody is listed at all.
+        The walk reads at most players_walk_bound() entries, and the ones tied with the last: their key, `bound` (a
+        derived table of one row, a constant both engines turn into the range), ends the range; the far end of it
+        when it holds fewer. When the walk comes back short - the server's players are past the bound (a server
+        newer or older than the others), or the listing ends before it, or by a stat the page reaches the players
+        without a value (they come after, by id) - the page is read as before. Whatever the bound, a walk that comes
+        back whole has its edge right: every player on the near side of the edge is inside the range.
 
         By activity (`online_first_on`, the listing's server) the ones online come first - last from the lowest -
         wherever they are in the index: the walk is of the others, and the ones online are added to the near side
@@ -1196,37 +1249,50 @@ class WebRepository:
         (PlayerManager opens it for one of its own players).
         """
         wanted = offset + limit
-        if total <= 0 or wanted * self.players_in_table() * PLAYERS_INDEX_SHARE > total * total:
+        if total <= 0:
+            return None
+        players, listed = self.players_sizes(player_type_id)
+        bound = players_walk_bound(wanted, listed if key.startswith("sv.") else players, total, listed, bool(span))
+        if bound is None:
             return None
         direction = "DESC" if descending else "ASC"
+        column = key.split(".", 1)[1]
         if key.startswith("sv."):
-            walked = (f"pulsestats_stat_values sv JOIN pulsestats_entities e ON e.id = sv.entity_id "
+            index = "idx_leaderboard_int" if column == "value_int" else "idx_leaderboard_real"
+            walked = (f"pulsestats_stat_values sv FORCE INDEX ({index}) JOIN pulsestats_entities e ON e.id = sv.entity_id "
                       f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE sv.stat_id = %s AND {key} IS NOT NULL")
             walked_params: tuple = (stat_id,)
+            # no IS NOT NULL: MySQL 8.0 sorts every value of the stat to read them from their lowest with it (42 ms
+            # against 1, 18/12/2026). The values without one come first from the lowest: the bound is only tighter
+            bounded = f"pulsestats_stat_values FORCE INDEX ({index}) WHERE stat_id = %s"
+            bounded_params: tuple = (stat_id,)
         else:
-            walked = "pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id WHERE 1 = 1"
+            index = _PLAYER_INDEXES[key]
+            walked = f"pulsestats_players p FORCE INDEX ({index}) JOIN pulsestats_entities e ON e.id = p.entity_id WHERE 1 = 1"
             walked_params = ()
+            bounded = f"pulsestats_players FORCE INDEX ({index}) WHERE 1 = 1" + "".join(
+                f" AND {column} {operator} %s" for operator, _ in span)
+            bounded_params = tuple(value for _, value in span)
         offline = (" AND (SELECT COUNT(*) FROM pulsestats_player_sessions s8 WHERE s8.player_id = e.id "
                    "AND s8.disconnected_at IS NULL) = 0") if online_first_on is not None else ""
+        # the bound: the key `bound` entries in, or the far end of the range when it holds fewer
+        near_side = ">=" if descending else "<="
         edge = self.db.fetch_one(
             f"SELECT COUNT(*) AS found, {'MIN' if descending else 'MAX'}(walk.k) AS edge FROM ("
-            f"SELECT STRAIGHT_JOIN {key} AS k FROM {walked} AND {where}{offline} ORDER BY {key} {direction} "
-            f"LIMIT %s) walk",
-            (*walked_params, *params, wanted))
-        found = int(edge["found"]) if edge else 0
-        near_side = ">=" if descending else "<="
+            f"SELECT STRAIGHT_JOIN {key} AS k FROM (SELECT COALESCE((SELECT {column} FROM {bounded} "
+            f"ORDER BY {column} {direction} LIMIT 1 OFFSET %s), (SELECT {column} FROM {bounded} "
+            f"ORDER BY {column} {'ASC' if descending else 'DESC'} LIMIT 1)) AS b) bound JOIN {walked} "
+            f"AND {key} {near_side} bound.b AND {where}{offline} ORDER BY {key} {direction} LIMIT %s) walk",
+            (*bounded_params, bound, *bounded_params, *walked_params, *params, wanted))
+        if not edge or int(edge["found"]) < wanted:
+            return None
         if online_first_on is not None:
-            near = (f"SELECT STRAIGHT_JOIN e.id AS id FROM {walked} AND {key} {near_side} %s AND {where} UNION "
-                    if found else "")
-            return (f"SELECT STRAIGHT_JOIN e.id FROM ({near}SELECT DISTINCT s.player_id AS id "
+            return (f"SELECT STRAIGHT_JOIN e.id FROM (SELECT STRAIGHT_JOIN e.id AS id FROM {walked} "
+                    f"AND {key} {near_side} %s AND {where} UNION SELECT DISTINCT s.player_id AS id "
                     f"FROM pulsestats_player_sessions s WHERE s.server_id = %s AND s.disconnected_at IS NULL) near "
                     f"JOIN pulsestats_entities e ON e.id = near.id JOIN pulsestats_players p ON p.entity_id = e.id "
                     f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
-                    (*((edge["edge"], *params) if found else ()), online_first_on, *params, limit, offset))
-        if found < wanted and key.startswith("sv."):
-            return None         # the page reaches the players without a value, if there are any
-        if found == 0:
-            return "empty"
+                    (*walked_params, edge["edge"], *params, online_first_on, *params, limit, offset))
         return (f"SELECT STRAIGHT_JOIN e.id FROM {walked} AND {key} {near_side} %s AND {where} "
                 f"ORDER BY {order}, e.id LIMIT %s OFFSET %s",
                 (*walked_params, edge["edge"], *params, limit, offset))

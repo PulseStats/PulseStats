@@ -254,12 +254,16 @@ async def list_players(
                                                      order == "desc", offset, paging.limit)
     else:
         # the total counts every player the filters keep: kept a minute, by the filters (the rules' active_since
-        # moves with the clock: the same minute is the same total)
-        since = rules.active_since.replace(second=0, microsecond=0) if rules.active_since else None
-        counted = {name: value for name, value in filters.items() if name != "rules"}
-        total = await context.cached(("players_total", server.id, player_type.id, repr(sorted(counted.items())),
-                                      rules.hide_bots, since), PLAYERS_TOTAL_SECONDS,
-                                     functools.partial(repository.players_total, server.id, player_type.id, **filters))
+        # moves with the clock: the same minute is the same total). Not a search's: every text typed would be a key
+        # of its own in the cache it shares with the other pages
+        total = None
+        if not search:
+            since = rules.active_since.replace(second=0, microsecond=0) if rules.active_since else None
+            counted = {name: value for name, value in filters.items() if name != "rules"}
+            total = await context.cached(("players_total", server.id, player_type.id, repr(sorted(counted.items())),
+                                          rules.hide_bots, since), PLAYERS_TOTAL_SECONDS,
+                                         functools.partial(repository.players_total, server.id, player_type.id,
+                                                           **filters))
         rows, total = await context.run(listing, limit=paging.limit, offset=offset, total=total)
         # a total kept from a minute ago can be behind the rows read now
         total = max(total, offset + len(rows))

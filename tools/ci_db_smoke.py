@@ -39,7 +39,7 @@ spec = importlib.util.spec_from_file_location("import_pack_to_defaults", ROOT / 
 imp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(imp)
 
-players_index_share = web_repository_module.PLAYERS_INDEX_SHARE
+players_walk_bound = web_repository_module.players_walk_bound
 TOKEN = "smoke-token-2"                       # belongs to the server 'css1' that the clone script fills
 A, B = "76561198000000001", "76561198000000002"
 failures: list[str] = []
@@ -464,17 +464,21 @@ async def main() -> int:
     # one of them online, for the order by activity (the ones online first)
     db.execute("INSERT INTO pulsestats_player_sessions (server_id, player_id, connected_at, last_seen) "
                "VALUES (%s, %s, %s, %s)", (srv, tie_ids[4], moment, moment))
-    walks: list = []
+    walks: dict[str, list] = {"never": [], "whole": [], "bounded": []}
     page_from_index = web._page_from_index
-    web._page_from_index = lambda *args: walks.append(page_from_index(*args)) or walks[-1]
     sorts = [("last_seen", {}), ("first_joined", {}), ("name", {}), ("activity", {}),
              ("stat", {"sort_stat_id": kills.id, "sort_column": kills.stat_type.column}),
              ("stat", {"sort_stat_id": kdr.id, "sort_column": "value_real"})]
     filters = [{}, {"include_hidden": True}, {"search": "tie"}, {"bots": False},
                {"rules": RankingRules(hide_bots=True, active_since=moment - timedelta(days=100))},
                {"seen_since": moment - timedelta(days=300)}]
+    # the walk never tried, tried over the whole index (no bound), and stopped after 3 entries (bounded: some walks
+    # come back whole, the others short)
+    bounds = {"never": None, "whole": 10 ** 9, "bounded": 3}
 
-    def listed(**kwargs):
+    def listed(mode: str, **kwargs):
+        web_repository_module.players_walk_bound = lambda *args: bounds[mode]
+        web._page_from_index = lambda *args: walks[mode].append(page_from_index(*args)) or walks[mode][-1]
         whole = web.list_players(srv, player_type.id, limit=1000, **kwargs)
         return whole, [row for n in range(0, whole[1] + 2, 2)
                        for row in web.list_players(srv, player_type.id, limit=2, offset=n, **kwargs)[0]]
@@ -484,18 +488,19 @@ async def main() -> int:
         for descending in (True, False):
             for narrowed in filters:
                 asked = dict(sort=sort, descending=descending, **ranked_by, **narrowed)
-                web_repository_module.PLAYERS_INDEX_SHARE = 10 ** 9             # never from the index
-                before = listed(**asked)
-                web_repository_module.PLAYERS_INDEX_SHARE = 0                   # always, when it can
-                after = listed(**asked)
-                same.append(before == after and [row for row in before[0][0]] == before[1])
-                if not same[-1]:
-                    print("    differs:", asked, [r["id"] for r in before[0][0]], [r["id"] for r in after[0][0]])
-    web_repository_module.PLAYERS_INDEX_SHARE = players_index_share
+                before = listed("never", **asked)
+                for mode in ("whole", "bounded"):
+                    after = listed(mode, **asked)
+                    same.append(before == after and [row for row in before[0][0]] == before[1])
+                    if not same[-1]:
+                        print("    differs:", mode, asked, [r["id"] for r in before[0][0]], [r["id"] for r in after[0][0]])
+    web_repository_module.players_walk_bound = players_walk_bound
     web._page_from_index = page_from_index
     check(f"a page from the index is the page read as before ({len(same)} listings, page by page)", all(same))
-    check("...and it was read from the index", sum(1 for walk in walks if isinstance(walk, tuple)) >= 100,
-          len(walks))
+    check("...and it was read from the index, whole and bounded",
+          sum(1 for walk in walks["whole"] if walk) >= 100 and sum(1 for walk in walks["bounded"] if walk) >= 10
+          and sum(1 for walk in walks["bounded"] if walk is None) >= 10,
+          {mode: (sum(1 for walk in found if walk), len(found)) for mode, found in walks.items()})
     db.execute(f"DELETE FROM pulsestats_entities WHERE id IN ({', '.join(['%s'] * len(tie_ids))})", tuple(tie_ids))
     # the global player search (GET /api/players/search): a prefix read of idx_players_name (migration 027), the
     # contains fallback with its NOT LIKE, both with the "!" escape, and the SteamID's exact probe
