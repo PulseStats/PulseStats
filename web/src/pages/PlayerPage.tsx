@@ -331,372 +331,375 @@ export default function PlayerPage() {
           idPrefix="profile"
         />
       </div>
+      {/* each section arrives the way a page does (.page-enter), keyed by the tab so it plays per section */}
+      <div className="page-enter" key={tab}>
 
-      {tab === "overview" && (
-        <>
-          <Favourites
-            favourites={data.favourites ?? []}
-            serverRef={serverRef}
-            title="What they play"
-            player={targetName}
-          />
-          <Card
-            title="How they are doing"
-            action={
-              <div className="row">
-                <select
-                  className="input input-narrow"
-                  aria-label="Chart over"
-                  value={kind || history.data?.kind || ""}
-                  onChange={(event) => setKind(event.target.value)}
+        {tab === "overview" && (
+          <>
+            <Favourites
+              favourites={data.favourites ?? []}
+              serverRef={serverRef}
+              title="What they play"
+              player={targetName}
+            />
+            <Card
+              title="How they are doing"
+              action={
+                <div className="row">
+                  <select
+                    className="input input-narrow"
+                    aria-label="Chart over"
+                    value={kind || history.data?.kind || ""}
+                    onChange={(event) => setKind(event.target.value)}
+                  >
+                    {kinds.map((entry) => (
+                      <option key={entry.kind} value={entry.kind} disabled={entry.rows === 0}>
+                        per {entry.display_name.toLowerCase()}
+                        {entry.rows === 0 ? " (nothing recorded)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Tabs
+                    value={cumulative ? "total" : "gained"}
+                    onChange={(next) => setCumulative(next === "total")}
+                    options={[
+                      { value: "total", label: "Total" },
+                      { value: "gained", label: "Gained" },
+                    ]}
+                    label="What the chart plots"
+                    asSwitch
+                  />
+                </div>
+              }
+            >
+              {history.error ? (
+                <ErrorBox error={history.error} onRetry={history.reload} />
+              ) : history.loading && !history.data ? (
+                <Spinner />
+              ) : series.length === 0 ? (
+                <Empty>No period has recorded a change to their stats yet.</Empty>
+              ) : (
+                <div className="chart-grid-layout">
+                  {series.map((entry) => {
+                    const points: ChartPoint[] = entry.points.map((point) => ({
+                      key: point.period_id,
+                      label: point.label,
+                      value: cumulative && point.total !== null ? point.total : point.gained,
+                      hint: point.started_at ? formatDate(point.started_at) : undefined,
+                    }));
+                    return (
+                      <Card key={entry.stat_key} title={entry.display_name}>
+                        <Chart
+                          points={points}
+                          valueLabel={entry.display_name}
+                          axisLabel={history.data?.kind ?? "Period"}
+                          caption={`${entry.display_name}, ${cumulative ? "total" : "gained"} per ${history.data?.kind}`}
+                          empty={`Nothing recorded for ${entry.display_name} yet.`}
+                        />
+                      </Card>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+
+            <div className="grid wide">
+              <Card title="Recent sessions" action={<span className="muted">{(data.sessions ?? []).length} shown</span>}>
+                <Table
+                  align={[undefined, "right", "right"]}
+                  head={["Connected", "Duration", "Active", "State"]}
+                  empty={(data.sessions ?? []).length === 0}
                 >
-                  {kinds.map((entry) => (
-                    <option key={entry.kind} value={entry.kind} disabled={entry.rows === 0}>
-                      per {entry.display_name.toLowerCase()}
-                      {entry.rows === 0 ? " (nothing recorded)" : ""}
-                    </option>
+                  {(data.sessions ?? []).slice(0, 8).map((session, index) => (
+                    <tr key={index}>
+                      <td className="muted">{formatDate(session.connected_at)}</td>
+                      <td className="numeric">
+                        <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
+                      </td>
+                      <td className="numeric">
+                        <LiveDuration
+                          seconds={session.seconds?.active}
+                          live={session.disconnected_at === null && session.state === "active"}
+                        />
+                      </td>
+                      <td>
+                        {session.disconnected_at === null ? (
+                          <Badge tone="online">open</Badge>
+                        ) : (
+                          <span className="muted">{session.state}</span>
+                        )}
+                      </td>
+                    </tr>
                   ))}
-                </select>
-                <Tabs
-                  value={cumulative ? "total" : "gained"}
-                  onChange={(next) => setCumulative(next === "total")}
-                  options={[
-                    { value: "total", label: "Total" },
-                    { value: "gained", label: "Gained" },
-                  ]}
-                  label="What the chart plots"
-                  asSwitch
-                />
-              </div>
-            }
-          >
-            {history.error ? (
-              <ErrorBox error={history.error} onRetry={history.reload} />
-            ) : history.loading && !history.data ? (
-              <Spinner />
-            ) : series.length === 0 ? (
-              <Empty>No period has recorded a change to their stats yet.</Empty>
+                </Table>
+              </Card>
+
+              <Card
+                title={`Awards (${data.awards_total ?? 0})`}
+                action={
+                  (data.awards ?? []).length > 6 && (
+                    <button
+                      type="button"
+                      className="button ghost small"
+                      onClick={() => setParams({ tab: "awards" }, { replace: true })}
+                    >
+                      All of them
+                    </button>
+                  )
+                }
+              >
+                {(data.awards ?? []).length === 0 ? (
+                  <Empty>They have not won anything yet.</Empty>
+                ) : (
+                  <>
+                    <MedalTally awards={data.awards ?? []} total={data.awards_total} />
+                    <AwardGrid awards={data.awards ?? []} serverRef={serverRef} limit={4} />
+                  </>
+                )}
+              </Card>
+            </div>
+          </>
+        )}
+
+        {tab === "stats" && (
+          <Card title="Every stat" bodyClassName="flush">
+            <Table
+              align={[undefined, "right"]}
+              head={["Stat", "Value", "Changed"]}
+              empty={data.stats.length === 0}
+            >
+              {[...mainStats, ...otherStats].map((stat) => (
+                <tr key={stat.stat_key}>
+                  <td className="wrap">
+                    {stat.display_name} <span className="muted">({stat.stat_key})</span>
+                    {stat.is_main && <Badge tone="info">main</Badge>}
+                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                  </td>
+                  <td className="numeric">
+                    <span className="stat-cell">
+                      <span className="stat-cell-value">{formatTypedValue(stat.value, stat.type)}</span>
+                      {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
+                    </span>
+                  </td>
+                  <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
+                </tr>
+              ))}
+            </Table>
+          </Card>
+        )}
+
+        {tab === "opponents" && <Opponents serverRef={serverRef} targetName={targetName} />}
+
+        {/* What they did on each map: a breakdown the server keeps per map and per player. */}
+        {tab.startsWith("b-") && (
+          <PlayerBreakdownTable serverRef={serverRef} targetName={targetName} code={tab.slice(2)} />
+        )}
+
+        {tab.startsWith("l-") &&
+          (() => {
+            const log = (data.logs ?? []).find((entry) => entry.entity_type === tab.slice(2));
+            // keyed, so another player's history (or another log) starts unsearched on its first page
+            return log ? (
+              <PlayerLogTable
+                key={`${targetName} ${log.entity_type}`}
+                serverRef={serverRef}
+                targetName={targetName}
+                log={log}
+              />
             ) : (
-              <div className="chart-grid-layout">
-                {series.map((entry) => {
-                  const points: ChartPoint[] = entry.points.map((point) => ({
-                    key: point.period_id,
-                    label: point.label,
-                    value: cumulative && point.total !== null ? point.total : point.gained,
-                    hint: point.started_at ? formatDate(point.started_at) : undefined,
-                  }));
+              <Empty />
+            );
+          })()}
+
+        {/* Their own stats day by day. The same panel a weapon or a map gets: the endpoint is per entity. */}
+        {tab === "daily" && (
+          <DailyStats serverRef={serverRef} code="player" targetName={targetName} active />
+        )}
+
+        {tab === "changes" && <StatChanges serverRef={serverRef} targetName={targetName} />}
+
+        {tab === "sessions" && <AllSessions serverRef={serverRef} targetName={targetName} />}
+
+        {/* searchable: the log narrowed to them, rather than the profile's fixed list of their newest 25 */}
+        {tab === "awards" && <PlayerAwards serverRef={serverRef} targetName={targetName} />}
+
+        {tab === "about" && (
+          <>
+            {editingImage && (
+              <EntityMediaDialog
+                path={serverPath(serverRef, `/entities/player/${encodeURIComponent(targetName)}`)}
+                name={profile?.name ?? data.name}
+                currentName={data.name}
+                currentImage={typeof data.data?.image === "string" ? data.data.image : ""}
+                imageOnly
+                // a player's picture is normally their own Steam one: the dialog can fetch it now, and says
+                // whether what they have came from Steam or from somebody here
+                steamPath={serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/avatar`)}
+                imageSource={typeof data.data?.image_source === "string" ? data.data.image_source : undefined}
+                onClose={() => setEditingImage(false)}
+                onSaved={() => {
+                  setEditingImage(false);
+                  reload();
+                }}
+              />
+            )}
+
+            <Card
+              title="Who they are"
+              action={
+                <Can permission="entities.manage">
+                  <button type="button" className="button ghost small" onClick={() => setEditingImage(true)}>
+                    <IconImage /> Picture
+                  </button>
+                </Can>
+              }
+            >
+              <div className="row" style={{ marginBottom: "var(--space-4)" }}>
+                <Thumb src={data.image} name={profile?.name ?? data.name} size="lg" rounded />
+                <div style={{ minWidth: 0 }}>
+                  <div className="profile-fact-value">
+                    <strong>{profile?.name ?? data.name}</strong>
+                  </div>
+                  <div className="muted">
+                    {data.image ? "Their own picture." : "No picture: the initials come from their name."}
+                  </div>
+                </div>
+              </div>
+              <div className="profile-identity">
+                {/* One account, four spellings. The SteamID64 is the identity the daemon stores and what a
+                    Steam profile link is made of, so everybody gets it. The other three are what somebody has
+                    to paste somewhere — a SourceMod config wants STEAM_1:…, a plugin or an API wants [U:1:…] —
+                    which is an admin's errand, not something a visitor reading a profile has any use for, so
+                    they need players.manage (#224). A bot has no SteamID and gets the plain row alone. */}
+                <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />
+                {/* their Steam profile, for everybody: the SteamID64 is what its address is made of, and a bot,
+                    which has none, gets no link */}
+                {STEAM_ID64.test(data.target_name) && (
+                  <Fact
+                    label="Steam profile"
+                    value={
+                      <a
+                        href={`https://steamcommunity.com/profiles/${data.target_name}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        steamcommunity.com/profiles/{data.target_name} ↗
+                      </a>
+                    }
+                  />
+                )}
+                {profile?.steam_ids && can("players.manage") && (
+                  <>
+                    <Fact label="SteamID32" value={<CopyValue value={profile.steam_ids.steam32} />} />
+                    <Fact label="SteamID3" value={<CopyValue value={profile.steam_ids.steam3} />} />
+                    <Fact label="Account ID" value={<CopyValue value={profile.steam_ids.account_id} />} />
+                  </>
+                )}
+                <Fact label="Name" value={profile?.name ?? data.name} />
+                {profile?.player_number ? (
+                  <Fact
+                    label="Player number"
+                    value={`#${profile.player_number.toLocaleString()}${
+                      profile.players_total ? ` of ${profile.players_total.toLocaleString()}` : ""
+                    }`}
+                  />
+                ) : null}
+                <Fact
+                  label="First joined"
+                  value={
+                    profile?.first_joined
+                      ? `${formatDate(profile.first_joined)} (${formatAgo(profile.first_joined)})`
+                      : formatDate(null)
+                  }
+                />
+                <Fact label="Last seen" value={formatAgo(profile?.last_seen)} />
+                <Fact
+                  label="Playtime"
+                  value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
+                />
+                <Fact label="Sessions recorded" value={(data.sessions ?? []).length.toLocaleString()} />
+                {identityInfos.map((info) => {
+                  const flag = flagOf(info.value);
                   return (
-                    <Card key={entry.stat_key} title={entry.display_name}>
-                      <Chart
-                        points={points}
-                        valueLabel={entry.display_name}
-                        axisLabel={history.data?.kind ?? "Period"}
-                        caption={`${entry.display_name}, ${cumulative ? "total" : "gained"} per ${history.data?.kind}`}
-                        empty={`Nothing recorded for ${entry.display_name} yet.`}
-                      />
-                    </Card>
+                    <Fact
+                      key={info.info_key}
+                      label={info.display_name}
+                      value={
+                        <>
+                          {flag && <span aria-hidden="true">{flag} </span>}
+                          <InfoValue info={info} serverRef={serverRef} />
+                        </>
+                      }
+                    />
                   );
                 })}
               </div>
-            )}
-          </Card>
-
-          <div className="grid wide">
-            <Card title="Recent sessions" action={<span className="muted">{(data.sessions ?? []).length} shown</span>}>
-              <Table
-                align={[undefined, "right", "right"]}
-                head={["Connected", "Duration", "Active", "State"]}
-                empty={(data.sessions ?? []).length === 0}
-              >
-                {(data.sessions ?? []).slice(0, 8).map((session, index) => (
-                  <tr key={index}>
-                    <td className="muted">{formatDate(session.connected_at)}</td>
-                    <td className="numeric">
-                      <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
-                    </td>
-                    <td className="numeric">
-                      <LiveDuration
-                        seconds={session.seconds?.active}
-                        live={session.disconnected_at === null && session.state === "active"}
-                      />
-                    </td>
-                    <td>
-                      {session.disconnected_at === null ? (
-                        <Badge tone="online">open</Badge>
-                      ) : (
-                        <span className="muted">{session.state}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
             </Card>
 
-            <Card
-              title={`Awards (${data.awards_total ?? 0})`}
-              action={
-                (data.awards ?? []).length > 6 && (
-                  <button
-                    type="button"
-                    className="button ghost small"
-                    onClick={() => setParams({ tab: "awards" }, { replace: true })}
-                  >
-                    All of them
-                  </button>
-                )
-              }
-            >
-              {(data.awards ?? []).length === 0 ? (
-                <Empty>They have not won anything yet.</Empty>
-              ) : (
-                <>
-                  <MedalTally awards={data.awards ?? []} total={data.awards_total} />
-                  <AwardGrid awards={data.awards ?? []} serverRef={serverRef} limit={4} />
-                </>
-              )}
-            </Card>
-          </div>
-        </>
-      )}
-
-      {tab === "stats" && (
-        <Card title="Every stat" bodyClassName="flush">
-          <Table
-            align={[undefined, "right"]}
-            head={["Stat", "Value", "Changed"]}
-            empty={data.stats.length === 0}
-          >
-            {[...mainStats, ...otherStats].map((stat) => (
-              <tr key={stat.stat_key}>
-                <td className="wrap">
-                  {stat.display_name} <span className="muted">({stat.stat_key})</span>
-                  {stat.is_main && <Badge tone="info">main</Badge>}
-                  {stat.is_derived && <Badge tone="warn">derived</Badge>}
-                </td>
-                <td className="numeric">
-                  <span className="stat-cell">
-                    <span className="stat-cell-value">{formatTypedValue(stat.value, stat.type)}</span>
-                    {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
-                  </span>
-                </td>
-                <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
-              </tr>
-            ))}
-          </Table>
-        </Card>
-      )}
-
-      {tab === "opponents" && <Opponents serverRef={serverRef} targetName={targetName} />}
-
-      {/* What they did on each map: a breakdown the server keeps per map and per player. */}
-      {tab.startsWith("b-") && (
-        <PlayerBreakdownTable serverRef={serverRef} targetName={targetName} code={tab.slice(2)} />
-      )}
-
-      {tab.startsWith("l-") &&
-        (() => {
-          const log = (data.logs ?? []).find((entry) => entry.entity_type === tab.slice(2));
-          // keyed, so another player's history (or another log) starts unsearched on its first page
-          return log ? (
-            <PlayerLogTable
-              key={`${targetName} ${log.entity_type}`}
+            {/* `data.stats` is every stat the viewer may see, which is exactly the list to choose columns from,
+                and `data.signature` says which of them the card draws by default and how many it may hold (#245) */}
+            <PlayerSignature
               serverRef={serverRef}
-              targetName={targetName}
-              log={log}
-            />
-          ) : (
-            <Empty />
-          );
-        })()}
-
-      {/* Their own stats day by day. The same panel a weapon or a map gets: the endpoint is per entity. */}
-      {tab === "daily" && (
-        <DailyStats serverRef={serverRef} code="player" targetName={targetName} active />
-      )}
-
-      {tab === "changes" && <StatChanges serverRef={serverRef} targetName={targetName} />}
-
-      {tab === "sessions" && <AllSessions serverRef={serverRef} targetName={targetName} />}
-
-      {/* searchable: the log narrowed to them, rather than the profile's fixed list of their newest 25 */}
-      {tab === "awards" && <PlayerAwards serverRef={serverRef} targetName={targetName} />}
-
-      {tab === "about" && (
-        <>
-          {editingImage && (
-            <EntityMediaDialog
-              path={serverPath(serverRef, `/entities/player/${encodeURIComponent(targetName)}`)}
+              targetName={data.target_name}
               name={profile?.name ?? data.name}
-              currentName={data.name}
-              currentImage={typeof data.data?.image === "string" ? data.data.image : ""}
-              imageOnly
-              // a player's picture is normally their own Steam one: the dialog can fetch it now, and says
-              // whether what they have came from Steam or from somebody here
-              steamPath={serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/avatar`)}
-              imageSource={typeof data.data?.image_source === "string" ? data.data.image_source : undefined}
-              onClose={() => setEditingImage(false)}
-              onSaved={() => {
-                setEditingImage(false);
-                reload();
-              }}
+              stats={data.stats ?? []}
+              defaults={data.signature?.stats ?? []}
+              maxStats={data.signature?.max_stats}
             />
-          )}
 
-          <Card
-            title="Who they are"
-            action={
-              <Can permission="entities.manage">
-                <button type="button" className="button ghost small" onClick={() => setEditingImage(true)}>
-                  <IconImage /> Picture
-                </button>
-              </Can>
-            }
-          >
-            <div className="row" style={{ marginBottom: "var(--space-4)" }}>
-              <Thumb src={data.image} name={profile?.name ?? data.name} size="lg" rounded />
-              <div style={{ minWidth: 0 }}>
-                <div className="profile-fact-value">
-                  <strong>{profile?.name ?? data.name}</strong>
-                </div>
-                <div className="muted">
-                  {data.image ? "Their own picture." : "No picture: the initials come from their name."}
-                </div>
-              </div>
-            </div>
-            <div className="profile-identity">
-              {/* One account, four spellings. The SteamID64 is the identity the daemon stores and what a
-                  Steam profile link is made of, so everybody gets it. The other three are what somebody has
-                  to paste somewhere — a SourceMod config wants STEAM_1:…, a plugin or an API wants [U:1:…] —
-                  which is an admin's errand, not something a visitor reading a profile has any use for, so
-                  they need players.manage (#224). A bot has no SteamID and gets the plain row alone. */}
-              <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />
-              {/* their Steam profile, for everybody: the SteamID64 is what its address is made of, and a bot,
-                  which has none, gets no link */}
-              {STEAM_ID64.test(data.target_name) && (
-                <Fact
-                  label="Steam profile"
-                  value={
-                    <a
-                      href={`https://steamcommunity.com/profiles/${data.target_name}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      steamcommunity.com/profiles/{data.target_name} ↗
-                    </a>
-                  }
-                />
-              )}
-              {profile?.steam_ids && can("players.manage") && (
-                <>
-                  <Fact label="SteamID32" value={<CopyValue value={profile.steam_ids.steam32} />} />
-                  <Fact label="SteamID3" value={<CopyValue value={profile.steam_ids.steam3} />} />
-                  <Fact label="Account ID" value={<CopyValue value={profile.steam_ids.account_id} />} />
-                </>
-              )}
-              <Fact label="Name" value={profile?.name ?? data.name} />
-              {profile?.player_number ? (
-                <Fact
-                  label="Player number"
-                  value={`#${profile.player_number.toLocaleString()}${
-                    profile.players_total ? ` of ${profile.players_total.toLocaleString()}` : ""
-                  }`}
-                />
-              ) : null}
-              <Fact
-                label="First joined"
-                value={
-                  profile?.first_joined
-                    ? `${formatDate(profile.first_joined)} (${formatAgo(profile.first_joined)})`
-                    : formatDate(null)
-                }
-              />
-              <Fact label="Last seen" value={formatAgo(profile?.last_seen)} />
-              <Fact
-                label="Playtime"
-                value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
-              />
-              <Fact label="Sessions recorded" value={(data.sessions ?? []).length.toLocaleString()} />
-              {identityInfos.map((info) => {
-                const flag = flagOf(info.value);
-                return (
-                  <Fact
-                    key={info.info_key}
-                    label={info.display_name}
-                    value={
-                      <>
-                        {flag && <span aria-hidden="true">{flag} </span>}
-                        <InfoValue info={info} serverRef={serverRef} />
-                      </>
-                    }
-                  />
-                );
-              })}
-            </div>
-          </Card>
-
-          {/* `data.stats` is every stat the viewer may see, which is exactly the list to choose columns from,
-              and `data.signature` says which of them the card draws by default and how many it may hold (#245) */}
-          <PlayerSignature
-            serverRef={serverRef}
-            targetName={data.target_name}
-            name={profile?.name ?? data.name}
-            stats={data.stats ?? []}
-            defaults={data.signature?.stats ?? []}
-            maxStats={data.signature?.max_stats}
-          />
-
-          <div className="grid wide">
-            <Card title="Names used" bodyClassName="flush">
-              <Table align={[undefined, "right"]} head={["Name", "Times", "Last seen"]} empty={(data.names ?? []).length === 0}>
-                {(data.names ?? []).map((entry) => (
-                  <tr key={entry.changed_value}>
-                    <td className="wrap">{entry.changed_value}</td>
-                    <td className="numeric">{entry.times_used}</td>
-                    <td className="muted">{formatAgo(entry.last_seen)}</td>
-                  </tr>
-                ))}
-              </Table>
-            </Card>
-
-            {can("players.view_sensitive") && (
-              <Card title="IP addresses" bodyClassName="flush">
-                <Table align={[undefined, "right"]} head={["IP", "Times", "Last seen"]} empty={(data.ips ?? []).length === 0}>
-                  {(data.ips ?? []).map((entry) => (
+            <div className="grid wide">
+              <Card title="Names used" bodyClassName="flush">
+                <Table align={[undefined, "right"]} head={["Name", "Times", "Last seen"]} empty={(data.names ?? []).length === 0}>
+                  {(data.names ?? []).map((entry) => (
                     <tr key={entry.changed_value}>
-                      <td className="muted mono">{entry.changed_value}</td>
+                      <td className="wrap">{entry.changed_value}</td>
                       <td className="numeric">{entry.times_used}</td>
                       <td className="muted">{formatAgo(entry.last_seen)}</td>
                     </tr>
                   ))}
                 </Table>
               </Card>
-            )}
-          </div>
 
-          <Can permission="players.manage">
-            <Card title="Privacy">
-              <div className="row gap-lg">
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(profile?.hide_rank)}
-                    onChange={(event) => setPrivacy("hide_rank", event.target.checked)}
-                  />
-                  Keep out of the leaderboards (<code>hide_rank</code>)
-                </label>
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(profile?.hide_profile)}
-                    onChange={(event) => setPrivacy("hide_profile", event.target.checked)}
-                  />
-                  Hide the profile entirely (<code>hide_profile</code>)
-                </label>
-              </div>
-            </Card>
-          </Can>
-        </>
-      )}
+              {can("players.view_sensitive") && (
+                <Card title="IP addresses" bodyClassName="flush">
+                  <Table align={[undefined, "right"]} head={["IP", "Times", "Last seen"]} empty={(data.ips ?? []).length === 0}>
+                    {(data.ips ?? []).map((entry) => (
+                      <tr key={entry.changed_value}>
+                        <td className="muted mono">{entry.changed_value}</td>
+                        <td className="numeric">{entry.times_used}</td>
+                        <td className="muted">{formatAgo(entry.last_seen)}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                </Card>
+              )}
+            </div>
+
+            <Can permission="players.manage">
+              <Card title="Privacy">
+                <div className="row gap-lg">
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(profile?.hide_rank)}
+                      onChange={(event) => setPrivacy("hide_rank", event.target.checked)}
+                    />
+                    Keep out of the leaderboards (<code>hide_rank</code>)
+                  </label>
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(profile?.hide_profile)}
+                      onChange={(event) => setPrivacy("hide_profile", event.target.checked)}
+                    />
+                    Hide the profile entirely (<code>hide_profile</code>)
+                  </label>
+                </div>
+              </Card>
+            </Can>
+          </>
+        )}
+      </div>
     </>
   );
 }
