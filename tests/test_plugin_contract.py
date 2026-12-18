@@ -568,6 +568,83 @@ class CoreRankingPauseTests(unittest.TestCase):
                 self.assertIn("delete PulseStats_TakeHits();", body)
 
 
+class CoreStartHoldTests(unittest.TestCase):
+    """
+    The start hold (#736): a startup map the server leaves within sm_pulsestats_start_hold seconds records nothing.
+    The core decides it alone, for every game plugin: none of them changed, no native was added.
+    """
+    source = read(SCRIPTING / "pulsestats_core.sp")
+    code = functions(source)
+    inc = read(SCRIPTING / "include" / "pulsestats.inc")
+
+    def test_it_holds_only_at_a_server_start(self):
+        # not a reload mid-map (late), not a new .smx SourceMod loads at a map change (late is false, the history is not)
+        self.assertIn("g_bStartHold = !g_bLateLoad && GetMapHistorySize() == 0;", self.code["OnPluginStart"][1])
+        self.assertEqual(len(re.findall(r"g_bStartHold = (?!false)", self.source)), 1)
+
+    def test_the_cvar_is_the_cores_and_zero_turns_it_off(self):
+        start = self.code["OnPluginStart"][1]
+        self.assertRegex(start, r'CreateConVar\("sm_pulsestats_start_hold", "10", "[^"]+0 = off[^"]*", _, true, 0\.0, true, 60\.0\);')
+        self.assertLess(start.index('"sm_pulsestats_start_hold"'), start.index('AutoExecConfig(true, "pulsestats_core");'))
+        self.assertIn("g_cvStartHold.AddChangeHook(OnStartHoldChanged);", start)
+        self.assertIn("CheckStartHold();", self.code["OnStartHoldChanged"][1])
+        docs = read(ROOT / "docs" / "game-servers" / "configuration.md")
+        self.assertIn("| `sm_pulsestats_start_hold` | `10` |", docs)
+        self.assertIn("## A server start", docs)
+
+    def test_nothing_is_sent_during_the_hold_but_the_direct_pushes_are(self):
+        send = self.code["SendQueuedEvents"][1]
+        self.assertLess(send.index("if (!g_bReady || g_iPushInFlight != 0 || g_bStartHold)\n\t\treturn;"),
+                        send.index("NextRequestId()"))
+        # a join, a leave, a state, a plugin's request: never held, so a session joins at once
+        self.assertNotIn("g_bStartHold", self.code["SendRequest"][1])
+        self.assertNotIn("g_bStartHold", self.code["QueueEvent"][1])         # queued as always, with its own time
+
+    def test_the_release_waits_for_the_cfg_and_then_for_the_time(self):
+        check = self.code["CheckStartHold"][1]
+        self.assertIn("if (!g_bStartHold || g_bStartHoldLeft || !g_bStartHoldTimed)\n\t\treturn;", check)
+        self.assertIn("GetEngineTime() - g_fStartHoldSince >= g_cvStartHold.FloatValue", check)
+        configs = self.code["OnConfigsExecuted"][1]
+        self.assertLess(configs.index("g_bStartHoldTimed = true;"), configs.index("CheckStartHold();"))
+        self.assertLess(configs.index("CheckStartHold();"), configs.index("Connect();"))      # 0: off before any send
+        timer = self.code["Timer_SendEvents"][1]
+        self.assertLess(timer.index("CheckStartHold();"), timer.index("SendQueuedEvents();"))
+        self.assertIn("g_fStartHoldSince = GetEngineTime();", self.code["OnMapStart"][1])
+        # released untouched: the queue is only sent, in its order, with its times
+        release = self.code["ReleaseStartHold"][1]
+        self.assertIn("SendQueuedEvents();", release)
+        self.assertNotRegex(release, r"g_alEvents\.(Set|Erase|Swap|Resize)")
+
+    def test_a_startup_map_left_within_the_hold_is_dropped_when_the_next_map_loads(self):
+        end = self.code["OnMapEnd"][1]
+        self.assertIn("if (hold > 0.0 && GetEngineTime() - g_fStartHoldSince < hold)\n\t\t\tg_bStartHoldLeft = true;", end)
+        self.assertIn("ReleaseStartHold();", end)                          # the time was up: a late timer
+        self.assertNotIn("DropStartHold", end)     # the other plugins' OnMapEnd (map_end) may come after the core's
+        # SourceMod 1.12's OnMapInit: after every OnMapEnd, before any OnMapStart of the next map
+        self.assertIn("public void OnMapInit(const char[] mapName)\n{\n\tif (g_bStartHoldLeft)\n\t\tDropStartHold();",
+                      self.source)
+        start = self.code["OnMapStart"][1]
+        self.assertLess(start.index("DropStartHold();"), start.index("PushServerInfo();"))
+
+    def test_everything_held_shares_the_fate_and_the_pause_is_not_lost(self):
+        drop = self.code["DropStartHold"][1]
+        self.assertLess(drop.index("g_bStartHold = false;"), drop.index("DropFirstEvents("))   # a callback's event is kept
+        self.assertIn("int count = g_alEvents.Length;", drop)
+        self.assertIn('if (DropFirstEvents(count, "dropped", "the server left its startup map within '
+                      'sm_pulsestats_start_hold") && g_bReady)\n\t\tPushServerInfo(true);', drop)
+        # the callback of a dropped event says so (PulseStats_EventCallback)
+        callback = self.inc[self.inc.index("typedef PulseStats_EventCallback") - 2500:self.inc.index("typedef PulseStats_EventCallback")]
+        self.assertIn("sm_pulsestats_start_hold", callback)
+
+    def test_the_game_plugins_need_nothing_new(self):
+        self.assertNotIn("StartHold", self.inc)
+        for plugin in ("pulsestats_zombie.sp", "pulsestats_css.sp", "pulsestats_source/stream.sp"):
+            with self.subTest(plugin=plugin):
+                text = read(SCRIPTING / plugin)
+                self.assertNotIn("start_hold", text)
+                self.assertIn('data.SetBool("is_change", g_bHasStartedMap);', text)
+
+
 class GamePluginTests(unittest.TestCase):
     def test_every_plugin_but_the_core_and_the_commands_is_read_as_a_game_plugin(self):
         others = sorted(p.name for p in SCRIPTING.glob("*.sp")

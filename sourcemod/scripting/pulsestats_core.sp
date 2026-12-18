@@ -27,7 +27,9 @@
  *     PS_HANDSHAKE_TIMEOUT, or a request left unanswered for PS_REPLY_TIMEOUT;
  *   - calls the callback of an event (PulseStats_PushEvent) with its result: a push carries many events under one
  *     request id, so the core keeps the seq and callback of each event of a push, and the daemon's reply has one
- *     report per event that asked for one (`reports`, matched by seq).
+ *     report per event that asked for one (`reports`, matched by seq);
+ *   - holds the queue for sm_pulsestats_start_hold seconds at a server start, and drops what it holds if the startup
+ *     map ends within them (#736, see "The start hold").
  *
  * Needs the socket extension (https://github.com/srcdslab/sm-ext-socket) and sm-json to compile
  * (https://github.com/clugg/sm-json).
@@ -131,6 +133,7 @@ ConVar g_cvPaused;
 ConVar g_cvPauseMapGrace;
 ConVar g_cvPauseTimeout;
 ConVar g_cvPauseReminder;
+ConVar g_cvStartHold;
 
 GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
@@ -191,6 +194,16 @@ int g_iPauseRenewed;                      // GetTime() of the last pause or rene
 int g_iMapStartedAt;                      // GetTime() the current map started
 int g_iLastPauseReminder;                 // GetTime() of the last reminder to the admins
 bool g_bDaemonPauses;                     // the daemon's handshake said it knows the pause: an older one would count it
+
+// ---- The start hold (#736) ----------------------------------------------------------------------
+// A server starts on its startup map, and a plugin often changes the map a second later: sent, that map made a map
+// period of 0 s with nobody in it, one more `played` and a round under it. At a server start nothing of the queue
+// is sent for sm_pulsestats_start_hold seconds. If the startup map ends within them, everything queued until the next
+// map loads is dropped, never sent; otherwise it all goes as it was queued, with its own times and order.
+bool g_bStartHold;                        // a server start, and the hold is not over: SendQueuedEvents sends nothing
+bool g_bStartHoldLeft;                    // ...and the startup map ended within it: dropped when the next map loads
+bool g_bStartHoldTimed;                   // the cfg was read: sm_pulsestats_start_hold is the owner's, not its default
+float g_fStartHoldSince;                  // GetEngineTime() the startup map started
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
 
@@ -343,6 +356,8 @@ public void OnPluginStart()
 	g_cvPauseMapGrace = CreateConVar("sm_pulsestats_pause_map_grace", "0", "Minutes. N > 0: a pause carried into a new map ends N minutes after that map started, unless it was renewed on it (sm_pulsestats_pause 1, PulseStats_SetRankingPaused). 0 = a pause lasts across maps until it is resumed.", _, true, 0.0);
 	g_cvPauseTimeout = CreateConVar("sm_pulsestats_pause_timeout", "0", "Minutes. N > 0: any pause ends by itself N minutes after it began, renewed or not. 0 = never.", _, true, 0.0);
 	g_cvPauseReminder = CreateConVar("sm_pulsestats_pause_reminder", "10", "Minutes between two chat reminders to the admins who may use sm_pulsestats_pause, while the ranking is paused. 0 = none.", _, true, 0.0);
+	g_cvStartHold = CreateConVar("sm_pulsestats_start_hold", "10", "Seconds. At a server start the events of the startup map are held that long: if the map changes within them (a plugin that changes it at once), nothing of that map is recorded. 0 = off, everything is sent at once.", _, true, 0.0, true, 60.0);
+	g_cvStartHold.AddChangeHook(OnStartHoldChanged);
 	AutoExecConfig(true, "pulsestats_core");
 
 	RegAdminCmd("sm_pulsestats_status", Command_Status, ADMFLAG_RCON, "Show the connection to the PulseStats daemon.");
@@ -388,6 +403,12 @@ public void OnPluginStart()
 		g_iPausedSince = g_iPauseRenewed = g_iLastPauseReminder = g_iHeadPauseSince = GetTime();
 	}
 
+	// #736: a server start, and only that. Not a late load (a reload in the middle of a map), and no map before this
+	// one: SourceMod loads a new or updated .smx at a map change with late = false too, and the history then has the
+	// map that ended (it skips the first map of the server).
+	g_bStartHold = !g_bLateLoad && GetMapHistorySize() == 0;
+	g_fStartHoldSince = GetEngineTime();
+
 	for (int client = 1; client <= MaxClients; client++)     // late load: their player_connect is long gone
 	{
 		if (IsClientInGame(client) && IsClientAuthorized(client))
@@ -407,10 +428,25 @@ public void OnPluginEnd()
 	CloseConnection();
 }
 
+/**
+ * #736: the map after a startup map left within the hold starts loading. Every plugin's OnMapEnd has run by now -
+ * the map_end of the game plugin among them, whichever was called first - and no OnMapStart yet: the next map's
+ * map_start is queued after the drop, whatever the order of the plugins.
+ */
+public void OnMapInit(const char[] mapName)
+{
+	if (g_bStartHoldLeft)
+		DropStartHold();
+}
+
 public void OnMapStart()
 {
 	g_iSpectatorTeam = -1;
 	g_iMapStartedAt = GetTime();                // sm_pulsestats_pause_map_grace counts from here
+	if (g_bStartHoldLeft)                       // OnMapInit always comes first (SourceMod 1.12): a net, never used
+		DropStartHold();
+	else if (g_bStartHold)
+		g_fStartHoldSince = GetEngineTime();    // the hold counts from the start of the startup map
 	if (g_bReady)
 		PushServerInfo();
 	// the warmup starts in OnConfigsExecuted: after a server start the cfg has not been read yet here, and the
@@ -423,6 +459,16 @@ public void OnMapEnd()
 {
 	g_hWarmupTimer = null;                     // TIMER_FLAG_NO_MAPCHANGE: it is already gone
 	SetWarmup(false);
+	// #736: the startup map ends within the hold. What it queued, and what the other plugins queue as it ends, is
+	// dropped once the next map starts loading (OnMapInit). A hold already over, whose timer has not run yet, is not.
+	if (g_bStartHold && !g_bStartHoldLeft)
+	{
+		float hold = g_cvStartHold.FloatValue;
+		if (hold > 0.0 && GetEngineTime() - g_fStartHoldSince < hold)
+			g_bStartHoldLeft = true;
+		else
+			ReleaseStartHold();
+	}
 }
 
 // ==================================================================================================
@@ -510,6 +556,9 @@ public void OnConfigsExecuted()
 		g_bMapStarted = false;
 		StartWarmup();
 	}
+	// #736: the hold's length is the cfg's from now on (0 ends it here, before anything could be sent)
+	g_bStartHoldTimed = true;
+	CheckStartHold();
 	if (g_Socket == null && g_hReconnectTimer == null)
 		Connect();
 }
@@ -563,6 +612,10 @@ public Action Command_Status(int client, int args)
 	ReplyToCommand(client, "[PulseStats] warmup %s (sm_pulsestats_warmup_mode %d)", g_bWarmup ? "ON: point events held back" : "off",
 		g_cvWarmupMode.IntValue);
 	ReplyRankingPause(client);
+	if (g_bStartHold)
+		ReplyToCommand(client, "[PulseStats] start hold ON: %d event(s) of the startup map held, %.0f of %.0f s (sm_pulsestats_start_hold)%s",
+			g_alEvents.Length, GetEngineTime() - g_fStartHoldSince, g_cvStartHold.FloatValue,
+			g_bStartHoldLeft ? ", the map ended: dropped when the next one loads" : "");
 	// and what every player is doing, which is the only way to see the AFK tracking from the server console
 	float now = GetEngineTime();
 	for (int target = 1; target <= MaxClients; target++)
@@ -2308,6 +2361,7 @@ void ForgetStoredEvents(int storedSeq)
 public Action Timer_SendEvents(Handle timer)
 {
 	CheckTimeouts();
+	CheckStartHold();
 	SendQueuedEvents();
 	return Plugin_Continue;
 }
@@ -2320,10 +2374,12 @@ public Action Timer_SendEvents(Handle timer)
  * after a reconnection). Then a send could only be partly written, and the socket extension drops the rest of
  * a partial send: the next frame's header landed inside a payload, the daemon refused the stream and closed
  * the connection, and the same backlog was replayed - and refused - on every reconnection.
+ *
+ * Nothing during the start hold (#736): the events wait in the queue, unnumbered, until it is released or dropped.
  */
 void SendQueuedEvents()
 {
-	if (!g_bReady || g_iPushInFlight != 0)
+	if (!g_bReady || g_iPushInFlight != 0 || g_bStartHold)
 		return;
 	int total = g_alEvents.Length;
 	if (g_iSentEvents >= total)
@@ -3368,4 +3424,54 @@ void TellPauseAdmins(const char[] format, any ...)
 			&& CheckCommandAccess(client, "sm_pulsestats_pause", ADMFLAG_CONVARS))
 			PrintToChat(client, "%s", message);
 	}
+}
+
+// ==================================================================================================
+// The start hold (#736)
+// ==================================================================================================
+/**
+ * Release the hold once sm_pulsestats_start_hold seconds have passed on the startup map, as the cfg sets it: not
+ * before the cfg was read, nor once the map ended (OnMapEnd decided). Every 0.25 s from Timer_SendEvents.
+ */
+void CheckStartHold()
+{
+	if (!g_bStartHold || g_bStartHoldLeft || !g_bStartHoldTimed)
+		return;
+	if (GetEngineTime() - g_fStartHoldSince >= g_cvStartHold.FloatValue)
+		ReleaseStartHold();
+}
+
+/** A shorter hold (0: none) takes effect at once, a longer one keeps holding: the startup map is still on. */
+public void OnStartHoldChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	CheckStartHold();
+}
+
+/** The server stayed on its startup map: what was held goes as it was queued, with its own times and order. */
+void ReleaseStartHold()
+{
+	g_bStartHold = false;
+	if (g_alEvents.Length > 0)
+		LogMessage("PulseStats start hold over: the startup map's %d event(s) go to the daemon as they were queued", g_alEvents.Length);
+	SendQueuedEvents();
+}
+
+/**
+ * The startup map ended within the hold: everything queued since the server started is dropped, unsent and unnumbered
+ * - the game plugins' map_start, round_start and map_end, and the events of any other plugin, all share that fate.
+ * Their callbacks get "dropped". The daemon never heard of that map: no map or round period, no `played`. A player's
+ * session is not queued (its pushes go at once), so it goes on into the next map.
+ *
+ * A pause set or ended during the hold (a cfg of the server start) loses its item with the rest: the daemon is told
+ * the state the queue starts from instead, exactly as after a full queue.
+ */
+void DropStartHold()
+{
+	g_bStartHold = false;
+	g_bStartHoldLeft = false;
+	int count = g_alEvents.Length;
+	LogMessage("PulseStats: the server left its startup map within sm_pulsestats_start_hold (%.0f s): its %d event(s) are dropped",
+		g_cvStartHold.FloatValue, count);
+	if (DropFirstEvents(count, "dropped", "the server left its startup map within sm_pulsestats_start_hold") && g_bReady)
+		PushServerInfo(true);
 }

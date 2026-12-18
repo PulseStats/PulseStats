@@ -18,6 +18,7 @@
 | `sm_pulsestats_pause_map_grace` | `0` | Minutes. A pause carried into a new map ends that long after the map started, unless it was renewed on it. `0`: it lasts across maps until resumed. |
 | `sm_pulsestats_pause_timeout` | `0` | Minutes. Any pause ends by itself that long after it began. `0`: never. |
 | `sm_pulsestats_pause_reminder` | `10` | Minutes between two chat reminders to the admins who may resume it. `0`: none. |
+| `sm_pulsestats_start_hold` | `10` | Seconds (60 at most). At a server start the events of the startup map wait that long before they are sent: if the map changes within them, nothing of that map is recorded. `0`: off, everything is sent at once. See **A server start**. |
 | `sm_pulsestats_teamkills` | `1` | A kill of a teammate is a **team kill**: sent as `team_kill` instead of `player_death`, so it earns no kill, headshot, streak or weapon kill, and the pack takes `TeamKillPenalty` skill away (10 by default; the teammate loses nothing and gets a death). `0` makes every kill a kill, for a mode that puts everybody on one team. Teams 0 and 1 (unassigned, spectators) are nobody's side, so a free-for-all has no team kills. |
 
 Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
@@ -108,6 +109,40 @@ out. A plugin asks with `PulseStats_IsWarmup()` and hears the start and end thro
 `PulseStats_OnWarmupChanged`; `PulseStats_ShouldPushPoints` already says no during the warmup. A plugin loaded
 in the middle of a map does not start one. Changing the setting during a warmup starts it again with the new value;
 after it, the new value waits for the next map.
+
+## A server start
+
+Many servers start on one map and change to another a second later (a plugin that picks the real first map, a
+map vote, a workshop collection). Recorded as it happened, that startup map was a map period of 0 seconds with
+nobody in it, one more "Times played" for that map, and a round period under it, on every restart.
+
+So at a server start `pulsestats_core` holds its event queue for `sm_pulsestats_start_hold` seconds (10 by default),
+counted from the start of the startup map:
+
+- **The map changes within them**: everything queued on the startup map is dropped, never sent. The daemon never
+  hears of that map: no map or round period, no "Times played", no round or map counter, no event log row. The next
+  map starts as usual (its `map_start` says `is_change`, since it is one).
+- **The server stays on its map**: once the time is up, what was held is sent exactly as it was queued, in the same
+  order and with the time each event happened. The map's period, its rounds and every stat are the same as without
+  the hold; only the moment the daemon receives them is later (the event log's *received* column, and a time stat
+  set to `now`, such as a map's "Last played", are those seconds later).
+
+**What is held.** Every event of the queue, whichever plugin queued it: the game plugins' map, round, team and score
+events, `pulsestats_commands`, and other plugins that push events (BossHP and the like). They all share the
+startup map's fate. A plugin that asked for an event's result gets `"status": "dropped"` when it is dropped,
+and its report once it is sent when it is not ([Plugin API](../contributing/plugin-api.md#pulsestatsinc)).
+
+**What is not held.** A player joining or leaving, their state and clan, the current map, a plugin's own pushes and
+requests (`!rank`, `!top`) go at once, as always: somebody who joins during the hold has their session from the moment
+they joined, and it goes on into the next map if the startup map is dropped. A ranking pause set during the hold
+(a cfg that runs at the start) is kept either way: if its own event is dropped with the startup map, the daemon is
+told the state instead, as after a full queue.
+
+**Only at a server start.** A map change, a reload of `pulsestats_core` in the middle of a map, or a new
+`pulsestats_core.smx` that SourceMod loads at a map change never hold anything. `sm_pulsestats_status` shows the
+hold while it lasts. Set the cvar in `cfg/sourcemod/pulsestats_core.cfg`: it is read when the startup map's configs
+have run, and `0` there turns the hold off before anything could have been sent. A map changed within that first
+moment, before the configs ran, is held with the default.
 
 ## AFK
 

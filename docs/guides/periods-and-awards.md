@@ -243,6 +243,11 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
 - **A game plugin loaded in the middle of a map** (`sm plugins reload pulsestats_zombie`, an update) does not push
   `map_start`: SourceMod calls its `OnMapStart` all the same, and pushing it closed the running map period, with its
   awards given out on half a map, and opened a second one. The map period goes on until the map's `map_end`.
+- **A startup map left at once opens no period.** A server that starts on one map and changes to another a second
+  later used to record a map period of 0 seconds with nobody in it (and its round, and one more `played`) on every
+  restart. `pulsestats_core` holds its events for `sm_pulsestats_start_hold` seconds at a server start and drops
+  them if the map changes within them; otherwise they are sent with their own times, so the period starts when the
+  map did ([A server start](../game-servers/configuration.md#a-server-start)).
 - Period types and award definitions are read at startup, and the panel can change them while the daemon runs
   (`POST/PUT/DELETE .../period-types` and `.../award-definitions`, below): the write replaces the period
   manager's live copy in the same request, so the next period that opens or closes uses the new definition
