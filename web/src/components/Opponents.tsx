@@ -7,17 +7,23 @@
  * the stat with a bar, and the opponent's value in the stat this server ranks players by (skill by default). The
  * table names the biggest opponents first; "View all" asks for every opponent of that stat and the table sorts
  * them the same way.
+ *
+ * An admin (definitions.manage) decides what the tab is: "Customise" picks its stats and their order, or switches
+ * the tab off for every profile (the player type's `data.opponents`).
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { serverPath } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
+import { api, serverPath } from "../api/client";
 import type { Opponent, OpponentSection, PlayerOpponents } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import {
   Card,
   Empty,
   ErrorBox,
+  Modal,
+  SwitchRow,
   Spinner,
   Table,
   Tabs,
@@ -25,8 +31,140 @@ import {
   errorText,
   formatTypedValue,
   formatValue,
+  useToast,
   type Column,
 } from "./ui";
+
+/**
+ * The admin's editor of the tab: shown or not, and which stats in which order. Every stat the rules allow is
+ * listed; the ticked ones are shown, top first. Saving with all of them ticked in the pack's order stores nothing
+ * (the default, which follows the pack when it gains a stat).
+ */
+function OpponentsSettings({
+  serverRef,
+  data,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  data: PlayerOpponents;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const available = data.available ?? [];
+  const chosen = data.settings?.stats ?? null;
+  const [show, setShow] = useState(data.settings?.show ?? true);
+  // the list in its shown order: the chosen ones first (in the admin's order), then the rest unticked
+  const [rows, setRows] = useState(() => {
+    if (chosen === null) return available.map((one) => ({ ...one, on: true }));
+    const first = chosen
+      .map((key) => available.find((one) => one.stat_key === key))
+      .filter((one): one is { stat_key: string; display_name: string } => Boolean(one))
+      .map((one) => ({ ...one, on: true }));
+    return [...first, ...available.filter((one) => !chosen.includes(one.stat_key)).map((one) => ({ ...one, on: false }))];
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const move = (index: number, by: number) =>
+    setRows((list) => {
+      const target = index + by;
+      if (target < 0 || target >= list.length) return list;
+      const next = [...list];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+
+  async function save(value: { show: boolean; stats: string[] | null } | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patch(serverPath(serverRef, "/entity-types/player"), { opponents: value ?? {} });
+      toast.success("Saved", "Every player's profile shows the Opponents tab this way now.");
+      onSaved();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ticked = rows.filter((row) => row.on).map((row) => row.stat_key);
+  const isDefault = ticked.length === available.length && ticked.every((key, index) => key === available[index]?.stat_key);
+
+  return (
+    <Modal
+      open
+      title="Opponents tab"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="button ghost" onClick={() => save(null)} disabled={busy}>
+            Reset to default
+          </button>
+          <span className="spacer" />
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || (show && ticked.length === 0)}
+            onClick={() => save({ show, stats: isDefault ? null : ticked })}
+          >
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </>
+      }
+    >
+      <SwitchRow
+        label="Show the Opponents tab"
+        hint="Off: no player's profile has it. You still see it, marked hidden, to turn it back on."
+        checked={show}
+        onChange={setShow}
+      />
+      {show && (
+        <>
+          <p className="muted">The stats it lists, top first. Untick one to leave it out.</p>
+          {rows.length === 0 ? (
+            <Empty>No stat of this server's pack is counted against another player.</Empty>
+          ) : (
+            <ul className="opponent-settings-list">
+              {rows.map((row, index) => (
+                <li key={row.stat_key} className="row">
+                  <label className="row grow">
+                    <input
+                      type="checkbox"
+                      checked={row.on}
+                      onChange={(event) =>
+                        setRows((list) =>
+                          list.map((one) => (one.stat_key === row.stat_key ? { ...one, on: event.target.checked } : one)),
+                        )
+                      }
+                    />
+                    <span>{row.display_name}</span>
+                    <code className="muted">{row.stat_key}</code>
+                  </label>
+                  <button type="button" className="button ghost small" onClick={() => move(index, -1)}
+                    disabled={index === 0} aria-label={`Move ${row.display_name} up`}>
+                    ↑
+                  </button>
+                  <button type="button" className="button ghost small" onClick={() => move(index, 1)}
+                    disabled={index === rows.length - 1} aria-label={`Move ${row.display_name} down`}>
+                    ↓
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {ticked.length === 0 && <p className="muted">Tick at least one stat, or switch the tab off.</p>}
+        </>
+      )}
+      {error && <ErrorBox error={error} />}
+    </Modal>
+  );
+}
 
 function compareOpponents(left: Opponent, right: Opponent, by: string): number {
   if (by === "name") return left.name.localeCompare(right.name);
@@ -155,6 +293,8 @@ function OpponentTable({
 
 export default function PlayerOpponents({ serverRef, targetName }: { serverRef: string; targetName: string }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [customising, setCustomising] = useState(false);
+  const { can } = useAuth();
   const { data, error, loading, reload } = useApi<PlayerOpponents>(
     serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/opponents`),
   );
@@ -163,10 +303,33 @@ export default function PlayerOpponents({ serverRef, targetName }: { serverRef: 
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Empty />;
 
+  const customise = can("definitions.manage") && data.settings ? (
+    <button type="button" className="button ghost small" onClick={() => setCustomising(true)}>
+      Customise
+    </button>
+  ) : null;
+  const dialog = customising && (
+    <OpponentsSettings
+      serverRef={serverRef}
+      data={data}
+      onClose={() => setCustomising(false)}
+      onSaved={() => {
+        setCustomising(false);
+        // the profile's tab list follows the switch on its next load; this tab follows at once
+        reload();
+      }}
+    />
+  );
+
   if (data.sections.length === 0) {
     return (
-      <Card title="Who their stats were against">
-        <Empty>No stat of theirs has been counted against another player yet.</Empty>
+      <Card title="Who their stats were against" action={customise}>
+        <Empty>
+          {data.hidden
+            ? "An admin switched this tab off: no profile shows it."
+            : "No stat of theirs has been counted against another player yet."}
+        </Empty>
+        {dialog}
       </Card>
     );
   }
@@ -193,7 +356,10 @@ export default function PlayerOpponents({ serverRef, targetName }: { serverRef: 
           label="Which stat"
           wrap
         />
+        <span className="spacer" />
+        {customise}
       </div>
+      {dialog}
       <OpponentTable
         key={`${targetName}:${active.stat_key}`}
         serverRef={serverRef}
