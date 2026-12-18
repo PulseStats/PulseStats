@@ -337,9 +337,14 @@ class PushRequest(Request):
             if action != "connect":     # #753: its clock on the side of the pause the plugin was on
                 self.server.follow_pushed_pause(pm.find(info.get("unique_id")) or pm.find(info.get("userid")))
             if action == "connect":
-                # #737: `"identity": "ip_match" | "unvalidated"` takes the id an `unvalidated` push was offered
-                identity = info.get("identity") if info.get("identity") in (IDENTITY_IP_MATCH, IDENTITY_UNVALIDATED) \
-                    else IDENTITY_STEAM
+                # #737: `"identity": "ip_match" | "unvalidated"` takes the id an `unvalidated` push was offered; no
+                # identity (or "steam") is a validated connect. Any other value opens nothing: a typo or a value of
+                # another version must never be read as "Steam validated them".
+                identity = info.get("identity", IDENTITY_STEAM)
+                if identity is None:
+                    identity = IDENTITY_STEAM
+                if identity not in (IDENTITY_STEAM, IDENTITY_IP_MATCH, IDENTITY_UNVALIDATED):
+                    continue
                 session = await pm.add_player(
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
                     resumed=info.get("resumed") is True, clan_id=info.get("clan_id"),

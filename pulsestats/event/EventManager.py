@@ -836,6 +836,9 @@ class EventManager:
                 is_bot = is_bot_id(unique_id)
                 if is_bot and not include_bot_players:
                     return None, True
+                # #737: a guess here ended because that player connected validated elsewhere - not them
+                if server.player_manager.is_released(unique_id):
+                    return None, False
                 # player not connected through this server right now (late event): resolve by SteamID anyway
                 return await entity_manager.get_or_create_entity(role.entity_type, unique_id), is_bot
             return None, False  # an unknown userid cannot be resolved

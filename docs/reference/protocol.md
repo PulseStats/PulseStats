@@ -111,9 +111,16 @@ out: it is always the server that sends the request, and another name is refused
   `hidden`, `stale`, `online`, `other_account`, `no_id`, `bot`, `invalid`, `error`) and they stay ignored. An
   `ip_match` or `unvalidated` id is an **offer**: nothing is open under it until the core takes it with a
   `connect` for that `userid` carrying `"identity": "ip_match"` or `"unvalidated"`, within 60 seconds, under the
-  same value of the setting, and while that player is online on no server. A `connect` with an identity and no
-  such offer is refused (`"accepted": 0`), so a client Steam validates while the answer is on its way is
-  announced as who they are and the offer is simply not taken: one connection, no session under the guess. A
+  same value of the setting (not after it changed, even back to the same value), and while that player is online
+  on no server. A `connect` with an identity and no such offer is refused (`"accepted": 0`), and so is a
+  `connect` whose `identity` is anything but absent, `null`, `"steam"`, `"ip_match"` or `"unvalidated"`. A client
+  Steam validates while the answer is on its way is announced as who they are and the offer is simply not taken:
+  one connection, no session under the guess. The core names nobody by an offered id (no event carries it) until
+  the daemon answered that `connect` with `"accepted": 1`. Events are built with the id the client has at that
+  moment and keep it: one held at a server start (`sm_pulsestats_start_hold`) goes later with that id, as a
+  player's events do after they left. A validated `connect` of a player on one server ends a guessed or
+  unvalidated session of the same id on the daemon's other servers, and events naming that id there are no
+  longer credited to them until it has a session there again. A
   question refused (`success: false`, the rate limit) or answered `error` is asked again 30 s later, three
   times at most per client and connection. The core names them by that id from then on
   (`PulseStats_GetClientIdentity`), and closes it with a `disconnect` like any id: when they leave,

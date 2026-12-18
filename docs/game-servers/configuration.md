@@ -106,7 +106,7 @@ player joined and is in game, then asks the daemon, which answers with the id th
 |---|---|---|
 | `1` (default) | **IP match.** The player is the one player of this server whose last address is theirs: a session as that player, with their stats. | Only a guess, so it is made only when nobody else could be meant: **exactly one** player of the server has that address, that player is **online on no server** of this installation, has **not hidden** their rank or profile, had a **Steam-validated visit in the last 30 days**, and the client does not announce **another SteamID** (see below). Otherwise they are ignored as with `0`. The guess never touches the player's profile: their name, address, alias history, country, clan, picture and *last seen* stay what their own validated visits left. |
 | `2` | **Counted around.** No profile, no session, no stats of their own; every event they are in still counts for the other players in it. | A kill of them is a kill for the attacker, scored against a newcomer (the pack's initial values: a skill of 1000 in the shipped packs); a kill by them is a death for the victim. Their name shows in the chat lines. Nothing is stored under them. |
-| `3` | **Unvalidated id.** Counted under the SteamID64 their client gave, which Steam did not check. | **That id can be spoofed**: a modified client can claim anybody's SteamID and play under their name, and on their ranking. A player who hid their rank or profile is never claimed, the session is marked, and the profile is left alone (name, address, privacy), but the stats go to that player. Every id a client invents becomes a player of the server (a profile and a session). Only for a server that trusts its players, or one where Steam validation is unreliable for everybody. |
+| `3` | **Unvalidated id.** Counted under the SteamID64 their client gave, which Steam did not check. | **That id can be spoofed**: a modified client can claim anybody's SteamID and play under their name, and on their ranking. A player who hid their rank or profile is never claimed, the session is marked, and the profile is left alone (name, address, privacy), but the stats go to that player. Every id a client invents becomes a player of the server (a profile named as the client says, and a session); an id the server already knows without a profile (a player only seen in other players' events) gets a session but no profile, so no name from the client, until that player's first validated visit. Only for a server that trusts its players, or one where Steam validation is unreliable for everybody. |
 | `0` | **Ignored**, as before this setting: no session, and the events they are in are dropped. | Nothing unchecked is ever counted. |
 
 - **Steam validates them later** (8 times in that week, 13 to 87 s after they entered the game): as the very
@@ -115,6 +115,9 @@ player joined and is in game, then asks the daemon, which answers with the id th
   connects from there: nothing is counted twice, and nothing is moved from one account to the other.
 - **The real player joins** while their id is used by a guess (`1`) or an unvalidated id (`3`): that session
   ends first, and the other client is not asked about again on this connection.
+- **The real player joins another server** of the same installation while their id is used by a guess or an
+  unvalidated id here: that session here ends at once. The client keeps playing, but nothing it does is credited
+  to that player any more, until it leaves or Steam validates it.
 - **A shared address** (a family, a flat, a LAN party, a carrier that puts many customers behind one address) is
   why `1` needs exactly one player with it and the owner not online. It can still be wrong: somebody new on the
   network of a player who is not playing is counted as that player until Steam validates them. A player who does
@@ -144,7 +147,8 @@ player joined and is in game, then asks the daemon, which answers with the id th
   side, so a survivor counted around is not one of them: two players who survive with one of them counted around
   get a solo win for the other. Kills, deaths and infections that name them still count for the others.
 - **Bots, SourceTV and Replay** are never asked about, and a validated player is never touched.
-- **Changing the value** applies at once: whoever was counted under the old one is asked about again.
+- **Changing the value** applies at once: whoever was counted under the old one is asked about again, and an id
+  offered under the old value can no longer be taken, even if the value comes back to it.
 - **Sessions are marked.** A session opened this way says how (`identity`: `ip_match` or `unvalidated`, `steam`
   for everybody else) in the web API's sessions and in a rule's `<role>.session.identity`; the core's
   `sm_pulsestats_status` adds it after each such player.

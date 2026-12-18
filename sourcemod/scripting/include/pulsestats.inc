@@ -578,14 +578,19 @@ stock bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)
 #if defined PULSESTATS_CORE
 	return Core_GetClientIdentity(client, buffer, maxlen) != PulseStatsIdentity_None;
 #else
-	// asked once per game tick, not at every hit or shot: SourceMod unloads a plugin between two frames, never
-	// inside the tick a caller is in, so the answer of this tick is still the truth for the rest of it
+	// asked once per burst of calls, not at every hit or shot: the answer is kept for the calls of the same game tick
+	// AND the same millisecond of the system clock. The tick alone restarts at every map (a stale "available" after
+	// the core was unloaded would call an unbound native); the pair repeats only after the system clock wraps
+	// (49 days) on that very tick, and no plugin is unloaded and called again within one millisecond and one tick.
 	static int checkedTick = -1;
+	static int checkedMs = -1;
 	static bool hasIdentity;
 	int tick = GetGameTickCount();
-	if (tick != checkedTick)
+	int ms = GetSysTickCount();
+	if (tick != checkedTick || ms != checkedMs)
 	{
 		checkedTick = tick;
+		checkedMs = ms;
 		hasIdentity = GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available;
 	}
 	if (hasIdentity)

@@ -483,7 +483,12 @@ class CoreUnvalidatedPlayersTests(unittest.TestCase):
         self.assertIn('push.SetString("action", "connect");', take)
         self.assertIn('player.SetString("identity", g_Clients[client].identity == view_as<int>(PulseStatsIdentity_IpMatch) ? "ip_match" : "unvalidated");', take)
         self.assertIn("SendRequest(\"push\", buffer, null, Core_OnTakeReply, g_Clients[client].userid);", take)
+        # the offered id is not theirs for the events until the daemon opened it
+        self.assertIn("g_Clients[client].taking = true;", take)
+        identity = self.code["Core_GetClientIdentity"][1]
+        self.assertIn("IsFallbackIdentity(client) && g_Clients[client].id[0] != '\\0' && !g_Clients[client].taking", identity)
         taken = self.code["Core_OnTakeReply"][1]
+        self.assertLess(taken.index("g_Clients[client].taking = false;"), taken.index("if (opened)"))
         self.assertIn("g_Clients[client].counted = true;", taken)
         self.assertIn("AnnounceClient(client);", taken)        # refused while Steam validated them: announced now
         self.assertIn("RetryUnvalidated(userid);", taken)
@@ -519,9 +524,11 @@ class CoreUnvalidatedPlayersTests(unittest.TestCase):
         # a game plugin with an older core keeps the validated id
         self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available', stock)
         self.assertIn("return PulseStats_GetClientSteamId(client, buffer, maxlen);", stock)
-        # asked once per game tick, not at every hit or shot
+        # asked once per burst (same game tick AND same system millisecond), not at every hit or shot: the tick alone
+        # restarts at every map
         self.assertIn("static int checkedTick = -1;", stock)
-        self.assertLess(stock.index("if (tick != checkedTick)"), stock.index("GetFeatureStatus("))
+        self.assertIn("int ms = GetSysTickCount();", stock)
+        self.assertLess(stock.index("if (tick != checkedTick || ms != checkedMs)"), stock.index("GetFeatureStatus("))
 
 
 class CoreWarmupTests(unittest.TestCase):

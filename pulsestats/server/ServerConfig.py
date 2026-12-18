@@ -79,9 +79,28 @@ class ServerConfig:
         # to_context() is read by every rule of every event and changes only when one of the layers does (#263):
         # built once, then handed out until a setter below drops it
         self._context: dict[str, Any] | None = None
+        # generation_of(): {key: [its last effective value, how many times it changed]}, for the keys somebody asked
+        self._generations: dict[str, list[Any]] = {}
 
     def _changed(self) -> None:
         self._context = None
+        for key in self._generations:
+            self._observe(key)
+
+    def _observe(self, key: str) -> int:
+        entry = self._generations.setdefault(key, [(type(self.get(key)), self.get(key)), 0])
+        value = (type(self.get(key)), self.get(key))       # True and 1 are different values here
+        if value != entry[0]:
+            entry[0], entry[1] = value, entry[1] + 1
+        return entry[1]
+
+    def generation_of(self, key: str) -> int:
+        """
+        How many times the effective value of `key` changed since it was first asked about: a value that goes
+        1 -> 3 -> 1 has another generation than before, which comparing the values alone would not see (#737: an
+        id offered under one value of UnvalidatedPlayers is not taken under the next one).
+        """
+        return self._observe(key)
 
     @staticmethod
     def valid_key(key: Any) -> bool:

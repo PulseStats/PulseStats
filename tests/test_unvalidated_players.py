@@ -23,7 +23,8 @@ import logging
 
 from pulsestats.core.Config import Config
 from pulsestats.player.PlayerManager import IP_MATCH_MAX_AGE_DAYS, OFFER_SECONDS
-from pulsestats.utils.common import utcnow
+from pulsestats.utils.common import hash_token, utcnow
+from tests.MemoryRepository import MemoryRepository
 from tests.packs import load_pack, pack_tests, start_pack_server
 from tests.test_integration import A, B, C, FakeGameServer, IntegrationBase, death
 from tests.test_pack_scenarios import aliases, substitute
@@ -574,6 +575,90 @@ class ReviewedUnvalidatedIdTests(UnvalidatedBase):
         for i in range(3):
             await self.ask(userid=40 + i, name=f"farm{i}", steamid=f"7656119800000{1000 + i}", ip=None)
         self.assertEqual(len(self.repo.players), before + 3)
+
+
+class SecondReviewTests(UnvalidatedBase):
+    """The second review of #763: an offer's setting, the identity of a connect, a known id with no profile."""
+
+    async def test_an_offer_is_not_taken_after_the_setting_changed_and_came_back(self):
+        await self.visit(P, HOME, 21)
+        data = await self.ask(userid=31, take=False)
+        self.mode(3)
+        self.mode(1)                            # the same value as the offer's, but not the same setting
+        self.assertEqual((await self.take(data, 31))["accepted"], 0)
+        self.assertNotIn(P, self.server.player_manager.sessions)
+        # asked again under the value it has now: taken
+        data = await self.ask(userid=31, take=False)
+        self.assertEqual((await self.take(data, 31))["accepted"], 1)
+
+    async def test_an_unknown_identity_never_opens_a_validated_session(self):
+        await self.visit(P, HOME, 21)
+        for identity in ("IP_MATCH", "anonymous", "Steam", "", 5, True, ["ip_match"]):
+            reply = await self.c.request(player_push("connect", unique_id=P, name="Pat", userid=31, identity=identity))
+            self.assertEqual(reply["data"]["accepted"], 0, (identity, reply))
+            self.assertNotIn(P, self.server.player_manager.sessions, identity)
+        # no identity, null or "steam": a validated connect, as before
+        for identity in (None, "steam"):
+            reply = await self.c.request(player_push("connect", unique_id=P, name="Pat", userid=21, identity=identity))
+            self.assertEqual(reply["data"]["accepted"], 1, (identity, reply))
+            self.assertEqual(self.server.player_manager.sessions[P].identity, "steam")
+            await self.c.request(player_push("disconnect", unique_id=P))
+
+    async def test_an_unvalidated_id_never_names_a_known_player_without_a_profile(self):
+        # a late event made Q an entity of this server, with no profile row: a real player who has not played here
+        await self.c.push_events(death(1, A, Q))
+        entity = self.server.entity_manager.player_entity_type.get_entity_by_targetname(Q)
+        self.assertNotIn(entity.id, self.repo.players)
+        self.mode(3)
+        self.assertEqual((await self.ask(userid=31, name="Claimer", steamid=Q, ip=None))["identity"], "unvalidated")
+        self.assertEqual(self.server.player_manager.sessions[Q].identity, "unvalidated")
+        self.assertNotIn(entity.id, self.repo.players)              # no row, so no client-chosen name on it
+        self.assertNotEqual(entity.current_name, "Claimer")
+        # Steam validating them as Q writes the row, with the name Steam vouches for
+        await self.c.request(player_push("validated", unique_id=Q))
+        self.assertEqual(self.repo.players[entity.id]["current_name"], "Claimer")
+
+
+class CrossServerTests(UnvalidatedBase):
+    """A guess on this server, and the player it named connecting validated on another server of the daemon."""
+
+    async def asyncSetUp(self):
+        self.repo = MemoryRepository()
+        self.repo.servers.append({**self.repo.servers[0], "id": 2, "token_hash": hash_token("second-token"),
+                                  "name": "Second server", "short_name": "test2", "port": 27016})
+        self.handler = await self.make_handler(self.repo)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        self.clients = []
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player(B, "Bob", userid=12)
+        self.second = await self.client(token="second-token")
+
+    async def test_the_owner_validated_elsewhere_ends_the_guess_here(self):
+        await self.visit(P, HOME, 21)
+        self.assertEqual((await self.ask(userid=31))["identity"], "ip_match")
+        await self.c.push_events(death(1, 31, A))
+        self.assertEqual(self.stat("player", P, "kills"), 1)
+        reply = await self.second.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=21))
+        self.assertEqual(reply["data"]["accepted"], 1, reply)
+        self.assertNotIn(P, self.server.player_manager.sessions)
+        self.assertEqual(self.handler.server_manager.get_server_by_id(2).player_manager.sessions[P].identity, "steam")
+        self.assertTrue(all(row["disconnected_at"] is not None for row in self.sessions_of(P)
+                            if row["server_id"] == 1))
+        # the client here still uses that id until it leaves: by id or by userid, nothing is credited to the owner
+        await self.c.push_events(death(2, P, A), death(3, 31, B))
+        self.assertEqual(self.stat("player", P, "kills"), 1)
+        # the owner playing here validated later is them again
+        await self.second.request(player_push("disconnect", unique_id=P))
+        await self.c.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=22))
+        await self.c.push_events(death(4, P, A))
+        self.assertEqual(self.stat("player", P, "kills"), 2)
+
+    async def test_a_validated_session_elsewhere_is_left_alone(self):
+        await self.c.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=21))
+        await self.second.request(player_push("connect", unique_id=P, name="Pat", ip=HOME, userid=21))
+        self.assertEqual(self.server.player_manager.sessions[P].identity, "steam")
+        self.assertFalse(self.server.player_manager.is_released(P))
 
 
 class _Warnings(logging.Handler):

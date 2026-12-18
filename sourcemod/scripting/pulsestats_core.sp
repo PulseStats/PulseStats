@@ -114,6 +114,7 @@ enum struct ClientInfo
 	float connectedAt;                    // GetEngineTime() of their player_connect (PS_UNVALIDATED_WAIT)
 	float nextAskAt;                      // #737: GetEngineTime() before which they are not asked about again
 	int askTries;                         // #737: questions about them on this connection (PS_UNVALIDATED_TRIES)
+	bool taking;                          // #737: the offered id is sent to be taken, the daemon has not said yes yet
 	char clanId[PS_CLAN_SIZE];            // the last cl_clanid pushed (#304): the Steam group they wear the tag of
 	char clanTag[PS_CLAN_TAG_SIZE];       // what the game says that group is called: the clan's name while Steam
 	char clanName[PS_CLAN_NAME_SIZE];     // does not answer (ClanTagChanged)
@@ -783,6 +784,7 @@ void CloseConnection()
 		g_Clients[client].unvalidatedAsked = false;
 		g_Clients[client].askTries = 0;
 		g_Clients[client].nextAskAt = 0.0;
+		g_Clients[client].taking = false;
 	}
 
 	FailPendingRequests();
@@ -2955,6 +2957,7 @@ void ForgetClient(int client)
 	g_Clients[client].unvalidatedAsked = false;
 	g_Clients[client].nextAskAt = 0.0;
 	g_Clients[client].askTries = 0;
+	g_Clients[client].taking = false;
 	g_Clients[client].userid = 0;
 	g_Clients[client].name[0] = '\0';
 	g_Clients[client].clanId[0] = '\0';
@@ -3219,6 +3222,7 @@ public void Core_OnUnvalidatedReply(int requestId, bool success, const char[] re
 	strcopy(g_Clients[client].id, PS_ID_SIZE, id);
 	g_Clients[client].identity = kind;
 	g_Clients[client].userid = userid;
+	g_Clients[client].taking = false;
 	if (kind != view_as<int>(PulseStatsIdentity_Anonymous))
 		TakeOfferedId(client);                    // an anonymous name has no session: nothing more is pushed
 }
@@ -3255,6 +3259,9 @@ void TakeOfferedId(int client)
 	EncodeJson(push, buffer, size);
 	json_cleanup_and_delete(push);
 	SendRequest("push", buffer, null, Core_OnTakeReply, g_Clients[client].userid);
+	// not their id for the events yet (Core_GetClientIdentity): only once the daemon opened it, so no event is ever
+	// built under an id the daemon then refuses - it would credit that player without a session (a late event)
+	g_Clients[client].taking = true;
 	g_Clients[client].announced = true;
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
 }
@@ -3271,6 +3278,8 @@ public void Core_OnTakeReply(int requestId, bool success, const char[] response,
 		json_cleanup_and_delete(reply);
 	}
 	int client = GetClientOfUserId(userid);
+	if (client >= 1 && client <= MaxClients)
+		g_Clients[client].taking = false;
 	if (client < 1 || client > MaxClients || !g_Clients[client].announced)
 		return;                                   // left, or Steam validated them as somebody else since
 	if (opened)
@@ -3315,7 +3324,8 @@ PulseStatsIdentity Core_GetClientIdentity(int client, char[] buffer, int maxlen)
 		FormatEx(buffer, maxlen, "BOT_%s", name);
 		return PulseStatsIdentity_Steam;
 	}
-	if (IsFallbackIdentity(client) && g_Clients[client].id[0] != '\0')
+	// #737: an offered id is theirs once the daemon took it (not while `taking`): until then they have none
+	if (IsFallbackIdentity(client) && g_Clients[client].id[0] != '\0' && !g_Clients[client].taking)
 	{
 		strcopy(buffer, maxlen, g_Clients[client].id);
 		return view_as<PulseStatsIdentity>(g_Clients[client].identity);
