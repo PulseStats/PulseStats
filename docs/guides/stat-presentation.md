@@ -285,6 +285,10 @@ members' main stats - per member when the type ranks its groups by their average
 when it ranks by the total - before the dates; with one they go where the choice puts them. **Ranking table** on the
 group's page offers them as *Their members' stats*: an *Average* and a *Total* of each.
 
+A group's page opens on its **Ranking** tab, like every other ranking: the groups best first by what their members
+hold (the average or the total, as the type says), the first three on a podium over the table. Its **Entities** tab
+is the same table with the search and the filters; they do not narrow the Ranking.
+
 ```json
 {"code": "clan", "data": {"ranking_columns": ["@image", "@name", "@players", "member_avg:skill", "member:kills", "member:kpd", "info:tag"]}}
 ``` A child pack that does not want its
@@ -375,6 +379,25 @@ entity of that type furthest up the ladder whose need these stats have met. `ent
 info, value)` is the simpler one-number form (the entity whose number in that info is the highest `value` has
 reached). Any info can follow the stats the same way (`from_stats` reads `stats.*`, `infos.*` and `config.*`).
 A change of a setting, or of what a badge needs, reaches a player at their next stat change or their next connect.
+
+## A player's Opponents tab (`opponents`)
+
+A player's profile has an **Opponents** tab: for each two-sided stat (kills, deaths, infections... whatever the
+pack's rules count against another player) the players they did it to, or who did it to them, biggest first. Which
+stats it lists comes from the rules, and an admin (`definitions.manage`) changes it with **Customise** on the tab:
+
+- **Show the Opponents tab** off hides it on every profile. The admin still sees it, as *Opponents (hidden)*, to
+  turn it back on.
+- the stats it lists: tick the ones to show and move them up or down. All of them in the pack's order is the
+  default, which also picks up a stat the pack adds later.
+
+It is saved on the player type's `data` (`PATCH .../entity-types/player` with `opponents`):
+
+```json
+{"code": "player", "data": {"opponents": {"stats": ["kills", "deaths"]}}}
+```
+
+`{"show": false}` hides the tab; `{}` or `null` goes back to the default.
 
 ## The tiles of an overview (`overview_tiles`)
 
