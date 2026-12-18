@@ -985,16 +985,30 @@ export function EntityDialog({
   const [targetName, setTargetName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [image, setImage] = useState("");
+  // the type's infos, each one optional: a blank one is not sent and the entity starts without it
+  const [infoValues, setInfoValues] = useState<Record<string, string>>({});
   const { busy, error, save } = useSave(() => onSaved(targetName), "entity");
+  const infos = entityType.infos ?? [];
+  const parsedInfos = Object.fromEntries(
+    infos
+      .filter((info) => (infoValues[info.info_key] ?? "").trim() !== "")
+      .map((info) => [info.info_key, parseInfoValue(info.type, infoValues[info.info_key])]),
+  );
+  const invalid = Object.values(parsedInfos).some((result) => "error" in result);
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (invalid) return;
+    const filled = Object.fromEntries(
+      Object.entries(parsedInfos).map(([key, result]) => [key, "value" in result ? result.value : null]),
+    );
     void save(
       () =>
         api.post(serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/entities`), {
           target_name: targetName,
           display_name: displayName || null,
           image: image || null,
+          ...(Object.keys(filled).length > 0 ? { infos: filled } : {}),
         }),
       `${displayName || targetName} added`,
     );
@@ -1014,7 +1028,8 @@ export function EntityDialog({
           </div>
         )}
         <p className="field-hint">
-          It starts with every stat at its initial value; set them on its own page afterwards. A type that creates
+          It starts with every stat at its initial value; set them on its own page afterwards. Its infos can be
+          filled in below, or left empty. A type that creates
           entities on sight gets them from the events instead — this is for the ones that do not.
         </p>
         <Field
@@ -1054,9 +1069,62 @@ export function EntityDialog({
             previewName={displayName || targetName}
           />
         </Field>
+        {infos.length > 0 && (
+          <>
+            <h4 className="flush">Infos</h4>
+            <p className="field-hint">Each one is optional: leave it empty and the entity starts without it.</p>
+            {infos.map((info) => {
+              const id = `entity-info-${info.info_key}`;
+              const result = parsedInfos[info.info_key];
+              const fieldError = result && "error" in result ? result.error : undefined;
+              const linked = info.type.startsWith("entity_");
+              return (
+                <Field
+                  key={info.info_key}
+                  label={info.display_name}
+                  htmlFor={id}
+                  hint={fieldError ?? (info.description || `${info.info_key} · ${info.type}`)}
+                >
+                  {info.type === "bool" ? (
+                    <select
+                      id={id}
+                      className="input"
+                      value={infoValues[info.info_key] ?? ""}
+                      onChange={(event) => setInfoValues((all) => ({ ...all, [info.info_key]: event.target.value }))}
+                    >
+                      <option value="">—</option>
+                      <option value="true">yes</option>
+                      <option value="false">no</option>
+                    </select>
+                  ) : (
+                    <input
+                      id={id}
+                      className={`input${linked ? " mono" : ""}`}
+                      aria-invalid={Boolean(fieldError)}
+                      inputMode={info.type === "int" ? "numeric" : info.type === "float" ? "decimal" : "text"}
+                      placeholder={linked ? "a target name" : info.default != null ? String(info.default) : ""}
+                      value={infoValues[info.info_key] ?? ""}
+                      onChange={(event) => setInfoValues((all) => ({ ...all, [info.info_key]: event.target.value }))}
+                    />
+                  )}
+                </Field>
+              );
+            })}
+          </>
+        )}
       </form>
     </Modal>
   );
+}
+
+/** An info's value as it is sent, or why the text cannot be one ("2.5" for an int info...). */
+function parseInfoValue(type: string, raw: string): { value: unknown } | { error: string } {
+  if (type === "bool") return raw === "true" || raw === "false" ? { value: raw === "true" } : { error: "Pick yes or no." };
+  if (type !== "int" && type !== "float") return { value: raw };
+  const number = Number(raw.trim());
+  if (!Number.isFinite(number)) return { error: "Not a number." };
+  if (type === "int" && !Number.isSafeInteger(number)) return { error: "A whole number is required." };
+  return { value: number };
 }
 
 /* ======================================================================================
