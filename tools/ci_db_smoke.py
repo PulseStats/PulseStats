@@ -27,9 +27,10 @@ import importlib.util                                                         # 
 from pulsestats.core.Config import Config                                     # noqa: E402
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
+from pulsestats.api.web import repository as web_repository_module             # noqa: E402
 from pulsestats.api.web.repository import WebRepository                       # noqa: E402
 from pulsestats.api.web.routes.charts import hourly_points                     # noqa: E402
-from pulsestats.core.Repository import Repository                             # noqa: E402
+from pulsestats.core.Repository import RankingRules, Repository               # noqa: E402
 from pulsestats.utils.common import hash_token, utcnow                        # noqa: E402
 from pulsestats.utils.sql import split_sql_statements                         # noqa: E402
 from tests.test_defaults_import import MINI                                   # noqa: E402
@@ -38,6 +39,7 @@ spec = importlib.util.spec_from_file_location("import_pack_to_defaults", ROOT / 
 imp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(imp)
 
+players_walk_bound = web_repository_module.players_walk_bound
 TOKEN = "smoke-token-2"                       # belongs to the server 'css1' that the clone script fills
 A, B = "76561198000000001", "76561198000000002"
 failures: list[str] = []
@@ -437,6 +439,82 @@ async def main() -> int:
               count >= 2 and [row for rows in paged for row in rows] == whole
               and all(int(row["sessions_count"]) == int(one(db, "SELECT COUNT(*) FROM pulsestats_player_sessions WHERE "
                                                                 "player_id = %s", (row["id"],))) for row in whole), whole)
+    # the page read from its sort column's index (#752) is the page read as before: every order, both ways, page by
+    # page, with filters, on players tied on every key - one last_seen, one first_joined, names that differ only by
+    # case or a trailing space, equal values, a NULL value and none at all
+    moment = utcnow().replace(microsecond=0) - timedelta(days=3)
+    kdr = player_type.stats["kdr"]
+    tie_ids = []
+    for n in range(8):
+        target = "BOT_smoke_tie" if n == 7 else f"smoke_tie_{n}"
+        db.execute("INSERT INTO pulsestats_entities (server_id, type_id, target_name, data) VALUES (%s, %s, %s, '{}')",
+                   (srv, player_type.id, target))
+        entity = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s",
+                         (player_type.id, target)))
+        tie_ids.append(entity)
+        db.execute("INSERT INTO pulsestats_players (entity_id, current_name, first_joined, last_seen, hide_profile) "
+                   "VALUES (%s, %s, %s, %s, %s)", (entity, ("Tie", "tie", "TIE ", "Zed")[n % 4],
+                                                   moment - timedelta(days=400 + n % 2),
+                                                   moment if n % 3 else moment - timedelta(days=200), int(n == 5)))
+        if n % 4 != 3:
+            db.execute("INSERT INTO pulsestats_stat_values (entity_id, stat_id, value_int) VALUES (%s, %s, %s)",
+                       (entity, kills.id, None if n == 2 else n % 2))
+            db.execute("INSERT INTO pulsestats_stat_values (entity_id, stat_id, value_real) VALUES (%s, %s, %s)",
+                       (entity, kdr.id, 0.1 * (n % 3)))
+    # one of them online, for the order by activity (the ones online first)
+    db.execute("INSERT INTO pulsestats_player_sessions (server_id, player_id, connected_at, last_seen) "
+               "VALUES (%s, %s, %s, %s)", (srv, tie_ids[4], moment, moment))
+    walks: dict[str, list] = {"never": [], "whole": [], "bounded": []}
+    page_from_index = web._page_from_index
+    sorts = [("last_seen", {}), ("first_joined", {}), ("name", {}), ("activity", {}),
+             ("stat", {"sort_stat_id": kills.id, "sort_column": kills.stat_type.column}),
+             ("stat", {"sort_stat_id": kdr.id, "sort_column": "value_real"})]
+    filters = [{}, {"include_hidden": True}, {"search": "tie"}, {"bots": False},
+               {"rules": RankingRules(hide_bots=True, active_since=moment - timedelta(days=100))},
+               {"seen_since": moment - timedelta(days=300)}]
+    # the walk never tried, tried over the whole index (no bound), and stopped after 3 entries (bounded: some walks
+    # come back whole, the others short)
+    bounds = {"never": None, "whole": 10 ** 9, "bounded": 3}
+
+    def listed(mode: str, **kwargs):
+        web_repository_module.players_walk_bound = lambda *args: bounds[mode]
+        web._page_from_index = lambda *args: walks[mode].append(page_from_index(*args)) or walks[mode][-1]
+        whole = web.list_players(srv, player_type.id, limit=1000, **kwargs)
+        return whole, [row for n in range(0, whole[1] + 2, 2)
+                       for row in web.list_players(srv, player_type.id, limit=2, offset=n, **kwargs)[0]]
+
+    same = []
+    for sort, ranked_by in sorts:
+        for descending in (True, False):
+            for narrowed in filters:
+                asked = dict(sort=sort, descending=descending, **ranked_by, **narrowed)
+                before = listed("never", **asked)
+                for mode in ("whole", "bounded"):
+                    after = listed(mode, **asked)
+                    same.append(before == after and [row for row in before[0][0]] == before[1])
+                    if not same[-1]:
+                        print("    differs:", mode, asked, [r["id"] for r in before[0][0]], [r["id"] for r in after[0][0]])
+    # by kills from the lowest, the first entry of the index has no value (one tie player's is NULL): with the bound
+    # there, the walk must not run to the far end - the page is read as before - while from the highest it walks
+    by_kills = {"sort": "stat", "sort_stat_id": kills.id, "sort_column": kills.stat_type.column, "limit": 1}
+    nulls_first = []
+    for descending in (False, True):
+        web_repository_module.players_walk_bound = lambda *args: None
+        before = web.list_players(srv, player_type.id, descending=descending, **by_kills)
+        web_repository_module.players_walk_bound = lambda *args: 0
+        web._page_from_index = lambda *args: walks["never"].append(page_from_index(*args)) or walks["never"][-1]
+        after = web.list_players(srv, player_type.id, descending=descending, **by_kills)
+        nulls_first.append((walks["never"][-1] is not None, before == after))
+    web_repository_module.players_walk_bound = players_walk_bound
+    web._page_from_index = page_from_index
+    check(f"a page from the index is the page read as before ({len(same)} listings, page by page)", all(same))
+    check("...a stat from its lowest with no value at the bound is read as before, from its highest walked",
+          nulls_first == [(False, True), (True, True)], nulls_first)
+    check("...and it was read from the index, whole and bounded",
+          sum(1 for walk in walks["whole"] if walk) >= 100 and sum(1 for walk in walks["bounded"] if walk) >= 10
+          and sum(1 for walk in walks["bounded"] if walk is None) >= 10,
+          {mode: (sum(1 for walk in found if walk), len(found)) for mode, found in walks.items()})
+    db.execute(f"DELETE FROM pulsestats_entities WHERE id IN ({', '.join(['%s'] * len(tie_ids))})", tuple(tie_ids))
     # the global player search (GET /api/players/search): a prefix read of idx_players_name (migration 027), the
     # contains fallback with its NOT LIKE, both with the "!" escape, and the SteamID's exact probe
     by_prefix = web.search_players([player_type.id], name="ali")

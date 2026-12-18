@@ -574,7 +574,7 @@ class MemoryWebRepository:
                      bots: bool | None = None, joined_since: Any = None,
                      joined_before: Any = None, exclude_hidden_ranks: bool = False,
                      entity_ids: Collection[int] | None = None, ids_only: bool = False,
-                     rules: Any = None) -> tuple[list[dict], int]:
+                     rules: Any = None, total: int | None = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id) or (entity_ids is not None and entity_id not in entity_ids):
@@ -638,7 +638,10 @@ class MemoryWebRepository:
             column = {"last_seen": "last_seen", "first_joined": "first_joined",
                       "name": "current_name"}.get(sort, "last_seen")
             rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
-        return rows[offset:offset + limit], len(rows)
+        return rows[offset:offset + limit], len(rows) if total is None else total
+
+    def players_total(self, server_id: int, player_type_id: int, **filters: Any) -> int:
+        return self.list_players(server_id, player_type_id, limit=0, **filters)[1]
 
     def search_players(self, player_type_ids: Collection[int], name: str | None = None, steam64: str | None = None,
                        include_hidden: bool = False, limit: int = 80) -> list[dict]:
