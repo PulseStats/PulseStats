@@ -131,7 +131,8 @@ counted from the start of the startup map:
       `now`, such as a map's "Last played", are those seconds later;
     - a team change is counted from when it was played (each push says when it was sent, and the daemon takes the
       difference): a team time can be up to a second shorter, since the game server's clock counts whole seconds.
-      A daemon older than this release counts it from when it receives it, up to the whole hold less;
+      A daemon older than this release counts it from when it receives it, up to the whole hold less
+      ([protocol](../reference/protocol.md): every event push is timed that way, a backlog too);
     - the map and round periods open when the held events arrive, so they count nothing of what came before
       without being held: the stats a player's connect changes (the built-in `player_connect`) are in the day and
       week periods only. Who is online then plays in them from the start; somebody who joined and left within the
@@ -155,10 +156,13 @@ they joined, and it goes on into the next map if the startup map is dropped. A r
 told the state instead, as after a full queue.
 
 **Only at a server start.** A map change, a reload of `pulsestats_core` in the middle of a map, or a new
-`pulsestats_core.smx` that SourceMod loads at a map change never hold anything, whatever `sm_maphistory_size` says:
-the core sets `sm_pulsestats_core_ran` to 1 the first time it runs, and SourceMod keeps that cvar until the server
-process ends (it is not a setting, and is never written to the cfg). `sm_pulsestats_status` shows the
-hold while it lasts. Set the cvar in `cfg/sourcemod/pulsestats_core.cfg`: it is read when the startup map's configs
+`pulsestats_core.smx` that SourceMod loads at a map change never hold anything: the core sets
+`sm_pulsestats_core_ran` to 1 the first time it runs, and SourceMod keeps that cvar until the server process ends
+(it is not a setting, and is never written to the cfg), so a reload or an update finds it. One case is held once: a
+core that has not run in this process yet (a first install dropped into `plugins/` while the server runs) and is
+picked up at a map change, on a server whose `sm_maphistory_size` is negative (the map history, which otherwise
+says it is not the first map, is then always empty). That map's events are released after the hold, or dropped if
+it is left within it. `sm_pulsestats_status` shows the hold while it lasts. Set the cvar in `cfg/sourcemod/pulsestats_core.cfg`: it is read when the startup map's configs
 have run, and `0` there turns the hold off before anything could have been sent. A map changed within that first
 moment, before the configs ran, is held with the default.
 

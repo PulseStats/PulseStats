@@ -71,6 +71,8 @@ class EventLagTests(PeriodBase):
         self.assertEqual(_event_lag(1000, 999), 0.0)        # sent as it happened (the second rolled over meanwhile)
         self.assertEqual(_event_lag(1000, 1000), 0.0)
         self.assertEqual(_event_lag(1000, 1005), 0.0)       # a time after the push: not a lag
+        self.assertEqual(_event_lag(1601, 1000), 600.0)     # MAX_PAUSE_LAG_SECONDS, the bound of a pause's own time
+        self.assertEqual(_event_lag(1602, 1000), 0.0)       # beyond: a clock step looks the same, processing time
         for sent_at, played in ((None, 992), (1000, None), (True, 992), ("1000", 992), (1000, math.nan),
                                 (math.inf, 992)):
             self.assertEqual(_event_lag(sent_at, played), 0.0, (sent_at, played))
@@ -93,10 +95,10 @@ class HeldTeamChangeTests(PeriodBase):
         self.spans = []
         original = self.server.event_manager.fire_builtin
 
-        async def spy(name, data, **kwargs):
+        async def spy(name, data, *args, **kwargs):
             if name == "player_team_time":
                 self.spans.append((data["player"], data["team"], data["seconds"]))
-            return await original(name, data, **kwargs)
+            return await original(name, data, *args, **kwargs)
 
         self.server.event_manager.fire_builtin = spy
 
@@ -174,3 +176,45 @@ class HeldTeamChangeTests(PeriodBase):
         self.assertEqual(self.session.team_since, paused_at)
         self.assertEqual(self.spans[-1][1:], ("humans", 6))                     # 10 s, then 4 s of it were paused
         self.assertEqual(self.session.team_totals(time.monotonic()).get("zombies"), 0)
+
+    async def test_several_changes_of_one_player_in_one_push_follow_each_other(self):
+        self.session.connected_at = time.monotonic() - 30
+        now = int(time.time())
+        await self.push(self.team(1, now - 9, "humans"), self.team(2, now - 5, "zombies"),
+                        self.team(3, now - 2, "humans"), sent_at=now)             # lags 8, 4 and 1
+        # each span ends where the next begins, in the order they were played, and together they are the 8 s since
+        # the first: no overlap, no gap
+        self.assertEqual(self.spans, [(A, "humans", 4), (A, "zombies", 3)])
+        open_span = time.monotonic() - self.session.team_since
+        self.assertAlmostEqual(open_span, 1.0, delta=0.5)
+        self.assertAlmostEqual(4 + 3 + open_span, 8.0, delta=0.5)
+
+    async def test_a_lag_beyond_the_cap_counts_from_the_processing(self):
+        # a game server clock stepped forward by half an hour while these waited: their lag says 1800 s
+        self.session.connected_at = time.monotonic() - 8                       # joined during the hold
+        now = int(time.time())
+        await self.push(self.team(1, now - 1806, "humans"), self.team(2, now - 1803, "zombies"), sent_at=now)
+        self.assertLess(time.monotonic() - self.session.team_since, 0.5)      # not the connection: as before sent_at
+        self.assertEqual(self.spans, [(A, "humans", 0)])
+
+    async def test_a_backlog_after_a_reconnection_stays_within_the_resumed_visit(self):
+        self.session.connected_at = time.monotonic() - 5                       # resumed at the reconnection, 5 s ago
+        now = int(time.time())
+        # five minutes of queued changes: within the cap, they all fall before the resume, so the last one begins there
+        await self.push(self.team(1, now - 300, "humans"), self.team(2, now - 200, "zombies"),
+                        self.team(3, now - 100, "humans"), sent_at=now)
+        self.assertEqual(self.session.team_since, self.session.connected_at)
+        self.assertEqual([s for _p, _t, s in self.spans], [0, 0])
+        self.assertEqual(self.session.team_totals(time.monotonic()), {"humans": 5, "zombies": 0})
+
+    async def test_a_one_hour_backlog_after_a_reconnection_counts_from_the_processing(self):
+        self.session.connected_at = time.monotonic() - 5
+        now = int(time.time())
+        await self.push(self.team(1, now - 3600, "humans"), self.team(2, now - 3000, "zombies"),
+                        self.team(3, now - 100, "humans"), self.team(4, now - 50, "zombies"), sent_at=now)
+        # beyond the cap the first two are processing time, and the later ones cannot go back before the span they close
+        self.assertEqual([s for _p, _t, s in self.spans], [0, 0, 0])
+        self.assertEqual(self.session.team, "zombies")
+        self.assertLess(time.monotonic() - self.session.team_since, 0.5)
+        visit = time.monotonic() - self.session.connected_at
+        self.assertLessEqual(sum(self.session.team_totals(time.monotonic()).values()), visit)

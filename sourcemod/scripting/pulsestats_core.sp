@@ -411,8 +411,9 @@ public void OnPluginStart()
 	// #736: a server start, and only that: not a late load (a reload in the middle of a map), and the first time the
 	// core runs in this process. SourceMod also loads a new or updated .smx at a map change with late = false; its map
 	// history has the map that ended then, but a negative sm_maphistory_size keeps the history empty for good, so the
-	// convar is what says it. (GetEngineTime() counts from the process start, but how long a server takes to reach
-	// its first map - plugins, map size, disk - has no bound to pick.)
+	// convar is what says it. Except a first install picked up at a map change with such a history: nothing in this
+	// process says that map is not the first, and it is held once. (GetEngineTime() counts from the process start,
+	// but how long a server takes to reach its first map - plugins, map size, disk - has no bound to pick.)
 	g_bStartHold = !g_bLateLoad && !g_cvCoreRan.BoolValue && GetMapHistorySize() == 0;
 	g_cvCoreRan.SetBool(true);
 	g_fStartHoldSince = GetEngineTime();
