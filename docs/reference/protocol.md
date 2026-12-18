@@ -73,6 +73,9 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "alive", "player": {"unique_id": "76561198000000001", "alive": true}}}
 {"method": "push", "push": {"type": "player", "action": "clan", "player": {"unique_id": "76561198000000001", "clan_id": "4242", "clan_tag": "EOD |", "clan_name": "Elite Of Dust"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
+{"method": "push", "push": {"type": "player", "action": "unvalidated", "player": {"userid": 14, "name": "Dana", "ip": "198.51.100.9", "alive": true}}}
+{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000004", "name": "Dana", "userid": 14, "identity": "ip_match", "ip": "198.51.100.9", "alive": true}}}
+{"method": "push", "push": {"type": "player", "action": "validated", "player": {"unique_id": "76561198000000004"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64, "ranking_paused": true, "paused_since": 1761730000}}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
@@ -95,6 +98,41 @@ out: it is always the server that sends the request, and another name is refused
   somebody fixed in the panel. Players and the server entity are refused (one is created on connect, the other
   already exists). The reply is `{"created": n, "results": [...]}`, one entry per entity, so one bad name does not
   lose the good ones.
+- **Players Steam has not validated** (#737, the server's `UnvalidatedPlayers`, see [Players Steam has not
+  validated](../game-servers/configuration.md#players-steam-has-not-validated)): `pulsestats_core` sends
+  `unvalidated` for a human still without a validated SteamID 10 seconds after joining, once per connection to the
+  daemon, with `userid`, `name`, `alive`, `resumed`, and only what the setting needs - `ip` for `1`, `steamid`
+  (what `GetClientAuthId(..., validate = false)` returns, a SteamID64 or nothing) for `1` and `3`: with `1` it
+  is only ever a reason to refuse (`other_account`), with `3` it is the identity. One player per push. The reply
+  is the id their events go by: `{"accepted": 1, "mode": 1, "identity": "ip_match", "unique_id": "7656..."}`,
+  `{"accepted": 1, "mode": 2, "identity": "anonymous", "unique_id": "ANON_14"}` (no session: the name of their
+  events, which count for the others), `{"accepted": 1, "mode": 3, "identity": "unvalidated", "unique_id":
+  "7656..."}`, or `{"accepted": 0, "mode": 1, "reason": "..."}` (`off`, `no_address`, `no_match`, `ambiguous`,
+  `hidden`, `stale`, `online`, `other_account`, `no_id`, `bot`, `invalid`, `error`) and they stay ignored. An
+  `ip_match` or `unvalidated` id is an **offer**: nothing is open under it until the core takes it with a
+  `connect` for that `userid` carrying `"identity": "ip_match"` or `"unvalidated"`, within 60 seconds, under the
+  same value of the setting (not after it changed, even back to the same value), and while that player is online
+  on no server. A `connect` with an identity and no such offer is refused (`"accepted": 0`), and so is a
+  `connect` whose `identity` is anything but absent, `null`, `"steam"`, `"ip_match"` or `"unvalidated"`. A client
+  Steam validates while the answer is on its way is announced as who they are and the offer is simply not taken:
+  one connection, no session under the guess. The core names nobody by an offered id (no event carries it) until
+  the daemon answered that `connect` with `"accepted": 1`. Events are built with the id the client has at that
+  moment and keep it: one held at a server start (`sm_pulsestats_start_hold`) goes later with that id, as a
+  player's events do after they left. A validated `connect` of a player on one server ends a guessed or
+  unvalidated session of the same id on the daemon's other servers, and events naming that id there are no
+  longer credited to them until it has a session there again. A
+  question refused (`success: false`, the rate limit) or answered `error` is asked again 30 s later, three
+  times at most per client and connection. The core names them by that id from then on
+  (`PulseStats_GetClientIdentity`), and closes it with a `disconnect` like any id: when they leave,
+  when another value of the setting asks for something else, when the real owner of a guessed id joins, or when
+  Steam validates them as another account (then their own `connect` follows). Steam validating them as the very
+  account of their session is `validated`: the session goes on, as a validated one. `ANON_<userid>` is never a
+  player: a `connect`, an `entity_stat` or an event role cannot create one. In an event it is a stand-in: a
+  player with the type's initial values and `anonymous: true`, which the rules of its role run on so the others'
+  formulas and messages read right, and which is thrown away with the event (nothing of it is stored, reported or
+  counted in a period; the event log keeps the name in the event's data, with no participant row). A `viewer_id`
+  is never taken for the player themself (a hidden profile, `privacy`, their own leaderboard row) when it is
+  an `ANON_` name or the id of a session opened this way.
 - **Clans**: `clan_id` is the player's `cl_clanid`, sent on `connect` and by the `clan` action when it changes; `"0"`
   is no clan. A player's clan changes at most once every 5 minutes, reconnects included: a change that comes sooner
   is answered `"accepted": 0` and applied when its turn comes if they are still connected, the latest one winning.
@@ -194,7 +232,7 @@ The handshake carries a `counting` object, and the daemon sends `{"method": "cou
 ```json
 {"counted": true, "players": 7, "min_players": 4, "min_players_active": true, "min_players_bot": false,
  "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
- "notify_events": ["player_death", "player_hurt"]}
+ "notify_events": ["player_death", "player_hurt"], "unvalidated_players": 1}
 ```
 
 - `counted` is the whole answer; the rest is there so a plugin can say *why* (`sm_pulsestats_status` prints it).
@@ -212,6 +250,9 @@ The handshake carries a `counting` object, and the daemon sends `{"method": "cou
   `report` for. The game plugins attach their display callback to these only (`PulseStats_EventHasNotifications`),
   instead of paying a callback per hit line and per shot for nothing. It is not about `MinPlayers`, but it travels
   the same way; a rule edit that changes it is sent before the reply to the next event push.
+- `unvalidated_players` is the server's `UnvalidatedPlayers` (#737). It is not about `MinPlayers` either: its
+  being there tells the core this daemon answers an `unvalidated` push, and a change is sent at once so the core
+  asks again about the players it concerns. A daemon that does not send it is never asked.
 - An older core plugin ignores all of it and sends everything, as before; a plugin connected to an older
   daemon gets no `counting` and does the same.
 

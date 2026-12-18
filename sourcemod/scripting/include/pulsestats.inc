@@ -542,10 +542,65 @@ forward void PulseStats_OnRankingPauseChanged(bool paused);
 forward void PulseStats_OnClientAliveChanged(int client, bool alive);
 
 /**
- * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<name>" for a bot.
- * Returns false when the client is not in game or not authorized yet.
+ * ------------------------------------------------------------------------------------------------
+ * Who a client is, for the daemon (#737)
+ * ------------------------------------------------------------------------------------------------
+ * A human is named by the SteamID64 Steam validated. One Steam has not validated 10 seconds after joining is
+ * whatever the server's `UnvalidatedPlayers` says (the daemon decides, the core asks): the player their address
+ * belongs to, `ANON_<userid>` (no profile: the events count for the other players they name), the SteamID their
+ * client gave, or nothing - and their own validated id as soon as Steam validates them.
+ */
+enum PulseStatsIdentity
+{
+	PulseStatsIdentity_None = 0,          // no id: not in game, SourceTV, or Steam has not validated them and the server ignores them
+	PulseStatsIdentity_Steam,             // the SteamID64 Steam validated, or a bot's BOT_<name>
+	PulseStatsIdentity_IpMatch,           // the player their address belongs to (UnvalidatedPlayers 1)
+	PulseStatsIdentity_Anonymous,         // ANON_<userid>: no player, the events count for the others (UnvalidatedPlayers 2)
+	PulseStatsIdentity_Unvalidated        // the SteamID64 their client gave, which Steam did not check (UnvalidatedPlayers 3)
+};
+
+/**
+ * The id the daemon knows a client by, and how it knows it. PulseStats_GetClientId is what a plugin calls; this
+ * says the how too.
+ *
+ * @return           PulseStatsIdentity_None (and an empty buffer) when the client has no id.
+ */
+native PulseStatsIdentity PulseStats_GetClientIdentity(int client, char[] buffer, int maxlen);
+
+/**
+ * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<name>" for a bot, or what the server's
+ * UnvalidatedPlayers made of somebody Steam has not validated (see PulseStatsIdentity) - the same id the core's
+ * PulseStatsEvent.SetClient writes. Returns false when the client has none: not in game, or not authorized and
+ * not counted. With an older core (no PulseStats_GetClientIdentity) it is the validated id, as it always was.
  */
 stock bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)
+{
+#if defined PULSESTATS_CORE
+	return Core_GetClientIdentity(client, buffer, maxlen) != PulseStatsIdentity_None;
+#else
+	// asked once per burst of calls, not at every hit or shot: the answer is kept for the calls of the same game tick
+	// AND the same millisecond of the system clock. The tick alone restarts at every map (a stale "available" after
+	// the core was unloaded would call an unbound native); the pair repeats only after the system clock wraps
+	// (49 days) on that very tick, and no plugin is unloaded and called again within one millisecond and one tick.
+	static int checkedTick = -1;
+	static int checkedMs = -1;
+	static bool hasIdentity;
+	int tick = GetGameTickCount();
+	int ms = GetSysTickCount();
+	if (tick != checkedTick || ms != checkedMs)
+	{
+		checkedTick = tick;
+		checkedMs = ms;
+		hasIdentity = GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available;
+	}
+	if (hasIdentity)
+		return PulseStats_GetClientIdentity(client, buffer, maxlen) != PulseStatsIdentity_None;
+	return PulseStats_GetClientSteamId(client, buffer, maxlen);
+#endif
+}
+
+/** The id as it was before #737: the SteamID64 Steam validated, or BOT_<name>; false for anybody else. */
+stock bool PulseStats_GetClientSteamId(int client, char[] buffer, int maxlen)
 {
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return false;
@@ -605,6 +660,7 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_IsClientAfk");
 	MarkNativeAsOptional("PulseStats_GetClientIdleTime");
 	MarkNativeAsOptional("PulseStats_MarkClientActive");
+	MarkNativeAsOptional("PulseStats_GetClientIdentity");
 	MarkNativeAsOptional("PulseStatsEvent.PulseStatsEvent");
 	MarkNativeAsOptional("PulseStatsEvent.SetString");
 	MarkNativeAsOptional("PulseStatsEvent.SetInt");

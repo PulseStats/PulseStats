@@ -85,6 +85,10 @@ class Config:
             "RankingInactiveDays": 90,
             # the ladder of badges on the server's overview page (when its packs have badges at all)
             "ShowBadgesOnOverview": True,
+            # a human Steam never validated (#737): 1 attach them by their address to the one player it belongs to,
+            # 2 count the events they are in for the others only, 3 count them under the id Steam did not check,
+            # 0 ignore them (nobody gets a profile from an id Steam has not validated, except with 3)
+            "UnvalidatedPlayers": 1,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
         # A player's own Steam picture as their picture on the website. Needs a Steam Web API key
@@ -183,7 +187,16 @@ class Config:
                                                      "badge, what it takes and how many wear it. Off: the overview "
                                                      "has no ladder; the badges keep their own pages, and players "
                                                      "keep wearing them.",
-        "ServerConfig_Default.PeriodTrackAllStats": "Keep every stat that can be counted in the map, day and week "
+        "ServerConfig_Default.UnvalidatedPlayers": "A human Steam has not validated 10 seconds after joining. 1 (the "
+                                                   "default): attached to the one player whose last address is "
+                                                   "theirs, when exactly one is and that player is not hidden, not "
+                                                   "online and was seen in the last 30 days; otherwise as 0. 2: no "
+                                                   "profile and no session, but the kills, infections and hits they "
+                                                   "are in still count for the other players. 3: counted under the "
+                                                   "SteamID their client gave, which Steam did not check and can be "
+                                                   "spoofed. 0: ignored, as before. Steam validating them later "
+                                                   "switches them to their own profile.",
+        "ServerConfig_Default.PeriodTrackAllStats":"Keep every stat that can be counted in the map, day and week "
                                                     "periods, instead of only the main, rankable and award stats. "
                                                     "What every server did before a stat could choose with "
                                                     "value_config.period_tracked; a stat that sets it to false is "

@@ -1446,7 +1446,7 @@ class WebRepository:
 
     def player_sessions(self, player_id: int, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds "
+            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds, identified_by "
             "FROM pulsestats_player_sessions WHERE player_id = %s ORDER BY connected_at DESC LIMIT %s OFFSET %s",
             (player_id, int(limit), int(offset)),
         )
@@ -1670,7 +1670,8 @@ class WebRepository:
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         """
         player_id -> {"playtime": seconds of every closed session, "active_days": the distinct days of the last
-        `days` they connected on}, for a whole listing page in one query (#296).
+        `days` they connected on}, for a whole listing page in one query (#296). A day only a session opened without
+        Steam's word (#737, `identified_by` set) was on is not one of theirs: that may have been somebody else.
         """
         if not player_ids:
             return {}
@@ -1680,7 +1681,8 @@ class WebRepository:
             "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED), 0)) AS playtime, "
             "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.active')) AS UNSIGNED), 0)) "
             "AS active_playtime, "
-            "COUNT(DISTINCT CASE WHEN connected_at >= %s THEN DATE(connected_at) END) AS active_days "
+            "COUNT(DISTINCT CASE WHEN connected_at >= %s AND identified_by IS NULL THEN DATE(connected_at) END) "
+            "AS active_days "
             f"FROM pulsestats_player_sessions WHERE player_id IN ({_placeholders(player_ids)}) GROUP BY player_id",
             (since, *(int(one) for one in player_ids)),
         )

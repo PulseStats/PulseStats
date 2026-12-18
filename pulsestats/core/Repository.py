@@ -937,12 +937,33 @@ class Repository:
     # Player sessions
     # ======================================================================================
     @retry_on_lock_conflict  # one transaction
-    def open_player_session(self, server_id: int, player_id: int, connected_at: Any) -> int:
+    def open_player_session(self, server_id: int, player_id: int, connected_at: Any,
+                            identified_by: str | None = None) -> int:
+        """`identified_by`: None when Steam validated the id, 'ip_match' or 'unvalidated' otherwise (#737)."""
         with self.db.transaction() as cur:
             cur.execute(
-                "INSERT INTO pulsestats_player_sessions (server_id, player_id, connected_at, last_seen, state) "
-                "VALUES (%s, %s, %s, %s, 'active')", (server_id, player_id, connected_at, connected_at))
+                "INSERT INTO pulsestats_player_sessions (server_id, player_id, connected_at, last_seen, state, "
+                "identified_by) VALUES (%s, %s, %s, %s, 'active', %s)",
+                (server_id, player_id, connected_at, connected_at, identified_by))
             return int(cur.lastrowid)
+
+    def set_session_identified_by(self, session_id: int, identified_by: str | None) -> None:
+        """Steam validated the client of an open session after all, as the account it was counted under (#737)."""
+        self.db.execute("UPDATE pulsestats_player_sessions SET identified_by = %s WHERE id = %s",
+                        (identified_by, session_id))
+
+    def players_with_ip(self, player_type_id: int, ip: str, limit: int = 2) -> list[dict[str, Any]]:
+        """
+        The players of a server (its player type) whose last address is `ip`, bots left out, at most `limit` of
+        them: the IP match of a client Steam has not validated (#737), which only needs to know whether there is
+        exactly one. Read through idx_players_current_ip (migration 033): any client can cause this lookup.
+        """
+        return self.db.fetch_all(
+            "SELECT e.id AS entity_id, e.target_name, p.hide_rank, p.hide_profile, p.last_seen "
+            "FROM pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id "
+            "WHERE p.current_ip = %s AND e.type_id = %s AND e.target_name NOT LIKE %s LIMIT %s",
+            (ip, player_type_id, "BOT%", int(limit)),          # a bot's target name is "BOT..." (is_bot_id)
+        )
 
     def update_session_state(self, session_id: int, state: str, now: Any, seconds: dict) -> None:
         self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s, live_seconds = %s WHERE id = %s",

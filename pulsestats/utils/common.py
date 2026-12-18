@@ -329,6 +329,17 @@ def is_bot_id(unique_id: Any) -> bool:
     return isinstance(unique_id, str) and unique_id.upper().startswith("BOT")
 
 
+# A client Steam has not validated, on a server whose UnvalidatedPlayers is 2 (#737): the core names them in an event
+# by `ANON_<userid>`, so the event still counts for the validated players it names. Never a player entity, never a
+# session: the daemon gives a rule a stand-in to read instead (PlayerManager.anonymous_standin).
+ANONYMOUS_ID_PREFIX = "ANON_"
+
+
+def is_anonymous_id(unique_id: Any) -> bool:
+    """Whether a player id is the stand-in of an unvalidated client (`ANON_<userid>`), not anybody's id."""
+    return isinstance(unique_id, str) and unique_id.strip().upper().startswith(ANONYMOUS_ID_PREFIX)
+
+
 # ======================================================================================
 # SteamIDs
 # ======================================================================================

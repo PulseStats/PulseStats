@@ -29,6 +29,7 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.player.PlayerManager import UNVALIDATED_MODES
 from pulsestats.api.web import packs
 from pulsestats.api.web.schemas import (
     ApplyPackBody,
@@ -209,6 +210,8 @@ async def update_config(
         if not isinstance(value, (str, int, float, bool)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' must be a string, number or boolean")
         _check_kind(server, key, merged.get(key), value)
+        if key == "UnvalidatedPlayers" and (isinstance(value, bool) or value not in UNVALIDATED_MODES):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "'UnvalidatedPlayers' is 0, 1, 2 or 3")
 
     owned = {row["config_key"] for row in await context.run(repository.server_config_rows, server.id)}
     owned = (owned | {key for key, value in body.values.items() if value is not None}) - \

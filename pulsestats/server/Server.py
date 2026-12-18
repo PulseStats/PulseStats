@@ -338,6 +338,10 @@ class Server:
             # only ones a game plugin attaches its display callback to. Not about MinPlayers, but it changes as
             # rarely and has to reach the plugin the same way: in the handshake, then whenever it changes.
             "notify_events": self.entity_manager.stat_manager.notification_events(),
+            # #737: what UnvalidatedPlayers does with a human Steam has not validated. Its being here at all tells
+            # the core that this daemon answers an `unvalidated` push (an older one would take the id as a player);
+            # a change is sent at once, and the core asks again for whoever it concerns.
+            "unvalidated_players": self.player_manager.unvalidated_mode(),
         }
 
     def min_players_state(self) -> tuple[bool, int, int]:

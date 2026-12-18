@@ -877,7 +877,7 @@ class MemoryWebRepository:
             entry["playtime"] += int((session.get("session_seconds") or {}).get("total") or 0)
             entry["active_playtime"] += int((session.get("session_seconds") or {}).get("active") or 0)
             connected = session.get("connected_at")
-            if connected is not None and connected >= since:
+            if connected is not None and connected >= since and session.get("identified_by") is None:
                 entry["days"].add(connected.date())
         return {player_id: {"playtime": entry["playtime"], "active_playtime": entry["active_playtime"],
                             "active_days": len(entry["days"])}

@@ -69,6 +69,10 @@ When it works, the logs say `Server <name> (...) authenticated successfully.` an
 - **MinPlayers.** `sm_pulsestats_status` shows whether stats are counted. Fewer players than `MinPlayers`: nothing is
   counted (on purpose). Testing alone? Set it to `0`.
 - **Bots.** Bots and events involving bots are ignored unless `IncludeBotsPlayers` / `IncludeBotsInvoled` are on.
+- **One player is missing.** Steam may not have validated them: `sm_pulsestats_status` does not list them, or
+  marks how they are counted. What happens to them is the server's `UnvalidatedPlayers`
+  ([Players Steam has not validated](../game-servers/configuration.md#players-steam-has-not-validated)); with the
+  default, a player whose address is shared or new is ignored until Steam validates them or they reconnect.
 - **The server is disabled** (`Disable` in its configuration, or *Disabled* on the server).
 - **Not written yet.** The website reads live data, but some pages read the database, which is written every
   `PulseStats.FlushIntervalSeconds` (5 s).

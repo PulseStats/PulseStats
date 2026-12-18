@@ -617,6 +617,40 @@ async def main() -> int:
           and int(played["playtime"]) == int(played_before["playtime"]) + 300
           and int(played["active_playtime"]) == int(played_before["active_playtime"]) + 200, (stale, played_before, played))
     db.execute("DELETE FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))
+    # #737: the IP match reads the players of a server by their last address (Alice and Bob connected from the same
+    # one), and a session opened for a client Steam had not validated says how, until Steam validates them
+    sharing = repo.players_with_ip(server.entity_manager.player_entity_type.id, "10.0.0.1", 2)
+    check("the players whose last address it is, at most two", sorted(row["target_name"] for row in sharing) == sorted([A, B])
+          and all({"entity_id", "hide_rank", "hide_profile", "last_seen"} <= set(row) for row in sharing), sharing)
+    check("an address nobody has is nobody", repo.players_with_ip(server.entity_manager.player_entity_type.id, "192.0.2.99", 2) == [])
+    # bots with Alice's address are left out by the query itself, before its limit (#737 review), and the lookup is
+    # read from idx_players_current_ip (migration 033), whoever causes it
+    player_type_id = server.entity_manager.player_entity_type.id
+    bots = []
+    for name in ("BOT_Smoke1", "BOT_Smoke2"):
+        db.execute("INSERT INTO pulsestats_entities (server_id, type_id, target_name, data) VALUES (%s, %s, %s, '{}')",
+                   (srv, player_type_id, name))
+        bots.append(int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s",
+                            (player_type_id, name))))
+        repo.upsert_player_profile(bots[-1], name, "192.0.2.61")
+    alice_name = one(db, "SELECT current_name FROM pulsestats_players WHERE entity_id = %s", (alice,))
+    alice_ip = one(db, "SELECT current_ip FROM pulsestats_players WHERE entity_id = %s", (alice,))
+    repo.upsert_player_profile(alice, alice_name, "192.0.2.61")
+    with_bots = repo.players_with_ip(player_type_id, "192.0.2.61", 2)
+    check("the bots of an address are left out before the limit", [row["target_name"] for row in with_bots] == [A],
+          with_bots)
+    plan = db.fetch_all("EXPLAIN SELECT p.entity_id FROM pulsestats_players p WHERE p.current_ip = %s", ("192.0.2.61",))
+    check("the players of one address are read from an index",
+          any("idx_players_current_ip" in str(row.get("possible_keys") or "") for row in plan), plan)
+    repo.upsert_player_profile(alice, alice_name, alice_ip)
+    db.execute(f"DELETE FROM pulsestats_entities WHERE id IN ({', '.join(['%s'] * len(bots))})", tuple(bots))
+    guessed = repo.open_player_session(srv, alice, now, "ip_match")
+    marks = lambda: {int(row["id"]): row["identified_by"] for row in web.player_sessions(alice, 100)}
+    before_validation = marks()
+    repo.set_session_identified_by(guessed, None)
+    check("a session says how it was opened, and Steam validating them clears it",
+          before_validation.get(guessed) == "ip_match" and marks().get(guessed) is None, (before_validation, marks()))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (guessed,))
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

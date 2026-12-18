@@ -290,8 +290,10 @@ async def list_players(
         item["active_playtime"] = int(found.get("active_playtime") or 0) + int(totals.get("active") or 0)
         active_days = int(found.get("active_days") or 0)
         item["active_days"] = active_days
-        item["activity"] = activity_percent(last_seen.get(item["id"]), bool(item["is_online"]), today, grace_days,
-                                            decay_per_day)
+        # #737: a session nobody validated is maybe somebody else: their activity is their last validated visit
+        item["activity"] = activity_percent(last_seen.get(item["id"]), bool(item["is_online"])
+                                            and not server.player_manager.is_guessed(item["target_name"]), today,
+                                            grace_days, decay_per_day)
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
@@ -519,7 +521,8 @@ async def daily_ranking(
             "active_playtime": int(day_spent.get("active_playtime") or 0),
             "sessions_count": int(day_spent.get("sessions") or 0),
             "active_days": int((activity.get(entity_id) or {}).get("active_days") or 0),
-            "activity": activity_percent(row.get("last_seen"), online, wall, grace_days, decay_per_day),
+            "activity": activity_percent(row.get("last_seen"), online and not server.player_manager.is_guessed(target),
+                                         wall, grace_days, decay_per_day),
             "stats": [{**entry, "trend": None} for entry in stats],
         }
         if _sensitive(viewer):
@@ -594,6 +597,7 @@ async def list_player_sessions(
             # the open one has no stored seconds until it ends: the daemon's live count, as on the profile
             "seconds": (live_seconds if session["disconnected_at"] is None and live_seconds is not None
                         else session["session_seconds"]),
+            "identity": session.get("identified_by") or "steam",          # #737
         }
         for session in rows
     ]
@@ -1147,13 +1151,15 @@ async def get_player(
     if live is not None:
         current = live.totals(time.monotonic())
         payload["session"] = {"state": live.state, "is_alive": bool(live.is_alive), "seconds": current,
-                              "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"]))}
+                              "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"])),
+                              "identity": live.identity}
         for key, value in current.items():
             payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)
     # how active they are (#339), the same bar and percentage the players listing shows
     found = activity_rows.get(entity_id) or {}
-    payload["activity"] = activity_percent((profile or {}).get("last_seen"), payload["online"], utcnow(), grace_days,
-                                           decay_per_day)
+    payload["activity"] = activity_percent((profile or {}).get("last_seen"),
+                                           payload["online"] and not server.player_manager.is_guessed(target_name),
+                                           utcnow(), grace_days, decay_per_day)
     payload["active_days"] = int(found.get("active_days") or 0)
     payload["activity_days"] = activity_days
     payload["names"] = [ser.with_iso(change, "first_seen", "last_seen") for change in names]
@@ -1169,6 +1175,8 @@ async def get_player(
                 "seconds": (payload["session"]["seconds"]
                             if session["disconnected_at"] is None and payload["session"] is not None
                             else session["session_seconds"]),
+                # #737: "steam", or how a client Steam had not validated was counted (ip_match, unvalidated)
+                "identity": session.get("identified_by") or "steam",
             }
             for session in session_rows
         ]
