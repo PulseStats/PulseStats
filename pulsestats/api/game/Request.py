@@ -294,6 +294,8 @@ class PushRequest(Request):
         for info in players:
             if not isinstance(info, dict):
                 raise RequestError("player entries must be objects")
+            if action != "connect":     # #753: its clock on the side of the pause the plugin was on
+                self.server.follow_pushed_pause(pm.find(info.get("unique_id")) or pm.find(info.get("userid")))
             if action == "connect":
                 session = await pm.add_player(
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
@@ -419,7 +421,7 @@ class PushRequest(Request):
             raise RequestError("operation must be increment, decrement or absolute") from None
         if self._is_untracked_bot(entity_type, push.get("target_name")):
             return self.ok({"ignored": "bot"})
-        if self.server.ranking_paused:
+        if self.server.ranking_paused or self.server.pause_in_effect():
             return self.ok({"ignored": "paused"})       # a plugin's own points, during an event's pause (#753)
 
         try:
@@ -1424,7 +1426,8 @@ class TriggerRequest(Request):
             raise RequestError("Missing 'event' name")
         try:
             changes = await self.server.event_manager.process_event(name, trigger.get("data") or {},
-                                                                    paused=self.server.ranking_paused)
+                                                                    paused=self.server.ranking_paused
+                                                                    or self.server.pause_in_effect())
         except ValueError as e:
             raise RequestError(str(e)) from None
         return self.ok({"changes": [c.to_dict() for c in changes]})

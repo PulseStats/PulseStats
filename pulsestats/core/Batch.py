@@ -39,6 +39,11 @@ STAT_CHANGE_REASON: ContextVar[str | None] = ContextVar("stat_change_reason", de
 # `entity_manager.set_entity_stat` changes nothing then, the way the event's own stat rules do not run.
 RANKING_PAUSED: ContextVar[bool] = ContextVar("ranking_paused", default=False)
 
+# The ranking pause a direct request of the plugin was sent under (#753): its `paused_since`, 0 when the ranking
+# was counting, None for a plugin that does not say. A player push or a stat push goes out at once, while the pause
+# item travels in the event queue behind whatever is not sent yet, so the daemon may not have it yet.
+PUSHED_PAUSE: ContextVar[int | None] = ContextVar("pushed_pause", default=None)
+
 
 @dataclass
 class StatChangeRow:

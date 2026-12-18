@@ -245,5 +245,10 @@ stream**, so it splits the events exactly where the game server split them:
   events not sent yet start from. A daemon restarted during an event learns it there, before the players are
   announced again. A first `push server` without the key (an older plugin) ends a pause the daemon still holds.
 - While it is paused, `trigger` changes nothing and `push entity_stat` is answered `{"ignored": "paused"}`.
+- A `push` or `trigger` request does not wait in the event queue, so it may arrive before a pause item still queued
+  (by 0.25 s, or by a whole backlog after a reconnection). The core adds `"paused_since"` beside `request_id`: the
+  unix time the pause it was sent under began, `0` when the ranking counts. A player push follows it (a join counts
+  no connection, a leave counts the seconds before that time), and a stat push or a trigger under a pause changes
+  nothing. Without the key, the daemon's own state decides.
 - `server.counting.paused` is true in a rule's or a listener's context, and `GET /api/servers/<server>` has
   `ranking_paused` and `ranking_paused_since`.

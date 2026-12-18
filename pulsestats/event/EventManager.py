@@ -817,7 +817,7 @@ class EventManager:
         While the ranking is paused (#753) it is processed as paused - a join, a rename, a spawn count nothing -
         except the events COUNTED_WHILE_PAUSED says carry what was earned before the pause.
         """
-        paused = self.server.ranking_paused and event_name not in COUNTED_WHILE_PAUSED
+        paused = self.server.pause_in_effect() and event_name not in COUNTED_WHILE_PAUSED
         try:
             changes = await self.process_event(event_name, data, occurred_at=occurred_at, internal=True,
                                                paused=paused)

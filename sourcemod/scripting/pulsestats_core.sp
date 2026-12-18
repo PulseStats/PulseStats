@@ -81,6 +81,7 @@ enum struct QueuedEvent
 	int time;                             // unix seconds
 	int callback;                         // 0, or its key in g_smEventCallbacks (gone once the callback was called)
 	bool paused;                          // queued while the ranking was paused (#753): the daemon counts nothing of it
+	int pauseItem;                        // the pause's own item: PS_PAUSE_STARTS or PS_PAUSE_ENDS, 0 for any event
 	char name[PS_EVENT_NAME];
 	char data[PS_EVENT_DATA];
 }
@@ -217,7 +218,14 @@ ArrayList g_alEvents;                     // QueuedEvent, oldest first
 // the blocks of a QueuedEvent read one cell at a time (ArrayList.Get), without copying the whole entry
 #define PS_EVENT_SEQ_BLOCK       0
 #define PS_EVENT_CALLBACK_BLOCK  2
+#define PS_EVENT_TIME_BLOCK      1
 #define PS_EVENT_PAUSED_BLOCK    3
+#define PS_EVENT_PAUSE_ITEM_BLOCK 4
+#define PS_PAUSE_STARTS          1
+#define PS_PAUSE_ENDS            2
+// the pause the first event of the queue is in (#753): the time of the last pause item that left the front of the
+// queue - sent and stored, or dropped - when it started one, 0 when it ended one. paused_since of the handshake.
+int g_iHeadPauseSince;
 int g_iSentEvents;                        // the first g_iSentEvents entries were sent on this connection
 int g_iNextSeq = 1;
 bool g_bQueueFullWarned;
@@ -377,7 +385,7 @@ public void OnPluginStart()
 	if (g_cvPaused.BoolValue)
 	{
 		g_bPaused = true;
-		g_iPausedSince = g_iPauseRenewed = g_iLastPauseReminder = GetTime();
+		g_iPausedSince = g_iPauseRenewed = g_iLastPauseReminder = g_iHeadPauseSince = GetTime();
 	}
 
 	for (int client = 1; client <= MaxClients; client++)     // late load: their player_connect is long gone
@@ -1106,12 +1114,17 @@ int SendRequest(const char[] method, const char[] section, Handle plugin = null,
 	}
 
 	int id = NextRequestId();
-	int size = strlen(section) + 2 * strlen(method) + 64;
+	int size = strlen(section) + 2 * strlen(method) + 96;
 	char[] request = new char[size];
+	// #753: a push or a trigger goes at once, ahead of a pause item still in the event queue: it says which side of
+	// the pause it is on itself (the start of the pause, 0 when the ranking counts)
+	char pause[40];
+	if (StrEqual(method, "push") || StrEqual(method, "trigger"))
+		FormatEx(pause, sizeof(pause), ",\"paused_since\":%d", g_bPaused ? (g_iPausedSince > 0 ? g_iPausedSince : 1) : 0);
 	if (section[0] == '\0')
-		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\"}", id, method);
+		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\"%s}", id, method, pause);
 	else
-		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\",\"%s\":%s}", id, method, method, section);
+		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\",\"%s\":%s%s}", id, method, method, section, pause);
 
 	if (callback != INVALID_FUNCTION)
 	{
@@ -1452,6 +1465,16 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 	event.time = GetTime();
 	event.callback = 0;
 	event.paused = g_bPaused;                 // #753: the side of the pause it was played on, kept through every resend
+	event.pauseItem = internal && StrEqual(event.name, PS_PAUSE_EVENT) ? (g_bPaused ? PS_PAUSE_ENDS : PS_PAUSE_STARTS) : 0;
+	// a daemon too old for the pause would count a paused event: it is never sent one, so it is not queued either -
+	// a long pause would fill the queue with what can never go, and say the daemon is unreachable
+	if (g_bReady && !g_bDaemonPauses && (event.paused || event.pauseItem != 0))
+	{
+		if (callback != INVALID_FUNCTION)
+			FailEventCallback(AddEventCallback(plugin, callback, cbdata, event.name), 0, "dropped",
+				"the ranking is paused and the daemon is too old for it");
+		return true;
+	}
 
 	if (callback != INVALID_FUNCTION)
 	{
@@ -1468,7 +1491,10 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 			g_bQueueFullWarned = true;
 		}
 		// a tenth of the queue at once: one entry per new event moved the whole queue (4 MB at 5000) every time
-		DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full");
+		// A pause item among them (#753) is not lost: what it changed is the state the queue now starts from,
+		// which the daemon is told now - after whatever it already has, before the rest - or at the handshake.
+		if (DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full") && g_bReady)
+			PushServerInfo(true);
 	}
 	return true;
 }
@@ -2196,17 +2222,31 @@ int CountEventsUpTo(int seq)
  * 500 events a flush acknowledges on a busy server. Here each kept entry moves once. The callbacks run after
  * the queue is consistent again, because a callback may push an event.
  */
-void DropFirstEvents(int count, const char[] status, const char[] error)
+bool DropFirstEvents(int count, const char[] status, const char[] error)
 {
 	int length = g_alEvents.Length;
 	if (count > length)
 		count = length;
 	if (count <= 0)
-		return;
+		return false;
 
 	ArrayList callbacks = null;              // {callback id, seq} of the dropped events that have a callback
+	bool pauseItem = false;
 	for (int i = 0; i < count; i++)
 	{
+		switch (g_alEvents.Get(i, PS_EVENT_PAUSE_ITEM_BLOCK))
+		{
+			case PS_PAUSE_STARTS:
+			{
+				g_iHeadPauseSince = g_alEvents.Get(i, PS_EVENT_TIME_BLOCK);
+				pauseItem = true;
+			}
+			case PS_PAUSE_ENDS:
+			{
+				g_iHeadPauseSince = 0;
+				pauseItem = true;
+			}
+		}
 		int callback = g_alEvents.Get(i, PS_EVENT_CALLBACK_BLOCK);
 		if (callback == 0)
 			continue;
@@ -2223,11 +2263,13 @@ void DropFirstEvents(int count, const char[] status, const char[] error)
 	g_alEvents.Resize(length - count);
 	g_iSentEvents = g_iSentEvents > count ? g_iSentEvents - count : 0;
 
-	if (callbacks == null)
-		return;
-	for (int i = 0; i < callbacks.Length; i++)
-		FailEventCallback(callbacks.Get(i, 0), callbacks.Get(i, 1), status, error);
-	delete callbacks;
+	if (callbacks != null)
+	{
+		for (int i = 0; i < callbacks.Length; i++)
+			FailEventCallback(callbacks.Get(i, 0), callbacks.Get(i, 1), status, error);
+		delete callbacks;
+	}
+	return pauseItem;
 }
 
 /** The daemon processed every event up to `lastSeq`: drop them and resend the others. */
@@ -2306,7 +2348,7 @@ void SendQueuedEvents()
 		// #753: a daemon that does not know the pause would count a paused event as any other, and refuse the
 		// pause's own item. Neither is sent: the seq they took is skipped, and the queue forgets them with the
 		// events stored after them.
-		bool marker = StrEqual(event.name, PS_PAUSE_EVENT);
+		bool marker = event.pauseItem != 0;
 		if (!g_bDaemonPauses && (event.paused || marker))
 			continue;
 		if (included++ > 0)
@@ -2326,9 +2368,11 @@ void SendQueuedEvents()
 	}
 	if (included == 0)
 	{
-		// nothing of this batch is for this daemon: it is passed, and nothing waits for a reply
+		// nothing of this batch is for this daemon: it is passed, and nothing waits for a reply - nor its id
 		delete pushed;
 		g_iSentEvents += count;
+		if (g_iLastRequestId == requestId)
+			g_iLastRequestId = requestId > 1 ? requestId - 1 : 2000000000;
 		return;
 	}
 	written += strcopy(request[written], size - written, "]}}");
@@ -2944,10 +2988,13 @@ void PushServerInfo(bool withPause = false)
 	server.SetInt("max_players", MaxClients);
 	if (withPause)
 	{
-		bool paused = g_alEvents.Length > 0 ? view_as<bool>(g_alEvents.Get(0, PS_EVENT_PAUSED_BLOCK)) : g_bPaused;
+		bool queued = g_alEvents.Length > 0;
+		bool paused = queued ? view_as<bool>(g_alEvents.Get(0, PS_EVENT_PAUSED_BLOCK)) : g_bPaused;
 		server.SetBool("ranking_paused", paused);
+		// the start of THAT pause: the current one may have ended since (resumed while the daemon was down)
+		int since = queued ? g_iHeadPauseSince : g_iPausedSince;
 		if (paused)
-			server.SetInt("paused_since", g_iPausedSince > 0 ? g_iPausedSince : GetTime());
+			server.SetInt("paused_since", since > 0 ? since : GetTime());
 	}
 	JSON_Object push = new JSON_Object();
 	push.SetString("type", "server");

@@ -61,12 +61,22 @@ counts the time before and after it, and none of it. So do the AFK and spectator
 
 **Ordering.** The pause is an item of the plugin's event queue, and every event queued while it is on is flagged:
 what was queued before the pause still counts when it arrives late (after a daemon outage, a reconnection), and
-what was queued during it never does, however often it is resent. A daemon too old to know the pause is sent
-none of the paused events (`sm_pulsestats_status` says so).
+what was queued during it never does, however often it is resent. The pushes that do not wait in that queue (a
+player joining or leaving, a plugin's own stat push) say themselves which side they are on, so a join right after
+the pause counts no connection even before the daemon has the pause. A full queue may drop the oldest events; if
+the pause's own item is among them, the daemon is told the state the queue starts from instead. A round that ended
+during the pause sends no podium and no scoreboard after it, even if the ranking has resumed by then; the other
+way round, a pause that starts in the very frame after a round ends drops that round's podiums.
+
+**Update the daemon first.** A daemon too old to know the pause is sent none of the paused events, which the core
+does not even keep while connected to one (`sm_pulsestats_status` says so); a new daemon with older plugins simply
+never pauses.
 
 **Messages.** The packs announce it in chat when it stops and when it resumes (the built-in `ranking_pause`
 event's listeners), and tell a player who joins during it; edit or translate them like any other message of the
-pack. A pack without these listeners says nothing.
+pack. A pack without these listeners says nothing. A join during the pause counts no connection, so the pack's
+public "connected from" line (`ConnectAnnounce`, on that rule) is not said either; the join notice to the player is.
+A pause restored after a reconnection says nothing in chat.
 
 **A forgotten pause.** Every `sm_pulsestats_pause_reminder` minutes the admins who may use the command are
 reminded in chat. `sm_pulsestats_pause_timeout` ends any pause after that many minutes; `sm_pulsestats_pause_map_grace`

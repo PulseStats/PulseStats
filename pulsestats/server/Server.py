@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import INT64_MAX
-from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent, FlushBatch, StatChangeRow
+from pulsestats.core.Batch import PUSHED_PAUSE, STAT_CHANGE_REASON, BufferedEvent, FlushBatch, StatChangeRow
 from pulsestats.core.Repository import RankingRules
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
@@ -440,11 +440,15 @@ class Server:
         lag = min(MAX_PAUSE_LAG_SECONDS, max(0.0, (now_wall - stamp).total_seconds())) if stamp is not None else 0.0
         started = now_wall - timedelta(seconds=lag)
         if paused:
-            await self.period_manager.close_event_periods(started)
+            # the state first: whatever fails below, nothing played from here on may count
             # what the API shows is when it really began (a daemon restarted hours into an event is told so)
             self.ranking_paused, self.ranking_paused_since = True, min(stamp, now_wall) if stamp is not None else started
             self.player_manager.pause_sessions(now - lag)
             self.logger.info("[%s] ranking paused%s", self.short_name, "" if announce else " (restored)")
+            try:
+                await self.period_manager.close_event_periods(started)
+            except Exception:       # a period that could not close stays open and takes nothing in (paused)
+                self.logger.exception("[%s] closing the periods at the ranking pause failed", self.short_name)
             if announce:
                 await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": True, "seconds": 0})
             return True
@@ -452,6 +456,12 @@ class Server:
             if self.ranking_paused_since is not None else 0
         self.player_manager.resume_sessions(now - lag)
         self.ranking_paused, self.ranking_paused_since = False, None
+        # the calendar windows that ended during the pause close now, with what was counted before it - before
+        # anybody is added to the open periods, or the day that ended would get the players of the event
+        try:
+            await self.period_manager.tick()
+        except Exception:
+            self.logger.exception("[%s] period tick after the ranking pause failed", self.short_name)
         # who is online plays in the open periods again (they were not added while it was paused)
         for session in list(self.player_manager.sessions.values()):
             if session.player is not None:
@@ -459,11 +469,6 @@ class Server:
         self.logger.info("[%s] ranking resumed after %ds%s", self.short_name, lasted, "" if announce else " (restored)")
         if announce:
             await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": False, "seconds": lasted})
-        # the calendar windows that ended during the pause close now, with what was counted before it
-        try:
-            await self.period_manager.tick()
-        except Exception:
-            self.logger.exception("[%s] period tick after the ranking pause failed", self.short_name)
         return True
 
     async def confirm_ranking_pause(self, info: Mapping[str, Any]) -> None:
@@ -482,6 +487,30 @@ class Server:
         elif not self._pause_confirmed:
             self._pause_confirmed = True
             await self.set_ranking_paused(False, announce=False)
+
+    def pause_in_effect(self) -> bool:
+        """
+        Whether what is being processed happened during a ranking pause. A direct request of the plugin says it
+        itself (PUSHED_PAUSE): a join right after the pause, or a backlog after a reconnection, reaches the daemon
+        before the pause item that is still in the event queue. Otherwise the daemon's own state.
+        """
+        pushed = PUSHED_PAUSE.get()
+        return self.ranking_paused if pushed is None else pushed > 0
+
+    def follow_pushed_pause(self, session: Any) -> None:
+        """
+        A player push (a state, a disconnect) under a pause the daemon has not got to yet, or after a resume it
+        has not got to yet: the session's clock follows what the plugin says, so the seconds between the pause
+        and its item never count. The item, when it comes, finds the session already on its side.
+        """
+        pushed = PUSHED_PAUSE.get()
+        if pushed is None or session is None:
+            return
+        now = time.monotonic()
+        if pushed > 0 and session.paused_since is None and not self.ranking_paused:
+            session.pause(now - min(MAX_PAUSE_LAG_SECONDS, max(0.0, time.time() - pushed)))
+        elif pushed == 0 and session.paused_since is not None and self.ranking_paused:
+            session.resume(now)
 
     def new_connection(self) -> None:
         """A connection was made: its plugin has not said yet whether the ranking is paused (confirm_ranking_pause)."""

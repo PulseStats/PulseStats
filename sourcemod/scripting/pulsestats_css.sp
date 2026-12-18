@@ -539,7 +539,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
 	// map does not push the scores the next map has already reset.
-	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(1.0, Timer_PushScores, PulseStats_IsPausedNow(), TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -570,9 +570,12 @@ void PushScores()
 		PushPlayerScore(client);
 }
 
-public Action Timer_PushScores(Handle timer)
+public Action Timer_PushScores(Handle timer, bool roundEndPaused)
 {
-	PushScores();
+	// a round that ended paused (#753): once the ranking has resumed its scoreboard would arrive as counted. The
+	// next round_start sends the scores again.
+	if (!roundEndPaused || PulseStats_IsPausedNow())
+		PushScores();
 	return Plugin_Stop;
 }
 

@@ -1056,7 +1056,11 @@ class PeriodManager:
             period.paused = True
             self.logger.info("[%s] the ranking is paused: closing the '%s' period #%d", self.server.short_name, kind,
                              period.id)
-            closed.append(await self.close_period(kind, max(ended_at, period.started_at)))
+            try:
+                closed.append(await self.close_period(kind, max(ended_at, period.started_at)))
+            except Exception:       # as handle_event: one period that cannot close does not keep the others open
+                self.logger.exception("[%s] the ranking pause could not close the '%s' period", self.server.short_name,
+                                      kind)
         return [period for period in closed if period is not None]
 
     async def tick(self, now: datetime | None = None) -> None:

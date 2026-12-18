@@ -17,10 +17,14 @@ import time
 from datetime import timedelta
 
 from pulsestats.player.PlayerManager import PlayerSession
+from pulsestats.utils.common import from_unix
 from tests.test_integration import A, B, C, PACK, IntegrationBase, death
 from tests.test_period_events import PeriodEventBase, leveled
 from tests.test_periods_awards import award
 from tests.test_web_api import WebBase
+
+
+D = "76561198000000004"
 
 
 def marker(seq, paused=True, at=None):
@@ -169,6 +173,71 @@ class PausedBuiltinsTests(PauseBase):
         self.assertEqual(session.totals(time.monotonic() + 30)["total"], 0)
 
 
+class DirectPushTests(PauseBase):
+    """
+    A player push or a stat push goes out at once; the pause item waits its turn in the event queue (0.25 s, or the
+    whole backlog after a reconnection). The plugin stamps those requests with the pause they were sent under.
+    """
+
+    def player_push(self, action, unique_id, paused_since=None, **player):
+        request = {"method": "push", "push": {"type": "player", "action": action,
+                                              "player": {"unique_id": unique_id, **player}}}
+        if paused_since is not None:
+            request["paused_since"] = paused_since
+        return request
+
+    async def test_without_the_stamp_a_join_ahead_of_the_pause_item_counts(self):
+        # what an older core does, and did before the stamp: the join reaches the daemon first and counts
+        await self.c.request(self.player_push("connect", C, name="Carl", userid=13))
+        await self.c.push_events(marker(1))
+        self.assertEqual(self.stat("player", C, "connections"), 1)
+
+    async def test_a_join_ahead_of_the_pause_item_counts_nothing(self):
+        since = int(time.time()) - 1
+        await self.c.request(self.player_push("connect", C, since, name="Carl", userid=13))
+        self.assertIsNotNone(self.server.player_manager.sessions[C].paused_since)
+        await self.c.push_events(marker(1, at=since))
+        self.assertEqual(self.stat("player", C, "connections"), 0)
+
+    async def test_a_leave_ahead_of_the_pause_item_counts_only_the_time_before_it(self):
+        session = self.server.player_manager.sessions[A]
+        session.connected_at = session.state_since = time.monotonic() - 100
+        session.state_paused = 0.0
+        await self.c.request(self.player_push("disconnect", A, int(time.time()) - 60))     # paused 60 s ago
+        self.assertAlmostEqual(self.stat("player", A, "playtime"), 40, delta=2)
+
+    async def test_a_join_after_the_resume_counts_before_its_item_arrives(self):
+        await self.c.push_events(marker(1))
+        await self.c.request(self.player_push("connect", C, 0, name="Carl", userid=13))
+        self.assertEqual(self.stat("player", C, "connections"), 1)
+        self.assertIsNone(self.server.player_manager.sessions[C].paused_since)
+
+    async def test_a_stat_push_ahead_of_the_pause_item_is_ignored(self):
+        reply = await self.c.request({"method": "push", "paused_since": int(time.time()), "push": {
+            "type": "entity_stat", "entity_type": "player", "target_name": A, "stat_key": "kills",
+            "operation": "increment", "value": 5}})
+        self.assertEqual(reply["data"], {"ignored": "paused"})
+        self.assertEqual(self.kills(A), 0)
+
+    async def test_a_daemon_down_across_the_resume_learns_when_the_pause_began(self):
+        began = int(time.time()) - 600
+        again = await self.client()
+        await again.request(server_push(ranking_paused=True, paused_since=began))
+        self.assertEqual(self.server.ranking_paused_since, from_unix(began))      # the API's value
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, *args, **kwargs):
+            fired.append((name, dict(data)))
+            return await original(name, data, *args, **kwargs)
+        self.server.event_manager.fire_builtin = spy
+        await again.push_events(marker(9, False))
+        self.assertAlmostEqual(dict(fired)["ranking_pause"]["seconds"], 600, delta=5)
+        await again.request({"method": "ping"})
+        said = [n for n in again.notified if n["event"] == "ranking_pause"]
+        self.assertEqual(len(said), 1)
+
+
 class SessionClockTests(IntegrationBase):
     """PlayerSession's own arithmetic, with the monotonic times given."""
 
@@ -255,6 +324,39 @@ class PausePeriodTests(PeriodEventBase):
         self.assertIsNot(self.pm.open["day"], day)
         self.assertIsNotNone(self.repo.periods[day.id]["ended_at"])
         self.assertEqual(self.awards(day.id, "daily_killer")[0][:3], ("daily_killer", A, 1))
+
+    async def test_a_period_that_cannot_close_does_not_lose_the_pause(self):
+        await self.c.push_events({"name": "round_start", "data": {}})
+        await self.play_a_map()
+        round_id = self.pm.open["round"].id
+        failing = self.pm.close_period
+
+        async def close_period(kind, *args, **kwargs):
+            if kind == "map":
+                raise RuntimeError("the database is gone")
+            return await failing(kind, *args, **kwargs)
+        self.pm.close_period = close_period
+        reply = await self.c.push_events(marker(None))
+        self.assertEqual(reply["data"]["errors"], [])
+        self.assertTrue(self.server.ranking_paused)
+        self.assertIsNotNone(self.server.player_manager.sessions[A].paused_since)
+        # the map stayed open, and takes in nothing played during the pause
+        counted = self.pm.open["map"].counters.get((self.entity_id(A), self.kills_id()))
+        await self.c.push_events(paused(death(None, A, C)))
+        self.assertEqual(self.stat("player", A, "kills"), 2)
+        self.assertEqual(self.pm.open["map"].counters.get((self.entity_id(A), self.kills_id())), counted)
+        self.assertIsNotNone(self.repo.periods[round_id]["ended_at"])     # the other one still closed
+
+    async def test_a_day_that_ended_during_the_pause_does_not_get_its_players(self):
+        day = self.pm.open["day"]
+        await self.play_a_map()
+        await self.c.push_events(marker(None))
+        await self.c.connect_player(D, "Dave", userid=14)  # joins the event: in no period of the ranking
+        day.started_at -= timedelta(days=2)
+        await self.c.push_events(marker(None, False))
+        dave = self.entity_id(D)
+        self.assertNotIn((day.id, dave), self.repo.period_players)
+        self.assertIn(dave, self.pm.open["day"].players)   # the new day has him
 
     def entity_id(self, unique_id):
         return self.server.player_manager.get_player(unique_id).id

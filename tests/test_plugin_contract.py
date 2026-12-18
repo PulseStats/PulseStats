@@ -512,7 +512,40 @@ class CoreRankingPauseTests(unittest.TestCase):
         self.assertIn('GlobalForward("PulseStats_OnRankingPauseChanged", ET_Ignore, Param_Cell)', self.source)
         self.assertIn("forward void PulseStats_OnRankingPauseChanged(bool paused);", self.inc)
         should = self.inc[self.inc.index("stock bool PulseStats_ShouldPushPoints"):]
-        self.assertLess(should.index("PulseStats_IsRankingPaused()"), should.index("PulseStats_AreStatsCounted()"))
+        self.assertLess(should.index("PulseStats_IsPausedNow()"), should.index("PulseStats_AreStatsCounted()"))
+
+    def test_the_handshake_names_the_start_of_the_pause_the_queue_begins_in(self):
+        # resumed while the daemon was down: the current pause is over, the queue's first events are still in it
+        body = self.code["PushServerInfo"][1]
+        self.assertIn("int since = queued ? g_iHeadPauseSince : g_iPausedSince;", body)
+        drop = self.code["DropFirstEvents"][1]
+        self.assertIn("g_iHeadPauseSince = g_alEvents.Get(i, PS_EVENT_TIME_BLOCK);", drop)
+        self.assertIn("case PS_PAUSE_ENDS:", drop)
+        self.assertIn("? (g_bPaused ? PS_PAUSE_ENDS : PS_PAUSE_STARTS) : 0;", self.code["QueueEvent"][1])
+
+    def test_a_full_queue_does_not_lose_the_pause(self):
+        self.assertIn('if (DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full") '
+                      '&& g_bReady)\n\t\t\tPushServerInfo(true);', self.code["QueueEvent"][1])
+
+    def test_a_direct_request_says_which_side_of_the_pause_it_is_on(self):
+        body = self.code["SendRequest"][1]
+        self.assertIn('if (StrEqual(method, "push") || StrEqual(method, "trigger"))', body)
+        self.assertIn('\\"paused_since\\":%d', body)
+
+    def test_an_older_daemon_is_not_queued_what_it_cannot_be_sent(self):
+        self.assertIn("if (g_bReady && !g_bDaemonPauses && (event.paused || event.pauseItem != 0))",
+                      self.code["QueueEvent"][1])
+        self.assertIn("g_iLastRequestId = requestId > 1 ? requestId - 1 : 2000000000;", self.code["SendQueuedEvents"][1])
+
+    def test_a_round_that_ended_paused_sends_nothing_after_it(self):
+        zombie = functions(read(SCRIPTING / "pulsestats_zombie.sp"))
+        self.assertIn("g_bRoundEndPaused = PulseStats_IsPausedNow();", zombie["Event_RoundEnd"][1])
+        self.assertTrue(zombie["Frame_PushPodiums"][1].lstrip().startswith("if (g_bRoundEndPaused)"))
+        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
+            with self.subTest(plugin=name):
+                timer = functions(read(SCRIPTING / name))["Timer_PushScores"]
+                self.assertEqual(timer[0], ["timer", "roundEndPaused"])
+                self.assertIn("if (!roundEndPaused || PulseStats_IsPausedNow())", timer[1])
 
     def test_the_game_plugins_drop_what_they_were_adding_up(self):
         for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
@@ -840,8 +873,9 @@ class GamePluginTests(unittest.TestCase):
                 self.assertIn("GetClientDeaths(client)", plugin.code["PushPlayerScore"][1])
                 self.assertIn("PushScores();", plugin.code["Event_RoundStart"][1])
                 self.assertIn("PushScores();", plugin.code["PulseStats_OnStart"][1])
-                self.assertIn("CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE)",
-                              plugin.code["Event_RoundEnd"][1])
+                # its data: whether the round ended during a ranking pause (#753)
+                self.assertRegex(plugin.code["Event_RoundEnd"][1],
+                                 r"CreateTimer\(1\.0, Timer_PushScores, \w+(\(\))?, TIMER_FLAG_NO_MAPCHANGE\)")
                 pushed = plugin.pushed_events()
                 self.assertEqual(pushed["team_score"], {"team", "score"})
                 self.assertEqual(pushed["player_score"], {"player", "score", "deaths"})

@@ -395,6 +395,13 @@ native bool PulseStats_SetRankingPaused(bool paused);
 /** Unix time the current pause began, 0 when the ranking is not paused (a reload of the core restarts it). */
 native int PulseStats_GetRankingPausedSince();
 
+/** PulseStats_IsRankingPaused(), or false with an older core that has no pause. */
+stock bool PulseStats_IsPausedNow()
+{
+	return GetFeatureStatus(FeatureType_Native, "PulseStats_IsRankingPaused") == FeatureStatus_Available
+		&& PulseStats_IsRankingPaused();
+}
+
 /**
  * Should this event be pushed at all? False when the daemon would count nothing of it.
  *
@@ -408,8 +415,7 @@ native int PulseStats_GetRankingPausedSince();
 stock bool PulseStats_ShouldPushPoints(const char[] name)
 {
 	// the ranking pause of an event (#753): nothing at all, and nothing to count as held back by MinPlayers
-	if (GetFeatureStatus(FeatureType_Native, "PulseStats_IsRankingPaused") == FeatureStatus_Available
-		&& PulseStats_IsRankingPaused())
+	if (PulseStats_IsPausedNow())
 		return false;
 	// the warmup (#384) holds everything back; an older core has no such native and no warmup
 	bool warmup = GetFeatureStatus(FeatureType_Native, "PulseStats_IsWarmup") == FeatureStatus_Available
