@@ -20,7 +20,7 @@ from pulsestats.core.Batch import RANKING_PAUSED, STAT_CHANGE_REASON, BufferedEv
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, COUNTED_WHILE_PAUSED, PERIOD_EVENT_NAMES
 from pulsestats.event.listeners import evaluate as evaluate_listener_value, parse_listeners
-from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
+from pulsestats.player.PlayerManager import PlayerManager, is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver, LazyView, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token, operand_loops
@@ -64,6 +64,24 @@ class _RuleNotifications:
     size: int = 0
     # every stat the event moved, in order: its own changes and the ones made with entity_manager.set_entity_stat
     moved: list[StatChange] = field(default_factory=list)
+
+
+class EventChanges(list):
+    """
+    What one event changed: a list of StatChange, as it always was, and for an event that names an unvalidated
+    client counted around (#737, UnvalidatedPlayers 2) the stand-ins of those roles and what the rules moved on
+    them. Those moves are stored nowhere, reported to nobody and in no period: they are only what the messages
+    read (`variables.attacker_skill_delta` in the victim's line), so render_notifications gets them with the list.
+    """
+
+    def __init__(self, changes: list[StatChange], standins: Mapping[str, Entity], standin_changes: list[StatChange]):
+        super().__init__(changes)
+        self.standins: dict[str, Entity] = dict(standins)
+        self.standin_changes: list[StatChange] = list(standin_changes)
+
+
+def _standin_contexts(standins: Mapping[str, Entity] | None) -> dict[str, dict[str, Any]]:
+    return {key: PlayerManager.standin_context(standin) for key, standin in (standins or {}).items()}
 
 
 # The queue of the event whose rules are running. A ContextVar rather than an attribute because events of the same
@@ -332,7 +350,8 @@ class EventManager:
                                     config_context))
 
     def _template_context(
-        self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity], changes: list[StatChange]
+        self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity], changes: list[StatChange],
+        standins: Mapping[str, Entity] | None = None, standin_changes: list[StatChange] | None = None,
     ) -> tuple[dict[str, Any], Callable[[Entity], tuple[LazyView, ChangeVariables]]]:
         """
         What a notification template and its `enabled` read after an event: the event, its roles (null when one
@@ -343,7 +362,9 @@ class EventManager:
         event_name = event.event_name
         config_context = self.server.config.to_context()
         # worked out when a template reads one, not every stat of every role up front (the GunGame report, 28/11)
-        variables = ChangeVariables(self.server.entity_manager.stat_manager, participants, changes, config_context)
+        # an unvalidated client counted around (#737) has its change variables too: what its rules moved on its stand-in
+        variables = ChangeVariables(self.server.entity_manager.stat_manager, {**(standins or {}), **participants},
+                                    [*changes, *(standin_changes or [])], config_context)
 
         context: dict[str, Any] = {
             "event": {"name": event_name, **payload},
@@ -376,6 +397,11 @@ class EventManager:
             return views[id(entity)]
 
         context.update({role_key: view(entity) for role_key, entity in participants.items()})
+        # #737: an unvalidated client the event names for the others' sake reads as its stand-in (the role is null
+        # without UnvalidatedPlayers 2); no `this` and no message is ever about it, since it is no participant
+        for role_key, standin in (standins or {}).items():
+            if role_key not in participants:
+                context[role_key] = LazyView(lambda standin=standin: {**build(standin), "anonymous": True, "is_online": True})
 
         this_cache: dict[int, tuple[LazyView, ChangeVariables]] = {}
 
@@ -388,7 +414,8 @@ class EventManager:
         return context, this_data
 
     def _queue_stat_notifications(self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity],
-                                  changes: list[StatChange]) -> None:
+                                  changes: list[StatChange], standins: Mapping[str, Entity] | None = None,
+                                  standin_changes: list[StatChange] | None = None) -> None:
         """
         The notifications of the stats themselves (`value_config.notification`), for every stat this event changed.
 
@@ -419,7 +446,7 @@ class EventManager:
                 notifying.append((change, definition.value_resolver))
         if not notifying:
             return
-        context, this_data = self._template_context(event, payload, participants, changes)
+        context, this_data = self._template_context(event, payload, participants, changes, standins, standin_changes)
         for change, resolver in notifying:
             this_context, this_variables = this_data(change.entity)
             change_context = {**context, "this": this_context, "variables": this_variables}
@@ -464,6 +491,9 @@ class EventManager:
 
         payload = event.validate_payload(data)
         participants: dict[str, Entity] = {}
+        # #737: the stand-ins the rules ran on, with what they moved on them (EventChanges), or new ones
+        processed: Mapping[str, Entity] = getattr(changes, "standins", {})
+        standins: dict[str, Entity] = {}
         involves_bot = False
         for key, role in event.roles.items():
             if role.entity_type.code == SERVER_ENTITY_TYPE:
@@ -472,6 +502,11 @@ class EventManager:
                 continue
             raw = payload.get(key)
             if raw is not None:
+                standin = (processed.get(key) or self.server.player_manager.anonymous_standin(raw)
+                           if role.entity_type.is_player else None)
+                if standin is not None:
+                    standins[key] = standin
+                    continue
                 entity, is_bot = await self._resolve_role(role, raw)
                 involves_bot = involves_bot or is_bot
                 if entity is not None:
@@ -479,7 +514,8 @@ class EventManager:
         if involves_bot and not self.server.config.get("IncludeBotsInvoled", False):
             return []
 
-        context, this_data = self._template_context(event, payload, participants, changes)
+        context, this_data = self._template_context(event, payload, participants, changes, standins,
+                                                    getattr(changes, "standin_changes", None))
 
         rendered: list[dict[str, str]] = []
         seen: set[tuple[int, str, str, str]] = set()
@@ -1007,6 +1043,12 @@ class EventManager:
 
         # ---- roles -> entities --------------------------------------------------------------
         participants: dict[str, Entity] = {}
+        # #737, UnvalidatedPlayers 2: a role naming a client Steam has not validated (`ANON_<userid>`). The event
+        # counts for everybody else it names; the rules read a stand-in in that role (the player type's initial
+        # values) and what they move on it is thrown away with it. Not a participant: no stat, no info, no
+        # event-log participant row, no period.
+        standins: dict[str, Entity] = {}
+        standin_changes: list[StatChange] = []
         involves_bot = False
         for key, role in event.roles.items():
             if role.entity_type.code == SERVER_ENTITY_TYPE:
@@ -1017,6 +1059,11 @@ class EventManager:
             raw = payload.get(key)
             if raw is None:
                 continue
+            if role.entity_type.is_player:
+                standin = server.player_manager.anonymous_standin(raw)
+                if standin is not None:
+                    standins[key] = standin
+                    continue
             entity, is_bot = await self._resolve_role(role, raw)
             involves_bot = involves_bot or is_bot
             if entity is not None:
@@ -1059,7 +1106,8 @@ class EventManager:
             exempt = period_event or event.ignore_min_players
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
-            changes = [] if below_minimum or paused else self._apply_rules(event, payload, participants)
+            changes = [] if below_minimum or paused else self._apply_rules(event, payload, participants, standins,
+                                                                           standin_changes)
             notifications.moved.extend(changes)     # after what the rules gave others, before what the listeners will
             # the infos worked out from stats (value_config.from_stats: a player's badge), for everybody the event
             # involved or moved whose values changed since theirs were last worked out (a rule's set_entity_stat
@@ -1071,11 +1119,12 @@ class EventManager:
                     recheck="player_connect" in (event.event_name, event.event_override_name))
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:
-                self._run_listeners(event, payload, participants)
+                self._run_listeners(event, payload, participants, standins)
             # the stats' own notifications (milestones): after the listeners, so a milestone reads what they left too
             if notifications.moved:
                 try:
-                    self._queue_stat_notifications(event, payload, participants, notifications.moved)
+                    self._queue_stat_notifications(event, payload, participants, notifications.moved, standins,
+                                                   standin_changes)
                 except Exception:
                     # a message must never cost the event: its stats have changed and are kept
                     self.logger.exception("[%s] could not render the stat notifications of '%s'",
@@ -1091,9 +1140,10 @@ class EventManager:
         # not for an event of the pause either: a map or a round played during it is no period of the ranking
         if not period_event and not paused:     # a period event: fired by the period manager itself, it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)
-        return changes
+        return EventChanges(changes, standins, standin_changes) if standins else changes
 
-    def _run_listeners(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity]) -> None:
+    def _run_listeners(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity],
+                       standins: Mapping[str, Entity] | None = None) -> None:
         """
         The event's own listeners (#497, event/listeners.py), in order. Each one has its own `variables`; a
         listener that fails is logged once and the next one still runs, the way one stat's rule failing does not
@@ -1102,8 +1152,9 @@ class EventManager:
         server = self.server
         resolver = ContextResolver({"now": now_ts()})
         resolver.add_object("event", {"name": event.event_name, **payload})
+        standin_contexts = _standin_contexts(standins)
         for key in event.roles:
-            resolver.add_object(key, participants.get(key))
+            resolver.add_object(key, participants[key] if key in participants else standin_contexts.get(key))
         resolver.add_object("server", server)
         resolver.add_object("config", server.config.to_context())
         for namespace, functions in server.namespaces.items():
@@ -1142,7 +1193,9 @@ class EventManager:
                 self._warn_once(("listener", event.event_name, index, str(e)), "[%s] listener %d of '%s': %s",
                                 server.short_name, index, event.event_name, e)
 
-    def _apply_rules(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity]) -> list[StatChange]:
+    def _apply_rules(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity],
+                     standins: Mapping[str, Entity] | None = None,
+                     standin_changes: list[StatChange] | None = None) -> list[StatChange]:
         server = self.server
         rules = server.entity_manager.stat_manager.rules_for_event(event.event_name)
         if not rules:
@@ -1152,9 +1205,11 @@ class EventManager:
         resolver = ContextResolver({"now": now_ts()})
         resolver.add_object("event", {"name": event.event_name, **payload})
         # the declared roles, null where one did not resolve - the same contract the notifications get, so
-        # `"if": "victim and victim.stats.skill > 0"` reads the same in a rule as in a template
+        # `"if": "victim and victim.stats.skill > 0"` reads the same in a rule as in a template. An unvalidated
+        # client counted around (#737) reads as its stand-in: a kill's skill formula still has a victim to read.
+        standin_contexts = _standin_contexts(standins)
         for key in event.roles:
-            resolver.add_object(key, participants.get(key))
+            resolver.add_object(key, participants[key] if key in participants else standin_contexts.get(key))
         resolver.add_object("server", server)
         resolver.add_object("config", server.config.to_context())
         # the server's own managers, callable from this rule and from nowhere a value is merely READ:
@@ -1182,6 +1237,21 @@ class EventManager:
             if callable(getattr(participant, "to_context", None)) and isinstance(context.get(key), dict):
                 this_contexts[id(participant)] = context[key]
         for definition, rule in rules:
+            standin = (standins or {}).get(rule.role) if rule.role else None
+            if standin is not None and definition.entity_type.is_player:
+                # #737: the rule of an unvalidated client counted around runs on its stand-in - the victim's loss
+                # of a kill is the attacker's gain worked out here - and what it moves goes nowhere (phase 2)
+                rule_context = {**context, "this": context[rule.role]}
+                try:
+                    operations = definition.value_resolver.evaluate_rule(rule, rule_context)
+                except EvaluationError as e:
+                    self.logger.debug("Stat '%s' on '%s' for an unvalidated client: %s", definition.stat_key,
+                                      event.event_name, e)
+                    continue
+                for operation, operand in operations:
+                    pending.append((standin, definition, operation, operand, rule_context, rule.notification,
+                                    rule.notification_enabled, rule.recipient_enabled))
+                continue
             try:
                 targets = self.resolve_rule_targets(event, rule, definition.entity_type, participants)
             except ValueError as e:
@@ -1208,6 +1278,7 @@ class EventManager:
 
         # ---- phase 2: apply -------------------------------------------------------------------------------
         changes: list[StatChange] = []
+        standin_ids = {id(standin) for standin in (standins or {}).values()}
         for entity, definition, operation, operand, rule_context, notification, notification_enabled, recipient_enabled in pending:
             old = entity.get_stat_value(definition.stat_key)
             try:
@@ -1221,6 +1292,13 @@ class EventManager:
             # a stat with no row is absent from the leaderboards and the ranks, so the first one is stored
             # (and reported) even when it equals the initial value. Documented in docs/guides/.
             if new == old and definition.stat_key in entity.stats:
+                continue
+            if id(entity) in standin_ids:
+                # a stand-in (#737): moved for the messages to read, never stored, logged or counted in a period
+                entity.set_stat_value(definition.stat_key, new, mark_dirty=False)
+                if standin_changes is not None:
+                    standin_changes.append(StatChange(entity, definition.stat_key, old, new, notification,
+                                                      notification_enabled, recipient_enabled))
                 continue
             entity.set_stat_value(definition.stat_key, new)
             changes.append(StatChange(entity, definition.stat_key, old, new, notification,

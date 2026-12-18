@@ -173,6 +173,10 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
     state           VARCHAR(8) NOT NULL DEFAULT 'active',
     session_seconds JSON NULL,
     live_seconds    JSON NULL,
+    -- how the daemon knew who it was (#737): NULL = Steam validated the id; 'ip_match' = Steam had not, and the
+    -- client was attached by its address to the one player it belongs to; 'unvalidated' = counted under the id
+    -- its client gave, which Steam did not check (UnvalidatedPlayers)
+    identified_by   VARCHAR(16) NULL,
 
     INDEX idx_sessions_open (server_id, disconnected_at),
     INDEX idx_sessions_player (player_id, connected_at),

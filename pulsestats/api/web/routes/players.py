@@ -594,6 +594,7 @@ async def list_player_sessions(
             # the open one has no stored seconds until it ends: the daemon's live count, as on the profile
             "seconds": (live_seconds if session["disconnected_at"] is None and live_seconds is not None
                         else session["session_seconds"]),
+            "identity": session.get("identified_by") or "steam",          # #737
         }
         for session in rows
     ]
@@ -1147,7 +1148,8 @@ async def get_player(
     if live is not None:
         current = live.totals(time.monotonic())
         payload["session"] = {"state": live.state, "is_alive": bool(live.is_alive), "seconds": current,
-                              "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"]))}
+                              "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"])),
+                              "identity": live.identity}
         for key, value in current.items():
             payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)
     # how active they are (#339), the same bar and percentage the players listing shows
@@ -1169,6 +1171,8 @@ async def get_player(
                 "seconds": (payload["session"]["seconds"]
                             if session["disconnected_at"] is None and payload["session"] is not None
                             else session["session_seconds"]),
+                # #737: "steam", or how a client Steam had not validated was counted (ip_match, unvalidated)
+                "identity": session.get("identified_by") or "steam",
             }
             for session in session_rows
         ]

@@ -31,7 +31,7 @@ from pulsestats.entity.EntityType import PACK_DEFAULTS, EntityType, stored_pack_
 from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
-from pulsestats.utils.common import valid_target_name, validate_data
+from pulsestats.utils.common import is_anonymous_id, valid_target_name, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.core.Batch import FlushBatch
@@ -333,6 +333,8 @@ class EntityManager:
         name = self._valid_target_name(target_name)
         if name is None:
             return None
+        if entity_type.is_player and is_anonymous_id(name):
+            return None         # #737: an unvalidated client's stand-in name, never a player (a push, a late event)
 
         cached = entity_type.get_entity_by_targetname(name)
         if cached is not None:

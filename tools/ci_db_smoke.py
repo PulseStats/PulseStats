@@ -617,6 +617,19 @@ async def main() -> int:
           and int(played["playtime"]) == int(played_before["playtime"]) + 300
           and int(played["active_playtime"]) == int(played_before["active_playtime"]) + 200, (stale, played_before, played))
     db.execute("DELETE FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))
+    # #737: the IP match reads the players of a server by their last address (Alice and Bob connected from the same
+    # one), and a session opened for a client Steam had not validated says how, until Steam validates them
+    sharing = repo.players_with_ip(server.entity_manager.player_entity_type.id, "10.0.0.1", 2)
+    check("the players whose last address it is, at most two", sorted(row["target_name"] for row in sharing) == sorted([A, B])
+          and all({"entity_id", "hide_rank", "hide_profile", "last_seen"} <= set(row) for row in sharing), sharing)
+    check("an address nobody has is nobody", repo.players_with_ip(server.entity_manager.player_entity_type.id, "192.0.2.99", 2) == [])
+    guessed = repo.open_player_session(srv, alice, now, "ip_match")
+    marks = lambda: {int(row["id"]): row["identified_by"] for row in web.player_sessions(alice, 100)}
+    before_validation = marks()
+    repo.set_session_identified_by(guessed, None)
+    check("a session says how it was opened, and Steam validating them clears it",
+          before_validation.get(guessed) == "ip_match" and marks().get(guessed) is None, (before_validation, marks()))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (guessed,))
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

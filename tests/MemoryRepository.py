@@ -614,13 +614,29 @@ class MemoryRepository:
                 self.settings.setdefault(key, value)
 
     # ---- player sessions -----------------------------------------------------------------------------
-    def open_player_session(self, server_id, player_id, connected_at):
+    def open_player_session(self, server_id, player_id, connected_at, identified_by=None):
         with self._lock:
             sid = self._id("sessions")
             self.sessions[sid] = {"id": sid, "server_id": server_id, "player_id": player_id, "connected_at": connected_at,
                                   "disconnected_at": None, "last_seen": connected_at, "state": "active", "session_seconds": None,
-                                  "live_seconds": None}
+                                  "live_seconds": None, "identified_by": identified_by}
             return sid
+
+    def set_session_identified_by(self, session_id, identified_by):
+        with self._lock:
+            self.sessions[session_id]["identified_by"] = identified_by
+
+    def players_with_ip(self, player_type_id, ip, limit=2):
+        with self._lock:
+            rows = []
+            for (type_id, target_name), entity_id in sorted(self.entities.items(), key=lambda item: item[1]):
+                profile = self.players.get(entity_id)
+                if type_id == player_type_id and profile is not None and profile.get("current_ip") == ip:
+                    rows.append({"entity_id": entity_id, "target_name": target_name,
+                                 "hide_rank": profile.get("hide_rank", False),
+                                 "hide_profile": profile.get("hide_profile", False),
+                                 "last_seen": profile.get("last_seen")})
+            return rows[:limit]
 
     def update_session_state(self, session_id, state, now, seconds):
         with self._lock:

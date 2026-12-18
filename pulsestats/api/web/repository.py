@@ -1446,7 +1446,7 @@ class WebRepository:
 
     def player_sessions(self, player_id: int, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds "
+            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds, identified_by "
             "FROM pulsestats_player_sessions WHERE player_id = %s ORDER BY connected_at DESC LIMIT %s OFFSET %s",
             (player_id, int(limit), int(offset)),
         )

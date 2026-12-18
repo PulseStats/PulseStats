@@ -156,6 +156,9 @@ class PushRequest(Request):
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
             (`"resumed": true` = announced again after a reconnection: a session, but no player_connect event;
             `"alive": true` = they are alive in the round already)
+      {"method":"push","push":{"type":"player","action":"unvalidated","player":{"userid":12,"name":"x","ip":"198.51.100.7"}}}
+            (#737: a human Steam has not validated; the reply is the id their events go by, from UnvalidatedPlayers;
+            `"action":"validated"` with their `unique_id`: Steam validated them as that account after all)
       {"method":"push","push":{"type":"server","server":{"max_players":64,"ranking_paused":false}}}
             (`ranking_paused`, with `paused_since` in unix seconds: the pause the events it has not sent yet start
             from, in the first push of a connection - #753)
@@ -276,7 +279,8 @@ class PushRequest(Request):
         return self.ok(reply)
 
     # ---- players -------------------------------------------------------------------------------
-    PLAYER_PUSH_ACTIONS = ("connect", "disconnect", "state", "alive", "name", "privacy", "clan")
+    PLAYER_PUSH_ACTIONS = ("connect", "disconnect", "state", "alive", "name", "privacy", "clan", "unvalidated",
+                           "validated")
 
     async def _push_players(self, push: dict[str, Any]) -> Response:
         action = push.get("action")
@@ -289,6 +293,13 @@ class PushRequest(Request):
             )
 
         pm = self.server.player_manager
+        if action == "unvalidated":
+            # #737: a human Steam has not validated. One per push: the reply is what the daemon chose for THEM (the
+            # id their events go by, or none), which the core adopts.
+            if len(players) != 1 or not isinstance(players[0], dict):
+                raise RequestError("an 'unvalidated' push names exactly one player")
+            result = await pm.add_unvalidated(players[0])
+            return self.ok({**result, "online": pm.counted_count})
         accepted = 0
         privacy = None
         for info in players:
@@ -325,6 +336,8 @@ class PushRequest(Request):
             elif action == "alive":     # {"unique_id" or "userid", "alive": true | false}
                 accepted += 1 if await pm.set_alive(info.get("unique_id"), info.get("userid"),
                                                     info.get("alive")) else 0
+            elif action == "validated":     # #737 {"unique_id"}: Steam validated them as the account counted
+                accepted += 1 if await pm.confirm_validated(info.get("unique_id")) else 0
             else:
                 session = await pm.remove_player(info.get("unique_id"), info.get("userid"))
                 accepted += 1 if session else 0

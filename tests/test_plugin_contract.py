@@ -431,6 +431,66 @@ class CoreSessionTests(unittest.TestCase):
                       self.code["AnnounceClient"][1])
 
 
+class CoreUnvalidatedPlayersTests(unittest.TestCase):
+    """
+    #737: a human Steam has not validated is asked about (UnvalidatedPlayers), and the id the daemon answers with
+    is the one every event names them by - in the core, and in the game plugins through the include's stock.
+    """
+    source = read(SCRIPTING / "pulsestats_core.sp")
+    code = functions(source)
+    inc = read(SCRIPTING / "include" / "pulsestats.inc")
+
+    def test_the_daemon_answers_what_the_core_asks(self):
+        from pulsestats.api.game.Request import PushRequest
+        from pulsestats.player.PlayerManager import IDENTITY_ANONYMOUS, IDENTITY_IP_MATCH, IDENTITY_UNVALIDATED
+        self.assertIn("unvalidated", PushRequest.PLAYER_PUSH_ACTIONS)
+        self.assertIn("validated", PushRequest.PLAYER_PUSH_ACTIONS)
+        self.assertIn('push.SetString("action", "unvalidated");', self.code["AskAboutUnvalidated"][1])
+        self.assertIn('PushPlayer("validated", player);', self.code["ApplyValidation"][1])
+        reply = self.code["Core_OnUnvalidatedReply"][1]
+        for identity in (IDENTITY_IP_MATCH, IDENTITY_ANONYMOUS, IDENTITY_UNVALIDATED):
+            with self.subTest(identity=identity):
+                self.assertIn(f'StrEqual(identity, "{identity}")', reply)
+
+    def test_an_older_daemon_is_never_asked(self):
+        handshake = self.code["HandleHandshake"][1]
+        self.assertLess(handshake.index("g_iUnvalidatedMode = -1;"), handshake.index('ReadCounting(reply.GetObject("counting"), false);'))
+        self.assertIn('int unvalidated = counting.GetInt("unvalidated_players", -1);', self.code["ReadCounting"][1])
+        self.assertIn("if (g_iUnvalidatedMode > 0 && ShouldAskAboutUnvalidated(client, now))", self.code["Timer_PlayerStates"][1])
+
+    def test_only_a_human_in_game_without_an_id_after_the_wait(self):
+        self.assertEqual(float(CORE_DEFINES["PS_UNVALIDATED_WAIT"]), 10.0)
+        should = self.code["ShouldAskAboutUnvalidated"][1]
+        for check in ("IsFakeClient(client)", "IsClientSourceTV(client)", "IsClientReplay(client)", "!IsClientInGame(client)",
+                      "g_Clients[client].unvalidatedAsked", "now - g_Clients[client].connectedAt < PS_UNVALIDATED_WAIT"):
+            with self.subTest(check=check):
+                self.assertIn(check, should)
+        self.assertIn("g_Clients[client].connectedAt = GetEngineTime();", self.code["Event_PlayerConnect"][1])
+
+    def test_only_what_the_setting_needs_leaves_the_server(self):
+        ask = self.code["AskAboutUnvalidated"][1]
+        self.assertIn('if (g_iUnvalidatedMode == 1 && GetClientIP(client, value, sizeof(value)))', ask)
+        self.assertIn('if (g_iUnvalidatedMode == 3 && GetClientAuthId(client, AuthId_SteamID64, value, sizeof(value), false))', ask)
+
+    def test_a_validation_switches_and_a_real_player_takes_their_id_back(self):
+        self.assertIn("ApplyValidation(client);", self.code["AnnounceClient"][1])
+        self.assertIn("ReleaseFallbacksOf(client, g_Clients[client].id);", self.code["AnnounceClient"][1])
+        validation = self.code["ApplyValidation"][1]
+        self.assertLess(validation.index("EndFallback(client, false);"), validation.index("AnnounceClient(client);"))
+        self.assertIn('PushPlayer("disconnect", player);', self.code["EndFallback"][1])
+        # a new connection asks again: the id the last one chose is not pushed as theirs
+        self.assertIn("!IsFallbackIdentity(client)", self.code["HandleHandshake"][1])
+
+    def test_every_event_names_them_by_the_cores_id(self):
+        self.assertIn('CreateNative("PulseStats_GetClientIdentity", Native_GetClientIdentity);', self.source)
+        self.assertIn('MarkNativeAsOptional("PulseStats_GetClientIdentity");', self.inc)
+        stock = self.inc[self.inc.index("stock bool PulseStats_GetClientId("):self.inc.index("stock bool PulseStats_GetClientSteamId(")]
+        self.assertIn("#if defined PULSESTATS_CORE\n\treturn Core_GetClientIdentity(client, buffer, maxlen) != PulseStatsIdentity_None;", stock)
+        # a game plugin with an older core keeps the validated id
+        self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_GetClientIdentity") == FeatureStatus_Available', stock)
+        self.assertIn("return PulseStats_GetClientSteamId(client, buffer, maxlen);", stock)
+
+
 class CoreWarmupTests(unittest.TestCase):
     """sm_pulsestats_warmup_mode (#384): a warmup that starts must be one that ends."""
     source = read(SCRIPTING / "pulsestats_core.sp")

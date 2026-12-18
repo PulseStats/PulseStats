@@ -46,6 +46,7 @@ not only what they have ever done:
 | on `.session` | |
 |---|---|
 | `.unique_id`, `.name`, `.userid`, `.is_bot` | who they are on this connection |
+| `.identity` | how they are known: `steam` (validated, or a bot), or for a client Steam has not validated `ip_match` or `unvalidated` ([`UnvalidatedPlayers`](../game-servers/configuration.md#players-steam-has-not-validated)) |
 | `.is_alive` | the same flag as `<role>.is_alive`, read from the same place |
 | `.state`, `.is_active`, `.is_afk`, `.is_spec` | what they are doing (see above) |
 | `.team`, `.team_seconds` | which side they are on, and the seconds on each one this visit |

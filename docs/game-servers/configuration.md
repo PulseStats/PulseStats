@@ -22,8 +22,8 @@
 
 Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
 state: whether stats are counted, how many players the daemon counts, `MinPlayers`, the bot settings
-and how many events have been held back, whether the warmup is on, and whether the ranking is paused),
-`sm_pulsestats_reconnect`. `sm_pulsestats_pause [1|0]` has a flag of its own, see below.
+and how many events have been held back, whether the warmup is on, whether the ranking is paused, and what
+`UnvalidatedPlayers` does with the players Steam has not validated), `sm_pulsestats_reconnect`. `sm_pulsestats_pause [1|0]` has a flag of its own, see below.
 
 ## Pausing the ranking for an event
 
@@ -88,6 +88,45 @@ does), but its time limit and reminders count from the reload. A daemon restart 
 reconnects, before anybody's session reopens.
 
 **A server that never pauses** behaves exactly as before: nothing of this runs.
+
+## Players Steam has not validated
+
+A player is known by the SteamID64 **Steam validated**: that is the first rule, and nearly everybody is validated
+within 2 seconds of connecting. A few are not - Steam slow or down for that ticket, a client not logged into
+Steam - and some stay so for their whole visit (on one busy server, 34 connections out of 2,408 in a week, the
+longest over two hours). Before this setting such a player had no session, and every event they were in was
+dropped: an infection with them as the victim was lost whole, a kill by them had no attacker.
+
+`UnvalidatedPlayers` is a per-server setting (panel, **Configuration** page of the server, or
+`ServerConfig_Default.UnvalidatedPlayers` for every server). `pulsestats_core` waits **10 seconds** after the
+player joined and is in game, then asks the daemon, which answers with the id the player's events go by:
+
+| Value | What happens | Trade-off |
+|---|---|---|
+| `1` (default) | **IP match.** The player is the one player of this server whose last address is theirs: a session as that player, with their stats. | Only a guess, so it is made only when nobody else could be meant: **exactly one** player of the server has that address, that player is **not online**, has **not hidden** their rank or profile, and was **seen in the last 30 days**. Otherwise they are ignored as with `0`. The guess never touches the player's profile: their name, address, alias history, country, clan and picture stay what their own validated visits left. |
+| `2` | **Counted around.** No profile, no session, no stats of their own; every event they are in still counts for the other players in it. | A kill of them is a kill for the attacker, scored against a newcomer (the pack's initial values: a skill of 1000 in the shipped packs); a kill by them is a death for the victim. Their name shows in the chat lines. Nothing is stored under them. |
+| `3` | **Unvalidated id.** Counted under the SteamID64 their client gave, which Steam did not check. | **That id can be spoofed**: a modified client can claim anybody's SteamID and play under their name, and on their ranking. The session is marked, and the profile is left alone (name, address, privacy), but the stats go to that player. Only for a server that trusts its players, or one where Steam validation is unreliable for everybody. |
+| `0` | **Ignored**, as before this setting: no session, and the events they are in are dropped. | Nothing unchecked is ever counted. |
+
+- **Steam validates them later** (8 times in that week, 13 to 87 s after they entered the game): as the very
+  account they were counted under, the visit just goes on, now as a validated one. As another account (or after
+  `2`), the session under the guess ends at that moment and keeps what was counted in it, and their own account
+  connects from there: nothing is counted twice, and nothing is moved from one account to the other.
+- **The real player joins** while their id is used by a guess (`1`) or an unvalidated id (`3`): that session
+  ends first, and the other client is not asked about again on this connection.
+- **A shared address** (a family, a flat, a LAN party, a carrier that puts many customers behind one address) is
+  why `1` needs exactly one player with it and the owner not online. It can still be wrong: somebody new on the
+  network of a player who is not playing is counted as that player until Steam validates them. A player who does
+  not want that hides their rank or profile.
+- **Bots, SourceTV and Replay** are never asked about, and a validated player is never touched.
+- **Changing the value** applies at once: whoever was counted under the old one is asked about again.
+- **Sessions are marked.** A session opened this way says how (`identity`: `ip_match` or `unvalidated`, `steam`
+  for everybody else) in the web API's sessions and in a rule's `<role>.session.identity`; the core's
+  `sm_pulsestats_status` adds it after each such player.
+- **Privacy.** The address is sent to the daemon only for `1`, the way every connect already sends it, and it is
+  never logged or returned by the API on this path.
+- **Older versions.** A daemon from before this setting is never asked (the core reads that it does not say what
+  to do, and the players are ignored as before); a core from before it never asks, whatever the setting.
 
 ## Warmup
 
