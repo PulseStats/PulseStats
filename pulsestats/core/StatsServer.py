@@ -258,6 +258,9 @@ class StatsServer:
                 # #254: MinPlayers and who counts as a player, so the plugin stops sending what would be dropped.
                 # Sent again as {"method": "counting"} whenever it changes (Server.notify_counting).
                 "counting": server.counting_state(),
+                # #753: this daemon knows the ranking pause of an event (the `paused` flag of an event and the
+                # `ranking_pause` item). A plugin talking to one that does not drops what it would count instead.
+                "ranking_pause": True,
             })
         except BaseException:
             # connect() has already made this connection the server's (online, offline_since cleared, is_online=1

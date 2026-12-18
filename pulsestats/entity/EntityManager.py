@@ -25,6 +25,7 @@ from pulsestats.Constants import (
     Operation,
     ValueType,
 )
+from pulsestats.core.Batch import RANKING_PAUSED
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import PACK_DEFAULTS, EntityType, stored_pack_data
 from pulsestats.entity.info.manager import EntityInfoManager
@@ -622,7 +623,11 @@ class EntityManager:
         The stat's `min` / `max` are applied and the period counters are told, so a change made this way is the
         same kind of change as one a rule makes to its own stat. False when the entity is not held; True when
         the value changed (False too when it was already what it would become).
+
+        False, and nothing changed, for a listener of an event played while the ranking was paused (#753).
         """
+        if RANKING_PAUSED.get():
+            return False
         entity_type, entity = self._namespace_entity(entity_type_code, target_name)
         if entity is None:
             return False

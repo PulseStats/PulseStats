@@ -16,9 +16,9 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
-from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent
+from pulsestats.core.Batch import RANKING_PAUSED, STAT_CHANGE_REASON, BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
-from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, PERIOD_EVENT_NAMES
+from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, COUNTED_WHILE_PAUSED, PERIOD_EVENT_NAMES
 from pulsestats.event.listeners import evaluate as evaluate_listener_value, parse_listeners
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver, LazyView, load_online_players
@@ -813,9 +813,14 @@ class EventManager:
 
         No plugin push is waiting for a reply, so the notifications of its stat rules are sent to the game server on
         their own: {"method": "notify", "success": true, "notify": {"event": name, "notifications": [...]}}.
+
+        While the ranking is paused (#753) it is processed as paused - a join, a rename, a spawn count nothing -
+        except the events COUNTED_WHILE_PAUSED says carry what was earned before the pause.
         """
+        paused = self.server.pause_in_effect() and event_name not in COUNTED_WHILE_PAUSED
         try:
-            changes = await self.process_event(event_name, data, occurred_at=occurred_at, internal=True)
+            changes = await self.process_event(event_name, data, occurred_at=occurred_at, internal=True,
+                                               paused=paused)
         except Exception:
             self.logger.exception("[%s] built-in event '%s' failed", self.server.short_name, event_name)
             return []
@@ -942,13 +947,16 @@ class EventManager:
         seq: int | None = None,
         occurred_at: datetime | None = None,
         internal: bool = False,
+        paused: bool = False,
     ) -> list[StatChange]:
         # every stat its rules change was changed BY this event, which is what the main stat's log says (#363);
         # a period_end it fires on the way sets its own name and puts this one back
         token = STAT_CHANGE_REASON.set(event_name)
+        paused_token = RANKING_PAUSED.set(paused)
         try:
-            return await self._process_event(event_name, data, seq, occurred_at, internal)
+            return await self._process_event(event_name, data, seq, occurred_at, internal, paused)
         finally:
+            RANKING_PAUSED.reset(paused_token)
             STAT_CHANGE_REASON.reset(token)
 
     async def _process_event(
@@ -958,6 +966,7 @@ class EventManager:
         seq: int | None,
         occurred_at: datetime | None,
         internal: bool,
+        paused: bool = False,
     ) -> list[StatChange]:
         """
         The whole pipeline of one event:
@@ -965,6 +974,11 @@ class EventManager:
             (against a snapshot) -> apply the changes.
         Returns the stat changes (empty when nothing applied). Raises ValueError for an unknown event
         or an invalid payload; the caller reports that to the plugin.
+
+        `paused`: the event was played while the ranking was paused (#753, sm_pulsestats_paused). It is state
+        and nothing else: its info rules run (the map, the teams, who is the mother zombie) and so do its
+        listeners (a chat line), but no stat rule, no badge, no stat a listener sets, no period opened or closed
+        by it, and no row in the event log - which the website reads back to rebuild head-to-head numbers.
         """
         server = self.server
         event = self._events_by_name.get(event_name)
@@ -1018,7 +1032,7 @@ class EventManager:
         # the periods. The seq is still accepted and flushed (`Server.last_seq`), so a reconnection does not
         # resend it and a later saved event keeps its place in the sequence.
         occurred = occurred_at or from_unix(None)
-        if not event.dont_save:
+        if not event.dont_save and not paused:
             server.buffer_event(
                 BufferedEvent(
                     server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
@@ -1045,15 +1059,16 @@ class EventManager:
             exempt = period_event or event.ignore_min_players
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
-            changes = [] if below_minimum else self._apply_rules(event, payload, participants)
+            changes = [] if below_minimum or paused else self._apply_rules(event, payload, participants)
             notifications.moved.extend(changes)     # after what the rules gave others, before what the listeners will
             # the infos worked out from stats (value_config.from_stats: a player's badge), for everybody the event
             # involved or moved whose values changed since theirs were last worked out (a rule's set_entity_stat
             # included) - and every time a player connects, so they get theirs even before they score, and a
             # setting or a badge's threshold changed since their last visit counts
-            await server.entity_manager.info_manager.apply_from_stats(
-                [*participants.values(), *(change.entity for change in notifications.moved)], event.event_name,
-                recheck="player_connect" in (event.event_name, event.event_override_name))
+            if not paused:
+                await server.entity_manager.info_manager.apply_from_stats(
+                    [*participants.values(), *(change.entity for change in notifications.moved)], event.event_name,
+                    recheck="player_connect" in (event.event_name, event.event_override_name))
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:
                 self._run_listeners(event, payload, participants)
@@ -1073,7 +1088,8 @@ class EventManager:
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
         for change in changes:
             server.count_stat_change(change.entity, change.stat_key, change.old_value, change.new_value)
-        if not period_event:              # fired by the period manager itself: a period type bound to it could loop
+        # not for an event of the pause either: a map or a round played during it is no period of the ranking
+        if not period_event and not paused:     # a period event: fired by the period manager itself, it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)
         return changes
 

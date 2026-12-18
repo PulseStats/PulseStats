@@ -28,6 +28,7 @@ See [Game packs](../guides/game-packs.md).
 |---|---|
 | `sm_pulsestats_status` | The connection, the server id, every player's state, and whether stats are counted (MinPlayers). |
 | `sm_pulsestats_reconnect` | Reconnect now (after changing `sm_pulsestats_host` / `_port` / `_token`). |
+| `sm_pulsestats_pause [1\|0]` | Pause (or renew the pause of) the ranking for an event, or resume it; no argument shows it. Flag `h`. See [Pausing the ranking for an event](../game-servers/configuration.md#pausing-the-ranking-for-an-event). |
 
 The player commands are on [Player commands](../game-servers/commands.md).
 

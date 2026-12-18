@@ -105,19 +105,49 @@ class PlayerSession:
     start_is_resume: bool = False
     # remove_player() is ending this visit: a second call must not fire its player_disconnect again
     closing: bool = False
+    # The ranking pause of an event (#753): its seconds are no part of the visit's. `paused_seconds` is the time
+    # of the pauses that ended, `paused_since` the monotonic start of the one on now (None: none). A span (a
+    # state, a team) remembers the paused time there was when it began (`*_paused`), so what it adds up is its
+    # length minus the pause that fell inside it - whatever it started before, during or after.
+    paused_seconds: float = 0.0
+    paused_since: float | None = None
+    state_paused: float = 0.0
+    team_paused: float = 0.0
+
+    def paused_clock(self, now: float) -> float:
+        """Every paused second of this visit up to `now`, the one going on included."""
+        running = max(0.0, now - self.paused_since) if self.paused_since is not None else 0.0
+        return self.paused_seconds + running
+
+    def counted_span(self, since: float, paused_then: float, now: float) -> float:
+        """The seconds from `since` to `now` the pause did not take (paused_then: paused_clock at `since`)."""
+        return max(0.0, (now - since) - (self.paused_clock(now) - paused_then))
+
+    def pause(self, now: float) -> None:
+        """The ranking is paused: from `now` on (not before the visit began) nothing of this visit adds up."""
+        if self.paused_since is None:
+            self.paused_since = max(now, self.connected_at)
+
+    def resume(self, now: float) -> None:
+        if self.paused_since is not None:
+            self.paused_seconds += max(0.0, now - self.paused_since)
+            self.paused_since = None
 
     def team_totals(self, now: float) -> dict[str, int]:
         """Seconds per team INCLUDING the one they are on right now, which is the whole point while they play."""
         seconds = dict(self.team_seconds)
         if self.team:
-            seconds[self.team] = seconds.get(self.team, 0.0) + max(0.0, now - self.team_since)
+            seconds[self.team] = seconds.get(self.team, 0.0) + self.counted_span(self.team_since, self.team_paused, now)
         return {team: int(value) for team, value in seconds.items()}
 
     def totals(self, now: float) -> dict[str, int]:
-        """Seconds per state INCLUDING the state the player is in right now. `active` is whatever is not afk/spec."""
+        """
+        Seconds per state INCLUDING the state the player is in right now. `active` is whatever is not afk/spec.
+        The time the ranking was paused is in none of them, `total` included (#753).
+        """
         seconds = dict(self.seconds)
-        seconds[self.state] += max(0.0, now - self.state_since)
-        total = max(0, int(now - self.connected_at))
+        seconds[self.state] += self.counted_span(self.state_since, self.state_paused, now)
+        total = max(0, int(now - self.connected_at - self.paused_clock(now)))
         afk, spec = int(seconds["afk"]), int(seconds["spec"])
         return {"total": total, "active": max(0, total - afk - spec), "afk": afk, "spec": spec}
 
@@ -165,8 +195,9 @@ class PlayerSession:
             "seconds": totals,
             # how long they have been in the state they are in now (afk for 300 s, active since...)
             "state_seconds": state_seconds,
-            # when they connected, in unix seconds like the rule's `now` (not the monotonic clock above)
-            "joined_at": int(time.time() - totals["total"]),
+            # when they connected, in unix seconds like the rule's `now` (not the monotonic clock above); from the
+            # clock itself, since `total` leaves out a ranking pause
+            "joined_at": int(time.time() - max(0.0, now - self.connected_at)),
             # what this visit has done: every numeric stat's gain since they connected (0 when it did not move)
             "stats": LazyView(self.stat_gains),
             # where it started from: the stats and the rank when they connected; `resumed` when the daemon
@@ -375,6 +406,8 @@ class PlayerManager:
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
         session.is_alive = alive
+        if self.server.pause_in_effect():
+            session.pause(session.connected_at)               # #753: a visit that starts during it counts from its end
         if player is not None:                                  # one row per connection (humans only)
             try:
                 session.db_id = await asyncio.to_thread(self.server.repository.open_player_session, self.server.id, player.id, utcnow())
@@ -384,7 +417,10 @@ class PlayerManager:
         if userid is not None:
             self._by_userid[userid] = unique_id
         if player is not None:
-            self.server.period_manager.add_player(player)          # it plays in every open period
+            # it plays in every open period - not during a ranking pause, whose end adds who is still there (#753)
+            # (#753) both sides: the daemon's own pause too, which the resume ends by adding who is still there
+            if not self.server.ranking_paused and not self.server.pause_in_effect():
+                self.server.period_manager.add_player(player)
         else:
             # a bot nobody is counting yet: remember it, IncludeBotsPlayers may still be turned on mid-map
             self._bots_without_entity.add(unique_id)
@@ -1019,9 +1055,10 @@ class PlayerManager:
             return False
         if session.state != state:
             now = time.monotonic()
-            seconds = max(0.0, now - session.state_since)
+            seconds = session.counted_span(session.state_since, session.state_paused, now)
             session.seconds[session.state] += seconds
             previous, session.state, session.state_since = session.state, state, now
+            session.state_paused = session.paused_clock(now)
             self._state_version += 1
             if session.db_id is not None:
                 await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow(),
@@ -1098,13 +1135,14 @@ class PlayerManager:
         now = time.monotonic()
         await self._close_team_span(session, now)
         session.team, session.team_since = team, now
+        session.team_paused = session.paused_clock(now)
         return True
 
     async def _close_team_span(self, session: PlayerSession, now: float) -> None:
         """Add the open span to the session's totals and announce it. Does nothing when they are on no team."""
         if not session.team:
             return
-        seconds = max(0.0, now - session.team_since)
+        seconds = session.counted_span(session.team_since, session.team_paused, now)
         session.team_seconds[session.team] = session.team_seconds.get(session.team, 0.0) + seconds
         left, session.team = session.team, ""
         await self.server.event_manager.fire_builtin(
@@ -1134,6 +1172,15 @@ class PlayerManager:
         seconds = {s.db_id: s.totals(now) for s in self.sessions.values() if s.db_id is not None}
         if seconds:
             await asyncio.to_thread(self.server.repository.touch_sessions, utcnow(), seconds)
+
+    def pause_sessions(self, now: float) -> None:
+        """The ranking was paused at `now` (monotonic, #753): no visit adds seconds until resume_sessions()."""
+        for session in self.sessions.values():
+            session.pause(now)
+
+    def resume_sessions(self, now: float) -> None:
+        for session in self.sessions.values():
+            session.resume(now)
 
     async def clear(self) -> None:
         """The server disconnected: nobody is online on it any more (their stats stay in memory until flushed)."""

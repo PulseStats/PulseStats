@@ -70,12 +70,18 @@
 // after about 15 minutes. These are generous on purpose: a reconnection replays the queue and resumes every session.
 #define PS_HANDSHAKE_TIMEOUT  30.0        // seconds from Connect() to the handshake's reply (the daemon waits 10 s for the token)
 #define PS_REPLY_TIMEOUT      60.0        // seconds the daemon may take to answer the oldest request it was sent
+// The ranking pause of an event (#753): the item the core queues when it starts or ends, among the events it splits.
+// Reserved: a game plugin cannot push an event of that name.
+#define PS_PAUSE_EVENT        "ranking_pause"
+#define PS_PAUSE_CHECK        15.0        // seconds between two looks at the pause's reminder, time limit and map grace
 
 enum struct QueuedEvent
 {
 	int seq;                              // 0 until the event is sent for the first time
 	int time;                             // unix seconds
 	int callback;                         // 0, or its key in g_smEventCallbacks (gone once the callback was called)
+	bool paused;                          // queued while the ranking was paused (#753): the daemon counts nothing of it
+	int pauseItem;                        // the pause's own item: PS_PAUSE_STARTS or PS_PAUSE_ENDS, 0 for any event
 	char name[PS_EVENT_NAME];
 	char data[PS_EVENT_DATA];
 }
@@ -121,6 +127,10 @@ ConVar g_cvReconnectDelay;
 ConVar g_cvQueueSize;
 ConVar g_cvAfkTime;
 ConVar g_cvWarmupMode;
+ConVar g_cvPaused;
+ConVar g_cvPauseMapGrace;
+ConVar g_cvPauseTimeout;
+ConVar g_cvPauseReminder;
 
 GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
@@ -129,6 +139,7 @@ GlobalForward g_fwdOnClientState;
 GlobalForward g_fwdOnClientAlive;
 GlobalForward g_fwdOnCounting;
 GlobalForward g_fwdOnWarmup;
+GlobalForward g_fwdOnRankingPause;
 
 Socket g_Socket = null;
 bool g_bConnected;                        // TCP connected
@@ -169,6 +180,17 @@ bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the 
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
 int g_iSpectatorTeam = -1;                // the game's spectator team, found once per map (IsSpectating)
 Handle g_hWarmupTimer = null;
+
+// ---- The ranking pause of an event (#753) -------------------------------------------------------
+// sm_pulsestats_paused, the command and the natives all set this one state (the last writer wins). Every event
+// queued while it is on is flagged `paused`, and its start and end are items of the queue: the daemon counts what
+// was queued before the pause and nothing queued during it, however late or often the queue is sent.
+bool g_bPaused;
+int g_iPausedSince;                       // GetTime() the pause began, 0 when there is none
+int g_iPauseRenewed;                      // GetTime() of the last pause or renewal (sm_pulsestats_pause_map_grace)
+int g_iMapStartedAt;                      // GetTime() the current map started
+int g_iLastPauseReminder;                 // GetTime() of the last reminder to the admins
+bool g_bDaemonPauses;                     // the daemon's handshake said it knows the pause: an older one would count it
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
 
@@ -196,6 +218,14 @@ ArrayList g_alEvents;                     // QueuedEvent, oldest first
 // the blocks of a QueuedEvent read one cell at a time (ArrayList.Get), without copying the whole entry
 #define PS_EVENT_SEQ_BLOCK       0
 #define PS_EVENT_CALLBACK_BLOCK  2
+#define PS_EVENT_TIME_BLOCK      1
+#define PS_EVENT_PAUSED_BLOCK    3
+#define PS_EVENT_PAUSE_ITEM_BLOCK 4
+#define PS_PAUSE_STARTS          1
+#define PS_PAUSE_ENDS            2
+// the pause the first event of the queue is in (#753): the time of the last pause item that left the front of the
+// queue - sent and stored, or dropped - when it started one, 0 when it ended one. paused_since of the handshake.
+int g_iHeadPauseSince;
 int g_iSentEvents;                        // the first g_iSentEvents entries were sent on this connection
 int g_iNextSeq = 1;
 bool g_bQueueFullWarned;
@@ -227,6 +257,9 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_EventHasNotifications", Native_EventHasNotifications);
 	CreateNative("PulseStats_NoteHeldEvent", Native_NoteHeldEvent);
 	CreateNative("PulseStats_IsWarmup", Native_IsWarmup);
+	CreateNative("PulseStats_IsRankingPaused", Native_IsRankingPaused);
+	CreateNative("PulseStats_SetRankingPaused", Native_SetRankingPaused);
+	CreateNative("PulseStats_GetRankingPausedSince", Native_GetRankingPausedSince);
 	CreateNative("PulseStats_GetClientState", Native_GetClientState);
 	CreateNative("PulseStats_IsClientAfk", Native_IsClientAfk);
 	CreateNative("PulseStats_GetClientIdleTime", Native_GetClientIdleTime);
@@ -285,6 +318,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	g_fwdOnCounting = new GlobalForward("PulseStats_OnCountingChanged", ET_Ignore,
 	                                    Param_Cell, Param_Cell, Param_Cell);
 	g_fwdOnWarmup = new GlobalForward("PulseStats_OnWarmupChanged", ET_Ignore, Param_Cell);
+	g_fwdOnRankingPause = new GlobalForward("PulseStats_OnRankingPauseChanged", ET_Ignore, Param_Cell);
 
 	RegPluginLibrary("pulsestats");
 	return APLRes_Success;
@@ -302,10 +336,18 @@ public void OnPluginStart()
 	CreateConVar("sm_pulsestats_teamkills", "1", "A kill of a teammate is a team kill (team_kill: a penalty, no kill rewards). 0 = every kill is a kill, for a mode that puts everybody on one team.", _, true, 0.0, true, 1.0);
 	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round (CS:S, CS:GO, TF2 and DoD:S, none in the other games), N = the first N seconds.", _, true, -1.0);
 	g_cvWarmupMode.AddChangeHook(OnWarmupModeChanged);
+	// The ranking pause of an event (#753). FCVAR_DONTRECORD: never written to the auto-generated cfg, so the cfg
+	// run at every map start cannot end a pause that spans several maps. A server restart does.
+	g_cvPaused = CreateConVar("sm_pulsestats_paused", "0", "1 = the ranking is paused (an event): nothing played counts for points, ranks, playtime or awards. Survives a map change, not a server restart.", FCVAR_DONTRECORD, true, 0.0, true, 1.0);
+	g_cvPaused.AddChangeHook(OnPausedChanged);
+	g_cvPauseMapGrace = CreateConVar("sm_pulsestats_pause_map_grace", "0", "Minutes. N > 0: a pause carried into a new map ends N minutes after that map started, unless it was renewed on it (sm_pulsestats_pause 1, PulseStats_SetRankingPaused). 0 = a pause lasts across maps until it is resumed.", _, true, 0.0);
+	g_cvPauseTimeout = CreateConVar("sm_pulsestats_pause_timeout", "0", "Minutes. N > 0: any pause ends by itself N minutes after it began, renewed or not. 0 = never.", _, true, 0.0);
+	g_cvPauseReminder = CreateConVar("sm_pulsestats_pause_reminder", "10", "Minutes between two chat reminders to the admins who may use sm_pulsestats_pause, while the ranking is paused. 0 = none.", _, true, 0.0);
 	AutoExecConfig(true, "pulsestats_core");
 
 	RegAdminCmd("sm_pulsestats_status", Command_Status, ADMFLAG_RCON, "Show the connection to the PulseStats daemon.");
 	RegAdminCmd("sm_pulsestats_reconnect", Command_Reconnect, ADMFLAG_RCON, "Connect to the PulseStats daemon again (after changing a cvar).");
+	RegAdminCmd("sm_pulsestats_pause", Command_Pause, ADMFLAG_CONVARS, "sm_pulsestats_pause [1|0] - pause (or renew the pause of) the ranking for an event, or resume it. No argument: show it.");
 
 	g_smCallbacks = new StringMap();
 	g_smEventCallbacks = new StringMap();
@@ -335,6 +377,16 @@ public void OnPluginStart()
 
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
 	CreateTimer(5.0, Timer_PlayerStates, _, TIMER_REPEAT);
+	CreateTimer(PS_PAUSE_CHECK, Timer_RankingPause, _, TIMER_REPEAT);
+
+	// a reload of the core in the middle of a pause: the cvar kept it, and the daemon heard of it (no new marker).
+	// Its start is lost with the old instance, so the time limit and the reminders count from here.
+	g_iMapStartedAt = GetTime();
+	if (g_cvPaused.BoolValue)
+	{
+		g_bPaused = true;
+		g_iPausedSince = g_iPauseRenewed = g_iLastPauseReminder = g_iHeadPauseSince = GetTime();
+	}
 
 	for (int client = 1; client <= MaxClients; client++)     // late load: their player_connect is long gone
 	{
@@ -358,6 +410,7 @@ public void OnPluginEnd()
 public void OnMapStart()
 {
 	g_iSpectatorTeam = -1;
+	g_iMapStartedAt = GetTime();                // sm_pulsestats_pause_map_grace counts from here
 	if (g_bReady)
 		PushServerInfo();
 	// the warmup starts in OnConfigsExecuted: after a server start the cfg has not been read yet here, and the
@@ -509,6 +562,7 @@ public Action Command_Status(int client, int args)
 		g_bBotsAsPlayers ? "count" : "do not count", g_bBotsWhenInvolved ? "count" : "do not count", g_iHeldEvents);
 	ReplyToCommand(client, "[PulseStats] warmup %s (sm_pulsestats_warmup_mode %d)", g_bWarmup ? "ON: point events held back" : "off",
 		g_cvWarmupMode.IntValue);
+	ReplyRankingPause(client);
 	// and what every player is doing, which is the only way to see the AFK tracking from the server console
 	float now = GetEngineTime();
 	for (int target = 1; target <= MaxClients; target++)
@@ -519,6 +573,42 @@ public Action Command_Status(int client, int args)
 		ReplyToCommand(client, "[PulseStats]   %N: %s (idle %.0fs)", target, g_Clients[target].state, idle);
 	}
 	return Plugin_Handled;
+}
+
+/** sm_pulsestats_pause [1|0] (#753): ADMFLAG_CONVARS, overridable by its own name in admin_overrides.cfg. */
+public Action Command_Pause(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyRankingPause(client);
+		return Plugin_Handled;
+	}
+	char arg[8];
+	GetCmdArg(1, arg, sizeof(arg));
+	bool paused = StringToInt(arg) != 0;
+	bool changed = SetRankingPaused(paused);
+	if (paused)
+		LogAction(client, -1, "\"%L\" %s the PulseStats ranking", client, changed ? "paused" : "renewed the pause of");
+	else if (changed)
+		LogAction(client, -1, "\"%L\" resumed the PulseStats ranking", client);
+	if (paused)
+		ReplyToCommand(client, "[PulseStats] The ranking is paused%s: nothing played counts until sm_pulsestats_pause 0.", changed ? "" : " (renewed)");
+	else
+		ReplyToCommand(client, "[PulseStats] The ranking %s.", changed ? "is resumed" : "was not paused");
+	return Plugin_Handled;
+}
+
+void ReplyRankingPause(int client)
+{
+	if (!g_bPaused)
+	{
+		ReplyToCommand(client, "[PulseStats] ranking counting (sm_pulsestats_paused 0)");
+		return;
+	}
+	int now = GetTime();
+	ReplyToCommand(client, "[PulseStats] ranking PAUSED for %d min (sm_pulsestats_paused 1)%s, time limit %d min, map grace %d min, renewed %d min ago",
+		(now - g_iPausedSince) / 60, g_bDaemonPauses || !g_bReady ? "" : " - the daemon is too old for it: paused events are dropped",
+		g_cvPauseTimeout.IntValue, g_cvPauseMapGrace.IntValue, (now - g_iPauseRenewed) / 60);
 }
 
 public Action Command_Reconnect(int client, int args)
@@ -796,11 +886,17 @@ void HandleHandshake(JSON_Object reply)
 	// that a daemon that does not send them (an older one, after a downgrade) gets callbacks on every event.
 	delete g_smNotifyEvents;
 	ReadCounting(reply.GetObject("counting"), false);
+	// #753: whether it knows the ranking pause. An older one never says: it is not sent a paused event.
+	g_bDaemonPauses = reply.GetBool("ranking_pause", false);
+	if (g_bPaused && !g_bDaemonPauses)
+		LogError("The PulseStats daemon does not know the ranking pause (update it): the events played while it is paused are not sent");
 
 	// the daemon forgot this server's sessions when the last connection dropped: tell it who is here. Somebody
 	// it already heard about is pushed as `resumed` (see PushPlayerConnect), so the link going down and coming
 	// back - a daemon restart, a reconnection - is not a new connection for every player on the server.
-	PushServerInfo();
+	// The server info goes first: it says whether the events it has not sent yet start paused (#753), and the
+	// sessions opened next start that way.
+	PushServerInfo(true);
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (g_Clients[client].id[0] != '\0' && IsClientConnected(client))
@@ -907,6 +1003,8 @@ void NoteRefusedFrame()
 	QueuedEvent event;
 	g_alEvents.GetArray(index, event);
 	LogError("The PulseStats daemon cannot read the event '%s', it is dropped: %s", event.name, event.data);
+	if (index == 0)
+		PassHeadPauseItem(event.pauseItem, event.time);
 	for (int i = index + 1; i < g_alEvents.Length; i++)
 		g_alEvents.SwapAt(i - 1, i);
 	g_alEvents.Resize(g_alEvents.Length - 1);
@@ -1018,12 +1116,17 @@ int SendRequest(const char[] method, const char[] section, Handle plugin = null,
 	}
 
 	int id = NextRequestId();
-	int size = strlen(section) + 2 * strlen(method) + 64;
+	int size = strlen(section) + 2 * strlen(method) + 96;
 	char[] request = new char[size];
+	// #753: a push or a trigger goes at once, ahead of a pause item still in the event queue: it says which side of
+	// the pause it is on itself (the start of the pause, 0 when the ranking counts)
+	char pause[40];
+	if (StrEqual(method, "push") || StrEqual(method, "trigger"))
+		FormatEx(pause, sizeof(pause), ",\"paused_since\":%d", g_bPaused ? (g_iPausedSince > 0 ? g_iPausedSince : 1) : 0);
 	if (section[0] == '\0')
-		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\"}", id, method);
+		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\"%s}", id, method, pause);
 	else
-		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\",\"%s\":%s}", id, method, method, section);
+		FormatEx(request, size, "{\"request_id\":%d,\"method\":\"%s\",\"%s\":%s%s}", id, method, method, section, pause);
 
 	if (callback != INVALID_FUNCTION)
 	{
@@ -1218,6 +1321,21 @@ public any Native_IsWarmup(Handle plugin, int numParams)
 	return g_bWarmup;
 }
 
+public any Native_IsRankingPaused(Handle plugin, int numParams)
+{
+	return g_bPaused;
+}
+
+public any Native_SetRankingPaused(Handle plugin, int numParams)
+{
+	return SetRankingPaused(GetNativeCell(1));
+}
+
+public any Native_GetRankingPausedSince(Handle plugin, int numParams)
+{
+	return g_bPaused ? g_iPausedSince : 0;
+}
+
 /** Count one event a game plugin did not send because nothing was being counted (sm_pulsestats_status). */
 public any Native_NoteHeldEvent(Handle plugin, int numParams)
 {
@@ -1323,13 +1441,18 @@ public any Native_PushEvent(Handle plugin, int numParams)
  * `encoded`: the data is EncodeJson's, whole. It is valid JSON, and parsing it again was one more full pass per
  * event on the game thread.
  */
-bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata)
+bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata, bool internal = false)
 {
 	QueuedEvent event;
 	strcopy(event.name, sizeof(event.name), name);
 	if (!IsValidEventName(event.name))
 	{
 		LogError("Invalid PulseStats event name '%s' (letters, digits and _, starting with a letter)", event.name);
+		return false;
+	}
+	if (!internal && StrEqual(event.name, PS_PAUSE_EVENT))
+	{
+		LogError("'%s' is the core's own event (the ranking pause): use PulseStats_SetRankingPaused", event.name);
 		return false;
 	}
 	strcopy(event.data, sizeof(event.data), data);
@@ -1343,6 +1466,20 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 	event.seq = 0;
 	event.time = GetTime();
 	event.callback = 0;
+	event.paused = g_bPaused;                 // #753: the side of the pause it was played on, kept through every resend
+	event.pauseItem = internal && StrEqual(event.name, PS_PAUSE_EVENT) ? (g_bPaused ? PS_PAUSE_ENDS : PS_PAUSE_STARTS) : 0;
+	// a daemon too old for the pause would count a paused event: it is never sent one, so it is not queued either -
+	// a long pause would fill the queue with what can never go, and say the daemon is unreachable
+	if (g_bReady && !g_bDaemonPauses && (event.paused || event.pauseItem != 0))
+	{
+		if (callback != INVALID_FUNCTION)             // a frame later, as a reply would be: never inside the push
+			RequestFrame(Frame_DropPausedEvent, AddEventCallback(plugin, callback, cbdata, event.name));
+		return true;
+	}
+	// the pause state at the head of the queue (PushServerInfo) is the current one when nothing is queued before
+	// this event: it does not stay behind after an item the queue never kept (an older daemon, a refused item)
+	if (g_alEvents.Length == 0)
+		g_iHeadPauseSince = g_bPaused ? g_iPausedSince : 0;
 
 	if (callback != INVALID_FUNCTION)
 	{
@@ -1359,7 +1496,10 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 			g_bQueueFullWarned = true;
 		}
 		// a tenth of the queue at once: one entry per new event moved the whole queue (4 MB at 5000) every time
-		DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full");
+		// A pause item among them (#753) is not lost: what it changed is the state the queue now starts from,
+		// which the daemon is told now - after whatever it already has, before the rest - or at the handshake.
+		if (DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full") && g_bReady)
+			PushServerInfo(true);
 	}
 	return true;
 }
@@ -2087,17 +2227,37 @@ int CountEventsUpTo(int seq)
  * 500 events a flush acknowledges on a busy server. Here each kept entry moves once. The callbacks run after
  * the queue is consistent again, because a callback may push an event.
  */
-void DropFirstEvents(int count, const char[] status, const char[] error)
+public void Frame_DropPausedEvent(int callbackId)
+{
+	FailEventCallback(callbackId, 0, "dropped", "the ranking is paused and the daemon is too old for it");
+}
+
+/** A pause item leaves the front of the queue: the head is now on its side of the pause (PushServerInfo). */
+bool PassHeadPauseItem(int pauseItem, int time)
+{
+	switch (pauseItem)
+	{
+		case PS_PAUSE_STARTS: g_iHeadPauseSince = time;
+		case PS_PAUSE_ENDS: g_iHeadPauseSince = 0;
+		default: return false;
+	}
+	return true;
+}
+
+bool DropFirstEvents(int count, const char[] status, const char[] error)
 {
 	int length = g_alEvents.Length;
 	if (count > length)
 		count = length;
 	if (count <= 0)
-		return;
+		return false;
 
 	ArrayList callbacks = null;              // {callback id, seq} of the dropped events that have a callback
+	bool pauseItem = false;
 	for (int i = 0; i < count; i++)
 	{
+		if (PassHeadPauseItem(g_alEvents.Get(i, PS_EVENT_PAUSE_ITEM_BLOCK), g_alEvents.Get(i, PS_EVENT_TIME_BLOCK)))
+			pauseItem = true;
 		int callback = g_alEvents.Get(i, PS_EVENT_CALLBACK_BLOCK);
 		if (callback == 0)
 			continue;
@@ -2114,11 +2274,13 @@ void DropFirstEvents(int count, const char[] status, const char[] error)
 	g_alEvents.Resize(length - count);
 	g_iSentEvents = g_iSentEvents > count ? g_iSentEvents - count : 0;
 
-	if (callbacks == null)
-		return;
-	for (int i = 0; i < callbacks.Length; i++)
-		FailEventCallback(callbacks.Get(i, 0), callbacks.Get(i, 1), status, error);
-	delete callbacks;
+	if (callbacks != null)
+	{
+		for (int i = 0; i < callbacks.Length; i++)
+			FailEventCallback(callbacks.Get(i, 0), callbacks.Get(i, 1), status, error);
+		delete callbacks;
+	}
+	return pauseItem;
 }
 
 /** The daemon processed every event up to `lastSeq`: drop them and resend the others. */
@@ -2184,6 +2346,7 @@ void SendQueuedEvents()
 	QueuedEvent event;
 	char[] item = new char[itemSize];
 	ArrayList pushed = null;          // {seq, callback id} of the events of this push that have a callback
+	int included = 0;
 	for (int i = 0; i < count; i++)
 	{
 		int index = g_iSentEvents + i;
@@ -2193,7 +2356,13 @@ void SendQueuedEvents()
 			event.seq = g_iNextSeq++;
 			g_alEvents.SetArray(index, event);
 		}
-		if (i > 0)
+		// #753: a daemon that does not know the pause would count a paused event as any other, and refuse the
+		// pause's own item. Neither is sent: the seq they took is skipped, and the queue forgets them with the
+		// events stored after them.
+		bool marker = event.pauseItem != 0;
+		if (!g_bDaemonPauses && (event.paused || marker))
+			continue;
+		if (included++ > 0)
 			request[written++] = ',';
 
 		if (event.callback != 0)
@@ -2204,8 +2373,18 @@ void SendQueuedEvents()
 			pushed.Set(idx, event.callback, 1);
 		}
 
-		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s}", event.name, event.seq, event.time, event.data);
+		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,%s\"data\":%s}", event.name, event.seq, event.time,
+			event.paused && !marker ? "\"paused\":true," : "", event.data);
 		written += strcopy(request[written], size - written, item);
+	}
+	if (included == 0)
+	{
+		// nothing of this batch is for this daemon: it is passed, and nothing waits for a reply - nor its id
+		delete pushed;
+		g_iSentEvents += count;
+		if (g_iLastRequestId == requestId)
+			g_iLastRequestId = requestId > 1 ? requestId - 1 : 2000000000;
+		return;
 	}
 	written += strcopy(request[written], size - written, "]}}");
 	if (pushed != null)
@@ -2809,10 +2988,25 @@ void PushPlayer(const char[] action, JSON_Object player)
 }
 
 /** The core only knows max_players; the map is a game plugin's "current_map" info (pulsestats_game.inc). */
-void PushServerInfo()
+/**
+ * `withPause` (the handshake, #753): the state the events not sent yet start from - the side of the first one
+ * still queued (they are all unprocessed after the handshake's last_seq), or the current one when there is none.
+ * Not the current state: a pause item still in the queue is what changes it, in its place among the events.
+ */
+void PushServerInfo(bool withPause = false)
 {
 	JSON_Object server = new JSON_Object();
 	server.SetInt("max_players", MaxClients);
+	if (withPause)
+	{
+		bool queued = g_alEvents.Length > 0;
+		bool paused = queued ? view_as<bool>(g_alEvents.Get(0, PS_EVENT_PAUSED_BLOCK)) : g_bPaused;
+		server.SetBool("ranking_paused", paused);
+		// the start of THAT pause: the current one may have ended since (resumed while the daemon was down)
+		int since = queued ? g_iHeadPauseSince : g_iPausedSince;
+		if (paused)
+			server.SetInt("paused_since", since > 0 ? since : GetTime());
+	}
 	JSON_Object push = new JSON_Object();
 	push.SetString("type", "server");
 	push.SetObject("server", server);
@@ -3090,4 +3284,88 @@ bool IsSpectating(int client)
 		}
 	}
 	return team == g_iSpectatorTeam;
+}
+
+// ==================================================================================================
+// The ranking pause of an event (#753)
+// ==================================================================================================
+/**
+ * Pause or resume the ranking. True when the state changed. Pausing while paused changes nothing but renews the
+ * pause (sm_pulsestats_pause_map_grace); resuming while not paused does nothing.
+ *
+ * The pause item is queued before the state moves, so it carries the side it closes; every event queued after it
+ * carries the new one. PulseStats_OnRankingPauseChanged comes last, once the state has moved, for the game plugins
+ * to drop what they were adding up (hits, shots, streaks): nothing pending when it starts may count.
+ */
+bool SetRankingPaused(bool paused)
+{
+	int now = GetTime();
+	if (paused)
+		g_iPauseRenewed = now;
+	if (paused == g_bPaused)
+		return false;
+
+	char data[32];
+	FormatEx(data, sizeof(data), "{\"paused\":%s}", paused ? "true" : "false");
+	QueueEvent(GetMyHandle(), PS_PAUSE_EVENT, data, true, INVALID_FUNCTION, 0, true);
+	g_bPaused = paused;
+	g_iPausedSince = paused ? now : 0;
+	g_iLastPauseReminder = now;
+	if (g_cvPaused.BoolValue != paused)
+		g_cvPaused.SetBool(paused);              // OnPausedChanged finds the state already there
+	LogMessage("PulseStats ranking %s", paused ? "paused: nothing played from now on counts" : "resumed");
+
+	Call_StartForward(g_fwdOnRankingPause);
+	Call_PushCell(paused);
+	Call_Finish();
+	return true;
+}
+
+/** sm_pulsestats_paused set from a cfg or the console. Setting it to what it already is does not renew a pause. */
+public void OnPausedChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	SetRankingPaused(convar.BoolValue);
+}
+
+/** The reminder to the admins, and the two ways a pause ends by itself. */
+public Action Timer_RankingPause(Handle timer)
+{
+	if (!g_bPaused)
+		return Plugin_Continue;
+	int now = GetTime();
+	int timeout = g_cvPauseTimeout.IntValue;
+	if (timeout > 0 && now - g_iPausedSince >= timeout * 60)
+	{
+		SetRankingPaused(false);
+		TellPauseAdmins("[PulseStats] The ranking pause ended by itself after %d min (sm_pulsestats_pause_timeout).", timeout);
+		return Plugin_Continue;
+	}
+	int grace = g_cvPauseMapGrace.IntValue;
+	if (grace > 0 && g_iPauseRenewed < g_iMapStartedAt && now - g_iMapStartedAt >= grace * 60)
+	{
+		SetRankingPaused(false);
+		TellPauseAdmins("[PulseStats] The ranking pause ended: it was not renewed in the first %d min of this map (sm_pulsestats_pause_map_grace).", grace);
+		return Plugin_Continue;
+	}
+	int reminder = g_cvPauseReminder.IntValue;
+	if (reminder > 0 && now - g_iLastPauseReminder >= reminder * 60)
+	{
+		g_iLastPauseReminder = now;
+		TellPauseAdmins("[PulseStats] The ranking has been paused for %d min. sm_pulsestats_pause 0 resumes it.", (now - g_iPausedSince) / 60);
+	}
+	return Plugin_Continue;
+}
+
+/** A chat line to every admin who may use sm_pulsestats_pause, and the server log. */
+void TellPauseAdmins(const char[] format, any ...)
+{
+	char message[256];
+	VFormat(message, sizeof(message), format, 2);
+	LogMessage("%s", message);
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client) && !IsFakeClient(client)
+			&& CheckCommandAccess(client, "sm_pulsestats_pause", ADMFLAG_CONVARS))
+			PrintToChat(client, "%s", message);
+	}
 }

@@ -28,6 +28,7 @@ from pulsestats.Constants import (
 )
 from pulsestats.core.Batch import STAT_CHANGE_REASON
 from pulsestats.entity import breakdown, combined
+from pulsestats.event.builtin import RANKING_PAUSE_EVENT
 from pulsestats.period.PeriodManager import is_part
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix, utcnow
@@ -149,10 +150,15 @@ class PushRequest(Request):
 
       {"method":"push","push":{"type":"event","events":[
             {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
+            (`"paused": true` on an event = it was played while the ranking was paused, #753: state only. The
+            pause itself is an item of the stream, `{"name":"ranking_pause","seq":42,"time":...,"data":{"paused":true}}`,
+            so what was queued before it counts and what was queued after it does not, resent or not)
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
             (`"resumed": true` = announced again after a reconnection: a session, but no player_connect event;
             `"alive": true` = they are alive in the round already)
-      {"method":"push","push":{"type":"server","server":{"max_players":64}}}
+      {"method":"push","push":{"type":"server","server":{"max_players":64,"ranking_paused":false}}}
+            (`ranking_paused`, with `paused_since` in unix seconds: the pause the events it has not sent yet start
+            from, in the first push of a connection - #753)
       {"method":"push","push":{"type":"entity","entity_type":"boss","target_name":"ze_boss_mako","display_name":"Mako"}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
       (an optional "reason" is what the main stat's log says the change was for, #363; "push" without one)
@@ -210,8 +216,16 @@ class PushRequest(Request):
                     reports.append({"seq": seq, "status": "duplicate", "changes": []})
                     continue
                 accepted = True
+                if item["name"] == RANKING_PAUSE_EVENT:
+                    # the pause of an event (#753), in its place among the events it splits
+                    data = item.get("data") if isinstance(item.get("data"), dict) else {}
+                    await self.server.set_ranking_paused(data.get("paused") is True, item.get("time"))
+                    self.server.seq_processed(seq)
+                    processed += 1
+                    continue
                 changes = await manager.process_event(
-                    item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
+                    item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time")),
+                    paused=item.get("paused") is True,
                 )
                 self.server.seq_processed(seq)
                 processed += 1
@@ -280,6 +294,8 @@ class PushRequest(Request):
         for info in players:
             if not isinstance(info, dict):
                 raise RequestError("player entries must be objects")
+            if action != "connect":     # #753: its clock on the side of the pause the plugin was on
+                self.server.follow_pushed_pause(pm.find(info.get("unique_id")) or pm.find(info.get("userid")))
             if action == "connect":
                 session = await pm.add_player(
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
@@ -325,6 +341,7 @@ class PushRequest(Request):
         max_players = info.get("max_players")
         if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
             self.server.max_players_count = max_players
+        await self.server.confirm_ranking_pause(info)          # #753
 
         await self.server.save_runtime()           # only what changed since the last write
         return self.ok()
@@ -404,6 +421,8 @@ class PushRequest(Request):
             raise RequestError("operation must be increment, decrement or absolute") from None
         if self._is_untracked_bot(entity_type, push.get("target_name")):
             return self.ok({"ignored": "bot"})
+        if self.server.ranking_paused or self.server.pause_in_effect():
+            return self.ok({"ignored": "paused"})       # a plugin's own points, during an event's pause (#753)
 
         try:
             entity = await em.get_target_entity(entity_type, push.get("target_name"))
@@ -1397,7 +1416,7 @@ class TriggerRequest(Request):
     Process one event NOW and get the resulting stat changes back (e.g. to show "+2 points" in chat):
       {"method":"trigger","trigger":{"event":"player_death","data":{...}}}
     Unlike push/event it has no `seq` (it is not replayed). It is logged like any other event. Without `report` every
-    change is returned.
+    change is returned. While the ranking is paused (#753) it is processed as paused: no change.
     """
 
     async def run(self) -> Response | None:
@@ -1406,7 +1425,9 @@ class TriggerRequest(Request):
         if not isinstance(name, str):
             raise RequestError("Missing 'event' name")
         try:
-            changes = await self.server.event_manager.process_event(name, trigger.get("data") or {})
+            changes = await self.server.event_manager.process_event(name, trigger.get("data") or {},
+                                                                    paused=self.server.ranking_paused
+                                                                    or self.server.pause_in_effect())
         except ValueError as e:
             raise RequestError(str(e)) from None
         return self.ok({"changes": [c.to_dict() for c in changes]})

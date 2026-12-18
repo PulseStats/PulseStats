@@ -479,9 +479,42 @@
             "listeners": [
                 {
                     "description": "While MinPlayers holds (stats paused), tell everybody at every round start how many players it takes. Who counts: MinPlayersActive, MinPlayersBot.",
-                    "enabled": "not server.counting.counted",
+                    "enabled": "not server.counting.counted and not server.counting.paused",
                     "notification": {
                         "broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks."
+                    }
+                }
+            ]
+        },
+        {
+            "event_name": "ranking_pause",
+            "_comment": "Built-in (#753): the game server paused or resumed the ranking for an event (sm_pulsestats_paused). Only its listeners are the pack's.",
+            "listeners": [
+                {
+                    "description": "Tell everybody the ranking stopped: nothing played from now on counts.",
+                    "enabled": "event.paused",
+                    "notification": {
+                        "broadcast": "{config.ChatTag} {red}Ranking paused for an event{default}: nothing played from now on counts for points, ranks or awards."
+                    }
+                },
+                {
+                    "description": "Tell everybody the ranking counts again.",
+                    "enabled": "not event.paused",
+                    "notification": {
+                        "broadcast": "{config.ChatTag} {green}Ranking resumed{default}: points and ranks count again."
+                    }
+                }
+            ]
+        },
+        {
+            "event_name": "player_connect",
+            "_comment": "Built-in: only its listeners are the pack's.",
+            "listeners": [
+                {
+                    "description": "Somebody who joins during an event's ranking pause (#753) is told nothing they play counts.",
+                    "enabled": "server.counting.paused and not player.is_bot",
+                    "notification": {
+                        "player": "{config.ChatTag} {red}The ranking is paused for an event{default}: nothing you play counts for points or ranks until it resumes."
                     }
                 }
             ]

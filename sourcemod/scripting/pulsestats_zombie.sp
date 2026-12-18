@@ -80,6 +80,9 @@ float g_fInfectedAt[MAXPLAYERS + 1];
 
 // ZR fires round_end for the team's win and then again for a draw: the podiums go out once per round
 bool g_bPodiumsSent;
+// the ranking was paused when the round ended (#753): its podiums and its scoreboard, sent after round_end, are of a
+// round that counted nothing, even when the ranking has resumed by then
+bool g_bRoundEndPaused;
 
 // the victim's health just before the hit being dealt (OnTakeDamageAlive), read back by that hit's player_hurt
 int g_iHealthBeforeHit[MAXPLAYERS + 1];
@@ -373,6 +376,21 @@ public Action Timer_FlushHits(Handle timer)
 	return Plugin_Stop;
 }
 
+/**
+ * The ranking was paused or resumed for an event (#753): the hits being added up are dropped, not sent - an event
+ * begins with slays, respawns and godmode, and the last interval before the pause is on its side of it - and no
+ * infection chain goes across the line, so a super infection is never credited to an infection of the other side.
+ */
+public void PulseStats_OnRankingPauseChanged(bool paused)
+{
+	delete PulseStats_TakeHits();
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		g_iInfectedBy[client] = 0;
+		g_fInfectedAt[client] = 0.0;
+	}
+}
+
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	// what was hit after round_end is not the next round's
@@ -410,9 +428,12 @@ void PushScores()
 		PushPlayerScore(client);
 }
 
-public Action Timer_PushScores(Handle timer)
+public Action Timer_PushScores(Handle timer, bool roundEndPaused)
 {
-	PushScores();
+	// a round that ended paused: once the ranking has resumed its scoreboard would arrive as counted. The next
+	// round_start sends the scores again.
+	if (!roundEndPaused || PulseStats_IsPausedNow())
+		PushScores();
 	return Plugin_Stop;
 }
 
@@ -448,6 +469,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	// the round's damage belongs to the round period round_end closes
 	FlushHits();
 	int winner = event.GetInt("winner");
+	g_bRoundEndPaused = PulseStats_IsPausedNow();
 	PulseStatsEvent data = new PulseStatsEvent("round_end");
 	data.SetString("map", g_sMap);
 	switch (winner)
@@ -470,7 +492,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	data.Send();
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
 	// map does not push the scores the next map has already reset.
-	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(1.0, Timer_PushScores, g_bRoundEndPaused, TIMER_FLAG_NO_MAPCHANGE);
 
 	// a round a team won (TopDefenders and TopInfectors crown nobody on a draw), once: next frame, because each
 	// of them ranks the round in its own round_end handler, and nothing says it runs before this one
@@ -492,6 +514,8 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
  */
 public void Frame_PushPodiums()
 {
+	if (g_bRoundEndPaused)      // a round of the pause: a resume in between does not make its podiums count (#753)
+		return;
 	if (GetFeatureStatus(FeatureType_Native, "TopDefenders_GetClientRank") == FeatureStatus_Available
 		&& PulseStats_ShouldPushPoints("round_top_defender"))
 	{

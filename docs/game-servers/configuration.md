@@ -14,11 +14,80 @@
 | `sm_pulsestats_queue_size` | `5000` | Events kept while the daemon is unreachable, sent when it is back. |
 | `sm_pulsestats_afk_time` | `120` | Seconds without activity before a player is `afk` (0 = never). Spectators are `spec`. See **AFK**. |
 | `sm_pulsestats_warmup_mode` | `0` | The warmup at the start of a map, when no points are counted: `-1` none, `0` the first round (in the games that have one), `N` the first N seconds. See **Warmup**. |
+| `sm_pulsestats_paused` | `0` | `1` pauses the ranking for an event: nothing played counts. Never written to the cfg, so a map change keeps it; a server restart ends it. See **Pausing the ranking for an event**. |
+| `sm_pulsestats_pause_map_grace` | `0` | Minutes. A pause carried into a new map ends that long after the map started, unless it was renewed on it. `0`: it lasts across maps until resumed. |
+| `sm_pulsestats_pause_timeout` | `0` | Minutes. Any pause ends by itself that long after it began. `0`: never. |
+| `sm_pulsestats_pause_reminder` | `10` | Minutes between two chat reminders to the admins who may resume it. `0`: none. |
 | `sm_pulsestats_teamkills` | `1` | A kill of a teammate is a **team kill**: sent as `team_kill` instead of `player_death`, so it earns no kill, headshot, streak or weapon kill, and the pack takes `TeamKillPenalty` skill away (10 by default; the teammate loses nothing and gets a death). `0` makes every kill a kill, for a mode that puts everybody on one team. Teams 0 and 1 (unassigned, spectators) are nobody's side, so a free-for-all has no team kills. |
 
 Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
 state: whether stats are counted, how many players the daemon counts, `MinPlayers`, the bot settings
-and how many events have been held back, and whether the warmup is on), `sm_pulsestats_reconnect`.
+and how many events have been held back, whether the warmup is on, and whether the ranking is paused),
+`sm_pulsestats_reconnect`. `sm_pulsestats_pause [1|0]` has a flag of its own, see below.
+
+## Pausing the ranking for an event
+
+An event (a tournament, a special map rotation, an evening of admin games) should not move anybody's ranking, and
+the PulseStats plugins cannot simply be unloaded for it: other plugins use their library. Pause the ranking instead:
+
+| How | |
+|---|---|
+| `sm_pulsestats_pause 1` | Pause, or renew a pause that is on. Flag `ADMFLAG_CONVARS` (`h`), overridable by the command's name in `admin_overrides.cfg`. Works from a cfg too (`exec`'d by the server console). |
+| `sm_pulsestats_pause 0` | Resume. |
+| `sm_pulsestats_pause` | Show the state, how long it has lasted and when it was last renewed. |
+| `sm_pulsestats_paused 1` / `0` | The same state, as a cvar for any cfg. Setting it to what it already is does nothing (no renewal). |
+| `PulseStats_SetRankingPaused(bool)`, `PulseStats_IsRankingPaused()` | The same, for a plugin ([Plugin API](../contributing/plugin-api.md#the-ranking-pause-of-an-event)). |
+
+There is **one** pause: whatever set it, any of these ends it, and the last one to write wins. An admin can always
+resume by hand; a pause held by several owners would stay on, invisibly, after the one that forgot to let go.
+
+**While it is on, nothing played counts**: no points, kills, deaths, infections, damage, playtime, streaks, wins,
+awards, badges, round or map counters, day or week counters, and no rank message. The game plugins stop sending
+the events that are only worth points and drop what they were adding up (the hits of the last second, a kill
+streak, an infection chain); the events that carry state (the map, the rounds, the teams, the chat) still go, flagged,
+and the daemon keeps their state and counts nothing of them. The daemon also counts no connection, and the event
+log keeps no row of any of it.
+
+**What still works**: who is online and their sessions, `!rank`, `!top` and the website (they read what there is),
+every native and forward of the plugins, the chat log, the infos (the current map, a player's team).
+
+**The periods.** The map and the round being played close when the pause starts, with their awards worked out
+from what was played before it; what is played during it is in no period, and the next map or round after the
+resume opens the next one. A day or a week that ends during the pause closes when it is over, with what was
+counted before it: an award given at midnight would be points in the middle of the event.
+
+**Playtime.** A session goes on (the player is online), but its seconds stop: a visit that spans the event
+counts the time before and after it, and none of it. So do the AFK and spectator times and the time on each team.
+
+**Ordering.** The pause is an item of the plugin's event queue, and every event queued while it is on is flagged:
+what was queued before the pause still counts when it arrives late (after a daemon outage, a reconnection), and
+what was queued during it never does, however often it is resent. The pushes that do not wait in that queue (a
+player joining or leaving, a plugin's own stat push) say themselves which side they are on, so a join right after
+the pause counts no connection even before the daemon has the pause. A full queue may drop the oldest events; if
+the pause's own item is among them, the daemon is told the state the queue starts from instead. A round that ended
+during the pause sends no podium and no scoreboard after it, even if the ranking has resumed by then; the other
+way round, a pause that starts in the very frame after a round ends drops that round's podiums.
+
+**Update the daemon first.** A daemon too old to know the pause is sent none of the paused events, which the core
+does not even keep while connected to one (`sm_pulsestats_status` says so); a new daemon with older plugins simply
+never pauses.
+
+**Messages.** The packs announce it in chat when it stops and when it resumes (the built-in `ranking_pause`
+event's listeners), and tell a player who joins during it; edit or translate them like any other message of the
+pack. A pack without these listeners says nothing. A join during the pause counts no connection, so the pack's
+public "connected from" line (`ConnectAnnounce`, on that rule) is not said either; the join notice to the player is.
+A pause restored after a reconnection says nothing in chat.
+
+**A forgotten pause.** Every `sm_pulsestats_pause_reminder` minutes the admins who may use the command are
+reminded in chat. `sm_pulsestats_pause_timeout` ends any pause after that many minutes; `sm_pulsestats_pause_map_grace`
+ends a pause carried into a new map that many minutes into it unless it was renewed there - for events that are
+started again on each map. A server restart always ends it.
+
+**Across maps and reloads.** A map change keeps the pause. A reload of `pulsestats_core` keeps it too (the cvar
+does), but its time limit and reminders count from the reload. A daemon restart learns it from the plugin when it
+reconnects, before anybody's session reopens.
+
+**A server that never pauses** behaves exactly as before: nothing of this runs.
 
 ## Warmup
 

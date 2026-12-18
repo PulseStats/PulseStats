@@ -58,7 +58,9 @@ methodmap RequestManager
  *                    "failed"     the connection was lost before the reply: the event is sent again after the
  *                                 reconnection, without its callback;
  *                    "duplicate"  the daemon had already processed it (its changes were in a reply that was lost);
- *                    "dropped"    the queue was full (sm_pulsestats_queue_size) before it could be sent.
+ *                    "dropped"    the queue was full (sm_pulsestats_queue_size) before it could be sent, or the
+ *                                 ranking was paused and the daemon is too old for the pause: a paused event is
+ *                                 then never queued, and its callback runs on the next frame.
  * @param data      The value given to PulseStats_PushEvent.
  */
 typedef PulseStats_EventCallback = function void (const char[] name, bool success, const char[] result, any data);
@@ -361,6 +363,48 @@ native int PulseStats_NoteHeldEvent();
 native bool PulseStats_IsWarmup();
 
 /**
+ * ------------------------------------------------------------------------------------------------
+ * The ranking pause of an event (#753)
+ * ------------------------------------------------------------------------------------------------
+ * While it is on, nothing played counts: no points, kills, deaths, playtime, streaks, awards, badges, records,
+ * round or map counters and no rank announcement - and no award is ever worked out from it afterwards. The
+ * plugins stay loaded and everything else works: sessions (who is online), `!rank` and `!top` reading the data
+ * there is, these natives and forwards.
+ *
+ * There is ONE pause, set by `sm_pulsestats_paused`, `sm_pulsestats_pause [1|0]` and the native below alike: the
+ * last writer wins. An admin can always end it by hand, whatever started it. A plugin that pauses for its own
+ * reason and wants to leave a manual pause alone resumes only a pause it started (SetRankingPaused returned true).
+ *
+ * The events queued while it is on are flagged, and its start and end are items of the event queue: what was
+ * queued before it counts, what was queued during it does not, resent after a reconnection or not.
+ */
+
+/** True while the ranking is paused. */
+native bool PulseStats_IsRankingPaused();
+
+/**
+ * Pause (true) or resume (false) the ranking, at once: every event queued after the call is on the new side.
+ *
+ * Pausing while paused changes nothing - no second message, no forward - but RENEWS the pause for
+ * `sm_pulsestats_pause_map_grace`: a pause carried into a new map ends that many minutes after it started unless
+ * it was renewed on it. Resuming while not paused does nothing.
+ *
+ * @param paused     True to pause, false to resume.
+ * @return           True when the state changed.
+ */
+native bool PulseStats_SetRankingPaused(bool paused);
+
+/** Unix time the current pause began, 0 when the ranking is not paused (a reload of the core restarts it). */
+native int PulseStats_GetRankingPausedSince();
+
+/** PulseStats_IsRankingPaused(), or false with an older core that has no pause. */
+stock bool PulseStats_IsPausedNow()
+{
+	return GetFeatureStatus(FeatureType_Native, "PulseStats_IsRankingPaused") == FeatureStatus_Available
+		&& PulseStats_IsRankingPaused();
+}
+
+/**
  * Should this event be pushed at all? False when the daemon would count nothing of it.
  *
  * Use it for an event whose only purpose is points, and before building its data rather than after: the
@@ -372,6 +416,9 @@ native bool PulseStats_IsWarmup();
  */
 stock bool PulseStats_ShouldPushPoints(const char[] name)
 {
+	// the ranking pause of an event (#753): nothing at all, and nothing to count as held back by MinPlayers
+	if (PulseStats_IsPausedNow())
+		return false;
 	// the warmup (#384) holds everything back; an older core has no such native and no warmup
 	bool warmup = GetFeatureStatus(FeatureType_Native, "PulseStats_IsWarmup") == FeatureStatus_Available
 		&& PulseStats_IsWarmup();
@@ -466,6 +513,15 @@ forward void PulseStats_OnCountingChanged(bool counted, int players, int minPlay
 forward void PulseStats_OnWarmupChanged(bool warmup);
 
 /**
+ * The ranking was paused or resumed (#753), fired once the state moved: PulseStats_IsRankingPaused() already
+ * says `paused`. Never on a renewal. A game plugin drops what it was adding up here (pending hits, shots, kill
+ * streaks, an infection chain): it was not sent yet, and nothing pending when a pause starts may count.
+ *
+ * @param paused     True: the ranking stopped. False: it counts again.
+ */
+forward void PulseStats_OnRankingPauseChanged(bool paused);
+
+/**
  * A client started or stopped being alive, fired just after the core told the daemon (#181).
  *
  * The core reads it a frame after `player_spawn` (IsPlayerAlive is still false during the event) and on
@@ -535,6 +591,9 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_EventHasNotifications");
 	MarkNativeAsOptional("PulseStats_NoteHeldEvent");
 	MarkNativeAsOptional("PulseStats_IsWarmup");
+	MarkNativeAsOptional("PulseStats_IsRankingPaused");
+	MarkNativeAsOptional("PulseStats_SetRankingPaused");
+	MarkNativeAsOptional("PulseStats_GetRankingPausedSince");
 	MarkNativeAsOptional("PulseStats_GetClientState");
 	MarkNativeAsOptional("PulseStats_IsClientAfk");
 	MarkNativeAsOptional("PulseStats_GetClientIdleTime");

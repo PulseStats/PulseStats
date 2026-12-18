@@ -93,6 +93,9 @@ def server_summary(server: Server) -> dict[str, Any]:
         "address": f"{server.ip}:{server.port}",
         "hidden": server.hidden,
         "disabled": server.disabled,
+        # the ranking pause of an event (#753), as the game server last said it
+        "ranking_paused": server.ranking_paused,
+        "ranking_paused_since": iso(server.ranking_paused_since) if server.ranking_paused else None,
         "is_online": server.is_online,
         "connected_since": iso(server.connected_since) if server.is_online else None,
         "uptime_seconds": server_uptime(server),
