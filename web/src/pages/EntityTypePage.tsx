@@ -1041,7 +1041,8 @@ export default function EntityTypePage() {
 
       {/* each tab arrives the way a page does (.page-enter), keyed by the tab so it plays per tab */}
       <div role="tabpanel" aria-labelledby={`entity-type-tab-${tab}`} className="page-enter" key={tab}>
-        {tab === "ranking" && (
+        {/* a group's Ranking is the listing's card below: this one would be an empty "Ranking" above it */}
+        {tab === "ranking" && !groupRanks && (
           <Card
             title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}
             action={columnsButton}
