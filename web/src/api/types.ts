@@ -364,6 +364,15 @@ export interface OpponentSection {
 }
 
 /** Who a player's kills, deaths and other two-sided stats were against. */
+/** A stat the Opponents tab can list. `default` false: a variant (kills_ak47) the admin adds to show it. */
+export interface OpponentStatChoice {
+  stat_key: string;
+  display_name: string;
+  default?: boolean;
+  /** A variant's group (weapon, team_kills...), null for an ordinary stat. */
+  group?: string | null;
+}
+
 export interface PlayerOpponents {
   sections: OpponentSection[];
   /** The stat this server ranks players by (skill by default), or null when it has none. */
@@ -376,7 +385,7 @@ export interface PlayerOpponents {
   /** The admin's choice: the tab shown or not, and its stats in order (null: every stat in `available`). */
   settings?: { show: boolean; stats: string[] | null };
   /** Every stat the pack's rules give a counterpart, which the admin's editor picks from. */
-  available?: { stat_key: string; display_name: string }[];
+  available?: OpponentStatChoice[];
 }
 
 export interface EntityDetail {

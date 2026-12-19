@@ -16,7 +16,7 @@ import { Link } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { api, serverPath } from "../api/client";
-import type { Opponent, OpponentSection, PlayerOpponents } from "../api/types";
+import type { Opponent, OpponentSection, OpponentStatChoice, PlayerOpponents } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import {
   Card,
@@ -36,9 +36,10 @@ import {
 } from "./ui";
 
 /**
- * The admin's editor of the tab: shown or not, and which stats in which order. Every stat the rules allow is
- * listed; the ticked ones are shown, top first. Saving with all of them ticked in the pack's order stores nothing
- * (the default, which follows the pack when it gains a stat).
+ * The admin's editor of the tab: shown or not, and which stats in which order. The default stats (every two-sided
+ * stat but the per-weapon / per-team variants) are listed; ticked ones are shown, top first. "Add a stat" finds any
+ * other stat the rules allow - a variant like the AK-47 kills - and puts it in the list. Saving the default stats
+ * all ticked in the pack's order stores nothing (the default, which follows the pack when it gains a stat).
  */
 function OpponentsSettings({
   serverRef,
@@ -52,17 +53,20 @@ function OpponentsSettings({
   onSaved: () => void;
 }) {
   const available = data.available ?? [];
+  // an API older than the variants sends no `default`: every stat it sends is a default one
+  const defaults = available.filter((one) => one.default !== false);
   const chosen = data.settings?.stats ?? null;
   const [show, setShow] = useState(data.settings?.show ?? true);
-  // the list in its shown order: the chosen ones first (in the admin's order), then the rest unticked
+  // the list in its shown order: the chosen ones first (in the admin's order), then the other default ones unticked
   const [rows, setRows] = useState(() => {
-    if (chosen === null) return available.map((one) => ({ ...one, on: true }));
+    if (chosen === null) return defaults.map((one) => ({ ...one, on: true }));
     const first = chosen
       .map((key) => available.find((one) => one.stat_key === key))
-      .filter((one): one is { stat_key: string; display_name: string } => Boolean(one))
+      .filter((one): one is OpponentStatChoice => Boolean(one))
       .map((one) => ({ ...one, on: true }));
-    return [...first, ...available.filter((one) => !chosen.includes(one.stat_key)).map((one) => ({ ...one, on: false }))];
+    return [...first, ...defaults.filter((one) => !chosen.includes(one.stat_key)).map((one) => ({ ...one, on: false }))];
   });
+  const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -75,6 +79,22 @@ function OpponentsSettings({
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
+
+  // the stats not in the list yet, narrowed by what was typed (name, key or group)
+  const listed = new Set(rows.map((row) => row.stat_key));
+  const needle = adding.trim().toLowerCase();
+  const addable = available
+    .filter((one) => !listed.has(one.stat_key))
+    .filter(
+      (one) =>
+        !needle ||
+        one.display_name.toLowerCase().includes(needle) ||
+        one.stat_key.toLowerCase().includes(needle) ||
+        (one.group ?? "").toLowerCase().includes(needle),
+    );
+  const add = (one: OpponentStatChoice) => setRows((list) => [...list, { ...one, on: true }]);
+  // a variant the admin added and no longer wants goes back to the search, rather than staying as an unticked row
+  const remove = (key: string) => setRows((list) => list.filter((one) => one.stat_key !== key));
 
   async function save(value: { show: boolean; stats: string[] | null } | null) {
     setBusy(true);
@@ -91,7 +111,7 @@ function OpponentsSettings({
   }
 
   const ticked = rows.filter((row) => row.on).map((row) => row.stat_key);
-  const isDefault = ticked.length === available.length && ticked.every((key, index) => key === available[index]?.stat_key);
+  const isDefault = ticked.length === defaults.length && ticked.every((key, index) => key === defaults[index]?.stat_key);
 
   return (
     <Modal
@@ -146,6 +166,12 @@ function OpponentsSettings({
                     <span>{row.display_name}</span>
                     <code className="muted">{row.stat_key}</code>
                   </label>
+                  {row.default === false && (
+                    <button type="button" className="button ghost small" onClick={() => remove(row.stat_key)}
+                      aria-label={`Remove ${row.display_name}`} title="Remove it from the list">
+                      ✕
+                    </button>
+                  )}
                   <button type="button" className="button ghost small" onClick={() => move(index, -1)}
                     disabled={index === 0} aria-label={`Move ${row.display_name} up`}>
                     ↑
@@ -159,6 +185,45 @@ function OpponentsSettings({
             </ul>
           )}
           {ticked.length === 0 && <p className="muted">Tick at least one stat, or switch the tab off.</p>}
+          {available.length > rows.length && (
+            <div className="opponent-settings-add">
+              <div className="field">
+                <label htmlFor="opponents-add-stat">Add a stat</label>
+                <input
+                  id="opponents-add-stat"
+                  className="input"
+                  type="search"
+                  value={adding}
+                  onChange={(event) => setAdding(event.target.value)}
+                  placeholder="A weapon, a team, a stat's name or key"
+                />
+              </div>
+              <p className="muted">
+                The per-weapon and per-team stats (the AK-47 kills, say) are not in the tab unless added here. A stat
+                that is not offered either does not involve another player or is computed from other stats.
+              </p>
+              {addable.length === 0 ? (
+                <p className="muted">No other stat matches.</p>
+              ) : (
+                <ul className="opponent-settings-list opponent-settings-addable">
+                  {addable.slice(0, 30).map((one) => (
+                    <li key={one.stat_key} className="row">
+                      <span className="grow">
+                        {one.display_name} <code className="muted">{one.stat_key}</code>
+                      </span>
+                      <button type="button" className="button ghost small" onClick={() => add(one)}
+                        aria-label={`Add ${one.display_name}`}>
+                        Add
+                      </button>
+                    </li>
+                  ))}
+                  {addable.length > 30 && (
+                    <li className="muted">and {addable.length - 30} more: type to narrow them</li>
+                  )}
+                </ul>
+              )}
+            </div>
+          )}
         </>
       )}
       {error && <ErrorBox error={error} />}
