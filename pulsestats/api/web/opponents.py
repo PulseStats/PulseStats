@@ -16,9 +16,16 @@ with the event's payload and the participant names, because whether a death was 
 is a condition on the event and not just on the role. Only stats whose rules can be worked out from the event
 itself qualify: the main stat (skill) is excluded, and so is every derived stat, hidden stat and per-weapon /
 per-team / per-class variant (`category`), whose rules may read stats that no longer exist for a past event.
+
+A variant whose rules read only the event itself (`kills_ak47`: `weapon.target_name == 'ak47'`) is still countable,
+so it is AVAILABLE: not in the tab by default (a pack has dozens of them), but an admin can add it to the tab's
+stats. A variant whose rules read a participant's stats or infos (`kills_as_ct` reads the attacker's team at that
+moment) is not: a past event has no snapshot of them, and it would only ever show an empty section.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -73,9 +80,9 @@ def settings(player_type: Any) -> tuple[bool, list[str] | None]:
 
 
 def chosen(stats: list["OpponentStat"], keys: list[str] | None) -> list["OpponentStat"]:
-    """`stats` narrowed to the admin's keys, in the admin's order; all of them when there is no choice."""
+    """`stats` narrowed to the admin's keys, in the admin's order; the default ones when there is no choice."""
     if keys is None:
-        return stats
+        return [stat for stat in stats if stat.default]
     by_key = {stat.definition.stat_key: stat for stat in stats}
     return [by_key[key] for key in keys if key in by_key]
 
@@ -96,17 +103,32 @@ class OpponentStat:
     definition: Any
     rules: dict[int, list[OpponentRule]] = field(default_factory=dict)
 
+    @property
+    def default(self) -> bool:
+        """In the tab when the admin chose nothing: every stat but a per-weapon / per-team variant."""
+        return self.definition.category is None
+
+
+# what a rule reads of a participant at that moment: a past event has no snapshot of it
+_READS_STATE = re.compile(r"\b(?:stats|infos)\.")
+
 
 def _notable(definition: Any, include_hidden: bool) -> bool:
-    """A stat whose counterpart is meaningfully another player, rather than a form of the same stat."""
-    return (not definition.is_main and not definition.is_derived and definition.category is None
-            and (include_hidden or not definition.is_hidden))
+    """A stat whose counterpart is meaningfully another player: neither the main stat nor a derived one."""
+    if definition.is_main or definition.is_derived or (definition.is_hidden and not include_hidden):
+        return False
+    if definition.category is None:
+        return True
+    # a variant (kills_ak47) is countable when its rules read nothing but the event and its participants' names
+    raw = (getattr(definition.value_resolver, "value", None) or {}).get("events")
+    return not _READS_STATE.search(json.dumps(raw, default=str))
 
 
 def plan(server: Any, include_hidden: bool) -> list[OpponentStat]:
     """
     The stats of this server's players that have a counterpart, with the event rule and the role to attribute
-    it to. A stat with no such rule is not in the list; the caller never has to know a stat key.
+    it to. A stat with no such rule is not in the list; the caller never has to know a stat key. The variants
+    (`OpponentStat.default` false) are in it too: `chosen` leaves them out unless the admin added them.
     """
     player_type = server.entity_manager.player_entity_type
     out: list[OpponentStat] = []

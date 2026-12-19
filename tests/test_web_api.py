@@ -4894,6 +4894,33 @@ class PlayerOpponentsTests(WebBase):
         self.assertNotIn("opponents", self.server.entity_manager.player_entity_type.data)
         self.assertIn("headshots", [section["stat_key"] for section in (await self.opponents()).json()["sections"]])
 
+    async def test_a_per_weapon_stat_is_available_and_shown_once_added(self):
+        payload = (await self.opponents()).json()
+        available = {one["stat_key"]: one for one in payload["available"]}
+        # a variant whose rules read only the event is offered, not shown by default
+        self.assertIn("kills_ak47", available)
+        self.assertFalse(available["kills_ak47"]["default"])
+        self.assertEqual(available["kills_ak47"]["group"], "weapon")
+        self.assertTrue(available["kills"]["default"])
+        self.assertNotIn("kills_ak47", [section["stat_key"] for section in payload["sections"]])
+        # one that reads the attacker's team at that moment cannot be worked out from a past event
+        self.assertNotIn("kills_as_ct", available)
+
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player",
+                                     {"opponents": {"stats": ["kills_ak47", "kills"]}})
+        self.assertEqual(response.status, 200, response.text)
+        try:
+            payload = (await self.opponents()).json()
+            self.assertEqual([section["stat_key"] for section in payload["sections"]], ["kills_ak47", "kills"])
+            ak47 = payload["sections"][0]
+            # every kill of the fixture was with the AK-47 (death()'s default weapon)
+            self.assertEqual([(one["name"], one["count"]) for one in ak47["opponents"]], [("Bob", 2), ("Carol", 1)])
+            one = (await self.opponents(stat="kills_ak47", **{"all": True})).json()
+            self.assertEqual([section["stat_key"] for section in one["sections"]], ["kills_ak47"])
+        finally:
+            await admin.patch("/api/servers/test1/entity-types/player", {"opponents": None})
+
     async def test_an_admin_hides_the_tab(self):
         admin = await self.as_admin()
         response = await admin.patch("/api/servers/test1/entity-types/player", {"opponents": {"show": False}})

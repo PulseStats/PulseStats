@@ -1274,7 +1274,10 @@ async def player_opponents(
     every = opponents.plan(server, viewer.can(perms.PERM_HIDDEN_VIEW))
     extra = {
         "settings": {"show": show, "stats": keys},
-        "available": [{"stat_key": one.definition.stat_key, "display_name": one.definition.display_name}
+        # every stat the rules allow, the variants (kills_ak47) too: `default` false is "not shown unless added"
+        "available": [{"stat_key": one.definition.stat_key, "display_name": one.definition.display_name,
+                       "default": one.default,
+                       "group": one.definition.category.group if one.definition.category is not None else None}
                       for one in every],
     }
     if not show:

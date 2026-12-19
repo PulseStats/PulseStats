@@ -390,6 +390,11 @@ stats it lists comes from the rules, and an admin (`definitions.manage`) changes
   turn it back on.
 - the stats it lists: tick the ones to show and move them up or down. All of them in the pack's order is the
   default, which also picks up a stat the pack adds later.
+- **Add a stat** searches the other stats the tab can list: the per-weapon and per-team variants (`kills_ak47`,
+  the AK-47 kills: who they were against). They are not in the default list, a pack has dozens of them. A variant
+  whose rules read a player's stats or infos at that moment (`kills_as_ct` reads the attacker's team) is not
+  offered: a past event does not keep them, so it could not be counted. Neither is a derived stat (`kpd`) or the
+  main stat.
 
 It is saved on the player type's `data` (`PATCH .../entity-types/player` with `opponents`):
 
