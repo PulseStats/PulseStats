@@ -8973,6 +8973,12 @@ input.toggle:focus-visible {
   min-width: 0;
 }
 
+/* the search over one stat's opponents, between its description and its table */
+.opponent-search {
+  padding: var(--space-3) var(--space-4) 0;
+  max-width: 24rem;
+}
+
 /* "Add a stat": the variants (kills_ak47) and any other stat the list does not hold yet */
 .opponent-settings-add {
   margin-top: var(--space-4);

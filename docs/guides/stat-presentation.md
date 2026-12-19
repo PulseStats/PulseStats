@@ -384,7 +384,8 @@ A change of a setting, or of what a badge needs, reaches a player at their next 
 
 A player's profile has an **Opponents** tab: for each two-sided stat (kills, deaths, infections... whatever the
 pack's rules count against another player) the players they did it to, or who did it to them, biggest first. Which
-stats it lists comes from the rules, and an admin (`definitions.manage`) changes it with **Customise** on the tab:
+stats it lists comes from the rules. Each stat's table has a search (an opponent's name or SteamID) that looks
+through every opponent, not only the top ten. An admin (`definitions.manage`) changes it with **Customise** on the tab:
 
 - **Show the Opponents tab** off hides it on every profile. The admin still sees it, as *Opponents (hidden)*, to
   turn it back on.

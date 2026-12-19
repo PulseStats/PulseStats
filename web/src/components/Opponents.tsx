@@ -23,6 +23,7 @@ import {
   Empty,
   ErrorBox,
   Modal,
+  SearchInput,
   SwitchRow,
   Spinner,
   Table,
@@ -257,18 +258,28 @@ function OpponentTable({
   mainStat: PlayerOpponents["main_stat"];
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ by: string; desc: boolean }>({ by: "rank", desc: false });
   const path = serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/opponents`);
-  const full = useApi<PlayerOpponents>(expanded ? path : null, { stat: section.stat_key, all: true });
-  const loaded = expanded ? full.data?.sections[0] : undefined;
-  const current = loaded ?? section;
-  const loadingAll = expanded && full.loading && !loaded;
-  const count = current.opponents_count;
+  const count = section.opponents_count;
   const hasMore = count > section.opponents.length;
-  const rows = [...current.opponents].sort((left, right) => {
-    const order = compareOpponents(left, right, sort.by) * (sort.desc ? -1 : 1);
-    return order !== 0 ? order : left.rank - right.rank;
-  });
+  const needle = search.trim().toLowerCase();
+  // a search looks through every opponent, not only the top ones: it asks for all of them, as "View all" does
+  const wantAll = expanded || (needle !== "" && hasMore);
+  const full = useApi<PlayerOpponents>(wantAll ? path : null, { stat: section.stat_key, all: true });
+  const loaded = wantAll ? full.data?.sections[0] : undefined;
+  const current = loaded ?? section;
+  const loadingAll = wantAll && full.loading && !loaded;
+  // by their name or their SteamID; an opponent keeps their rank in the whole list, so a match still says where they are
+  const rows = current.opponents
+    .filter(
+      (opponent) =>
+        !needle || opponent.name.toLowerCase().includes(needle) || opponent.target_name.toLowerCase().includes(needle),
+    )
+    .sort((left, right) => {
+      const order = compareOpponents(left, right, sort.by) * (sort.desc ? -1 : 1);
+      return order !== 0 ? order : left.rank - right.rank;
+    });
 
   const columns: Column[] = [
     { label: "Rank", sort: "rank", align: "right", numeric: false },
@@ -288,6 +299,11 @@ function OpponentTable({
       bodyClassName="flush"
     >
       {section.description && <p className="opponent-description muted">{section.description}</p>}
+      {count > 1 && (
+        <div className="opponent-search">
+          <SearchInput value={search} onChange={setSearch} placeholder="Find an opponent by name or SteamID" />
+        </div>
+      )}
       <Table
         columns={columns}
         sort={{ ...sort, onSort: (by, desc) => setSort({ by: by ?? "rank", desc }) }}
@@ -334,11 +350,13 @@ function OpponentTable({
       </Table>
       <footer className="period-stat-foot opponent-foot">
         <span className="muted">
-          Showing {rows.length} of {count} opponent{count === 1 ? "" : "s"}
+          {needle
+            ? `${rows.length} of ${count} opponent${count === 1 ? "" : "s"} match${rows.length === 1 ? "es" : ""}`
+            : `Showing ${rows.length} of ${count} opponent${count === 1 ? "" : "s"}`}
         </span>
         <span className="spacer" />
         {loadingAll && <span className="muted">Loading…</span>}
-        {expanded && full.error && (
+        {wantAll && full.error && (
           <>
             <span className="muted opponent-error">{errorText(full.error)}</span>
             <button type="button" className="button quiet small" onClick={full.reload}>
@@ -346,7 +364,7 @@ function OpponentTable({
             </button>
           </>
         )}
-        {(hasMore || expanded) && !loadingAll && (
+        {(hasMore || expanded) && !loadingAll && !needle && (
           <button type="button" className="button quiet small" onClick={() => setExpanded((value) => !value)}>
             {expanded ? `Show top ${section.opponents.length}` : `View all ${count}`}
           </button>
