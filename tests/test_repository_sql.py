@@ -172,11 +172,45 @@ class SearchPlayersTests(unittest.TestCase):
 
         db = RecordingDb(fetched=[full[:2]])
         WebRepository(db).search_players([3], name="dol", limit=5)
-        self.assertEqual(len(db.statements), 2)
+        self.assertEqual(len(db.statements), 3)
         sql, params = db.statements[1]
         self.assertIn("NOT LIKE %s", sql)
         self.assertIn("ORDER BY p.last_seen DESC", sql)
         self.assertEqual(params, (3, "%dol%", "dol%", 3))     # only the 3 rows the prefixes left room for
+        # what is still left, the names they used before (#778): case-blind, and not the ones found already
+        sql, params = db.statements[2]
+        self.assertIn("pc.changed_key = 'name' AND LOWER(pc.changed_value) LIKE LOWER(%s) ESCAPE '!'", sql)
+        self.assertIn("p.current_name NOT LIKE %s", sql)
+        self.assertIn("3 AS match_rank", sql)
+        self.assertEqual(params, ("%dol%", 3, "%dol%", "%dol%", 3))
+
+    def test_an_address_is_two_index_ranges_read_first(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = RecordingDb(fetched=[[{"id": 1, "data": "{}", "match_rank": 1}], [{"id": 1, "data": "{}", "match_rank": 0}]])
+        rows = WebRepository(db).search_players([3], name="10.0", limit=5, ip="10.0")
+        sql, params = db.statements[0]
+        self.assertIn("SELECT p2.entity_id FROM pulsestats_players p2 WHERE p2.current_ip LIKE %s", sql)
+        self.assertIn("UNION SELECT pc2.player_id FROM pulsestats_player_changes pc2 WHERE pc2.changed_key = 'ip'", sql)
+        self.assertEqual(params, ("10.0", "10.0", "10.0%", "10.0%", 3, "10.0%", "10.0%", 5))
+        # the names fill what the addresses left, and one player found both ways is one row: the better match
+        self.assertEqual(db.statements[1][1][-1], 4)
+        self.assertEqual([(row["id"], row["match_rank"]) for row in rows], [(1, 0)])
+
+    def test_a_players_listing_search_reads_the_old_names_and_with_search_ips_the_addresses(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        where, params = WebRepository(RecordingDb())._players_filter(
+            1, 3, "dol", True, None, None, None, None, None, None, None, None, None, False, None, None)
+        self.assertIn("LOWER(pc.changed_value) LIKE LOWER(%s)", where)
+        self.assertNotIn("current_ip", where)
+        self.assertEqual(params, [1, 3, "%dol%", "%dol%", "%dol%"])
+        where, params = WebRepository(RecordingDb())._players_filter(
+            1, 3, "10.0", True, None, None, None, None, None, None, None, None, None, False, None, None,
+            search_ips=True)
+        self.assertIn("p.current_ip LIKE %s", where)
+        self.assertIn("pc2.changed_key = 'ip' AND pc2.changed_value LIKE %s", where)
+        self.assertEqual(params[-2:], ["10.0%", "10.0%"])
 
     def test_nothing_to_search_reads_nothing(self):
         from pulsestats.api.web.repository import WebRepository

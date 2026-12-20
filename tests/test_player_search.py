@@ -153,6 +153,49 @@ class GlobalPlayerSearchTests(WebBase):
         self.assertTrue(body["more"])
         self.assertEqual((await self.visitor.get("/api/players/search", q="clone", limit=500)).status, 422)
 
+    async def test_a_name_they_used_before_finds_them_after_the_current_names(self):
+        dolly = await self.player(self.server, DOLLY, "Somebody else now", days_ago=0)
+        self.repo.record_player_change(dolly.id, "name", "OldDolly")
+        await self.player(self.server, OTHER, "xdollyx", days_ago=5)
+        body = await self.search(q="olddol")
+        self.assertEqual([(item["target_name"], item["matched_on"], item["matched_value"]) for item in body["items"]],
+                         [(DOLLY, "old_name", "OldDolly")])
+        self.assertEqual(body["items"][0]["name"], "Somebody else now")
+        # a current name, even only containing the text, comes before an old one
+        body = await self.search(q="dolly")
+        self.assertEqual([item["target_name"] for item in body["items"]], [OTHER, DOLLY])
+        self.assertEqual([item["matched_on"] for item in body["items"]], ["name", "old_name"])
+
+    async def test_an_address_is_searched_only_by_who_may_see_addresses(self):
+        dolly = await self.player(self.server, DOLLY, "Dolly")          # current address 198.51.100.7
+        self.repo.record_player_change(dolly.id, "ip", "203.0.113.99")
+        await self.player(self.test2, OTHER, "Other")
+        visitor = await self.search(q="203.0.113")
+        self.assertEqual(visitor["items"], [])
+        self.assertFalse(visitor["searched_ips"])
+        admin = await self.search(self.admin, q="203.0.113")
+        self.assertTrue(admin["searched_ips"])
+        self.assertEqual([(item["target_name"], item["matched_on"], item["matched_value"], item["match"])
+                          for item in admin["items"]], [(DOLLY, "ip", "203.0.113.99", "prefix")])
+        # the whole of an address they have is an exact match; every player of it is found (OTHER has it too)
+        exact = await self.search(self.admin, q="198.51.100.7")
+        self.assertEqual({item["target_name"] for item in exact["items"]}, {DOLLY, OTHER})
+        self.assertEqual({item["match"] for item in exact["items"]}, {"exact"})
+
+    async def test_a_servers_players_page_finds_old_names_and_for_admins_addresses(self):
+        dolly = await self.player(self.server, DOLLY, "Dolly")
+        self.repo.record_player_change(dolly.id, "name", "OldDolly")
+        self.repo.record_player_change(dolly.id, "ip", "203.0.113.99")
+        await self.player(self.server, OTHER, "Other")
+        found = lambda body: [item["target_name"] for item in body["items"]]
+        response = await self.visitor.get("/api/servers/test1/players", search="olddolly")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(found(response.json()), [DOLLY])
+        response = await self.visitor.get("/api/servers/test1/players", search="203.0.113")
+        self.assertEqual(found(response.json()), [])
+        response = await self.admin.get("/api/servers/test1/players", search="203.0.113")
+        self.assertEqual(found(response.json()), [DOLLY])
+
     async def test_a_like_wildcard_is_taken_literally(self):
         await self.player(self.server, DOLLY, "x_x")
         await self.player(self.server, OTHER, "xax")

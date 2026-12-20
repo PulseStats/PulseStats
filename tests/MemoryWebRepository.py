@@ -574,7 +574,8 @@ class MemoryWebRepository:
                      bots: bool | None = None, joined_since: Any = None,
                      joined_before: Any = None, exclude_hidden_ranks: bool = False,
                      entity_ids: Collection[int] | None = None, ids_only: bool = False,
-                     rules: Any = None, total: int | None = None) -> tuple[list[dict], int]:
+                     rules: Any = None, total: int | None = None,
+                     search_ips: bool = False) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id) or (entity_ids is not None and entity_id not in entity_ids):
@@ -590,8 +591,7 @@ class MemoryWebRepository:
                 continue
             if exclude_hidden_ranks and profile.get("hide_rank"):
                 continue
-            if search and search.lower() not in name.lower() and search.lower() not in str(
-                    profile.get("current_name", "")).lower():
+            if search and not self._player_found(entity_id, name, profile, search, search_ips):
                 continue
             rows.append({"id": entity_id, "target_name": name, "created_at": utcnow(), "updated_at": None,
                          "data": dict(self.repository.entity_data.get(entity_id) or {}),
@@ -640,13 +640,27 @@ class MemoryWebRepository:
             rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
         return rows[offset:offset + limit], len(rows) if total is None else total
 
+    def _changes_of(self, entity_id: int, key: str) -> list[str]:
+        return [value for (player_id, changed_key, value) in self.repository.changes
+                if player_id == entity_id and changed_key == key]
+
+    def _player_found(self, entity_id: int, target: str, profile: dict, search: str, search_ips: bool) -> bool:
+        """WebRepository._players_filter's search: the name, the SteamID, an old name, and with search_ips an address."""
+        needle = search.lower()
+        if needle in target.lower() or needle in str(profile.get("current_name", "")).lower():
+            return True
+        if any(needle in old.lower() for old in self._changes_of(entity_id, "name")):
+            return True
+        return search_ips and any(address.startswith(search) for address in
+                                  [str(profile.get("current_ip") or ""), *self._changes_of(entity_id, "ip")])
+
     def players_total(self, server_id: int, player_type_id: int, **filters: Any) -> int:
         return self.list_players(server_id, player_type_id, limit=0, **filters)[1]
 
     def search_players(self, player_type_ids: Collection[int], name: str | None = None, steam64: str | None = None,
-                       include_hidden: bool = False, limit: int = 80) -> list[dict]:
+                       include_hidden: bool = False, limit: int = 80, ip: str | None = None) -> list[dict]:
         types = {int(type_id) for type_id in player_type_ids}
-        if not types or (not name and not steam64):
+        if not types or (not name and not steam64 and not ip):
             return []
         text = (name or "").lower()
         found = []
@@ -657,17 +671,32 @@ class MemoryWebRepository:
             if not include_hidden and profile.get("hide_profile"):
                 continue
             current = str(profile.get("current_name") or "").lower()
+            matched: dict = {}
+            rank = None
+            if ip:
+                addresses = [str(profile.get("current_ip") or ""), *self._changes_of(entity_id, "ip")]
+                hits = [address for address in addresses if address.startswith(ip)]
+                if hits:
+                    rank = 0 if ip in addresses else 1
+                    matched = {"matched_on": "ip", "matched_value": hits[0]}
             if steam64:
-                rank = 0 if target == steam64 else None
-            else:
-                rank = 0 if current == text else 1 if current.startswith(text) else 2 if text in current else None
+                rank = 0 if target == steam64 else rank
+            elif name:
+                # the SQL reads the address and the name apart and keeps the better match of the two
+                by_name = 0 if current == text else 1 if current.startswith(text) else 2 if text in current else None
+                old = [value for value in self._changes_of(entity_id, "name") if text in value.lower()]
+                if by_name is None and old:
+                    by_name = 3
+                if by_name is not None and (rank is None or by_name < rank):
+                    rank = by_name
+                    matched = {"matched_on": "old_name", "matched_value": old[0]} if by_name == 3 else {}
             if rank is None:
                 continue
             found.append({"id": entity_id, "type_id": type_id, "target_name": target,
                           "data": dict(self.repository.entity_data.get(entity_id) or {}),
                           "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
                           "hide_rank": profile.get("hide_rank", False),
-                          "hide_profile": profile.get("hide_profile", False), "match_rank": rank})
+                          "hide_profile": profile.get("hide_profile", False), "match_rank": rank, **matched})
         found.sort(key=lambda row: row["id"])
         found.sort(key=lambda row: str(row["last_seen"] or ""), reverse=True)
         found.sort(key=lambda row: row["match_rank"])

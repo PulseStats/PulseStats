@@ -998,9 +998,14 @@ class WebRepository:
                         min_sessions: int | None, info_id: int | None, info_value: str | None, bots: bool | None,
                         joined_since: datetime | None, joined_before: datetime | None, exclude_hidden_ranks: bool,
                         entity_ids: Collection[int] | None, rules: RankingRules | None,
-                        probes: bool = False) -> tuple[str, list[Any]]:
+                        probes: bool = False, search_ips: bool = False) -> tuple[str, list[Any]]:
         """
         The WHERE of list_players() and players_total() (`e` the entity, `p` its player row), with its parameters.
+
+        `search` matches the current name, the SteamID and every name they used before (#778): one probe of
+        uq_player_change (player_id, changed_key, ...) per player the rest of the filters keep. With `search_ips`
+        (an admin who may see addresses, typing one) it also matches the start of their address now and of every
+        address they had.
 
         `probes` writes an EXISTS as the COUNT(*) of the same rows, which means the same: a walk down an index
         (_page_from_index) asks it of a few players, where MariaDB turned the EXISTS into a table of every open
@@ -1019,8 +1024,17 @@ class WebRepository:
         if exclude_hidden_ranks:
             conditions.append("p.hide_rank = 0")
         if search:
-            conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
-            params += [f"%{search}%", f"%{search}%"]
+            # an old name is stored with a binary collation: LOWER() makes it as case-blind as current_name
+            matched = ["p.current_name LIKE %s", "e.target_name LIKE %s",
+                       exists("FROM pulsestats_player_changes pc WHERE pc.player_id = e.id "
+                              "AND pc.changed_key = 'name' AND LOWER(pc.changed_value) LIKE LOWER(%s)")]
+            params += [f"%{search}%", f"%{search}%", f"%{search}%"]
+            if search_ips:
+                matched += ["p.current_ip LIKE %s",
+                            exists("FROM pulsestats_player_changes pc2 WHERE pc2.player_id = e.id "
+                                   "AND pc2.changed_key = 'ip' AND pc2.changed_value LIKE %s")]
+                params += [f"{search}%", f"{search}%"]
+            conditions.append("(" + " OR ".join(matched) + ")")
         if not include_hidden:
             conditions.append("p.hide_profile = 0")
         if seen_since is not None:
@@ -1065,14 +1079,16 @@ class WebRepository:
                       min_sessions: int | None = None, info_id: int | None = None, info_value: str | None = None,
                       bots: bool | None = None, joined_since: datetime | None = None,
                       joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
-                      entity_ids: Collection[int] | None = None, rules: RankingRules | None = None) -> int:
+                      entity_ids: Collection[int] | None = None, rules: RankingRules | None = None,
+                      search_ips: bool = False) -> int:
         """
         How many players list_players() lists with these filters. It reads every one of them (~200 ms for a server
         of 139k players): the players page keeps it a minute (routes/players.py, PLAYERS_TOTAL_SECONDS).
         """
         where, params = self._players_filter(server_id, player_type_id, search, include_hidden, seen_since,
                                              seen_before, online, min_sessions, info_id, info_value, bots,
-                                             joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules)
+                                             joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules,
+                                             search_ips=search_ips)
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
                                   f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
         return int(total["total"]) if total else 0
@@ -1103,7 +1119,7 @@ class WebRepository:
                      joined_before: datetime | None = None, exclude_hidden_ranks: bool = False,
                      entity_ids: Collection[int] | None = None,
                      ids_only: bool = False, rules: RankingRules | None = None,
-                     total: int | None = None) -> tuple[list[dict[str, Any]], int]:
+                     total: int | None = None, search_ips: bool = False) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
@@ -1121,10 +1137,14 @@ class WebRepository:
 
         By last seen, first joined, name or a stat, the page is read in the order of that column's index when the
         filters keep enough of it (_page_from_index): the rows and their order are the same.
+
+        `search` also finds a player by a name they used before, and with `search_ips` by an address (#778):
+        see _players_filter().
         """
         where, params = self._players_filter(server_id, player_type_id, search, include_hidden, seen_since,
                                              seen_before, online, min_sessions, info_id, info_value, bots,
-                                             joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules)
+                                             joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules,
+                                             search_ips=search_ips)
         if ids_only:
             found = self._ids(f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
             return found, len(found)
@@ -1161,7 +1181,8 @@ class WebRepository:
         if total is None:
             total = self.players_total(server_id, player_type_id, search, include_hidden, seen_since, seen_before,
                                        online, min_sessions, info_id, info_value, bots, joined_since,
-                                       joined_before, exclude_hidden_ranks, entity_ids, rules)
+                                       joined_before, exclude_hidden_ranks, entity_ids, rules,
+                                       search_ips=search_ips)
         # a filter that keeps the players of one end of the index would have it read through the other end before
         # they come: the ones online, a date range on another column than the key (the players who joined this
         # week are the last seen ones too), a search by name ordered by name, and the players seen lately from the
@@ -1177,7 +1198,7 @@ class WebRepository:
             probing, _ = self._players_filter(server_id, player_type_id, search, include_hidden, seen_since,
                                               seen_before, online, min_sessions, info_id, info_value, bots,
                                               joined_since, joined_before, exclude_hidden_ranks, entity_ids, rules,
-                                              probes=True)
+                                              probes=True, search_ips=search_ips)
             # the range of the key the filters keep, where the walk starts
             span: list[tuple[str, Any]] = []
             if key == "p.last_seen":
@@ -1304,7 +1325,7 @@ class WebRepository:
                 (*walked_params, edge["edge"], *params, limit, offset))
 
     def search_players(self, player_type_ids: Collection[int], name: str | None = None, steam64: str | None = None,
-                       include_hidden: bool = False, limit: int = 80) -> list[dict[str, Any]]:
+                       include_hidden: bool = False, limit: int = 80, ip: str | None = None) -> list[dict[str, Any]]:
         """
         The players of several servers at once whose name or SteamID matches: the global search (the panel's
         search box in the header, GET /api/players/search). One player type per server, so `player_type_ids` is
@@ -1320,40 +1341,81 @@ class WebRepository:
           contains-search run, for what is left - and with its ORDER BY last_seen DESC it can walk
           idx_players_last_seen and stop at the limit instead of sorting every match.
 
-        The names a player used before (pulsestats_player_changes) are not searched: that table has no index on
-        the value, so it would be a scan of every alias on every keystroke. Their profile lists them.
+        - the names a player used before (pulsestats_player_changes, #778) only fill what the current names left
+          under `limit`, as `match_rank` 3 with the old name that matched in `matched_value`. The value has no
+          index a case-blind search could use, so it is one probe of uq_player_change per player read down
+          idx_players_last_seen, stopping at the limit like the contains-search.
+        - `ip` (the caller decides who may search addresses, and that the text is one) is the start of an address:
+          the player's current one (idx_players_current_ip) or any they had (idx_player_change_value), both index
+          ranges. It is read first, as `match_rank` 0 for the whole address and 1 for its start, with the address
+          that matched in `matched_value` and `matched_on` "ip".
 
         Without `include_hidden` a `hide_profile` player is not found, exactly as list_players() leaves them
         out. What was typed is a parameter with its LIKE wildcards escaped: "x_x" is those three characters.
         """
         type_ids = [int(type_id) for type_id in player_type_ids]
-        if not type_ids or (not name and not steam64):
+        if not type_ids or (not name and not steam64 and not ip):
             return []
         columns = ("SELECT e.id, e.server_id, e.type_id, e.target_name, e.data, p.current_name, p.last_seen, "
                    "p.hide_rank, p.hide_profile")
         base = (f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
                 f"WHERE e.type_id IN ({_placeholders(type_ids)})")
         privacy = "" if include_hidden else " AND p.hide_profile = 0"
+        rows: list[dict[str, Any]] = []
+        if ip:
+            address = _like_prefix(str(ip))
+            history = ("SELECT pc.changed_value FROM pulsestats_player_changes pc WHERE pc.player_id = e.id "
+                       f"AND pc.changed_key = 'ip' AND pc.changed_value LIKE %s ESCAPE '{_LIKE_ESCAPE}'")
+            rows += self.db.fetch_all(
+                f"{columns}, CASE WHEN p.current_ip = %s OR EXISTS(SELECT 1 FROM pulsestats_player_changes pc3 "
+                f"WHERE pc3.player_id = e.id AND pc3.changed_key = 'ip' AND pc3.changed_value = %s) "
+                f"THEN 0 ELSE 1 END AS match_rank, 'ip' AS matched_on, "
+                f"CASE WHEN p.current_ip LIKE %s ESCAPE '{_LIKE_ESCAPE}' THEN p.current_ip "
+                f"ELSE ({history} ORDER BY pc.last_seen DESC LIMIT 1) END AS matched_value {base} "
+                f"AND e.id IN (SELECT p2.entity_id FROM pulsestats_players p2 "
+                f"WHERE p2.current_ip LIKE %s ESCAPE '{_LIKE_ESCAPE}' "
+                f"UNION SELECT pc2.player_id FROM pulsestats_player_changes pc2 WHERE pc2.changed_key = 'ip' "
+                f"AND pc2.changed_value LIKE %s ESCAPE '{_LIKE_ESCAPE}'){privacy} "
+                f"ORDER BY match_rank, p.last_seen DESC, e.id LIMIT %s",
+                (str(ip), str(ip), address, address, *type_ids, address, address, int(limit)))
         if steam64:
-            rows = self.db.fetch_all(
+            rows += self.db.fetch_all(
                 f"{columns}, 0 AS match_rank {base} AND e.target_name = %s{privacy} "
                 f"ORDER BY p.last_seen DESC, e.id LIMIT %s",
                 (*type_ids, str(steam64), int(limit)))
-        else:
+        elif name and len(rows) < int(limit):
             text = str(name)
-            prefix = _like_prefix(text)
-            rows = self.db.fetch_all(
+            prefix, anywhere = _like_prefix(text), _like_anywhere(text)
+            rows += self.db.fetch_all(
                 f"{columns}, CASE WHEN p.current_name = %s THEN 0 ELSE 1 END AS match_rank {base} "
                 f"AND p.current_name LIKE %s ESCAPE '{_LIKE_ESCAPE}'{privacy} "
                 f"ORDER BY match_rank, p.last_seen DESC, e.id LIMIT %s",
-                (text, *type_ids, prefix, int(limit)))
+                (text, *type_ids, prefix, int(limit) - len(rows)))
             if len(rows) < int(limit):
                 rows += self.db.fetch_all(
                     f"{columns}, 2 AS match_rank {base} "
                     f"AND p.current_name LIKE %s ESCAPE '{_LIKE_ESCAPE}' "
                     f"AND p.current_name NOT LIKE %s ESCAPE '{_LIKE_ESCAPE}'{privacy} "
                     f"ORDER BY p.last_seen DESC, e.id LIMIT %s",
-                    (*type_ids, _like_anywhere(text), prefix, int(limit) - len(rows)))
+                    (*type_ids, anywhere, prefix, int(limit) - len(rows)))
+            if len(rows) < int(limit):
+                # an old name (#778), with a binary collation: LOWER() makes it as case-blind as current_name
+                alias = ("SELECT pc.changed_value FROM pulsestats_player_changes pc WHERE pc.player_id = e.id "
+                         f"AND pc.changed_key = 'name' AND LOWER(pc.changed_value) LIKE LOWER(%s) "
+                         f"ESCAPE '{_LIKE_ESCAPE}'")
+                rows += self.db.fetch_all(
+                    f"{columns}, 3 AS match_rank, 'old_name' AS matched_on, "
+                    f"({alias} ORDER BY pc.last_seen DESC LIMIT 1) AS matched_value {base} "
+                    f"AND p.current_name NOT LIKE %s ESCAPE '{_LIKE_ESCAPE}' AND EXISTS({alias}){privacy} "
+                    f"ORDER BY p.last_seen DESC, e.id LIMIT %s",
+                    (anywhere, *type_ids, anywhere, anywhere, int(limit) - len(rows)))
+        # an address and a name can both find the same player: they are one row, the better match
+        best: dict[Any, dict[str, Any]] = {}
+        for row in rows:
+            kept = best.get(row["id"])
+            if kept is None or int(row.get("match_rank") or 0) < int(kept.get("match_rank") or 0):
+                best[row["id"]] = row
+        rows = list(best.values())
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return rows

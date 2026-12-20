@@ -524,6 +524,34 @@ async def main() -> int:
           [row["target_name"] for row in by_prefix] == [A] and int(by_prefix[0]["match_rank"]) == 1
           and [row["target_name"] for row in by_contains] == [A] and int(by_contains[0]["match_rank"]) == 2
           and [row["target_name"] for row in by_steam] == [B], (by_prefix, by_contains, by_steam))
+    # #778: a name she used before finds her (case-blind, though the history is utf8mb4_bin), and an address she
+    # had finds her for whoever may search addresses - in the global search and in a server's Players listing
+    alice_id = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s",
+                       (player_type.id, A)))
+    repo.record_player_change(alice_id, "name", "SmokeOldAlias")
+    repo.record_player_change(alice_id, "ip", "198.51.100.77")
+    by_alias = web.search_players([player_type.id], name="oldalias", include_hidden=True)
+    by_ip = web.search_players([player_type.id], name="198.51.100", include_hidden=True, ip="198.51.100")
+    by_whole_ip = web.search_players([player_type.id], name="198.51.100.77", include_hidden=True, ip="198.51.100.77")
+    check("the global search finds Alice by an old name and by an address she had",
+          [(row["target_name"], int(row["match_rank"]), row["matched_on"], row["matched_value"]) for row in by_alias]
+          == [(A, 3, "old_name", "SmokeOldAlias")]
+          and [(row["target_name"], int(row["match_rank"]), row["matched_value"]) for row in by_ip]
+          == [(A, 1, "198.51.100.77")]
+          and [int(row["match_rank"]) for row in by_whole_ip] == [0], (by_alias, by_ip, by_whole_ip))
+    listed_alias = web.list_players(srv, player_type.id, search="OLDALIAS", include_hidden=True)
+    listed_ip = web.list_players(srv, player_type.id, search="198.51.100.7", include_hidden=True, search_ips=True)
+    unlisted_ip = web.list_players(srv, player_type.id, search="198.51.100.7", include_hidden=True)
+    check("a server's Players listing finds her by an old name, and by an address only when asked to",
+          [row["target_name"] for row in listed_alias[0]] == [A] and listed_alias[1] == 1
+          and [row["target_name"] for row in listed_ip[0]] == [A] and unlisted_ip[0] == [],
+          (listed_alias, listed_ip, unlisted_ip))
+    plan = db.fetch_all("EXPLAIN SELECT pc.player_id FROM pulsestats_player_changes pc "
+                        "WHERE pc.changed_key = 'ip' AND pc.changed_value LIKE %s", ("198.51.%",))
+    check("an address in the history is read from an index (migration 034)",
+          any("idx_player_change_value" in str(row.get("possible_keys") or "") for row in plan), plan)
+    db.execute("DELETE FROM pulsestats_player_changes WHERE player_id = %s "
+               "AND changed_value IN ('SmokeOldAlias', '198.51.100.77')", (alice_id,))
     # the countries listing (#152, #162): how many entities hold each row's name in an info, and what they did
     # together, from ONE derived table grouped once (a correlated count per row read the whole info per row). The
     # weapon's slot stands in for a player's country: for a moment ak47's slot names the map.

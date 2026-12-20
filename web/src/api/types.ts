@@ -646,6 +646,10 @@ export interface PlayerSearchHit {
   steam_ids: SteamIds | null;
   /** How well they matched: the SteamID or the whole name, the start of it, or somewhere inside it. */
   match: "exact" | "prefix" | "contains";
+  /** What found them (#778): their current name, a name they used before, an address they have or had, or the SteamID. */
+  matched_on: "name" | "old_name" | "ip" | "steam_id" | null;
+  /** The old name or the address that matched (with `matched_on` "old_name" or "ip"). */
+  matched_value: string | null;
   online: boolean;
   last_seen: string | null;
   servers: PlayerSearchServer[];
@@ -654,6 +658,8 @@ export interface PlayerSearchHit {
 export interface PlayerSearchResult {
   query: string;
   matched_by: "steam_id" | "name";
+  /** The text was (the start of) an IP address and the viewer may search addresses: they were searched too (#778). */
+  searched_ips?: boolean;
   steam64: string | null;
   min_length: number;
   limit: number;

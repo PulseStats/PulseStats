@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import re
 import time
 
 from dataclasses import dataclass
@@ -126,6 +127,18 @@ def _group_filter(server: Any, viewer: Viewer, country: str | None, clan: str | 
 
 def _sensitive(viewer: Viewer) -> bool:
     return viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+
+
+# the start of an address (#778): "203.0.", "10.1.2.3", "2001:db8:" - a dot or two colons, so a plain number or a
+# word is a name and nothing else
+_IPV4_START = re.compile(r"^\d{1,3}(?:\.\d{0,3}){1,3}$")
+_IPV6_START = re.compile(r"^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}$", re.IGNORECASE)
+
+
+def looks_like_ip(text: str | None) -> bool:
+    """Whether a search could be (the start of) an IP address: what an admin's search also looks for (#778)."""
+    text = (text or "").strip()
+    return bool(text) and bool(_IPV4_START.match(text) or _IPV6_START.match(text))
 
 
 @router.get("/{server_ref}/players")
@@ -241,10 +254,12 @@ async def list_players(
     # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
     by_formula = ranked is not None and ranked.is_derived
     stored = ranked if ranked is not None and not by_formula else None
+    # an old name always finds them; an address only for who may see addresses, and only when it is one (#778)
+    search_ips = bool(search) and _sensitive(viewer) and looks_like_ip(search)
     filters = dict(search=search, include_hidden=_sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
                    online=online, min_sessions=min_sessions, info_id=group_id, info_value=group_value,
                    bots={None: None, "with": None, "without": False, "only": True}[bots],
-                   joined_since=joined_since, joined_before=joined_before, rules=rules)
+                   joined_since=joined_since, joined_before=joined_before, rules=rules, search_ips=search_ips)
     listing = functools.partial(repository.list_players, server.id, player_type.id,
                                 sort="last_seen" if by_formula else sort, descending=order == "desc",
                                 sort_stat_id=stored.id if stored else None,
@@ -1658,9 +1673,12 @@ async def search_everywhere(
     a TF2 server and a zombie-escape one used to have three Players pages and no way to ask "where does Dolly
     play"; this is that question, answered once.
 
-    `q` is a name (current name; at least SEARCH_MIN_LENGTH characters) or a SteamID in any spelling people
+    `q` is a name (at least SEARCH_MIN_LENGTH characters) or a SteamID in any spelling people
     paste - `STEAM_1:0:123`, `[U:1:246]`, a SteamID64, a steamcommunity.com/profiles/ URL - which is turned into
-    the SteamID64 and matched exactly (utils.common.parse_steam_id).
+    the SteamID64 and matched exactly (utils.common.parse_steam_id). A name is their current one, then any name
+    they used before (#778); with `players.view_sensitive`, text that is the start of an IP address also finds
+    whoever has or had that address. Each item's `matched_on` says which ("name", "old_name", "ip",
+    "steam_id") and `matched_value` the old name or the address that matched.
 
     The answer is grouped by **person**: the same SteamID on three servers is one item with three `servers`,
     each with the server, its game, when they were last seen there, whether they are on it now and their value
@@ -1699,8 +1717,10 @@ async def search_everywhere(
     by_type = {one.entity_manager.player_entity_type.id: one for one in servers
                if one.entity_manager.player_entity_type is not None}
     sensitive = _sensitive(viewer)
+    # an address is searched for whoever may see addresses (#778), beside the name it could also be
+    ip = text if sensitive and steam64 is None and looks_like_ip(text) else None
     rows = await context.run(repository.search_players, list(by_type), None if steam64 else text, steam64,
-                             sensitive, limit * SEARCH_ROWS_PER_PERSON)
+                             sensitive, limit * SEARCH_ROWS_PER_PERSON, ip)
 
     # each server's main stat, the number its Players page ranks by: one query for every row of the answer
     mains = {}
@@ -1738,7 +1758,8 @@ async def search_everywhere(
         if person is None:
             person = people[key] = {"target_name": target, "name": row.get("current_name") or target,
                                     "image": None, "steam_ids": steam_ids(target), "match": None,
-                                    "online": False, "servers": [], "_rank": 3, "_seen": None}
+                                    "matched_on": None, "matched_value": None,
+                                    "online": False, "servers": [], "_rank": 4, "_seen": None}
         image = ser.entity_image(row.get("data") or {}, player_type, target)
         newer = person["_seen"] is None or (seen is not None and seen > person["_seen"])
         if newer:
@@ -1747,7 +1768,12 @@ async def search_everywhere(
             person["_seen"] = seen
         if image and (newer or not person["image"]):
             person["image"] = image
-        person["_rank"] = min(person["_rank"], int(row.get("match_rank") or 0))
+        rank = int(row.get("match_rank") or 0)
+        if rank < person["_rank"]:
+            # what found them, from their best match: a name they used before or an address says which (#778)
+            person["_rank"] = rank
+            person["matched_on"] = row.get("matched_on") or ("steam_id" if steam64 else "name")
+            person["matched_value"] = row.get("matched_value")
         person["online"] = person["online"] or online
         person["servers"].append({
             "server_id": one.id,
@@ -1776,6 +1802,8 @@ async def search_everywhere(
     return {
         "query": text,
         "matched_by": "steam_id" if steam64 else "name",
+        # the text was an address too, and the viewer may search addresses (#778)
+        "searched_ips": ip is not None,
         "steam64": steam64,
         "min_length": SEARCH_MIN_LENGTH,
         "limit": limit,

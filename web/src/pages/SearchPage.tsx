@@ -65,14 +65,19 @@ export default function SearchPage() {
         <div>
           <h1>Find a player</h1>
           <p className="muted">
-            Every server{severalGames ? " of every game" : ""} at once: a name, or a SteamID in any spelling
+            Every server{severalGames ? " of every game" : ""} at once: a name (a name they used before finds them
+            too){can("players.view_sensitive") ? ", an IP address" : ""}, or a SteamID in any spelling
             (STEAM_1:…, [U:1:…], a SteamID64 or a profile link).
           </p>
         </div>
       </header>
 
       <div className="toolbar">
-        <SearchInput value={text} onChange={setText} placeholder="Name or SteamID" />
+        <SearchInput
+          value={text}
+          onChange={setText}
+          placeholder={can("players.view_sensitive") ? "Name, SteamID or IP" : "Name or SteamID"}
+        />
         {severalGames && (
           <select
             className="input input-narrow"
@@ -113,7 +118,11 @@ export default function SearchPage() {
         loading ? <Spinner label="Searching every server…" /> : <Empty />
       ) : data.items.length === 0 ? (
         <Empty>
-          Nobody {data.matched_by === "steam_id" ? "with that SteamID" : `called “${data.query}”`} on{" "}
+          Nobody{" "}
+          {data.matched_by === "steam_id"
+            ? "with that SteamID"
+            : `called “${data.query}”${data.searched_ips ? " or with that address" : ""}`}{" "}
+          on{" "}
           {data.servers_searched === 1 ? "this server" : `these ${data.servers_searched} servers`}.
         </Empty>
       ) : (
@@ -154,6 +163,13 @@ function HitRow({ hit, showGame, gameNames }: {
           <span className="search-hit-name">
             <strong className="truncate">{hit.name}</strong>
             <span className="muted small mono">{hit.steam_ids?.steam32 ?? hit.target_name}</span>
+            {/* found by something the row does not show: say what (#778) */}
+            {hit.matched_value && (hit.matched_on === "old_name" || hit.matched_on === "ip") && (
+              <span className="muted small">
+                {hit.matched_on === "ip" ? "IP " : "once called "}
+                <span className={hit.matched_on === "ip" ? "mono" : undefined}>{hit.matched_value}</span>
+              </span>
+            )}
           </span>
         </Link>
         {hit.online && <Badge tone="online">online</Badge>}
