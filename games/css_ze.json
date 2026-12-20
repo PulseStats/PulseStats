@@ -911,6 +911,23 @@
     ],
     "infos": [
         {
+            "entity_type": "boss",
+            "info_key": "map",
+            "display_name": "Map",
+            "description": "The map this boss belongs to (#775): set when a fight against it starts (boss_start), so a boss fought on several maps names the last one. A column of the bosses' ranking tables (ranking), and a link to the map's page.",
+            "value_config": {
+                "initial": "",
+                "type": "entity_map",
+                "ranking": true,
+                "events": {
+                    "boss_start": {
+                        "role": "boss",
+                        "absolute": "map.target_name"
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "player",
             "info_key": "round_mz",
             "display_name": "Mother Zombie",
@@ -3820,6 +3837,13 @@
                         "target_name": "lasermachine",
                         "stat": "damage_taken",
                         "equals": 3000
+                    },
+                    {
+                        "entity_type": "boss",
+                        "target_name": "lasermachine",
+                        "info": "map",
+                        "equals": "ze_test",
+                        "_comment": "#775: the fight set the map the boss belongs to"
                     },
                     {
                         "entity_type": "team",
