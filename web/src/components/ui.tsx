@@ -429,6 +429,7 @@ export function Table({
   columns,
   children,
   empty,
+  emptyText = "Nothing to show.",
   align = [],
   headHidden = false,
   sort,
@@ -438,6 +439,8 @@ export function Table({
   columns?: Column[];
   children: ReactNode;
   empty?: boolean;
+  /** What an empty table says: a search that matched nothing says so rather than "Nothing to show". */
+  emptyText?: ReactNode;
   align?: (Align | undefined)[];
   /**
    * Keep the header row for screen readers but not on screen. For a key/value table — a server's address, its
@@ -499,7 +502,7 @@ export function Table({
           {empty ? (
             <tr>
               <td colSpan={cells.length} className="muted center">
-                Nothing to show.
+                {emptyText}
               </td>
             </tr>
           ) : (

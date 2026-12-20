@@ -47,6 +47,9 @@ opens closed, because a `css_default` player has 125 stats and 58 of them are on
 Typing in the filter opens every section, so a search can never hide its own matches. A type whose stats carry
 no category at all renders a single section — the table it has always had.
 
+Every list of more than one row has that search (`?find=`, so a link carries it): an entity's **Stats**,
+**Infos** (an info by its name, its key or its value) and a group's **Their stats**, and a player's **Stats** tab.
+
 A map cannot be a category: there is no stat per map to tag, the maps are whatever the server plays. A type that
 keeps a [breakdown](periods-and-awards.md#a-players-stats-on-each-map-breakdown) answers its own favourite instead - won by the map
 the player has played the most periods of by default (the longest time played breaks a tie). It is in the same
