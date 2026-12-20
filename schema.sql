@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_changes (
 
     UNIQUE KEY uq_player_change (player_id, changed_key, changed_value),
     INDEX idx_player_history (player_id, last_seen),
+    INDEX idx_player_change_value (changed_key, changed_value),   -- an admin's search by address (#778)
 
     FOREIGN KEY (player_id) REFERENCES pulsestats_players(entity_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

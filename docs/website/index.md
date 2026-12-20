@@ -77,9 +77,14 @@ the **Game** and **Server** selects narrow the search. On a server's Players pag
 the search box carries what you typed to the same page.
 
 Names that match exactly come first, then names that start with what you typed, then names that only contain it,
-newest first in each. The servers searched are the ones you can see (hidden servers only with `hidden.view`), and
-a player who hid their profile is not found unless your role has `players.view_sensitive`. Only current names
-are searched, not the names a player used before.
+newest first in each, and after them the players who only *used* a name like it before: their result says
+which ("once called ..."). With `players.view_sensitive` you can also type an IP address, or its start
+(`203.0.113.`): whoever has it now or ever had it is found, with the address that matched. The servers searched
+are the ones you can see (hidden servers only with `hidden.view`), and a player who hid their profile is not
+found unless your role has `players.view_sensitive`.
+
+The search box of a server's **Players** page works the same way: a name finds the players who use it now or used
+it before, and for `players.view_sensitive` the start of an IP address finds whoever has or had it.
 
 ## Stat changes
 
