@@ -25,6 +25,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import { PlayerBreakdownTable } from "../components/Breakdowns";
 import { PlayerLogTable } from "../components/PlayerLog";
 import PlayerSignature from "../components/PlayerSignature";
@@ -56,6 +57,7 @@ import {
   ErrorBox,
   Pager,
   LiveDuration,
+  SearchInput,
   OnlineDot,
   Spinner,
   Stat,
@@ -97,6 +99,9 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "about", label: "About" },
 ];
 
+/** The Stats tab's search, in the URL so a link carries it (#780). */
+const STAT_SEARCH = { find: "" };
+
 /** The infos that read as "where/who", shown first in the identity block. */
 const IDENTITY_FIRST = ["country", "region", "city", "clan", "team", "rank", "language"];
 
@@ -111,6 +116,7 @@ export default function PlayerPage() {
   const path = serverPath(serverRef, `/players/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path, { sessions: 25 });
   const [message, setMessage] = useState<string | null>(null);
+  const [url, setUrl] = useUrlState(STAT_SEARCH);
 
   // the history is only for the overview: nothing else on the page draws it
   const [kind, setKind] = useState<string>("");
@@ -139,6 +145,11 @@ export default function PlayerPage() {
   const profile = data.profile;
   const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
   const otherStats = data.stats.filter((stat) => !mainStats.includes(stat));
+  // the Stats tab's search (#780): a stat by its name or its key
+  const needle = url.find.trim().toLowerCase();
+  const shownStats = [...mainStats, ...otherStats].filter(
+    (stat) => !needle || stat.display_name.toLowerCase().includes(needle) || stat.stat_key.toLowerCase().includes(needle),
+  );
   const series = history.data?.series ?? [];
   const kinds = history.data?.kinds ?? [];
   // What a tile's arrow says: the stat's gain in the MOST RECENT period of the kind being charted — their last
@@ -337,6 +348,9 @@ export default function PlayerPage() {
           label="Profile sections"
           idPrefix="profile"
         />
+        {tab === "stats" && data.stats.length > 1 && (
+          <SearchInput value={url.find} onChange={(value) => setUrl({ find: value })} placeholder="Find a stat" />
+        )}
       </div>
       {/* each section arrives the way a page does (.page-enter), keyed by the tab so it plays per section */}
       <div className="page-enter" key={tab}>
@@ -473,9 +487,10 @@ export default function PlayerPage() {
             <Table
               align={[undefined, "right"]}
               head={["Stat", "Value", "Changed"]}
-              empty={data.stats.length === 0}
+              empty={shownStats.length === 0}
+              emptyText={needle ? "No stat matches." : undefined}
             >
-              {[...mainStats, ...otherStats].map((stat) => (
+              {shownStats.map((stat) => (
                 <tr key={stat.stat_key}>
                   <td className="wrap">
                     {stat.display_name} <span className="muted">({stat.stat_key})</span>

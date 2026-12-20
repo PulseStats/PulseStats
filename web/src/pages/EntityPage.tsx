@@ -385,13 +385,20 @@ export default function EntityPage() {
     </div>
   );
 
-  // a type with thirty stats needs a filter; one with four must not show an empty control
+  // the Stats, Infos and Their stats tabs share one search (#780): a stat or an info by its name or its key,
+  // and an info by its value too (a team's "CT", a map's author). A list of one has nothing to look through.
   const needle = statSearch.trim().toLowerCase();
-  const shownStats = needle
-    ? data.stats.filter(
-        (stat) => stat.display_name.toLowerCase().includes(needle) || stat.stat_key.toLowerCase().includes(needle),
-      )
-    : data.stats;
+  const matches = (...texts: unknown[]) =>
+    !needle || texts.some((text) => text !== null && text !== undefined && String(text).toLowerCase().includes(needle));
+  const shownStats = needle ? data.stats.filter((stat) => matches(stat.display_name, stat.stat_key)) : data.stats;
+  const shownInfos = data.infos.filter((info) => matches(info.display_name, info.info_key, info.value));
+  const shownCombined = (data.players_stats ?? []).filter((stat) => matches(stat.display_name, stat.stat_key));
+  const searchable: Partial<Record<Tab, { count: number; placeholder: string }>> = {
+    stats: { count: data.stats.length, placeholder: "Find a stat" },
+    infos: { count: data.infos.length, placeholder: "Find an info by name or value" },
+    together: { count: (data.players_stats ?? []).length, placeholder: "Find a stat" },
+  };
+  const search = searchable[tab];
 
   // ---- the stats tab, by category (#166) ------------------------------------------------------------
   // A pack puts fifty stats on a player - a damage counter per weapon, a hit counter per body part - and one
@@ -526,8 +533,8 @@ export default function EntityPage() {
       <div className="toolbar">
         {/* its rankings can be many tabs (data.links): they wrap on to new lines rather than out of reach */}
         <Tabs value={tab} onChange={setTab} options={TABS} label="What to show" idPrefix="entity" wrap />
-        {tab === "stats" && data.stats.length > 8 && (
-          <SearchInput value={statSearch} onChange={setStatSearch} placeholder="Find a stat" />
+        {search && search.count > 1 && (
+          <SearchInput value={statSearch} onChange={setStatSearch} placeholder={search.placeholder} />
         )}
         <span className="spacer" />
         {(tab === "stats" || tab === "infos") && editable && (
@@ -853,9 +860,10 @@ export default function EntityPage() {
             <Table
               align={[undefined, "right", "right", undefined]}
               head={["Stat", "Together", "Per player", "How"]}
-              empty={(data.players_stats ?? []).length === 0}
+              empty={shownCombined.length === 0}
+              emptyText={needle ? "No stat matches." : undefined}
             >
-              {orderedCombined(data.players_stats ?? []).map((stat) => (
+              {orderedCombined(shownCombined).map((stat) => (
                 <tr key={stat.stat_key}>
                   <td className="wrap" title={stat.description ?? undefined}>
                     {stat.display_name} <span className="muted">({stat.stat_key})</span>
@@ -891,9 +899,10 @@ export default function EntityPage() {
           <Card bodyClassName="flush">
             <Table
               head={["Info", "Type", "Value", ...(editable ? ["New value"] : [])]}
-              empty={data.infos.length === 0}
+              empty={shownInfos.length === 0}
+              emptyText={needle ? "No info matches." : undefined}
             >
-              {data.infos.map((info) => {
+              {shownInfos.map((info) => {
                 const result = parsedInfos[info.info_key];
                 const fieldError = result && "error" in result ? result.error : null;
                 const errorId = `info-error-${info.info_key}`;
