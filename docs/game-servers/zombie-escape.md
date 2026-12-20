@@ -19,7 +19,7 @@ Load `games/css_ze.json` and every stat below follows.
 
 | What happens | The event | What the pack does with it |
 |---|---|---|
-| A fight begins | `boss_start` (`max_health`, and how many humans and zombies were alive), sent on the boss's **first read health** rather than when its entities are found: that is a frame or more earlier, before BossHP knows what the boss has, and a boss whose health never appears is a config error rather than a fight | the boss's `fights_started` |
+| A fight begins | `boss_start` (`max_health`, and how many humans and zombies were alive), sent on the boss's **first read health** rather than when its entities are found: that is a frame or more earlier, before BossHP knows what the boss has, and a boss whose health never appears is a config error rather than a fight | the boss's `fights_started`, and its `map` info: the map it is fought on, a column of the bosses' ranking tables that links to the map |
 | A human hits the boss | `boss_damage`, added up per boss and per player and sent every `sm_bosshp_pulsestats_interval` seconds with `hits` | the player's `boss_damage` / `boss_hits`, the boss's `damage_taken` / `hits_taken`, the humans' `boss_damage_dealt` |
 | A human dies to no player during a fight | `boss_kill` | the player's `boss_deaths`, the boss's `kills` and `css_zescape.boss_human_kill_points` |
 | The boss is defeated | `boss_dead` (`team`: the humans), then one `boss_fight_end` per top hitter with its `rank` | the humans team's `rewarded_players` loop gives **every human on the server** `css_zescape.boss_kill_skill_points` and tells them; the top hitters also get `boss_fight_skill_points` (`+ boss_top_hitter_skill_points` for rank 1) |
