@@ -221,6 +221,9 @@ def text_match_clause(column: str, text: str, match: str) -> tuple[str, list[Any
 # The head-to-head of a comparison of players (head_to_head) reads at most this many of each player's events, the
 # newest: a bounded index range per player rather than an aggregate over the events table (#410)
 HEAD_TO_HEAD_SCAN_MAX = 20_000
+# Which players a point of the players-per-period chart counts (#774): everyone who played in the period, the ones on
+# the server when it started, or the ones still on it when it ended
+PERIOD_PLAYER_MODES = ("all", "start", "end")
 # the roles an event has to have for it to be one player doing something to another: a kill, an infection
 HEAD_TO_HEAD_ATTACKER = "attacker"
 HEAD_TO_HEAD_VICTIM = "victim"
@@ -3032,21 +3035,41 @@ class WebRepository:
     # ==================================================================================
     # Charts
     # ==================================================================================
-    def period_player_counts(self, server_id: int, kind: str, limit: int = 30) -> list[dict[str, Any]]:
+    def period_player_counts(self, server_id: int, kind: str, limit: int = 30,
+                             mode: str = "all") -> list[dict[str, Any]]:
         """
         How many players played in each of the last `limit` periods of a kind, oldest first.
 
         This is the server's activity graph: one point per map (or per day, week, month - whatever kinds the
         server's period types define), with the scope entity's name as the label, which for a map period is the
         map that was played.
+
+        `mode` says which players (#774): "all" is everyone who played in it (pulsestats_period_players), "start"
+        the players who were on the server when it started and "end" those still on it when it ended (now, for the
+        one still open), both read from the sessions. A session goes on across a map change, so the players
+        carried over to the next map are on it at its start.
         """
+        if mode not in PERIOD_PLAYER_MODES:
+            raise ValueError(f"mode is one of {', '.join(PERIOD_PLAYER_MODES)}, not {mode!r}")
+        params: list[Any] = []
+        if mode == "all":
+            counted = "(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id)"
+        else:
+            # the moment: its start, or its end - and the one still open ends now
+            moment = "p.started_at" if mode == "start" else "COALESCE(p.ended_at, %s)"
+            now = utcnow()
+            params = [] if mode == "start" else [now, now]
+            ended = "s.disconnected_at > p.started_at" if mode == "start" else f"s.disconnected_at >= {moment}"
+            counted = (f"(SELECT COUNT(DISTINCT s.player_id) FROM pulsestats_player_sessions s "
+                       f"WHERE s.server_id = p.server_id AND s.connected_at <= {moment} "
+                       f"AND (s.disconnected_at IS NULL OR {ended}))")
         rows = self.db.fetch_all(
             "SELECT p.id, p.started_at, p.ended_at, p.data, e.target_name AS scope_target_name, "
-            "(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id) AS players "
+            f"{counted} AS players "
             "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             "WHERE p.server_id = %s AND p.kind = %s "
             "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
-            (server_id, kind, int(limit)),
+            (*params, server_id, kind, int(limit)),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})

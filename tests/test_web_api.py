@@ -2461,6 +2461,30 @@ class ChartsTests(WebBase):
         self.assertEqual(len(payload["points"]), 1)
         self.assertGreaterEqual(payload["points"][0]["players"], 1)
 
+    async def test_players_per_period_by_who_was_on_at_its_start_or_its_end(self):
+        """#774: `mode=start` counts the players on the server when the map began, `mode=end` the ones there at its end."""
+        await self.play_a_map()
+        period = next(row for row in self.repo.periods.values() if row["kind"] == "map")
+        begin = utcnow().replace(microsecond=0) - timedelta(hours=2)
+        period.update(started_at=begin, ended_at=begin + timedelta(minutes=30))
+        mine = [row for row in self.repo.sessions.values() if row["server_id"] == self.server.id]
+        alice, bob = (self.server.entity_manager.player_entity_type.get_entity_by_targetname(one).id for one in (A, B))
+        for row in mine:
+            # Alice was there from before the map until now; Bob left ten minutes into it
+            row.update(connected_at=begin - timedelta(hours=1))
+            if row["player_id"] == bob:
+                row.update(disconnected_at=begin + timedelta(minutes=10))
+        self.assertEqual({row["player_id"] for row in mine}, {alice, bob})
+        counts = {}
+        for mode in ("all", "start", "end"):
+            payload = (await self.web.get("/api/servers/test1/charts/players", mode=mode)).json()
+            self.assertEqual(payload["mode"], mode)
+            counts[mode] = payload["points"][0]["players"]
+        self.assertEqual(counts, {"all": 2, "start": 2, "end": 1})
+        self.assertEqual((await self.web.get("/api/servers/test1/charts/players")).json()["mode"], "all")
+        response = await self.web.get("/api/servers/test1/charts/players", mode="peak")
+        self.assertEqual(response.status, 422, response.text)
+
     async def test_an_unknown_period_kind_is_a_404(self):
         response = await self.web.get("/api/servers/test1/charts/players", kind="fortnight")
         self.assertEqual(response.status, 404, response.text)

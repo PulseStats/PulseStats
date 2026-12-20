@@ -312,6 +312,12 @@ async def main() -> int:
     check("the new-players chart counts the players who joined today, like the tile",
           sum(point["players"] for point in joined) == web.new_players_count([srv], 24) >= 1,
           (web.new_players_per_hour(srv, 24), web.new_players_count([srv], 24)))
+    # the attendance chart (#774): who played in each map, who was on when it started, who was still on at its end
+    attendance = {mode: web.period_player_counts(srv, "map", 5, mode) for mode in ("all", "start", "end")}
+    check("the attendance chart counts the same periods three ways",
+          len({tuple(int(row["id"]) for row in rows) for rows in attendance.values()}) == 1
+          and len(attendance["all"]) >= 1
+          and all(int(row["players"]) >= 0 for rows in attendance.values() for row in rows), attendance)
     recent = web.award_periods(srv, "map", 5)
     per_scope = web.award_periods(srv, "map", 5, latest_per_scope=True)
     check("the awards of each period, newest first",

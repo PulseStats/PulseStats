@@ -1043,6 +1043,8 @@ export interface PeriodPoint {
 export interface PlayersChart {
   server: { short_name: string; name: string };
   kind: string;
+  /** Which players each point counts (#774): everyone who played in it, or the ones on at its start or its end. */
+  mode?: "all" | "start" | "end";
   kinds: PeriodKind[];
   points: PeriodPoint[];
 }

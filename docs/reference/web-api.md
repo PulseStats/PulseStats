@@ -113,7 +113,10 @@ beside it: a column of six stats whose every cell spells out "in their last sess
 of a period, `pulsestats_players.first_joined` is exactly "new players in the last 24 hours", and
 `pulsestats_period_stats` keeps what a stat gained and what it stood at when each period closed. The period
 kinds a chart can be drawn over come from the server's own period types, so a pack that defines `map`, `day`,
-`week` and `month` offers all four and one that defines only maps offers maps.
+`week` and `month` offers all four and one that defines only maps offers maps. `charts/players?mode=` says which
+players a point counts (#774): `all` (the default) everyone who played in the period, `start` the players on the
+server when it started and `end` the ones still on it when it ended (now, for the one still open), both read from
+the sessions, which go on across a map change.
 
 Every listing takes the filters its page needs, and they are SQL, not a filter applied to a page after it was
 read — so `total` and the pager follow them. Entities take a value range on the stat being sorted by

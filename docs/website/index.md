@@ -128,7 +128,9 @@ How a pack declares them is in [How stats are presented](../guides/stat-presenta
 ## Charts
 
 The dashboard and the server pages chart players per period and new players per hour, and an entity's page charts
-its main stats over its last periods. Every chart has a **Show the numbers** toggle with the same series as a table.
+its main stats over its last periods. On a server's page the players-per-period chart counts **Everyone** who played
+in each map (or day, week...) by default. **At start** counts only the players on the server when it began, and
+**At end** the ones still there when it ended: de_dust2 began with 60, cs_italy after it with 50. Every chart has a **Show the numbers** toggle with the same series as a table.
 
 ## Awards
 

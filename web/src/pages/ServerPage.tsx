@@ -87,6 +87,22 @@ interface OnlinePayload {
 const CHART_SPANS = ["10", "30", "60"] as const;
 type ChartSpan = (typeof CHART_SPANS)[number];
 
+/**
+ * Which players a point counts (#774): everyone who played in the period (the default, as it always was), or only
+ * the ones on the server when it started, or still on it when it ended.
+ */
+const CHART_MODES = [
+  { value: "all", label: "Everyone" },
+  { value: "start", label: "At start" },
+  { value: "end", label: "At end" },
+] as const;
+type ChartMode = (typeof CHART_MODES)[number]["value"];
+const CHART_MODE_CAPTION: Record<ChartMode, string> = {
+  all: "Players",
+  start: "Players at its start",
+  end: "Players at its end",
+};
+
 export default function ServerPage() {
   const { serverRef = "" } = useParams();
   const navigate = useNavigate();
@@ -107,9 +123,11 @@ export default function ServerPage() {
   // "ze_bathroom_escape_v3" on a half-page card is more names than any axis can label, and the way to read the
   // last few in full is to ask for the last few.
   const [points, setPoints] = useState<ChartSpan>("30");
+  const [mode, setMode] = useState<ChartMode>("all");
   const attendance = useApi<PlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/players") : null, {
     kind: kind || undefined,
     limit: Number(points),
+    mode: mode === "all" ? undefined : mode,
   });
   // the last day per hour, or the last week / month / three months per day (#298)
   const [joinSpan, setJoinSpan] = useState<"24h" | "7" | "30" | "92">("24h");
@@ -348,6 +366,13 @@ export default function ServerPage() {
                               />
                             )}
                             <Tabs
+                              value={mode}
+                              onChange={setMode}
+                              options={CHART_MODES.map((entry) => ({ ...entry }))}
+                              label="Which players to count"
+                              asSwitch
+                            />
+                            <Tabs
                               value={points}
                               onChange={setPoints}
                               options={CHART_SPANS.map((span) => ({ value: span, label: `last ${span}` }))}
@@ -371,9 +396,9 @@ export default function ServerPage() {
                                 hint: point.started_at ? formatDate(point.started_at) : undefined,
                               }),
                             )}
-                            valueLabel="Players"
+                            valueLabel={CHART_MODE_CAPTION[mode]}
                             axisLabel={attendance.data?.kind ?? "Session"}
-                            caption={`Players per ${attendance.data?.kind ?? "session"} on ${detail.name}`}
+                            caption={`${CHART_MODE_CAPTION[mode]} per ${attendance.data?.kind ?? "session"} on ${detail.name}`}
                             empty="No period of this kind has closed yet."
                           />
                         )}
