@@ -143,6 +143,37 @@ class FlushEventsTests(unittest.TestCase):
         self.assertEqual(sorted(table.participants), sorted([(table.ids[(1, 4)], "player", 8), (table.unkeyed[0], "player", 9)]))
 
 
+class PeriodPlayerCountsTests(unittest.TestCase):
+    """WebRepository.period_player_counts: the attendance chart's three ways of counting a period (#774)."""
+
+    def test_each_mode_counts_its_own_players(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = RecordingDb()
+        WebRepository(db).period_player_counts(4, "map", 30)
+        sql, params = db.statements[0]
+        self.assertIn("FROM pulsestats_period_players pp WHERE pp.period_id = p.id", sql)
+        self.assertEqual(params, (4, "map", 30))
+
+        WebRepository(db).period_player_counts(4, "map", 30, "start")
+        sql, params = db.statements[1]
+        self.assertIn("COUNT(DISTINCT s.player_id) FROM pulsestats_player_sessions s WHERE s.server_id = p.server_id "
+                      "AND s.connected_at <= p.started_at AND (s.disconnected_at IS NULL "
+                      "OR s.disconnected_at > p.started_at)", sql)
+        self.assertEqual(params, (4, "map", 30))
+
+        WebRepository(db).period_player_counts(4, "map", 30, "end")
+        sql, params = db.statements[2]
+        self.assertIn("s.connected_at <= COALESCE(p.ended_at, %s) AND (s.disconnected_at IS NULL "
+                      "OR s.disconnected_at >= COALESCE(p.ended_at, %s))", sql)
+        self.assertEqual(len(params), 5)
+        self.assertEqual(params[0], params[1])                # the open period ends "now", the same now twice
+        self.assertEqual(params[2:], (4, "map", 30))
+
+        with self.assertRaises(ValueError):
+            WebRepository(db).period_player_counts(4, "map", 30, "peak")
+
+
 class SearchPlayersTests(unittest.TestCase):
     """WebRepository.search_players: the global search box, a public query that has to stay bounded (#410)."""
 

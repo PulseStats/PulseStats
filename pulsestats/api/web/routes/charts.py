@@ -35,7 +35,7 @@ from pulsestats.api.web.dependencies import (
     get_viewer,
     web_repository,
 )
-from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.repository import PERIOD_PLAYER_MODES, WebRepository
 from pulsestats.utils.common import utcnow
 
 router = APIRouter(prefix="/api", tags=["charts"])
@@ -154,18 +154,28 @@ def daily_points(rows: list[dict[str, Any]], days: int, now: datetime | None = N
 async def players_per_period(
     kind: str | None = Query(None, description="Period kind to chart; defaults to the finest one (usually maps)"),
     limit: int = Query(DEFAULT_POINTS, ge=2, le=MAX_POINTS, description="How many periods to draw"),
+    mode: str = Query("all", pattern=f"^({'|'.join(PERIOD_PLAYER_MODES)})$",
+                      description="Which players a point counts: everyone who played in the period (all), the ones "
+                                  "on the server when it started (start) or when it ended (end)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
-    """How many players played in each of the last `limit` periods of a kind - the server's attendance graph."""
+    """
+    How many players played in each of the last `limit` periods of a kind - the server's attendance graph.
+
+    `mode` (#774): `all` (the default) counts everyone who played in the period, however briefly; `start` only
+    the players on the server when it started (de_dust2 began with 60 players), and `end` the ones still on it
+    when it ended - the current one: right now.
+    """
     _require_activity(viewer)
     chosen = resolve_kind(server, kind)
-    rows = await context.run(repository.period_player_counts, server.id, chosen, limit)
+    rows = await context.run(repository.period_player_counts, server.id, chosen, limit, mode)
     return {
         "server": {"short_name": server.short_name, "name": server.name},
         "kind": chosen,
+        "mode": mode,
         "kinds": period_kinds(server),
         "points": players_points(rows, chosen),
     }

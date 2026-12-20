@@ -982,13 +982,22 @@ class MemoryWebRepository:
             bucket[stat_id] = bucket.get(stat_id, 0.0) + float(value)
         return trends
 
-    def period_player_counts(self, server_id: int, kind: str, limit: int = 30) -> list[dict]:
+    def period_player_counts(self, server_id: int, kind: str, limit: int = 30, mode: str = "all") -> list[dict]:
         rows = []
         for period in self.repository.periods.values():
             if period.get("server_id") != int(server_id) or period.get("kind") != kind:
                 continue
-            rows.append({**period, "scope_target_name": None, "data": period.get("data") or {},
-                         "players": sum(1 for (pid, _) in self.repository.period_players if pid == period["id"])})
+            if mode == "all":
+                players = sum(1 for (pid, _) in self.repository.period_players if pid == period["id"])
+            else:
+                # like the SQL: the sessions open at its start, or at its end (now, while it is open)
+                start = mode == "start"
+                moment = period["started_at"] if start else (period.get("ended_at") or utcnow())
+                players = len({s["player_id"] for s in self.repository.sessions.values()
+                               if s["server_id"] == int(server_id) and s["connected_at"] <= moment
+                               and (s.get("disconnected_at") is None
+                                    or (s["disconnected_at"] > moment if start else s["disconnected_at"] >= moment))})
+            rows.append({**period, "scope_target_name": None, "data": period.get("data") or {}, "players": players})
         rows.sort(key=lambda row: row["id"])
         return rows[-int(limit):]
 
