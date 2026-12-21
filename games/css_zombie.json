@@ -978,7 +978,7 @@
             "event_name": "player_infect",
             "event_displayname": "Zombie infected a human",
             "event_entity_type": "player",
-            "description": "victim: the newly infected player. attacker: absent for the Mother Zombie's own infection. super: the player who infected 'attacker' within the super-infection window, only present on a chain infection.",
+            "description": "victim: the newly infected player. attacker: absent for the Mother Zombie's own infection. super: the player who infected 'attacker' within the super-infection window, only present on a chain infection. killed (#791): killed, not infected (Nemesis).",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -987,6 +987,10 @@
             },
             "event_data": {
                 "mother": {
+                    "type": "bool",
+                    "default": false
+                },
+                "killed": {
                     "type": "bool",
                     "default": false
                 }
@@ -1091,8 +1095,8 @@
                                 "value": "config.css_zombie.infect_skill_points"
                             },
                             "notification": {
-                                "attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for infecting {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
-                                "victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for infecting {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
+                                "attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+                                "victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
                             }
                         },
                         {
@@ -1219,7 +1223,7 @@
             "stat_key": "infections",
             "display_name": "Infections",
             "is_leaderboard": true,
-            "description": "Humans this player infected as a zombie (the Mother Zombie's own first infection does not count: it has no attacker).",
+            "description": "Humans this player infected as a zombie (the Mother Zombie's own first infection does not count: it has no attacker). A human killed instead is humans_killed (#791).",
             "value_config": {
                 "type": "int",
                 "initial": 0,
@@ -1230,7 +1234,24 @@
                 "events": {
                     "player_infect": {
                         "role": "attacker",
-                        "increment": 1
+                        "increment": [{"if": "not event.killed", "then": 1}]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "humans_killed",
+            "display_name": "Humans killed",
+            "is_leaderboard": true,
+            "description": "Humans this player killed as a zombie without infecting them (#791): zombiereloaded's immunity mode kill, the Nemesis zombies. Worth an infection's points; the human's death is counted too.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_infect": {
+                        "role": "attacker",
+                        "increment": [{"if": "event.killed", "then": 1}]
                     }
                 }
             }
@@ -2791,6 +2812,35 @@
             "pulsestats_zombie.sp"
         ],
         "scenarios": [
+            {
+                "name": "a zombie that kills a human instead of infecting them (#791)",
+                "_comment": "zombiereloaded's immunity mode kill (the Nemesis zombies): the human dies and stays dead, no ZR_OnClientInfected comes, and pulsestats_zombie reads it off the real player_death as player_infect with killed",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_team",
+                        "data": {"player": "$A", "team": "zombies", "oldteam": "none"}
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {"player": "$B", "team": "humans", "oldteam": "none"}
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {"attacker": "$A", "victim": "$B", "mother": false, "killed": true}
+                    }
+                ],
+                "expect": [
+                    {"entity_type": "player", "target_name": "$A", "stat": "humans_killed", "equals": 1},
+                    {"entity_type": "player", "target_name": "$A", "stat": "infections", "equals": 0},
+                    {"entity_type": "player", "target_name": "$A", "stat": "skill", "greater_than": 1000},
+                    {"entity_type": "player", "target_name": "$B", "stat": "deaths", "equals": 1},
+                    {"notified": "for killing Bob", "equals": 2, "_comment": "told to Alice and to Bob"}
+                ]
+            },
             {
                 "name": "an infection, 1200 damage on a zombie and the kill that ends it",
                 "players": {
