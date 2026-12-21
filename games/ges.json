@@ -2663,6 +2663,22 @@
         "skill.award_wheres_the_armor": "The skill a player gets on \"Where's the Armor?\" (award_wheres_the_armor). Negative takes points away.",
         "skill.award_mostly_harmless": "The skill a player gets on \"Mostly Harmless\" (award_mostly_harmless). Negative takes points away."
     },
+    "formulas": {
+        "skill.round_won": {"display_name": "Points: Won the round", "category": "Player"},
+        "skill.award_most_deadly": {"display_name": "Points: Most Deadly", "category": "Player"},
+        "skill.award_most_honorable": {"display_name": "Points: Most Honorable", "category": "Player"},
+        "skill.award_most_professional": {"display_name": "Points: Most Professional", "category": "Player"},
+        "skill.award_marksmanship": {"display_name": "Points: Marksmanship Award", "category": "Player"},
+        "skill.award_ac10": {"display_name": "Points: AC-10 Award", "category": "Player"},
+        "skill.award_most_frantic": {"display_name": "Points: Most Frantic", "category": "Player"},
+        "skill.award_wheres_the_ammo": {"display_name": "Points: Where's the Ammo?", "category": "Player"},
+        "skill.award_lemming": {"display_name": "Points: Lemming", "category": "Player"},
+        "skill.award_longest_innings": {"display_name": "Points: Longest Innings", "category": "Player"},
+        "skill.award_shortest_innings": {"display_name": "Points: Shortest Innings", "category": "Player"},
+        "skill.award_most_dishonorable": {"display_name": "Points: Most Dishonorable", "category": "Player"},
+        "skill.award_wheres_the_armor": {"display_name": "Points: Where's the Armor?", "category": "Player"},
+        "skill.award_mostly_harmless": {"display_name": "Points: Mostly Harmless", "category": "Player"}
+    },
     "entities": [
         {
             "entity_type": "team",

@@ -43,6 +43,7 @@ from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
 from pulsestats.entity.EntityType import PACK_DEFAULTS
 from pulsestats.entity.links import parse_links
+from pulsestats.server.ServerConfig import clean_formula
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
 logger = logging.getLogger(__name__)
@@ -456,6 +457,9 @@ async def generate(context: Any, repository: Any, server: Any, entity_types: lis
         pack["entities"] += await _entities(context, repository, entity_type)
     pack["server_config"] = dict(sorted(server.config.pack_values().items()))
     pack["server_config_descriptions"] = dict(sorted(server.config.pack_descriptions().items()))
+    formulas = server.config.pack_formulas()
+    if formulas:
+        pack["formulas"] = dict(sorted(formulas.items()))
     # the definitions' own value_config / data objects are in there: the pack is the caller's to change
     return copy.deepcopy(pack)
 
@@ -591,10 +595,15 @@ async def apply_rest(context: Any, repository: Any, server: Any,
     if not isinstance(descriptions, dict):
         errors.append("server_config_descriptions: must be an object {'key': 'what it is for'}")
         descriptions = {}
+    formulas = bundle.get("formulas") or {}
+    if not isinstance(formulas, dict):
+        errors.append("formulas: must be an object {'key': {'display_name': ..., 'category': ...}}")
+        formulas = {}
     game = getattr(server, "game", None)
     for key, value in server_config.items():
         try:
-            await _apply_game_config_default(context, repository, server, game, key, value, descriptions.get(key))
+            await _apply_game_config_default(context, repository, server, game, key, value, descriptions.get(key),
+                                             formulas.get(key))
             counts["server_config"] += 1
         except Exception as e:                      # noqa: BLE001
             errors.append(f"server_config[{key}]: {_message(e)}")
@@ -603,7 +612,7 @@ async def apply_rest(context: Any, repository: Any, server: Any,
 
 
 async def _apply_game_config_default(context: Any, repository: Any, server: Any, game: Any, key: Any,
-                                     value: Any, description: Any = None) -> None:
+                                     value: Any, description: Any = None, formula: Any = None) -> None:
     """
     One key of the pack's `server_config`, stored as a default of the server's GAME and applied to every
     running server of that game.
@@ -624,10 +633,11 @@ async def _apply_game_config_default(context: Any, repository: Any, server: Any,
     if game is None:
         raise ValueError("the server has no game")
     description = (description or "").strip() or None
-    await context.run(repository.set_game_config_default, game.id, key, value, description)
+    formula = clean_formula(formula)          # a formula of the Formulas page: {display_name, category}
+    await context.run(repository.set_game_config_default, game.id, key, value, description, formula)
     for other in context.handler.server_manager.servers.values():
         if getattr(getattr(other, "game", None), "id", None) == game.id:
-            other.config.set_game_default(key, value, description)
+            other.config.set_game_default(key, value, description, formula)
 
 
 async def _apply_award(context: Any, repository: Any, server: Any, row: dict[str, Any]) -> None:

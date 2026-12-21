@@ -1206,6 +1206,15 @@
         "skill.charger_pummel": "The skill a player gets on \"Pummeled a survivor\" (charger_pummel). Negative takes points away.",
         "skill.bilebomb_tank": "The skill a player gets on \"Bile-bombed a Tank\" (bilebomb_tank). Negative takes points away."
     },
+    "formulas": {
+        "skill.killed_spitter": {"display_name": "Points: Killed a Spitter", "category": "Player"},
+        "skill.killed_jockey": {"display_name": "Points: Killed a Jockey", "category": "Player"},
+        "skill.killed_charger": {"display_name": "Points: Killed a Charger", "category": "Player"},
+        "skill.defibrillated_teammate": {"display_name": "Points: Defibrillated a teammate", "category": "Player"},
+        "skill.jockey_ride": {"display_name": "Points: Rode a survivor", "category": "Player"},
+        "skill.charger_pummel": {"display_name": "Points: Pummeled a survivor", "category": "Player"},
+        "skill.bilebomb_tank": {"display_name": "Points: Bile-bombed a Tank", "category": "Player"}
+    },
     "entities": [
         {
             "entity_type": "weapon",

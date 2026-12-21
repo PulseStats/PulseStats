@@ -1045,44 +1045,9 @@
                     "player_death": [
                         {
                             "role": "attacker",
-                            "variables": {
-                                "skill_ratio": "victim.stats.skill / max(attacker.stats.skill, 1)"
-                            },
                             "increment": {
                                 "variable": "attacker_skill_change",
-                                "value": [
-                                    {
-                                        "if": "attacker.target_name == victim.target_name",
-                                        "then": 0
-                                    },
-                                    {
-                                        "elif": "config.SkillRatioCap <= 0",
-                                        "then": [
-                                            {
-                                                "if": "int(variables.skill_ratio * 5 * weapon.infos.multiplier) > config.SkillMaxChange",
-                                                "then": "config.SkillMaxChange"
-                                            },
-                                            {
-                                                "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)"
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "else": [
-                                            {
-                                                "if": "variables.skill_ratio < 0.7",
-                                                "then": "int(0.7 * 5 * weapon.infos.multiplier)"
-                                            },
-                                            {
-                                                "elif": "variables.skill_ratio > 1.4",
-                                                "then": "int(1.4 * 5 * weapon.infos.multiplier)"
-                                            },
-                                            {
-                                                "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)"
-                                            }
-                                        ]
-                                    }
-                                ]
+                                "value": "config.skill.player_death.attacker"
                             },
                             "notification": {
                                 "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
@@ -1090,52 +1055,9 @@
                         },
                         {
                             "role": "victim",
-                            "variables": {
-                                "victim_skill_change_raw": [
-                                    {
-                                        "if": "'attacker_skill_change' in variables",
-                                        "then": [
-                                            {
-                                                "if": "config.SkillMode == 1",
-                                                "then": "int(variables.attacker_skill_change * 0.75)"
-                                            },
-                                            {
-                                                "elif": "config.SkillMode == 2",
-                                                "then": "int(variables.attacker_skill_change * 0.5)"
-                                            },
-                                            {
-                                                "elif": "config.SkillMode == 3",
-                                                "then": "int(variables.attacker_skill_change * 0.25)"
-                                            },
-                                            {
-                                                "elif": "config.SkillMode == 4",
-                                                "then": 0
-                                            },
-                                            {
-                                                "else": "variables.attacker_skill_change"
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "else": 0
-                                    }
-                                ]
-                            },
                             "decrement": {
                                 "variable": "victim_skill_change",
-                                "value": [
-                                    {
-                                        "if": "variables.victim_skill_change_raw <= 0",
-                                        "then": 0
-                                    },
-                                    {
-                                        "elif": "variables.victim_skill_change_raw > config.SkillMaxChange",
-                                        "then": "config.SkillMaxChange"
-                                    },
-                                    {
-                                        "else": "variables.victim_skill_change_raw"
-                                    }
-                                ]
+                                "value": "config.skill.player_death.victim"
                             },
                             "notification": {
                                 "victim": {
@@ -5295,7 +5217,9 @@
         "skill.target_bombed": 5,
         "skill.bomb_defused": 5,
         "skill.escaped_as_vip": 10,
-        "skill.assassinated_the_vip": 6
+        "skill.assassinated_the_vip": 6,
+        "skill.player_death.attacker": "0 if attacker.target_name == victim.target_name else min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange) if config.SkillRatioCap <= 0 else int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)",
+        "skill.player_death.victim": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * (0.75 if config.SkillMode == 1 else 0.5 if config.SkillMode == 2 else 0.25 if config.SkillMode == 3 else 0 if config.SkillMode == 4 else 1)))) if 'attacker_skill_change' in variables else 0"
     },
     "server_config_descriptions": {
         "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
@@ -5347,7 +5271,54 @@
         "skill.target_bombed": "The skill every online player of the team gets on \"Target bombed\" (target_bombed). Negative takes points away.",
         "skill.bomb_defused": "The skill every online player of the team gets on \"Bomb defused\" (bomb_defused). Negative takes points away.",
         "skill.escaped_as_vip": "The skill every online player of the team gets on \"Escaped As Vip\" (escaped_as_vip). Negative takes points away.",
-        "skill.assassinated_the_vip": "The skill every online player of the team gets on \"Assassinated The Vip\" (assassinated_the_vip). Negative takes points away."
+        "skill.assassinated_the_vip": "The skill every online player of the team gets on \"Assassinated The Vip\" (assassinated_the_vip). Negative takes points away.",
+        "skill.player_death.attacker": "The skill a kill gives the attacker: 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange (SkillRatioCap above 0: the ratio held between 0.7 and 1.4 instead). 0 for a kill of yourself.",
+        "skill.player_death.victim": "The skill the victim of a kill loses: what the attacker got, times the share SkillMode says (0 all, 1 three quarters, 2 half, 3 a quarter, 4 nothing), at most SkillMaxChange."
+    },
+    "formulas": {
+        "TeamKillPenalty": {"display_name": "Points lost for a team kill", "category": "Player"},
+        "skill.planted_the_bomb": {"display_name": "Points: Planted the bomb", "category": "Player"},
+        "skill.defused_the_bomb": {"display_name": "Points: Defused the bomb", "category": "Player"},
+        "skill.rescued_a_hostage": {"display_name": "Points: Rescued a hostage", "category": "Player"},
+        "skill.killed_a_hostage": {"display_name": "Points: Killed a hostage", "category": "Player"},
+        "skill.spawned_with_the_bomb": {"display_name": "Points: Spawned with the bomb", "category": "Player"},
+        "skill.got_the_bomb": {"display_name": "Points: Picked up the bomb", "category": "Player"},
+        "skill.dropped_the_bomb": {"display_name": "Points: Dropped the bomb", "category": "Player"},
+        "skill.became_vip": {"display_name": "Points: Became Vip", "category": "Player"},
+        "skill.headshot": {"display_name": "Points: Headshot", "category": "Player"},
+        "skill.kill_streak_2": {"display_name": "Points: Kill Streak 2", "category": "Player"},
+        "skill.kill_streak_3": {"display_name": "Points: Kill Streak 3", "category": "Player"},
+        "skill.kill_streak_4": {"display_name": "Points: Kill Streak 4", "category": "Player"},
+        "skill.kill_streak_5": {"display_name": "Points: Kill Streak 5", "category": "Player"},
+        "skill.kill_streak_6": {"display_name": "Points: Kill Streak 6", "category": "Player"},
+        "skill.kill_streak_7": {"display_name": "Points: Kill Streak 7", "category": "Player"},
+        "skill.kill_streak_8": {"display_name": "Points: Kill Streak 8", "category": "Player"},
+        "skill.kill_streak_9": {"display_name": "Points: Kill Streak 9", "category": "Player"},
+        "skill.kill_streak_10": {"display_name": "Points: Kill Streak 10", "category": "Player"},
+        "skill.kill_streak_11": {"display_name": "Points: Kill Streak 11", "category": "Player"},
+        "skill.kill_streak_12": {"display_name": "Points: Kill Streak 12", "category": "Player"},
+        "skill.domination": {"display_name": "Points: Domination", "category": "Player"},
+        "skill.revenge": {"display_name": "Points: Revenge", "category": "Player"},
+        "skill.award_given": {"display_name": "Points for winning an award", "category": "Player"},
+        "team_points.planted_the_bomb": {"display_name": "Team points: Planted the bomb", "category": "Team"},
+        "team_points.rescued_a_hostage": {"display_name": "Team points: Rescued a hostage", "category": "Team"},
+        "team_points.killed_a_hostage": {"display_name": "Team points: Killed a hostage", "category": "Team"},
+        "team_points.cts_win": {"display_name": "Team points: Cts Win", "category": "Team"},
+        "team_points.terrorists_win": {"display_name": "Team points: Terrorists Win", "category": "Team"},
+        "team_points.all_hostages_rescued": {"display_name": "Team points: All hostages rescued", "category": "Team"},
+        "team_points.target_bombed": {"display_name": "Team points: Target bombed", "category": "Team"},
+        "team_points.bomb_defused": {"display_name": "Team points: Bomb defused", "category": "Team"},
+        "team_points.escaped_as_vip": {"display_name": "Team points: Escaped As Vip", "category": "Team"},
+        "team_points.assassinated_the_vip": {"display_name": "Team points: Assassinated The Vip", "category": "Team"},
+        "skill.cts_win": {"display_name": "Each player of the team: Cts Win", "category": "Round"},
+        "skill.terrorists_win": {"display_name": "Each player of the team: Terrorists Win", "category": "Round"},
+        "skill.all_hostages_rescued": {"display_name": "Each player of the team: All hostages rescued", "category": "Round"},
+        "skill.target_bombed": {"display_name": "Each player of the team: Target bombed", "category": "Round"},
+        "skill.bomb_defused": {"display_name": "Each player of the team: Bomb defused", "category": "Round"},
+        "skill.escaped_as_vip": {"display_name": "Each player of the team: Escaped As Vip", "category": "Round"},
+        "skill.assassinated_the_vip": {"display_name": "Each player of the team: Assassinated The Vip", "category": "Round"},
+        "skill.player_death.attacker": {"display_name": "Points for a kill", "category": "Player"},
+        "skill.player_death.victim": {"display_name": "Points lost on death", "category": "Player"}
     },
     "entities": [
         {

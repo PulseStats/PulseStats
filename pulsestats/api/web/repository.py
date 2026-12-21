@@ -2633,22 +2633,31 @@ class WebRepository:
 
     def server_config_rows(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT config_key, config_value, description FROM pulsestats_servers_config WHERE server_id = %s "
+            "SELECT config_key, config_value, description, formula FROM pulsestats_servers_config WHERE server_id = %s "
             "ORDER BY config_key",
             (server_id,),
         )
         for row in rows:
             row["config_value"] = json_loads_maybe(row["config_value"])
+            row["formula"] = json_loads_maybe(row["formula"]) if row.get("formula") is not None else None
         return rows
 
-    def set_server_config(self, server_id: int, key: str, value: Any, description: str | None = None) -> None:
-        """One override of the server. No description keeps the one the key has."""
+    def set_server_config(self, server_id: int, key: str, value: Any, description: str | None = None,
+                          formula: dict[str, Any] | None = None) -> None:
+        """One override of the server. No description (no formula) keeps the one the key has."""
         self.db.execute(
-            "INSERT INTO pulsestats_servers_config (server_id, config_key, config_value, description) "
-            "VALUES (%s, %s, %s, %s) "
+            "INSERT INTO pulsestats_servers_config (server_id, config_key, config_value, description, formula) "
+            "VALUES (%s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value), "
-            "description = COALESCE(VALUES(description), description)",
-            (server_id, key, json.dumps(value), description or None),
+            "description = COALESCE(VALUES(description), description), formula = COALESCE(VALUES(formula), formula)",
+            (server_id, key, json.dumps(value), description or None, json.dumps(formula) if formula else None),
+        )
+
+    def set_server_config_formula(self, server_id: int, key: str, formula: dict[str, Any] | None) -> int:
+        """Set or clear (None) the {display_name, category} of one of the server's own keys."""
+        return self.db.execute(
+            "UPDATE pulsestats_servers_config SET formula = %s WHERE server_id = %s AND config_key = %s",
+            (json.dumps(formula) if formula else None, server_id, key),
         )
 
     def set_server_config_description(self, server_id: int, key: str, description: str | None) -> int:
@@ -2658,17 +2667,18 @@ class WebRepository:
             (description or None, server_id, key),
         )
 
-    def set_game_config_default(self, game_id: int, key: str, value: Any, description: str | None = None) -> None:
+    def set_game_config_default(self, game_id: int, key: str, value: Any, description: str | None = None,
+                                formula: dict[str, Any] | None = None) -> None:
         """
         One key of the game's defaults (`pulsestats_servers_config_defaults`), which every server of it reads. No
-        description keeps the one the key has.
+        description (no formula) keeps the one the key has.
         """
         self.db.execute(
-            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value, description) "
-            "VALUES (%s, %s, %s, %s) "
+            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value, description, formula) "
+            "VALUES (%s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value), "
-            "description = COALESCE(VALUES(description), description)",
-            (game_id, key, json.dumps(value), description or None),
+            "description = COALESCE(VALUES(description), description), formula = COALESCE(VALUES(formula), formula)",
+            (game_id, key, json.dumps(value), description or None, json.dumps(formula) if formula else None),
         )
 
     def delete_server_config(self, server_id: int, key: str) -> int:

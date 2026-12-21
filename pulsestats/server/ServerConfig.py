@@ -52,6 +52,56 @@ def shipped_descriptions(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, str]:
     return found
 
 
+@functools.cache
+def shipped_formulas(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, dict[str, str]]:
+    """key -> {display_name, category} of the `formulas` of every shipped pack, like shipped_descriptions."""
+    found: dict[str, dict[str, str]] = {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            bundle = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        formulas = bundle.get("formulas") if isinstance(bundle, dict) else None
+        if isinstance(formulas, dict):
+            for key, meta in formulas.items():
+                try:
+                    cleaned = clean_formula(meta)
+                except ValueError:
+                    continue
+                if isinstance(key, str) and cleaned:
+                    found.setdefault(key, cleaned)
+    return found
+
+
+FORMULA_FIELDS = {"display_name": 128, "category": 64}
+
+
+def clean_formula(meta: Any) -> dict[str, str] | None:
+    """
+    What makes a config key a **formula** (the Formulas page): `{"display_name": "Points for a kill", "category":
+    "Player"}`, the name it is searched by and the group it is listed in. None (or {}) is a plain config key. The
+    value itself stays the key's config value: a number, or an expression worked out in the rule's context (#294).
+    """
+    if meta is None:
+        return None
+    if not isinstance(meta, dict):
+        raise ValueError("a formula is an object {display_name, category}")
+    unknown = set(meta) - set(FORMULA_FIELDS)
+    if unknown:
+        raise ValueError(f"a formula has no {', '.join(sorted(unknown))} (only {', '.join(FORMULA_FIELDS)})")
+    out: dict[str, str] = {}
+    for field, limit in FORMULA_FIELDS.items():
+        value = meta.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not 0 < len(value.strip()) <= limit:
+            raise ValueError(f"a formula's {field} is a text of 1 to {limit} characters")
+        out[field] = value.strip()
+    if "display_name" not in out:
+        raise ValueError("a formula needs a display_name")
+    return out
+
+
 @dataclass
 class ServerConfigDefinition:
     key: str                      # dotted: "css_zescape.human_damage_points"
@@ -70,9 +120,13 @@ class ServerConfig:
         self._game_defaults: dict[str, Any] = {}
         # what each of the game's defaults is for (a pack's server_config_descriptions, #499)
         self._game_descriptions: dict[str, str] = {}
+        # the game's keys that are formulas, with their name and category (a pack's `formulas`)
+        self._game_formulas: dict[str, dict[str, str]] = {}
         self._overrides: dict[str, Any] = {}
         # what this server's own keys are for, given when one was added from the panel
         self._override_descriptions: dict[str, str] = {}
+        # this server's own formulas (added on the Formulas page) and its renames of the game's ones
+        self._override_formulas: dict[str, dict[str, str]] = {}
         # the values of the config groups that are on now, and which group each key came from (ConfigGroups)
         self._groups: dict[str, Any] = {}
         self._group_sources: dict[str, str] = {}
@@ -124,17 +178,22 @@ class ServerConfig:
         return definition
 
     # ---- game defaults (database) ---------------------------------------------------------------
-    def set_game_defaults(self, values: Mapping[str, Any], descriptions: Mapping[str, str] | None = None) -> None:
+    def set_game_defaults(self, values: Mapping[str, Any], descriptions: Mapping[str, str] | None = None,
+                          formulas: Mapping[str, Any] | None = None) -> None:
         self._game_defaults = {k: v for k, v in values.items() if self.valid_key(k)}
         self._game_descriptions = {k: str(v) for k, v in (descriptions or {}).items() if self.valid_key(k) and v}
+        self._game_formulas = _formulas(formulas, self._game_defaults)
         self._changed()
 
-    def set_game_default(self, key: str, value: Any, description: str | None = None) -> None:
+    def set_game_default(self, key: str, value: Any, description: str | None = None,
+                         formula: Mapping[str, Any] | None = None) -> None:
         if not self.valid_key(key):
             raise ValueError(f"Invalid config key {key!r}")
         self._game_defaults[key] = value
         if description:
             self._game_descriptions[key] = description
+        if formula:
+            self._game_formulas[key] = clean_formula(dict(formula)) or {}
         self._changed()
 
     def description_of(self, key: str) -> str | None:
@@ -156,6 +215,48 @@ class ServerConfig:
     def pack_descriptions(self) -> dict[str, str]:
         """The descriptions of `pack_values()`, for a pack's `server_config_descriptions`."""
         return {key: text for key in self.pack_values() if (text := self.description_of(key))}
+
+    # ---- formulas (the Formulas page) ------------------------------------------------------------
+    def formula_of(self, key: str) -> dict[str, str] | None:
+        """
+        {display_name, category} when `key` is a formula: this server's own (or its rename of the game's), else the
+        game's (a pack's `formulas`), else the shipped packs' one for the key. None for a plain config key.
+        """
+        if self.is_setting(key):
+            return None
+        for layer in (self._override_formulas, self._game_formulas):
+            if key in layer:
+                return dict(layer[key])
+        if key in self._game_defaults or key in self._overrides:
+            shipped = shipped_formulas().get(key)
+            return dict(shipped) if shipped else None
+        return None
+
+    def formula_keys(self) -> list[str]:
+        """Every key of this server that is a formula, sorted."""
+        merged = self.merged()
+        return sorted(key for key in {*self._game_defaults, *self._overrides}
+                      if key in merged and self.formula_of(key) is not None)
+
+    def is_game_key(self, key: str) -> bool:
+        """Whether the game (its pack) has `key`: a formula of the pack is reset, never deleted."""
+        return key in self._game_defaults
+
+    def game_value(self, key: str) -> Any:
+        """The game's (the pack's) value of `key`, None when the game has none."""
+        return self._game_defaults.get(key)
+
+    def pack_formulas(self) -> dict[str, dict[str, str]]:
+        """The formulas of `pack_values()`, for a pack's `formulas`."""
+        return {key: meta for key in self.pack_values() if (meta := self.formula_of(key))}
+
+    def set_override_formula(self, key: str, formula: Mapping[str, Any] | None) -> None:
+        """Make one of this server's keys a formula (or rename the game's), or None for no formula of its own."""
+        cleaned = clean_formula(dict(formula)) if formula else None
+        if cleaned:
+            self._override_formulas[key] = cleaned
+        else:
+            self._override_formulas.pop(key, None)
 
     def is_setting(self, key: str) -> bool:
         """
@@ -200,9 +301,11 @@ class ServerConfig:
         return self._group_sources.get(key) if key in self._groups else None
 
     # ---- overrides (database) ------------------------------------------------------------------
-    def set_overrides(self, overrides: Mapping[str, Any], descriptions: Mapping[str, str] | None = None) -> None:
+    def set_overrides(self, overrides: Mapping[str, Any], descriptions: Mapping[str, str] | None = None,
+                      formulas: Mapping[str, Any] | None = None) -> None:
         self._overrides = {k: v for k, v in overrides.items() if self.valid_key(k)}
         self._override_descriptions = {k: str(v) for k, v in (descriptions or {}).items() if k in self._overrides and v}
+        self._override_formulas = _formulas(formulas, self._overrides)
         self._changed()
 
     def set_override_description(self, key: str, description: str | None) -> None:
@@ -220,6 +323,7 @@ class ServerConfig:
     def clear_override(self, key: str) -> None:
         self._overrides.pop(key, None)
         self._override_descriptions.pop(key, None)
+        self._override_formulas.pop(key, None)
         self._changed()
 
     # ---- reading ----------------------------------------------------------------------------------
@@ -284,3 +388,18 @@ class ServerConfig:
         if self._context is None:
             self._context = unflatten_dict(self.merged())
         return self._context
+
+
+def _formulas(formulas: Mapping[str, Any] | None, keys: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """The valid formulas of `keys` (one that is not a formula, or is broken, is a plain config key)."""
+    out: dict[str, dict[str, str]] = {}
+    for key, meta in (formulas or {}).items():
+        if key not in keys:
+            continue
+        try:
+            cleaned = clean_formula(meta)
+        except ValueError:
+            continue
+        if cleaned:
+            out[key] = cleaned
+    return out

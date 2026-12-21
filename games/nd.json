@@ -1978,6 +1978,27 @@
         "team_points.bunker_damaged": "The team points a team gets on \"Damaged the enemy bunker\" (bunker_damaged). Negative takes points away.",
         "team_points.round_lost": "The team points a team gets on \"Round lost\" (round_lost). Negative takes points away."
     },
+    "formulas": {
+        "skill.promoted_to_commander": {"display_name": "Points: Promoted to commander", "category": "Player"},
+        "skill.killed_commander": {"display_name": "Points: Killed the commander", "category": "Player"},
+        "skill.destroyed_armoury": {"display_name": "Points: Destroyed an armoury", "category": "Player"},
+        "skill.destroyed_artillery": {"display_name": "Points: Destroyed an artillery", "category": "Player"},
+        "skill.destroyed_assembler": {"display_name": "Points: Destroyed an assembler", "category": "Player"},
+        "skill.destroyed_flamethrower_turret": {"display_name": "Points: Destroyed a flamethrower turret", "category": "Player"},
+        "skill.destroyed_wireless_repeater": {"display_name": "Points: Destroyed a wireless repeater", "category": "Player"},
+        "skill.destroyed_power_station": {"display_name": "Points: Destroyed a power station", "category": "Player"},
+        "skill.destroyed_radar": {"display_name": "Points: Destroyed a radar station", "category": "Player"},
+        "skill.destroyed_power_relay": {"display_name": "Points: Destroyed a relay tower", "category": "Player"},
+        "skill.destroyed_rocket_turret": {"display_name": "Points: Destroyed a rocket turret", "category": "Player"},
+        "skill.destroyed_sonic_turret": {"display_name": "Points: Destroyed a sonic turret", "category": "Player"},
+        "skill.destroyed_supply_station": {"display_name": "Points: Destroyed a supply station", "category": "Player"},
+        "skill.destroyed_transport_gate": {"display_name": "Points: Destroyed a transport gate", "category": "Player"},
+        "skill.destroyed_machinegun_turret": {"display_name": "Points: Destroyed a machine gun turret", "category": "Player"},
+        "team_points.team_structure_destroyed": {"display_name": "Team points: Team destroyed a structure", "category": "Team"},
+        "team_points.resource_captured": {"display_name": "Team points: Resource captured", "category": "Team"},
+        "team_points.bunker_damaged": {"display_name": "Team points: Damaged the enemy bunker", "category": "Team"},
+        "team_points.round_lost": {"display_name": "Team points: Round lost", "category": "Team"}
+    },
     "entities": [
         {
             "entity_type": "team",

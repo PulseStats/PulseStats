@@ -1466,6 +1466,17 @@
         "team_points.team_bomb_planted": "The team points a team gets on \"Team planted a bomb\" (team_bomb_planted). Negative takes points away.",
         "team_points.team_bomb_defused": "The team points a team gets on \"Team defused a bomb\" (team_bomb_defused). Negative takes points away."
     },
+    "formulas": {
+        "skill.point_captured": {"display_name": "Points: Captured a point", "category": "Player"},
+        "skill.capture_blocked": {"display_name": "Points: Blocked a capture", "category": "Player"},
+        "skill.bomb_planted": {"display_name": "Points: Planted a bomb", "category": "Player"},
+        "skill.bomb_defused": {"display_name": "Points: Bomb defused", "category": "Player"},
+        "skill.killed_planter": {"display_name": "Points: Killed a bomb planter", "category": "Player"},
+        "skill.killed_defuser": {"display_name": "Points: Killed a bomb defuser", "category": "Player"},
+        "team_points.team_point_captured": {"display_name": "Team points: Team captured a point", "category": "Team"},
+        "team_points.team_bomb_planted": {"display_name": "Team points: Team planted a bomb", "category": "Team"},
+        "team_points.team_bomb_defused": {"display_name": "Team points: Team defused a bomb", "category": "Team"}
+    },
     "entities": [
         {
             "entity_type": "team",

@@ -3401,6 +3401,12 @@
         "skill.killed_goat": "The skill a player gets on \"Murdered a goat\" (killed_goat). Negative takes points away.",
         "team_points.team_point_captured": "The team points a team gets on \"Team captured a point\" (team_point_captured). Negative takes points away."
     },
+    "formulas": {
+        "skill.kill_assist": {"display_name": "Points: Kill assist", "category": "Player"},
+        "skill.point_captured": {"display_name": "Points: Captured a point", "category": "Player"},
+        "skill.killed_goat": {"display_name": "Points: Murdered a goat", "category": "Player"},
+        "team_points.team_point_captured": {"display_name": "Team points: Team captured a point", "category": "Team"}
+    },
     "entities": [
         {
             "entity_type": "team",

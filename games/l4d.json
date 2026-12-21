@@ -1614,6 +1614,22 @@
         "skill.incapacitated_survivor": "The skill a player gets on \"Incapacitated a survivor\" (incapacitated_survivor). Negative takes points away.",
         "skill.friendly_fire": "The skill a player gets on \"Friendly fire\" (friendly_fire). Negative takes points away."
     },
+    "formulas": {
+        "skill.killed_smoker": {"display_name": "Points: Killed a Smoker", "category": "Player"},
+        "skill.killed_boomer": {"display_name": "Points: Killed a Boomer", "category": "Player"},
+        "skill.killed_hunter": {"display_name": "Points: Killed a Hunter", "category": "Player"},
+        "skill.killed_tank": {"display_name": "Points: Killed a Tank", "category": "Player"},
+        "skill.killed_witch": {"display_name": "Points: Killed a Witch", "category": "Player"},
+        "skill.startled_witch": {"display_name": "Points: Startled a Witch", "category": "Player"},
+        "skill.healed_teammate": {"display_name": "Points: Healed a teammate", "category": "Player"},
+        "skill.revived_teammate": {"display_name": "Points: Revived a teammate", "category": "Player"},
+        "skill.rescued_survivor": {"display_name": "Points: Rescued a survivor", "category": "Player"},
+        "skill.hunter_pounce": {"display_name": "Points: Pounced on a survivor", "category": "Player"},
+        "skill.smoker_grab": {"display_name": "Points: Grabbed a survivor", "category": "Player"},
+        "skill.boomer_vomit": {"display_name": "Points: Vomited on a survivor", "category": "Player"},
+        "skill.incapacitated_survivor": {"display_name": "Points: Incapacitated a survivor", "category": "Player"},
+        "skill.friendly_fire": {"display_name": "Points: Friendly fire", "category": "Player"}
+    },
     "entities": [
         {
             "entity_type": "team",

@@ -11,6 +11,27 @@ keys is for: `{"SkillMode": "What the victim loses..."}`, shown beside the key o
 target name, with optional `display_name`, an `infos` object whose keys must be defined for that type, and `links`:
 the rankings its page shows ("Most P90 kills", see [Rankings on an entity's page](stat-presentation.md#rankings-on-an-entitys-page-links)).
 
+`formulas` marks the `server_config` keys that are **formulas**: the values the rules score with, each with the name
+it is searched by and the group it is listed in.
+
+```json
+"server_config": {
+    "skill.planted_the_bomb": 10,
+    "skill.player_death.attacker": "0 if attacker.target_name == victim.target_name else min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange) if config.SkillRatioCap <= 0 else ..."
+},
+"formulas": {
+    "skill.planted_the_bomb": {"display_name": "Points: Planted the bomb", "category": "Player"},
+    "skill.player_death.attacker": {"display_name": "Points for a kill", "category": "Player"}
+}
+```
+
+A formula is a config key like any other (its value a number or a [config formula](rules.md), worked out in the
+context of the rule that reads it), so a server overrides it and a [config group](config-groups.md) changes it for a
+while. A rule reads it as `config.<key>`: `"increment": "config.skill.planted_the_bomb"`. The shipped packs name
+theirs `<stat>.<event>` (`skill.kill_streak_5`, `team_points.round_win`), plus a role when one event scores twice
+(`skill.player_death.attacker` and `.victim`), and file them under **Player**, **Team**, **Round** or **Boss**.
+`display_name` (up to 128 characters) is required, `category` (up to 64) is not.
+
 Three are shipped, one per game plugin:
 
 | Pack | For | With |
@@ -112,8 +133,8 @@ only the active seconds as `playtime`, so its old values are active time.
   replacing the whole list, `null` removing a field. `"_replace": true` replaces the parent's item instead.
 - An item the parent does not have is **added**.
 - `remove` **deletes** parent items (a string for the one-field keys, an object for the others) and
-  `server_config` keys (and their descriptions). `server_config` and `server_config_descriptions` are merged key
-  by key.
+  `server_config` keys (and their descriptions and formulas). `server_config`, `server_config_descriptions` and
+  `formulas` are merged key by key.
 - Order: the parent's items the child does not list come first, then the child's, in the child's order; an item
   listed by its key alone changes nothing but its place.
 - `_comment` and `tests` are never inherited. A parent can extend another one; a circle is an error.

@@ -1116,6 +1116,9 @@
     "server_config_descriptions": {
         "team_points.objective_captured": "The team points a team gets on \"Objective captured\" (objective_captured). Negative takes points away."
     },
+    "formulas": {
+        "team_points.objective_captured": {"display_name": "Team points: Objective captured", "category": "Team"}
+    },
     "entities": [
         {
             "entity_type": "team",

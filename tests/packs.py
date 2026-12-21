@@ -65,6 +65,9 @@ async def start_pack_server(pack: dict[str, Any], config: dict[str, Any] | None 
     """
     repo = repo or MemoryRepository()
     repo.server_config[1] = {**((pack.get("server_config") or {}) if with_pack_config else {}), **(config or {})}
+    if with_pack_config:
+        repo.server_config_formulas[1] = {key: meta for key, meta in (pack.get("formulas") or {}).items()
+                                          if key in repo.server_config[1]}
     for row in pack.get("period_types", []):
         repo.period_types.append({"server_id": 1, "open_event": None, "close_event": None, "scope_role": None,
                                   "interval_days": None, "is_active": True, "level": None, **row})
