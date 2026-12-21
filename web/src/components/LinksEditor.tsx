@@ -33,6 +33,8 @@ export interface LinkSpec {
   source?: "stat" | "breakdown";
   order?: "asc" | "desc";
   limit?: number;
+  /** Only the ranked entities whose info of this key names the entity it is on (#777): a map's bosses. */
+  info?: string;
 }
 
 /** A stored `links` value, or null when there is none (or it is not a list). */
@@ -52,6 +54,7 @@ export function describeLink(spec: LinkSpec): string {
   return [
     spec.display_name ? `“${spec.display_name}”` : null,
     `${ranked} by ${by}${spec.source === "breakdown" ? " on it" : ""}`,
+    spec.info ? `only the ones whose “${spec.info}” is it` : null,
     spec.order === "asc" ? "the least first" : null,
     spec.limit ? `${spec.limit} on the Overview` : null,
   ]
@@ -356,6 +359,8 @@ function LinkRow({
     ),
   ];
   const byCategory = row.category !== undefined;
+  // the infos of the ranked type that point at this one (#777): a boss's map, on the map's rankings
+  const naming = (detail.data?.infos ?? []).filter((info) => info.type === `entity_${aboutType}`);
 
   return (
     <div className="panel">
@@ -377,7 +382,7 @@ function LinkRow({
               onChange={(event) =>
                 onChange(
                   event.target.value === "breakdown"
-                    ? { source: "breakdown", entity_type: "player", category: undefined, stat_key: "periods" }
+                    ? { source: "breakdown", entity_type: "player", category: undefined, stat_key: "periods", info: undefined }
                     : { source: undefined, stat_key: "" },
                 )
               }
@@ -418,7 +423,9 @@ function LinkRow({
             <select
               className="input"
               value={ranked}
-              onChange={(event) => onChange({ entity_type: event.target.value, category: undefined, stat_key: "" })}
+              onChange={(event) =>
+                onChange({ entity_type: event.target.value, category: undefined, stat_key: "", info: undefined })
+              }
             >
               {types.length === 0 && <option value={ranked}>{ranked}</option>}
               {types.map((type) => (
@@ -444,6 +451,25 @@ function LinkRow({
             >
               <option value="stat">One stat</option>
               <option value="category">Every stat about it (each its own ranking)</option>
+            </select>
+          </Field>
+        )}
+        {!breakdown && (naming.length > 0 || row.info) && (
+          <Field label="Which ones" hint={`All of them, or only the ones whose info names this ${aboutType}.`}>
+            <select
+              className="input"
+              value={row.info ?? ""}
+              onChange={(event) => onChange({ info: event.target.value || undefined })}
+            >
+              <option value="">All of them</option>
+              {naming.map((info) => (
+                <option key={info.info_key} value={info.info_key}>
+                  only those whose {info.display_name} is it
+                </option>
+              ))}
+              {row.info && !naming.some((info) => info.info_key === row.info) && (
+                <option value={row.info}>only those whose “{row.info}” is it</option>
+              )}
             </select>
           </Field>
         )}

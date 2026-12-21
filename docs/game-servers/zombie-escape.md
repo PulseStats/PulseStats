@@ -58,6 +58,9 @@ by the most** and **Most points from** it - each a block of its Overview and a t
 them by any column. A player's profile has a **Bosses** section, a row per boss they took on. Fights from before
 the pack was loaded again are not in them: the totals start with the next fight.
 
+**A map's bosses (#777).** Every map's page has a **Bosses of** block and tab: the bosses whose `map` info is that
+map, the most fought (`fights_started`) first.
+
 **The podium is the one the players saw.** TopDefenders and TopInfectors each have their own idea of what a defender
 is (damage or kills, by cvar) and announce it on everybody's screen; rewarding a different player from the one the
 server just crowned is worse than rewarding nobody. So `rank` is their own rank, read a frame after `round_end`

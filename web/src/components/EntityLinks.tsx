@@ -42,6 +42,14 @@ export function linkHref(
       `?tab=players&sort=${encodeURIComponent(link.stat_key)}${order}`
     );
   }
+  // only the ones that name this entity (#777): the ranked type's entities, narrowed to them and sorted by the stat
+  if (link.info) {
+    return (
+      `/servers/${serverRef}/types/${encodeURIComponent(link.entity_type)}` +
+      `?info=${encodeURIComponent(link.info)}&info_value=${encodeURIComponent(targetName)}` +
+      `&stat=${encodeURIComponent(link.stat_key)}${order}`
+    );
+  }
   // players: the players page ranked by that stat - their playtime, activity, badge and the rest beside it
   if (link.is_player) {
     return `/servers/${serverRef}/players?sort=stat&stat=${encodeURIComponent(link.stat_key)}${order}`;
