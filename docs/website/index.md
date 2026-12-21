@@ -57,7 +57,7 @@ visitor never sees:
 
 - the event log and the event types (the schema),
 - which events move a stat, or whether a type is kept in memory,
-- a player's IPs or the extra spellings of their SteamID,
+- a player's IPs,
 - the server configuration and its token,
 - the administration pages (Settings, Panel users, Roles, Audit log, Game packs).
 

@@ -55,7 +55,9 @@ rather than on the public pages:
 | `GET /api/overview`'s `entities_cached` and its `daemon` block (the flush interval, the port the game servers connect to) | `settings.view` |
 | The event types a server knows — the "Events" page's schema half, and the card of them on a server's overview | `definitions.manage` (the raw log beside it needs `events.view`, so the page as a whole is staff-only) |
 | Which events move a stat, a definition's `hidden` / `derived` / `scoreboard` flags, "in memory", "not cached", "no auto-create", a type's JSON | `definitions.manage` |
-| A player's SteamID in its other three spellings (`STEAM_1:Y:Z`, `[U:1:N]`, the account id), which exist to be pasted into a config | `players.manage` |
+
+A player's SteamID in its other three spellings (`STEAM_1:Y:Z`, `[U:1:N]`, the account id) is on their profile's
+About for everybody: each is worked out from the SteamID64 the page already shows.
 
 The numbers themselves are untouched: a stat means the same thing to a visitor and to an administrator, and the
 panel's own pages simply have one tile, one column or one card fewer.
