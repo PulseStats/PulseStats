@@ -79,7 +79,9 @@ class PackScenarioTests(unittest.IsolatedAsyncioTestCase):
 
     async def run_scenario(self, pack: dict[str, Any], tests: dict[str, Any], scenario: dict[str, Any]) -> None:
         names = aliases(scenario)
-        config = {**(tests.get("config") or {}), **(scenario.get("config") or {})}
+        # a scenario plays its rounds in no time: MinRoundSeconds would rightly count none of them, so it is off
+        # unless the pack or the scenario turns it on (tests/test_min_round_seconds.py is about it)
+        config = {"MinRoundSeconds": 0, **(tests.get("config") or {}), **(scenario.get("config") or {})}
         handler, _repo = await start_pack_server(pack, config)
         client = None
         try:

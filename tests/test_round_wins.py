@@ -30,7 +30,8 @@ class PackBase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.pack = read_pack(ROOT / "games" / self.PACK_FILE)
         repo = MemoryRepository()
-        repo.server_config.setdefault(1, {**self.pack.get("server_config", {}), **ZE_CONFIG})
+        # its rounds are played in no time: MinRoundSeconds is off (tests/test_min_round_seconds.py is about it)
+        repo.server_config.setdefault(1, {**self.pack.get("server_config", {}), **ZE_CONFIG, "MinRoundSeconds": 0})
         for row in self.pack.get("period_types", []) if self.PERIODS else []:
             repo.period_types.append({"server_id": 1, "open_event": None, "close_event": None, "scope_role": None,
                                       "interval_days": None, "is_active": True, "level": None, **row})
