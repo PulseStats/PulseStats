@@ -823,7 +823,8 @@
             "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zescape.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
             "data": {
                 "dashboard": ["zombie_kills", "infections"],
-                "ranking_columns": null,
+                "_comment_ranking_columns_zombie": "the zombie game's own columns rather than css_default's kills and KPD (or, with none chosen, the first stats of the pack - a weapon's kills): what a zombie and a human do",
+                "ranking_columns": ["@rank", "@image", "@name", "info:badge", "skill", "@active_playtime", "@activity", "infections", "zombie_kills", "deaths", "survive_rate", "@last_seen"],
                 "favourites": {
                     "team": {
                         "score": {
@@ -1616,6 +1617,28 @@
                         ]
                     }
                 }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "rounds_played",
+            "display_name": "Rounds played",
+            "is_leaderboard": true,
+            "description": "Rounds this player was in on a side (humans or zombies) when they ended, a round too short to count left out (MinRoundSeconds). Given by the server's rounds_counted rule at round_end.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "survive_rate",
+            "display_name": "Survive rate",
+            "description": "DERIVED: the share of the rounds they played (rounds_played) that they ended alive on the winning human side (human_wins), in percent.",
+            "value_config": {
+                "type": "float",
+                "initial": 0,
+                "formula": "round(stats.human_wins * 100 / stats.rounds_played, 1) if stats.rounds_played else 0"
             }
         },
         {
@@ -2734,6 +2757,22 @@
         },
         {
             "entity_type": "server",
+            "stat_key": "rounds_counted",
+            "display_name": "Rounds counted for the players",
+            "description": "At round_end, ONE loop over the online players gives everybody on a side (humans or zombies) a rounds_played - what their survive_rate is out of. Not for a round shorter than MinRoundSeconds.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": {"for": "player in server.online_players", "do": [{"if": "player.infos.current_team.target_name in ['humans', 'zombies']", "then": "entity_manager.set_entity_stat('player', player, 'rounds_played', 'increment', 1)"}]}}]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
             "stat_key": "round_winners",
             "display_name": "Round wins given",
             "description": "Round wins given at round_end: ONE loop over the online players gives everyone alive on the winning side their human_wins or zombie_wins, instead of one event per winner (#215). Winner 'none', dead or on the other side: nothing.",
@@ -3520,6 +3559,23 @@
             "pulsestats_zombie.sp"
         ],
         "scenarios": [
+            {
+                "name": "a round counts as played for everybody on a side, and the survivors' survive rate follows",
+                "players": {"A": "Alice", "B": "Bob"},
+                "steps": [
+                    {"event": "player_team", "data": {"player": "$A", "team": "zombies", "oldteam": "none"}},
+                    {"event": "player_team", "data": {"player": "$B", "team": "humans", "oldteam": "none"}},
+                    {"push": {"type": "player", "action": "alive", "player": {"unique_id": "$B", "alive": true}}},
+                    {"event": "round_start", "data": {"map": "ze_test"}},
+                    {"event": "round_end", "data": {"winner": "humans", "map": "ze_test", "duration": 300}}
+                ],
+                "expect": [
+                    {"entity_type": "player", "target_name": "$A", "stat": "rounds_played", "equals": 1},
+                    {"entity_type": "player", "target_name": "$B", "stat": "rounds_played", "equals": 1},
+                    {"entity_type": "player", "target_name": "$B", "stat": "survive_rate", "equals": 100.0},
+                    {"entity_type": "player", "target_name": "$A", "stat": "survive_rate", "equals": 0}
+                ]
+            },
             {
                 "name": "a round shorter than MinRoundSeconds gives the winners nothing",
                 "players": {"A": "Alice", "B": "Bob"},
