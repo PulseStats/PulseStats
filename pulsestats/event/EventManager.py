@@ -15,7 +15,7 @@ from datetime import datetime
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import SERVER_ENTITY_TYPE
+from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
 from pulsestats.core.Batch import EVENT_LAG, RANKING_PAUSED, STAT_CHANGE_REASON, BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, COUNTED_WHILE_PAUSED, PERIOD_EVENT_NAMES
@@ -200,6 +200,23 @@ class ChangeVariables(Mapping[str, Any]):
 
     def __len__(self) -> int:
         return sum(1 for _ in self)
+
+
+def _info_context(definition: Any, value: Any) -> Any:
+    """
+    One value of an info as a template reads it (#779): an info that names another entity is what
+    `this.infos.<info>` is (Entity.to_context) - its `target_name` and `type`, and its own infos and stats when the
+    daemon holds it - so the badge a player just earned reads `.infos.name`; any other value is itself.
+    """
+    if definition.value_type is not ValueType.ENTITY:
+        return value
+    context = {"target_name": value, "type": definition.value_entity_type_code}
+    entity_type = definition.value_entity_type
+    referenced = (entity_type.get_entity_by_targetname(value)
+                  if entity_type is not None and isinstance(value, str) and value else None)
+    if referenced is not None:
+        context.update(referenced._base_context())
+    return context
 
 
 class EventManager:
@@ -466,6 +483,55 @@ class EventManager:
                     self._warn_once(
                         ("stat-notification-enabled", change.stat_key, recipient, str(e)),
                         "Notification of stat '%s' (%s) could not evaluate enabled: %s", change.stat_key, recipient, e,
+                    )
+                    continue
+                message = TEMPLATE_TOKEN.sub(
+                    lambda match, token_context=change_context: self._format_template_token(
+                        match.group(1), token_context, event.event_name),
+                    template,
+                )
+                self.send_notification(target, message)
+
+    def _queue_info_notifications(self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity],
+                                  info_changes: list[tuple[Entity, Any, Any, Any]],
+                                  standins: Mapping[str, Entity] | None = None,
+                                  standin_changes: list[StatChange] | None = None) -> None:
+        """
+        The notifications of the infos themselves (`value_config.notification`, #779), for every info an event's
+        changes worked out again (`from_stats`): a player's badge, announced when they earn one.
+
+        The same object a stat's own notification is - `this` and `broadcast`, an `enabled` - read with the same
+        context, and `variables.this_<info>_old` / `variables.this_<info>_new` for the value before and after. An
+        info that names another entity (the badge) reads as `this.infos.<info>` does: an object with its
+        `target_name` and, when the daemon holds it, its `infos` and `stats` - so `{variables.this_badge_new.infos.name}`
+        is the badge's name and `.infos.order` its place on the ladder.
+        """
+        notifying = [change for change in info_changes if change[1].value_resolver.notification]
+        if not notifying:
+            return
+        context, this_data = self._template_context(event, payload, participants, [], standins, standin_changes)
+        for entity, definition, old, new in notifying:
+            resolver = definition.value_resolver
+            this_context, _variables = this_data(entity)
+            key = definition.info_key
+            variables = {f"this_{key}_old": _info_context(definition, old), f"this_{key}_new": _info_context(definition, new)}
+            change_context = {**context, "this": this_context, "variables": variables}
+            for recipient, template in resolver.notification.items():
+                if recipient == "this":
+                    if not entity.type.is_player:
+                        continue
+                    target: Any = entity.target_name
+                else:
+                    target = "broadcast"
+                try:
+                    if not Evaluator.evaluate_condition(resolver.notification_enabled, change_context):
+                        continue
+                    if not Evaluator.evaluate_condition(resolver.recipient_enabled.get(recipient, 1), change_context):
+                        continue
+                except EvaluationError as e:
+                    self._warn_once(
+                        ("info-notification-enabled", key, recipient, str(e)),
+                        "Notification of info '%s' (%s) could not evaluate enabled: %s", key, recipient, e,
                     )
                     continue
                 message = TEMPLATE_TOKEN.sub(
@@ -1121,10 +1187,14 @@ class EventManager:
             # involved or moved whose values changed since theirs were last worked out (a rule's set_entity_stat
             # included) - and every time a player connects, so they get theirs even before they score, and a
             # setting or a badge's threshold changed since their last visit counts
+            # what they changed, for the infos' own notifications (#779: a badge earned). Not at a connection: what
+            # is worked out again then (a threshold edited since their last visit) was not earned now
+            info_changes: list[tuple[Entity, Any, Any, Any]] = []
             if not paused:
+                recheck = "player_connect" in (event.event_name, event.event_override_name)
                 await server.entity_manager.info_manager.apply_from_stats(
                     [*participants.values(), *(change.entity for change in notifications.moved)], event.event_name,
-                    recheck="player_connect" in (event.event_name, event.event_override_name))
+                    recheck=recheck, changes=None if recheck else info_changes)
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:
                 self._run_listeners(event, payload, participants, standins)
@@ -1136,6 +1206,14 @@ class EventManager:
                 except Exception:
                     # a message must never cost the event: its stats have changed and are kept
                     self.logger.exception("[%s] could not render the stat notifications of '%s'",
+                                          server.short_name, event.event_name)
+            # ...then the infos' own (#779): "Alice just earned the Veteran badge"
+            if info_changes:
+                try:
+                    self._queue_info_notifications(event, payload, participants, info_changes, standins,
+                                                   standin_changes)
+                except Exception:
+                    self.logger.exception("[%s] could not render the info notifications of '%s'",
                                           server.short_name, event.event_name)
         finally:
             _RULE_NOTIFICATIONS.reset(token)

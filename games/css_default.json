@@ -215,7 +215,12 @@
                 "type": "entity_badge",
                 "initial": "",
                 "ranking": true,
-                "from_stats": "entity_manager.highest_earned('badge', stats)"
+                "from_stats": "entity_manager.highest_earned('badge', stats)",
+                "_comment_notification": "#779: the milestone of the ladder. A badge earned (a higher Order, or a higher Needed on a tie) is announced to everybody, whatever stat it is about; one lost is not, and neither is one worked out again when a player connects",
+                "notification": {
+                    "enabled": "config.MilestoneAnnounce and not this.is_bot and variables.this_badge_new.target_name != '' and (variables.this_badge_old.target_name == '' or variables.this_badge_new.infos.order > variables.this_badge_old.infos.order or (variables.this_badge_new.infos.order == variables.this_badge_old.infos.order and variables.this_badge_new.infos.needed > variables.this_badge_old.infos.needed))",
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_badge_new.infos.name or variables.this_badge_new.target_name}{default} badge!"
+                }
             }
         },
         {
@@ -1013,10 +1018,6 @@
             "value_config": {
                 "type": "int",
                 "initial": 1000,
-                "notification": {
-                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill) and not this.is_bot",
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached a skill of {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill))}{default}!"
-                },
                 "min": 0,
                 "events": {
                     "team_kill": {
@@ -5269,8 +5270,7 @@
         "TeamKillPenalty": 10,
         "ChatTag": "{green}[PulseStats]{default}",
         "MilestoneAnnounce": true,
-        "MilestoneKills": "100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000",
-        "MilestoneSkill": "1500, 2000, 2500, 3000, 4000, 5000"
+        "MilestoneKills": "100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000"
     },
     "server_config_descriptions": {
         "MainPlayerStat": "The stat the game's servers rank players by when nobody names one (the leaderboard, the rank of a connect, !top).",
@@ -5280,9 +5280,8 @@
         "SkillMode": "What the victim loses of what the attacker gains: 0 all of it, 1 three quarters, 2 half, 3 a quarter, 4 nothing.",
         "TeamKillPenalty": "The skill a player loses for killing a teammate (a team_kill). The teammate loses nothing.",
         "ChatTag": "The tag in front of every chat message the pack's rules send, with colour codes ({green}, {default}...).",
-        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneSkill...): \"Alice just reached 1,000 kills!\". false turns them all off.",
-        "MilestoneKills": "The kill counts announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
-        "MilestoneSkill": "The skill values announced as milestones, written like MilestoneKills. Skill also goes down: climbing back over one announces it again."
+        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills...): \"Alice just reached 1,000 kills!\", and when a player earns a badge: \"Alice just earned the Veteran badge!\" (#779). false turns them all off.",
+        "MilestoneKills": "The kill counts announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none."
     },
     "entities": [
         {
@@ -6075,8 +6074,7 @@
                     "B": "Bob"
                 },
                 "config": {
-                    "MilestoneKills": "2, 5",
-                    "MilestoneSkill": "1001"
+                    "MilestoneKills": "2, 5"
                 },
                 "steps": [
                     {
@@ -6121,7 +6119,8 @@
                     },
                     {
                         "notified": "Alice just reached a skill of",
-                        "equals": 1
+                        "equals": 0,
+                        "_comment": "#779: skill is announced as the badges it earns, not as milestones of its own"
                     },
                     {
                         "notified": "Bob just reached",

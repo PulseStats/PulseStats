@@ -210,7 +210,8 @@ class EntityInfoManager:
             except (ValueError, TypeError, ArithmeticError) as e:
                 self._warn_once(event.event_name, definition.info_key, str(e))
 
-    async def apply_from_stats(self, entities: Any, event_name: str = "", recheck: bool = False) -> None:
+    async def apply_from_stats(self, entities: Any, event_name: str = "", recheck: bool = False,
+                               changes: list[tuple[Any, Any, Any, Any]] | None = None) -> None:
         """
         The infos worked out from an entity's own stats (`value_config.from_stats`), for the entities an event
         involved or changed: a player's badge follows their skill. Written like an event rule's change - counted
@@ -223,6 +224,9 @@ class EntityInfoManager:
         admin's edit), and so does a new definition of the type. What it cannot see - a setting, the badges' own
         thresholds, the clock - is read again at the entity's next change, or at once with `recheck` (a player who
         connects).
+
+        `changes` collects what it changed, `(entity, definition, old, new)`: the infos' own notifications read them
+        (#779, EventManager._queue_info_notifications).
         """
         server = self.entity_manager.server
         config = None
@@ -257,6 +261,8 @@ class EntityInfoManager:
                     if value != old and entity.set_info_value(definition.info_key, value):
                         server.period_manager.count_info_change(entity, definition.info_key, old, value)
                         await server.player_manager.note_info_change(entity, definition.info_key, value)
+                        if changes is not None:
+                            changes.append((entity, definition, old, value))
                 except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
                     self._warn_once(event_name or "from_stats", definition.info_key, str(e))
             entity.from_stats_key = _from_stats_key(entity, reads_infos)    # after its own writes: nothing to redo
