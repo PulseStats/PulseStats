@@ -417,236 +417,236 @@
                         "increment": [
                             {
                                 "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_flag_dropped']",
-                                "then": 10
+                                "then": "config.skill.award_given"
                             }
                         ]
                     },
                     "flag_picked_up": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.flag_picked_up",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the flag ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "flag_captured": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.flag_captured",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing the flag ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "flag_defended": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.flag_defended",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defending the flag ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "flag_dropped": {
                         "role": "attacker",
-                        "increment": -2,
+                        "increment": "config.skill.flag_dropped",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for dropping the flag ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "point_captured": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.point_captured",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a control point ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "capture_blocked": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.capture_blocked",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for blocking a capture ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "built_sentrygun": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.built_sentrygun",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for building a sentry gun ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "built_minisentry": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.built_minisentry",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for building a mini sentry ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "built_dispenser": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.built_dispenser",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for building a dispenser ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "built_teleporter": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.built_teleporter",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for building a teleporter ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "sapper_placed": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.sapper_placed",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for sapping a building ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_sentrygun": {
                         "role": "attacker",
-                        "increment": 4,
+                        "increment": "config.skill.destroyed_sentrygun",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a sentry gun ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_minisentry": {
                         "role": "attacker",
-                        "increment": 4,
+                        "increment": "config.skill.destroyed_minisentry",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a mini sentry ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_dispenser": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.destroyed_dispenser",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a dispenser ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_teleporter": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.destroyed_teleporter",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a teleporter ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "sapper_removed": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.sapper_removed",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for removing a sapper ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_assist": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.kill_assist",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_assist_medic": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.kill_assist_medic",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist as a medic ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "charge_deployed": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.charge_deployed",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for deploying an ubercharge ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "backstab": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.backstab",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a backstab ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "first_blood": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.first_blood",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the first kill of the round ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_charged_medic": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.killed_charged_medic",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a medic with a full ubercharge ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "mvp_1": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.mvp_1",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the best player of the round ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "mvp_2": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.mvp_2",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the second best player of the round ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "mvp_3": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.mvp_3",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the third best player of the round ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "sandvich_stolen": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.sandvich_stolen",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for stealing a sandvich ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "jarate": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.jarate",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for covering a player in jarate ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "extinguished_teammate": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.extinguished_teammate",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for putting out a burning teammate ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "teleporter_used": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.teleporter_used",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a teammate using your teleporter ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "defended_medic": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.defended_medic",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defending a medic ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "buff_deployed": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.buff_deployed",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for deploying a banner ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "escort_score": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.escort_score",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pushing the cart ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "headshot": {
-                        "increment": 2
+                        "increment": "config.skill.headshot"
                     }
                 }
             }
@@ -658,7 +658,7 @@
                 "events": {
                     "team_point_captured": {
                         "role": "team",
-                        "increment": 5
+                        "increment": "config.team_points.team_point_captured"
                     }
                 }
             }
@@ -3769,6 +3769,77 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.flag_picked_up": 2,
+        "skill.flag_captured": 5,
+        "skill.flag_defended": 1,
+        "skill.flag_dropped": -2,
+        "skill.point_captured": 5,
+        "skill.capture_blocked": 1,
+        "skill.built_sentrygun": 3,
+        "skill.built_minisentry": 3,
+        "skill.built_dispenser": 3,
+        "skill.built_teleporter": 2,
+        "skill.sapper_placed": 2,
+        "skill.destroyed_sentrygun": 4,
+        "skill.destroyed_minisentry": 4,
+        "skill.destroyed_dispenser": 3,
+        "skill.destroyed_teleporter": 2,
+        "skill.sapper_removed": 1,
+        "skill.kill_assist": 2,
+        "skill.kill_assist_medic": 3,
+        "skill.charge_deployed": 1,
+        "skill.backstab": 2,
+        "skill.first_blood": 1,
+        "skill.killed_charged_medic": 1,
+        "skill.mvp_1": 5,
+        "skill.mvp_2": 3,
+        "skill.mvp_3": 2,
+        "skill.sandvich_stolen": 2,
+        "skill.jarate": 1,
+        "skill.extinguished_teammate": 1,
+        "skill.teleporter_used": 1,
+        "skill.defended_medic": 1,
+        "skill.buff_deployed": 1,
+        "skill.escort_score": 1,
+        "skill.headshot": 2,
+        "team_points.team_point_captured": 5
+    },
+    "server_config_descriptions": {
+        "skill.flag_picked_up": "The skill a player gets on \"Picked up the flag\" (flag_picked_up). Negative takes points away.",
+        "skill.flag_captured": "The skill a player gets on \"Captured the flag\" (flag_captured). Negative takes points away.",
+        "skill.flag_defended": "The skill a player gets on \"Defended the flag\" (flag_defended). Negative takes points away.",
+        "skill.flag_dropped": "The skill a player gets on \"Dropped the flag\" (flag_dropped). Negative takes points away.",
+        "skill.point_captured": "The skill a player gets on \"Captured a point\" (point_captured). Negative takes points away.",
+        "skill.capture_blocked": "The skill a player gets on \"Blocked a capture\" (capture_blocked). Negative takes points away.",
+        "skill.built_sentrygun": "The skill a player gets on \"Built a sentry gun\" (built_sentrygun). Negative takes points away.",
+        "skill.built_minisentry": "The skill a player gets on \"Built a mini sentry\" (built_minisentry). Negative takes points away.",
+        "skill.built_dispenser": "The skill a player gets on \"Built a dispenser\" (built_dispenser). Negative takes points away.",
+        "skill.built_teleporter": "The skill a player gets on \"Built a teleporter\" (built_teleporter). Negative takes points away.",
+        "skill.sapper_placed": "The skill a player gets on \"Placed a sapper\" (sapper_placed). Negative takes points away.",
+        "skill.destroyed_sentrygun": "The skill a player gets on \"Destroyed a sentry gun\" (destroyed_sentrygun). Negative takes points away.",
+        "skill.destroyed_minisentry": "The skill a player gets on \"Destroyed a mini sentry\" (destroyed_minisentry). Negative takes points away.",
+        "skill.destroyed_dispenser": "The skill a player gets on \"Destroyed a dispenser\" (destroyed_dispenser). Negative takes points away.",
+        "skill.destroyed_teleporter": "The skill a player gets on \"Destroyed a teleporter\" (destroyed_teleporter). Negative takes points away.",
+        "skill.sapper_removed": "The skill a player gets on \"Removed a sapper\" (sapper_removed). Negative takes points away.",
+        "skill.kill_assist": "The skill a player gets on \"Kill assist\" (kill_assist). Negative takes points away.",
+        "skill.kill_assist_medic": "The skill a player gets on \"Kill assist as a medic\" (kill_assist_medic). Negative takes points away.",
+        "skill.charge_deployed": "The skill a player gets on \"Deployed an ubercharge\" (charge_deployed). Negative takes points away.",
+        "skill.backstab": "The skill a player gets on \"Backstab\" (backstab). Negative takes points away.",
+        "skill.first_blood": "The skill a player gets on \"First blood\" (first_blood). Negative takes points away.",
+        "skill.killed_charged_medic": "The skill a player gets on \"Killed a charged medic\" (killed_charged_medic). Negative takes points away.",
+        "skill.mvp_1": "The skill a player gets on \"MVP #1\" (mvp_1). Negative takes points away.",
+        "skill.mvp_2": "The skill a player gets on \"MVP #2\" (mvp_2). Negative takes points away.",
+        "skill.mvp_3": "The skill a player gets on \"MVP #3\" (mvp_3). Negative takes points away.",
+        "skill.sandvich_stolen": "The skill a player gets on \"Stole a sandvich\" (sandvich_stolen). Negative takes points away.",
+        "skill.jarate": "The skill a player gets on \"Jarated a player\" (jarate). Negative takes points away.",
+        "skill.extinguished_teammate": "The skill a player gets on \"Extinguished a teammate\" (extinguished_teammate). Negative takes points away.",
+        "skill.teleporter_used": "The skill a player gets on \"Teleported a teammate\" (teleporter_used). Negative takes points away.",
+        "skill.defended_medic": "The skill a player gets on \"Defended a medic\" (defended_medic). Negative takes points away.",
+        "skill.buff_deployed": "The skill a player gets on \"Deployed a banner\" (buff_deployed). Negative takes points away.",
+        "skill.escort_score": "The skill a player gets on \"Escorted the cart\" (escort_score). Negative takes points away.",
+        "team_points.team_point_captured": "The team points a team gets on \"Team captured a point\" (team_point_captured). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

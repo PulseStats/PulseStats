@@ -54,10 +54,10 @@
                 "events": {
                     "objective_captured": {
                         "role": "team",
-                        "increment": 5
+                        "increment": "config.team_points.objective_captured"
                     },
                     "round_win": {
-                        "increment": 10
+                        "increment": "config.team_points.round_win"
                     }
                 }
             }
@@ -1109,6 +1109,13 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "team_points.objective_captured": 5,
+        "team_points.round_win": 10
+    },
+    "server_config_descriptions": {
+        "team_points.objective_captured": "The team points a team gets on \"Objective captured\" (objective_captured). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

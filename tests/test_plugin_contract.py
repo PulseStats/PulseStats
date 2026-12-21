@@ -1379,12 +1379,15 @@ class GamePluginTests(unittest.TestCase):
                 self.assertEqual(rule["increment"]["for"], "player in server.online_players")
                 step = rule["increment"]["do"][0]
                 self.assertEqual(step["if"], "player.infos.current_team.target_name == team.target_name")
-                # each player of the team gets the points, and a message saying so; the message never changes the
-                # count of players rewarded (a bot gets no message: `or 1` keeps them counted)
+                # each player of the team gets the points (a config key, so a server tunes them), and a message
+                # saying so; the message never changes the count of players rewarded (a bot gets no message: `or 1`
+                # keeps them counted)
+                key = f"skill.{event_name}"
+                self.assertEqual(plugin.pack["server_config"][key], points)
                 self.assertTrue(step["then"].startswith(
-                    f"entity_manager.set_entity_stat('player', player, 'skill', 'increment', {points}) and "
+                    f"entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.{key}) and "
                     f"(player_manager.send_notification(player, "), step["then"])
-                self.assertIn(f"{points} point(s)", step["then"])
+                self.assertIn(f"str(config.{key}), ' point(s)", step["then"])
                 self.assertTrue(step["then"].endswith(" or 1)"), step["then"])
                 self.assertIn(f'PulseStats_PushTeamReward("{event_name}"', source)
 

@@ -121,33 +121,33 @@
                         "increment": [
                             {
                                 "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_killed_goat']",
-                                "then": 10
+                                "then": "config.skill.award_given"
                             }
                         ]
                     },
                     "kill_assist": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.kill_assist",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "point_captured": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.point_captured",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a point ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_goat": {
                         "role": "attacker",
-                        "increment": -10,
+                        "increment": "config.skill.killed_goat",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for murdering a defenseless goat ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "headshot": {
-                        "increment": 3
+                        "increment": "config.skill.headshot"
                     }
                 }
             }
@@ -159,7 +159,7 @@
                 "events": {
                     "team_point_captured": {
                         "role": "team",
-                        "increment": 3
+                        "increment": "config.team_points.team_point_captured"
                     }
                 }
             }
@@ -3388,6 +3388,19 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.kill_assist": 1,
+        "skill.point_captured": 3,
+        "skill.killed_goat": -10,
+        "skill.headshot": 3,
+        "team_points.team_point_captured": 3
+    },
+    "server_config_descriptions": {
+        "skill.kill_assist": "The skill a player gets on \"Kill assist\" (kill_assist). Negative takes points away.",
+        "skill.point_captured": "The skill a player gets on \"Captured a point\" (point_captured). Negative takes points away.",
+        "skill.killed_goat": "The skill a player gets on \"Murdered a goat\" (killed_goat). Negative takes points away.",
+        "team_points.team_point_captured": "The team points a team gets on \"Team captured a point\" (team_point_captured). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

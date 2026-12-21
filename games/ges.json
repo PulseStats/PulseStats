@@ -211,104 +211,104 @@
                         "increment": [
                             {
                                 "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_award_lemming', 'best_action_award_shortest_innings', 'best_action_award_most_dishonorable', 'best_action_award_mostly_harmless']",
-                                "then": 10
+                                "then": "config.skill.award_given"
                             }
                         ]
                     },
                     "round_won": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.round_won",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for winning the round ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_most_deadly": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.award_most_deadly",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Most Deadly award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_most_honorable": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.award_most_honorable",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Most Honorable award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_most_professional": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.award_most_professional",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Most Professional award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_marksmanship": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.award_marksmanship",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Marksmanship Award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_ac10": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.award_ac10",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the AC-10 Award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_most_frantic": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.award_most_frantic",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Most Frantic award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_wheres_the_ammo": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.award_wheres_the_ammo",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Where's the Ammo? award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_lemming": {
                         "role": "attacker",
-                        "increment": -1,
+                        "increment": "config.skill.award_lemming",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for the Lemming award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_longest_innings": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.award_longest_innings",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Longest Innings award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_shortest_innings": {
                         "role": "attacker",
-                        "increment": -1,
+                        "increment": "config.skill.award_shortest_innings",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for the Shortest Innings award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_most_dishonorable": {
                         "role": "attacker",
-                        "increment": -10,
+                        "increment": "config.skill.award_most_dishonorable",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for the Most Dishonorable award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_wheres_the_armor": {
                         "role": "attacker",
-                        "increment": 4,
+                        "increment": "config.skill.award_wheres_the_armor",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for the Where's the Armor? award ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "award_mostly_harmless": {
                         "role": "attacker",
-                        "increment": -1,
+                        "increment": "config.skill.award_mostly_harmless",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for the Mostly Harmless award ({format_num(attacker.stats.skill)})."
                         }
@@ -323,7 +323,7 @@
                 "events": {
                     "round_win": {
                         "role": "team",
-                        "increment": 3
+                        "increment": "config.team_points.round_win"
                     }
                 }
             }
@@ -2630,6 +2630,39 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.round_won": 5,
+        "skill.award_most_deadly": 10,
+        "skill.award_most_honorable": 5,
+        "skill.award_most_professional": 10,
+        "skill.award_marksmanship": 1,
+        "skill.award_ac10": 2,
+        "skill.award_most_frantic": 2,
+        "skill.award_wheres_the_ammo": 1,
+        "skill.award_lemming": -1,
+        "skill.award_longest_innings": 1,
+        "skill.award_shortest_innings": -1,
+        "skill.award_most_dishonorable": -10,
+        "skill.award_wheres_the_armor": 4,
+        "skill.award_mostly_harmless": -1,
+        "team_points.round_win": 3
+    },
+    "server_config_descriptions": {
+        "skill.round_won": "The skill a player gets on \"Won the round\" (round_won). Negative takes points away.",
+        "skill.award_most_deadly": "The skill a player gets on \"Most Deadly\" (award_most_deadly). Negative takes points away.",
+        "skill.award_most_honorable": "The skill a player gets on \"Most Honorable\" (award_most_honorable). Negative takes points away.",
+        "skill.award_most_professional": "The skill a player gets on \"Most Professional\" (award_most_professional). Negative takes points away.",
+        "skill.award_marksmanship": "The skill a player gets on \"Marksmanship Award\" (award_marksmanship). Negative takes points away.",
+        "skill.award_ac10": "The skill a player gets on \"AC-10 Award\" (award_ac10). Negative takes points away.",
+        "skill.award_most_frantic": "The skill a player gets on \"Most Frantic\" (award_most_frantic). Negative takes points away.",
+        "skill.award_wheres_the_ammo": "The skill a player gets on \"Where's the Ammo?\" (award_wheres_the_ammo). Negative takes points away.",
+        "skill.award_lemming": "The skill a player gets on \"Lemming\" (award_lemming). Negative takes points away.",
+        "skill.award_longest_innings": "The skill a player gets on \"Longest Innings\" (award_longest_innings). Negative takes points away.",
+        "skill.award_shortest_innings": "The skill a player gets on \"Shortest Innings\" (award_shortest_innings). Negative takes points away.",
+        "skill.award_most_dishonorable": "The skill a player gets on \"Most Dishonorable\" (award_most_dishonorable). Negative takes points away.",
+        "skill.award_wheres_the_armor": "The skill a player gets on \"Where's the Armor?\" (award_wheres_the_armor). Negative takes points away.",
+        "skill.award_mostly_harmless": "The skill a player gets on \"Mostly Harmless\" (award_mostly_harmless). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

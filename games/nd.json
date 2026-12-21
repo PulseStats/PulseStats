@@ -214,105 +214,105 @@
                 "events": {
                     "promoted_to_commander": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.promoted_to_commander",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming your team's commander ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_commander": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.killed_commander",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the enemy commander ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_armoury": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_armoury",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an armoury ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_artillery": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_artillery",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an artillery ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_assembler": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_assembler",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an assembler ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_flamethrower_turret": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_flamethrower_turret",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a flamethrower turret ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_wireless_repeater": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_wireless_repeater",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a wireless repeater ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_power_station": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_power_station",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a power station ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_radar": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_radar",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a radar station ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_power_relay": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_power_relay",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a relay tower ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_rocket_turret": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_rocket_turret",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a rocket turret ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_sonic_turret": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_sonic_turret",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a sonic turret ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_supply_station": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_supply_station",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a supply station ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_transport_gate": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_transport_gate",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a transport gate ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "destroyed_machinegun_turret": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.destroyed_machinegun_turret",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a machine gun turret ({format_num(attacker.stats.skill)})."
                         }
@@ -327,22 +327,22 @@
                 "events": {
                     "team_structure_destroyed": {
                         "role": "team",
-                        "increment": 20
+                        "increment": "config.team_points.team_structure_destroyed"
                     },
                     "resource_captured": {
                         "role": "team",
-                        "increment": 1
+                        "increment": "config.team_points.resource_captured"
                     },
                     "bunker_damaged": {
                         "role": "team",
-                        "increment": 1
+                        "increment": "config.team_points.bunker_damaged"
                     },
                     "round_lost": {
                         "role": "team",
-                        "increment": -20
+                        "increment": "config.team_points.round_lost"
                     },
                     "round_win": {
-                        "increment": 20
+                        "increment": "config.team_points.round_win"
                     }
                 }
             }
@@ -1935,6 +1935,49 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.promoted_to_commander": 10,
+        "skill.killed_commander": 5,
+        "skill.destroyed_armoury": 10,
+        "skill.destroyed_artillery": 10,
+        "skill.destroyed_assembler": 10,
+        "skill.destroyed_flamethrower_turret": 10,
+        "skill.destroyed_wireless_repeater": 10,
+        "skill.destroyed_power_station": 10,
+        "skill.destroyed_radar": 10,
+        "skill.destroyed_power_relay": 10,
+        "skill.destroyed_rocket_turret": 10,
+        "skill.destroyed_sonic_turret": 10,
+        "skill.destroyed_supply_station": 10,
+        "skill.destroyed_transport_gate": 10,
+        "skill.destroyed_machinegun_turret": 10,
+        "team_points.team_structure_destroyed": 20,
+        "team_points.resource_captured": 1,
+        "team_points.bunker_damaged": 1,
+        "team_points.round_lost": -20,
+        "team_points.round_win": 20
+    },
+    "server_config_descriptions": {
+        "skill.promoted_to_commander": "The skill a player gets on \"Promoted to commander\" (promoted_to_commander). Negative takes points away.",
+        "skill.killed_commander": "The skill a player gets on \"Killed the commander\" (killed_commander). Negative takes points away.",
+        "skill.destroyed_armoury": "The skill a player gets on \"Destroyed an armoury\" (destroyed_armoury). Negative takes points away.",
+        "skill.destroyed_artillery": "The skill a player gets on \"Destroyed an artillery\" (destroyed_artillery). Negative takes points away.",
+        "skill.destroyed_assembler": "The skill a player gets on \"Destroyed an assembler\" (destroyed_assembler). Negative takes points away.",
+        "skill.destroyed_flamethrower_turret": "The skill a player gets on \"Destroyed a flamethrower turret\" (destroyed_flamethrower_turret). Negative takes points away.",
+        "skill.destroyed_wireless_repeater": "The skill a player gets on \"Destroyed a wireless repeater\" (destroyed_wireless_repeater). Negative takes points away.",
+        "skill.destroyed_power_station": "The skill a player gets on \"Destroyed a power station\" (destroyed_power_station). Negative takes points away.",
+        "skill.destroyed_radar": "The skill a player gets on \"Destroyed a radar station\" (destroyed_radar). Negative takes points away.",
+        "skill.destroyed_power_relay": "The skill a player gets on \"Destroyed a relay tower\" (destroyed_power_relay). Negative takes points away.",
+        "skill.destroyed_rocket_turret": "The skill a player gets on \"Destroyed a rocket turret\" (destroyed_rocket_turret). Negative takes points away.",
+        "skill.destroyed_sonic_turret": "The skill a player gets on \"Destroyed a sonic turret\" (destroyed_sonic_turret). Negative takes points away.",
+        "skill.destroyed_supply_station": "The skill a player gets on \"Destroyed a supply station\" (destroyed_supply_station). Negative takes points away.",
+        "skill.destroyed_transport_gate": "The skill a player gets on \"Destroyed a transport gate\" (destroyed_transport_gate). Negative takes points away.",
+        "skill.destroyed_machinegun_turret": "The skill a player gets on \"Destroyed a machine gun turret\" (destroyed_machinegun_turret). Negative takes points away.",
+        "team_points.team_structure_destroyed": "The team points a team gets on \"Team destroyed a structure\" (team_structure_destroyed). Negative takes points away.",
+        "team_points.resource_captured": "The team points a team gets on \"Resource captured\" (resource_captured). Negative takes points away.",
+        "team_points.bunker_damaged": "The team points a team gets on \"Damaged the enemy bunker\" (bunker_damaged). Negative takes points away.",
+        "team_points.round_lost": "The team points a team gets on \"Round lost\" (round_lost). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",
