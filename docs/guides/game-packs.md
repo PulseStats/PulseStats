@@ -36,8 +36,9 @@ On the website, a server's **Formulas** page (next to *Configuration*, `servers.
 a search over their names, keys and descriptions, and says for each one what reads it ("Skill on player_death"). A
 pack's formula is edited (it then reads *modified*, the pack's value under it) and reset to its pack's value; a
 formula of the server's own is added, renamed, recategorised and deleted - unless a rule or another formula still
-reads it. The editor works the value out on a sample event (a kill between two 1000-point players, editable as JSON)
-while it is typed, and a formula can be copied to the other servers of the game.
+reads it. The editor writes a value three ways: a **number**, **conditions** ("if `event.headshot` then `2`", as
+many as needed, then "otherwise `1`": the expression `2 if event.headshot else 1`, read back into rows when it is
+opened again) or the **expression** itself. A formula can be copied to the other servers of the game.
 
 Three are shipped, one per game plugin:
 

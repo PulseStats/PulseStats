@@ -1,4 +1,4 @@
-"""The Formulas page's API: list, preview, add, edit, reset, delete and copy the formulas of a server."""
+"""The Formulas page's API: list, add, edit, reset, delete and copy the formulas of a server."""
 from tests.test_web_api import WebBase
 
 BASE = "/api/servers/test1/formulas"
@@ -34,21 +34,6 @@ class FormulasPageTests(WebBase):
         self.assertEqual(plant["value"], 10)
         self.assertEqual(plant["used_by"][0]["event"], "planted_the_bomb")
 
-    async def test_a_preview_works_a_value_out_on_a_sample(self):
-        sample = (await self.listing())["sample"]
-        kill = await self.item("skill.player_death.attacker")
-        preview = await self.admin.post(f"{BASE}/preview", {"value": kill["value"], "key": kill["key"]})
-        self.assertEqual(preview.json(), {"value": 5})
-        sample["victim"]["stats"]["skill"] = 2000
-        preview = await self.admin.post(f"{BASE}/preview", {"value": kill["value"], "key": kill["key"], "sample": sample})
-        self.assertEqual(preview.json(), {"value": 10})
-        # what it is changed to, read by the formula that reads it
-        preview = await self.admin.post(f"{BASE}/preview", {"value": "variables.attacker_skill_change * 2",
-                                                            "key": "skill.player_death.victim",
-                                                            "sample": {**sample, "variables": {"attacker_skill_change": 4}}})
-        self.assertEqual(preview.json(), {"value": 8})
-        broken = await self.admin.post(f"{BASE}/preview", {"value": "attacker.stats.nope + 1"})
-        self.assertIn("error", broken.json())
 
     async def test_a_pack_formula_is_edited_and_reset_never_renamed_or_deleted(self):
         key = "skill.planted_the_bomb"

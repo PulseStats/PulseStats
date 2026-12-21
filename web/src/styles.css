@@ -8997,3 +8997,37 @@ input.toggle:focus-visible {
   margin: 0;
   padding: 0;
 }
+
+/* the Formulas page's value editor: "If [condition] then [value]" rows */
+.formula-value {
+  display: grid;
+  gap: 0.75rem;
+}
+.formula-conditions {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.formula-branch {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1.4fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+.formula-word {
+  color: var(--muted, inherit);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.formula-otherwise {
+  grid-column: 2 / 5;
+}
+@media (max-width: 640px) {
+  .formula-branch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .formula-otherwise {
+    grid-column: auto;
+  }
+}

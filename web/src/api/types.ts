@@ -1960,6 +1960,4 @@ export interface FormulaItem {
 export interface FormulaListing {
   items: FormulaItem[];
   categories: string[];
-  /** The sample event a preview works a value out on, unless the page sends its own. */
-  sample: Record<string, unknown>;
 }

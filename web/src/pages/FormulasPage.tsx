@@ -12,16 +12,17 @@
  * - any of them is copied to other servers of the game.
  *
  * "Read by" is what makes the page answer "where do kill points come from": every rule, listener and formula that
- * reads the key. The editor works the value out on a sample event while it is typed, so a formula is seen working
- * before it is saved.
+ * reads the key. The editor writes a value as a number, as "if ... then ..." conditions, or as the expression itself
+ * (FormulaValueEditor).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { FormulaItem, FormulaListing, FormulaReader, ServerSummary } from "../api/types";
-import { useApi, useDebounced } from "../hooks/useApi";
+import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
+import FormulaValueEditor, { modeOf, parseConditions, valueProblem } from "../components/FormulaValueEditor";
 import { IconCopy, IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
   AdvancedSearch,
@@ -313,7 +314,6 @@ export default function FormulasPage() {
           serverRef={serverRef}
           item={editing === "new" ? null : editing}
           categories={listing.data?.categories ?? []}
-          sample={listing.data?.sample ?? {}}
           existingKeys={new Set(items.map((item) => item.key))}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -336,15 +336,13 @@ export default function FormulasPage() {
 }
 
 /**
- * Add a formula, or edit one. The value is worked out on the sample event as it is typed (the sample is the
- * page's, editable as JSON), so what it gives is on screen before it is saved; the API refuses an expression that
- * does not parse or that reads a name no event has.
+ * Add a formula, or edit one. The value is a number, conditions or an expression (FormulaValueEditor); the API
+ * refuses an expression that does not parse or that reads a name no event has, and says why.
  */
 function FormulaDialog({
   serverRef,
   item,
   categories,
-  sample,
   existingKeys,
   onClose,
   onSaved,
@@ -352,7 +350,6 @@ function FormulaDialog({
   serverRef: string;
   item: FormulaItem | null;
   categories: string[];
-  sample: Record<string, unknown>;
   existingKeys: Set<string>;
   onClose: () => void;
   onSaved: () => void;
@@ -364,8 +361,10 @@ function FormulaDialog({
   const [category, setCategory] = useState(item?.category ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
   const [raw, setRaw] = useState(item ? shownValue(item.value) : "");
-  const [sampleText, setSampleText] = useState(() => JSON.stringify(sample, null, 2));
-  const [result, setResult] = useState<{ value?: unknown; error?: string } | null>(null);
+  const [problem, setProblem] = useState<string | null>(() => {
+    const text = item ? shownValue(item.value) : "";
+    return valueProblem(modeOf(text), text, parseConditions(text) ?? { branches: [], otherwise: "" });
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -377,36 +376,6 @@ function FormulaDialog({
       : adding && existingKeys.has(key.trim())
         ? "This server already has that key."
         : null;
-  const parsedSample = useMemo(() => {
-    try {
-      const value = JSON.parse(sampleText);
-      return value && typeof value === "object" && !Array.isArray(value) ? { value } : { error: "An object { ... }" };
-    } catch (caught) {
-      return { error: caught instanceof Error ? caught.message : String(caught) };
-    }
-  }, [sampleText]);
-
-  const previewInput = useDebounced({ raw, sample: sampleText, key: formulaKey }, 400);
-  useEffect(() => {
-    if (!previewInput.raw.trim() || "error" in parsedSample) {
-      setResult(null);
-      return;
-    }
-    let cancelled = false;
-    api
-      .post<{ value?: unknown; error?: string }>(serverPath(serverRef, "/formulas/preview"), {
-        value: typedValue(previewInput.raw),
-        key: previewInput.key && !keyError ? previewInput.key : null,
-        sample: parsedSample.value,
-      })
-      .then((answer) => !cancelled && setResult(answer))
-      .catch((caught) => !cancelled && setResult({ error: errorText(caught) }));
-    return () => {
-      cancelled = true;
-    };
-    // parsedSample follows sampleText, which previewInput carries
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewInput, serverRef]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -461,7 +430,7 @@ function FormulaDialog({
             type="submit"
             form="formula-form"
             className="button"
-            disabled={busy || !raw.trim() || !displayName.trim() || Boolean(keyError) || (adding && !key.trim())}
+            disabled={busy || Boolean(problem) || !displayName.trim() || Boolean(keyError) || (adding && !key.trim())}
           >
             {busy ? "Saving…" : adding ? "Add the formula" : "Save"}
           </button>
@@ -540,60 +509,15 @@ function FormulaDialog({
           </Field>
         )}
         {pack && item?.description && <p className="muted">{item.description}</p>}
-        <Field
-          label="Value"
-          htmlFor="formula-value"
-          hint={
-            <>
-              A number, true / false, or an expression: <code>2 if event.headshot else 1</code>,{" "}
-              <code>min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5), config.SkillMaxChange)</code>.
-              {item?.is_pack && (
-                <>
-                  {" "}
-                  The pack's: <code className="wrap">{shownValue(item.pack)}</code>
-                </>
-              )}
-            </>
-          }
-        >
-          <textarea
-            id="formula-value"
-            className="input mono"
-            rows={4}
-            required
-            spellCheck={false}
-            value={raw}
-            onChange={(event) => setRaw(event.target.value)}
-          />
-        </Field>
-        <div className="notice" aria-live="polite">
-          <strong>On the sample event:</strong>{" "}
-          {result === null ? (
-            <span className="muted">type a value</span>
-          ) : result.error ? (
-            <span className="field-error">{result.error}</span>
-          ) : (
-            <code>{shownValue(result.value)}</code>
-          )}
-        </div>
-        <details>
-          <summary>The sample event</summary>
-          <Field
-            label="Sample (JSON)"
-            htmlFor="formula-sample"
-            error={"error" in parsedSample ? parsedSample.error : null}
-            hint="What the expression reads: the roles of the event (attacker, victim, weapon...), event, server and variables. The server's config is added to it."
-          >
-            <textarea
-              id="formula-sample"
-              className="input mono"
-              rows={10}
-              spellCheck={false}
-              value={sampleText}
-              onChange={(event) => setSampleText(event.target.value)}
-            />
-          </Field>
-        </details>
+        <FormulaValueEditor
+          raw={raw}
+          packValue={item?.is_pack ? shownValue(item.pack) : undefined}
+          onChange={(text, missing) => {
+            setRaw(text);
+            setProblem(missing);
+          }}
+        />
+        {problem && raw.trim() !== "" && <p className="field-error">{problem}</p>}
       </form>
     </Modal>
   );
