@@ -303,7 +303,9 @@ is the same table with the search and the filters; they do not narrow the Rankin
 ```json
 {"code": "clan", "data": {"ranking_columns": ["@image", "@name", "@players", "member_avg:skill", "member:kills", "member:kpd", "info:tag"]}}
 ``` A child pack that does not want its
-parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).
+parent's columns sets `"ranking_columns": null`, or its own list: css_zombie and css_ze rank their players by
+skill with their infections, zombie kills, deaths and **survive rate** (`survive_rate`: the share of their
+`rounds_played` they ended alive on the winning human side), never by css_default's kills or a weapon's kills.
 
 ### Progress bars in the columns (`ranking_bars`)
 
