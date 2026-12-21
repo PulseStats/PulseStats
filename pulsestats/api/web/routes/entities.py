@@ -876,8 +876,9 @@ async def get_entity(
             server.entity_manager.player_entity_type,
             payload["favourites"] + await breakdowns.player_favourites(context, server, int(entity_id)))
     # which breakdown this entity is a scope of (a map: its page lists its players, GET .../players)
-    payload["breakdown"] = (None if entity_type.breakdown_period is None or entity_type.is_player
-                            else {"period": entity_type.breakdown_period})
+    payload["breakdown"] = (None if not entity_type.keeps_breakdown
+                            else {"period": entity_type.breakdown_period,
+                                  **({"events": True} if entity_type.breakdown_events else {})})
     # the tiles its page leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(entity_type, "entity", include_hidden)
     # the rankings it links to, each a tab of its page ("Most P90 kills", entity/links.py): .../links/{key} ranks one
@@ -1303,6 +1304,7 @@ def _forget_entity(server: Any, entity_type: Any, target_name: str, entity_id: i
         server.entity_manager.dirty_entities.discard(cached)
         entity_type.remove_entity(cached)
     server.period_manager.forget_entity(entity_id)
+    server.forget_event_breakdowns({int(entity_id)})          # #776: nothing of it left for the next flush to write
 
 
 async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> None:

@@ -491,6 +491,11 @@ class MemoryRepository:
                                           "entity_id": row.entity_id, "stat_id": row.stat_id, "reason": row.reason,
                                           "delta": row.delta, "value": row.value, "changed_at": row.changed_at,
                                           "period_id": row.period_id})
+            for scope, player, stat, delta in batch.breakdown_stats:
+                self.breakdown_stat_rows[(scope, player, stat)] = self.breakdown_stat_rows.get((scope, player, stat), 0.0) + delta
+            for scope, player, at in batch.breakdown_players:
+                row = self.breakdown_player_rows.setdefault((scope, player), {"periods": 0, "seconds": 0, "last_at": None})
+                row["last_at"] = at if row["last_at"] is None else max(row["last_at"], at)
             for server_id, seq in batch.server_seqs.items():
                 for server in self.servers:
                     if server["id"] == server_id:

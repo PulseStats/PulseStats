@@ -912,6 +912,23 @@ class Repository:
                       row.period_id) for row in batch.stat_changes],
                 )
 
+            # ---- the breakdowns kept by event (#776, EntityType.breakdown_events): added to the totals at once ----
+            if batch.breakdown_stats:
+                cur.executemany(
+                    "INSERT INTO pulsestats_breakdown_stats (scope_entity_id, player_id, stat_id, value) "
+                    "VALUES (%s, %s, %s, %s) "
+                    "ON DUPLICATE KEY UPDATE value = pulsestats_breakdown_stats.value + VALUES(value)",
+                    batch.breakdown_stats,
+                )
+            if batch.breakdown_players:
+                # no periods and no time: an event has neither, only when the player last did something against it
+                cur.executemany(
+                    "INSERT INTO pulsestats_breakdown_players (scope_entity_id, player_id, periods, seconds, last_at) "
+                    "VALUES (%s, %s, 0, 0, %s) ON DUPLICATE KEY UPDATE last_at = "
+                    "GREATEST(COALESCE(pulsestats_breakdown_players.last_at, VALUES(last_at)), VALUES(last_at))",
+                    batch.breakdown_players,
+                )
+
             for server_id, seq in batch.server_seqs.items():
                 cur.execute(
                     "UPDATE pulsestats_servers SET last_event_seq = GREATEST(last_event_seq, %s) WHERE id = %s",
@@ -1107,7 +1124,8 @@ class Repository:
     # ======================================================================================
     # Each read is the closed periods' totals PLUS the periods of that kind that are still open, whose rows the
     # flush keeps writing: so the map being played right now is on the page as of the last flush, and the close
-    # moves it from one side to the other in one transaction.
+    # moves it from one side to the other in one transaction. A breakdown kept by event (`kind` None, #776) is
+    # its totals alone: the flush adds to them directly, and there is no period to read.
     @staticmethod
     def _breakdown_filters(alias: str, player_column: str, player_ids: Collection[int] | None,
                            scope_entity_id: int | None) -> tuple[str, tuple]:
@@ -1120,28 +1138,33 @@ class Repository:
             params += (int(scope_entity_id),)
         return sql, params
 
-    def _breakdown_presence_sql(self, server_id: int, kind: str, scope_type_id: int, now: Any,
+    def _breakdown_presence_sql(self, server_id: int, kind: str | None, scope_type_id: int, now: Any,
                                 player_ids: Collection[int] | None, scope_entity_id: int | None) -> tuple[str, tuple]:
         closed, closed_params = self._breakdown_filters("b", "b.player_id", player_ids, scope_entity_id)
         live, live_params = self._breakdown_filters("p", "pp.player_id", player_ids, scope_entity_id)
+        open_part, open_params = "", ()
+        if kind is not None:
+            open_part = (
+                " UNION ALL "
+                "SELECT p.scope_entity_id, pp.player_id, 1, " + _PRESENCE_SECONDS.format(start="p.started_at", end="%s")
+                + ", CAST(%s AS DATETIME) FROM pulsestats_periods p JOIN pulsestats_period_players pp ON pp.period_id = p.id "
+                "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+                f"WHERE p.server_id = %s AND p.kind = %s AND p.ended_at IS NULL AND e.type_id = %s{live}")
+            open_params = (now, now, now, now, server_id, kind, scope_type_id, *live_params)
         sql = (
             "SELECT g.*, se.target_name AS scope_target FROM ("
             "SELECT x.scope_entity_id, x.player_id, SUM(x.periods) AS periods, SUM(x.seconds) AS seconds, "
             "MAX(x.last_at) AS last_at FROM ("
             "SELECT b.scope_entity_id, b.player_id, b.periods, b.seconds, b.last_at "
             "FROM pulsestats_breakdown_players b JOIN pulsestats_entities e ON e.id = b.scope_entity_id "
-            f"WHERE e.type_id = %s{closed} "
-            "UNION ALL "
-            "SELECT p.scope_entity_id, pp.player_id, 1, " + _PRESENCE_SECONDS.format(start="p.started_at", end="%s")
-            + ", CAST(%s AS DATETIME) FROM pulsestats_periods p JOIN pulsestats_period_players pp ON pp.period_id = p.id "
-            "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
-            f"WHERE p.server_id = %s AND p.kind = %s AND p.ended_at IS NULL AND e.type_id = %s{live}"
+            f"WHERE e.type_id = %s{closed}"
+            f"{open_part}"
             ") x GROUP BY x.scope_entity_id, x.player_id"
             ") g JOIN pulsestats_entities se ON se.id = g.scope_entity_id")
-        params = (scope_type_id, *closed_params, now, now, now, now, server_id, kind, scope_type_id, *live_params)
+        params = (scope_type_id, *closed_params, *open_params)
         return sql, params
 
-    def _breakdown_stats_sql(self, server_id: int, kind: str, scope_type_id: int,
+    def _breakdown_stats_sql(self, server_id: int, kind: str | None, scope_type_id: int,
                              player_ids: Collection[int] | None, scope_entity_id: int | None,
                              stat_id: int | None = None) -> tuple[str, tuple]:
         closed, closed_params = self._breakdown_filters("b", "b.player_id", player_ids, scope_entity_id)
@@ -1149,20 +1172,25 @@ class Repository:
         if stat_id is not None:
             closed, closed_params = closed + " AND b.stat_id = %s", (*closed_params, int(stat_id))
             live, live_params = live + " AND ps.stat_id = %s", (*live_params, int(stat_id))
+        open_part, open_params = "", ()
+        if kind is not None:
+            open_part = (
+                " UNION ALL "
+                "SELECT p.scope_entity_id, ps.entity_id, ps.stat_id, ps.value "
+                "FROM pulsestats_periods p JOIN pulsestats_period_stats ps ON ps.period_id = p.id "
+                "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+                f"WHERE p.server_id = %s AND p.kind = %s AND p.ended_at IS NULL AND e.type_id = %s AND ps.value <> 0{live}")
+            open_params = (server_id, kind, scope_type_id, *live_params)
         sql = (
             "SELECT x.scope_entity_id, x.player_id, x.stat_id, SUM(x.value) AS value FROM ("
             "SELECT b.scope_entity_id, b.player_id, b.stat_id, b.value "
             "FROM pulsestats_breakdown_stats b JOIN pulsestats_entities e ON e.id = b.scope_entity_id "
-            f"WHERE e.type_id = %s{closed} "
-            "UNION ALL "
-            "SELECT p.scope_entity_id, ps.entity_id, ps.stat_id, ps.value "
-            "FROM pulsestats_periods p JOIN pulsestats_period_stats ps ON ps.period_id = p.id "
-            "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
-            f"WHERE p.server_id = %s AND p.kind = %s AND p.ended_at IS NULL AND e.type_id = %s AND ps.value <> 0{live}"
+            f"WHERE e.type_id = %s{closed}"
+            f"{open_part}"
             ") x GROUP BY x.scope_entity_id, x.player_id, x.stat_id")
-        return sql, (scope_type_id, *closed_params, server_id, kind, scope_type_id, *live_params)
+        return sql, (scope_type_id, *closed_params, *open_params)
 
-    def breakdown_presence(self, server_id: int, kind: str, scope_type_id: int, now: Any,
+    def breakdown_presence(self, server_id: int, kind: str | None, scope_type_id: int, now: Any,
                            player_ids: Collection[int] | None = None,
                            scope_entity_id: int | None = None) -> list[dict[str, Any]]:
         """
@@ -1177,7 +1205,7 @@ class Repository:
                  "periods": int(r["periods"] or 0), "seconds": int(r["seconds"] or 0), "last_at": r["last_at"]}
                 for r in self.db.fetch_all(sql, params)]
 
-    def breakdown_stats(self, server_id: int, kind: str, scope_type_id: int,
+    def breakdown_stats(self, server_id: int, kind: str | None, scope_type_id: int,
                         player_ids: Collection[int] | None = None,
                         scope_entity_id: int | None = None) -> list[dict[str, Any]]:
         """[{scope_entity_id, player_id, stat_id, value}]: what each player gained in each scope entity, per stat."""
@@ -1188,7 +1216,7 @@ class Repository:
                  "stat_id": int(r["stat_id"]), "value": float(r["value"])}
                 for r in self.db.fetch_all(sql, params)]
 
-    def breakdown_ranking(self, server_id: int, kind: str, scope_type_id: int, scope_entity_id: int, now: Any,
+    def breakdown_ranking(self, server_id: int, kind: str | None, scope_type_id: int, scope_entity_id: int, now: Any,
                           order_by: int | str, descending: bool = True, limit: int = 50, offset: int = 0,
                           exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
         """

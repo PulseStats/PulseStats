@@ -133,6 +133,10 @@ class Server:
         self.event_buffer: deque[BufferedEvent] = deque()
         # the main player stat's changes since the last flush, with why each happened (#363)
         self.stat_change_buffer: deque[StatChangeRow] = deque()
+        # the breakdowns kept by event (#776, EntityType.breakdown_events) not written yet: (scope entity id, player
+        # id, stat id) -> what the events added, and (scope entity id, player id) -> when the last of them did
+        self.event_breakdown_stats: dict[tuple[int, int, int], float] = {}
+        self.event_breakdown_players: dict[tuple[int, int], datetime] = {}
         # what MAX_BUFFERED_EVENTS dropped since the last warning about it, and when that warning was (monotonic)
         self._dropped: dict[str, int] = {"events": 0, "stat changes": 0}
         self._dropped_logged_at: float | None = None
@@ -257,6 +261,10 @@ class Server:
             stat_changes = list(self.stat_change_buffer)
             self.stat_change_buffer.clear()
             batch.stat_changes.extend(stat_changes)
+            breakdown_stats, breakdown_players = self.event_breakdown_stats, self.event_breakdown_players
+            self.event_breakdown_stats, self.event_breakdown_players = {}, {}
+            batch.breakdown_stats.extend((*key, delta) for key, delta in breakdown_stats.items())
+            batch.breakdown_players.extend((*key, at) for key, at in breakdown_players.items())
             if self.processed_seq > self.flushed_seq:
                 batch.server_seqs[self.id] = self.processed_seq
 
@@ -270,6 +278,7 @@ class Server:
                 self.period_manager.restore_dirty(period_restore)
                 self.requeue_events(events)
                 self._requeue(self.stat_change_buffer, stat_changes, "stat changes")
+                self._restore_event_breakdowns(breakdown_stats, breakdown_players)
                 raise
 
             if self.id in batch.server_seqs:
@@ -279,7 +288,17 @@ class Server:
                 self._dropped_logged_at = None
             self._evict_after_flush()
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
-                    + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes))
+                    + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes)
+                    + len(batch.breakdown_stats) + len(batch.breakdown_players))
+
+    def _restore_event_breakdowns(self, stats: dict[tuple[int, int, int], float],
+                                  players: dict[tuple[int, int], datetime]) -> None:
+        """A flush failed: what it took is added back to whatever the events counted meanwhile."""
+        for key, delta in stats.items():
+            self.event_breakdown_stats[key] = self.event_breakdown_stats.get(key, 0.0) + delta
+        for key, at in players.items():
+            current = self.event_breakdown_players.get(key)
+            self.event_breakdown_players[key] = at if current is None or at > current else current
 
     def _evict_after_flush(self) -> None:
         """Players are only kept in memory while they are online; a keep_in_memory=false type never is."""
@@ -584,6 +603,58 @@ class Server:
             server_id=self.id, entity_id=int(entity.id), stat_id=int(main.id),
             reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after,
             period_id=period.id if period is not None else None))
+
+    def count_event_breakdowns(self, participants: Mapping[str, Entity], changes: list[Any],
+                               occurred_at: datetime) -> None:
+        """
+        The breakdowns kept by event (#776, EntityType.breakdown_events): every change this event made to a player's
+        stat that adds up is added to the totals of that player against each entity of the event whose type keeps
+        one - the damage a `boss_damage` dealt, the points a `boss_fight_end` gave, to that boss. Written by the next
+        flush, with the stats it adds up (Repository.write_batch).
+
+        A derived stat is worked out from the others and a point in time is no amount, so neither is counted, like
+        a period breakdown's columns (entity/breakdown.py stat_columns).
+        """
+        scopes = [entity.id for entity in participants.values()
+                  if entity.id is not None and entity.type.breakdown_events and not entity.type.is_player]
+        if not scopes or not changes:
+            return
+        for change in changes:
+            player = change.entity
+            if player.id is None or not player.type.is_player:
+                continue
+            definition = player.type.stats.get(change.stat_key)
+            if definition is None or definition.id is None or definition.is_derived \
+                    or not definition.stat_type.is_cumulative:
+                continue
+            try:
+                delta = float(change.new_value) - float(
+                    definition.initial_value if change.old_value is None else change.old_value)
+            except (TypeError, ValueError):
+                continue
+            if delta == 0:
+                continue
+            for scope_id in dict.fromkeys(scopes):
+                key = (int(scope_id), int(player.id), int(definition.id))
+                self.event_breakdown_stats[key] = self.event_breakdown_stats.get(key, 0.0) + delta
+                self.event_breakdown_players[(int(scope_id), int(player.id))] = occurred_at
+
+    def forget_event_breakdowns(self, entity_ids: set[int], as_scope: bool | None = None) -> None:
+        """
+        Drop what the events counted and no flush wrote yet for these entities (#776): a reset of their breakdown
+        is not undone by the next flush, and a deleted entity leaves no row its foreign key refuses. `as_scope`
+        says which side of the (scope, player) totals they are on; None, either.
+        """
+        if not entity_ids or not (self.event_breakdown_stats or self.event_breakdown_players):
+            return
+        def hit(scope: int, player: int) -> bool:
+            if as_scope is None:
+                return scope in entity_ids or player in entity_ids
+            return (scope if as_scope else player) in entity_ids
+        self.event_breakdown_stats = {key: delta for key, delta in self.event_breakdown_stats.items()
+                                      if not hit(key[0], key[1])}
+        self.event_breakdown_players = {key: at for key, at in self.event_breakdown_players.items()
+                                        if not hit(*key)}
 
     def take_buffered_events(self) -> list[BufferedEvent]:
         events = list(self.event_buffer)

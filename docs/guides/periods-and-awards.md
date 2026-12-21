@@ -171,9 +171,8 @@ totals to be kept:
   [schedule](schedules.md#schedules): a player's on every map, or every player's on one map.
 - Only the named kind counts. `games/css_default.json` scopes its rounds to the map too, and counting both would
   count every kill twice.
-- The daemon does not know what a map is here either: any type a period is scoped to can keep one (a boss fight
-  period scoped to the boss gives a player's stats against each boss). Admin `edit` corrections are not counted,
-  as they are not counted in periods.
+- The daemon does not know what a map is here either: any type a period is scoped to can keep one. Admin `edit`
+  corrections are not counted, as they are not counted in periods.
 - **Only the stats the periods keep are broken down** ([which stats a period keeps](#which-stats-a-period-keeps)): the totals are rolled up from the period
   counters, so a stat with `period_tracked: false`, or an unflagged one that is neither main nor ranked, has
   no per-map total either. A stat worth following per map is opted in with `"period_tracked": true`.
@@ -188,6 +187,32 @@ favourite map ([favourites](stat-presentation.md#what-a-stat-is-about-category-a
 **Players** tab ranking everybody who played it by any column; the web API serves both
 (`.../players/{id}/breakdowns/{type}`, `.../entities/{type}/{name}/players`), and `get entity` with
 `"breakdown": "map"` gives a game plugin what a player did on the map being played.
+
+### By event: a player's stats against each boss (`{"events": true}`)
+
+A boss is not somewhere a period can be scoped to: two of them can be fought at once, and what a player does
+between a boss's `boss_start` and its death is not all about that boss. What **is** about one boss is what the
+events it takes part in do. So a type can keep its breakdown by event instead (#776):
+
+```json
+{"code": "boss", "display_name": "Bosses", "data": {"auto_create": true, "breakdown": {"events": true}}}
+```
+
+- Every change an event makes to a player's stat that adds up is added to that player's total against **each
+  entity of the event whose type keeps one**: a `boss_damage` adds the damage and the hits to the attacker's
+  totals against that boss, a `boss_fight_end` the fight and the points, a `boss_kill` the death, and a
+  `boss_dead` the points and the `bosses_beaten` its humans team's loop gives every human. The changes a rule
+  makes with `entity_manager.set_entity_stat` count, like the rule's own.
+- Two bosses fought at once stay apart: each event names its own.
+- They are written by the next flush, with the stats they add up, rather than when a period closes.
+- There are no periods to count, so this breakdown has no **times played** or **time played**: its columns are the
+  player stats, and a ranking or a favourite cannot be scored by `periods` or `seconds`. A boss's Players tab
+  opens on the players' main stat instead (the points gained against it).
+- Everything else is the same: a boss's page has a **Players** tab and its rankings (`links` with
+  `"source": "breakdown"`), a player's profile a **Bosses** section, a derived stat is computed per boss, and the
+  `reset_breakdowns` schedule clears them. A favourite boss needs a `score` (`{"boss_damage": 1}`).
+
+`games/css_ze.json` keeps one on its bosses ([Zombie Escape](../game-servers/zombie-escape.md)).
 
 ## Awards
 

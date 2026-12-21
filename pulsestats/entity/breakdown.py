@@ -35,20 +35,28 @@ COUNTS = {
 
 
 def breakdown_types(entity_manager: Any) -> list[EntityType]:
-    """The types that keep a breakdown, by code: the sections a player's profile has."""
+    """The types that keep a breakdown, by period or by event (#776), by code: the sections a player's profile has."""
     return sorted((entity_type for entity_type in entity_manager.entity_types.values()
-                   if entity_type.breakdown_period is not None and not entity_type.is_player),
+                   if entity_type.keeps_breakdown),
                   key=lambda entity_type: entity_type.code)
 
 
-def read_player(repository: Any, server_id: int, scope_type_id: int, kind: str, player_id: int,
+def has_counts(scope_type: EntityType) -> bool:
+    """
+    Whether a breakdown has its own two counts (COUNTS): a period breakdown does, it is made of periods a player
+    played and for how long. One kept by event (#776, a boss) has no period to count, so it has neither column.
+    """
+    return scope_type.breakdown_period is not None
+
+
+def read_player(repository: Any, server_id: int, scope_type_id: int, kind: str | None, player_id: int,
                 now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(presence rows, stat rows) of one player over every entity of one scope type. Blocking: a worker thread."""
     return (repository.breakdown_presence(server_id, kind, scope_type_id, now, player_ids=[player_id]),
             repository.breakdown_stats(server_id, kind, scope_type_id, player_ids=[player_id]))
 
 
-def read_players(repository: Any, server_id: int, scope_type_id: int, kind: str, player_ids: list[int],
+def read_players(repository: Any, server_id: int, scope_type_id: int, kind: str | None, player_ids: list[int],
                  now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     (presence rows, stat rows) of a group's members over every entity of one scope type (#385), folded into
@@ -75,7 +83,7 @@ def read_players(repository: Any, server_id: int, scope_type_id: int, kind: str,
              for (scope, stat_id), value in summed.items()])
 
 
-def read_scope(repository: Any, server_id: int, scope_type_id: int, kind: str, scope_entity_id: int,
+def read_scope(repository: Any, server_id: int, scope_type_id: int, kind: str | None, scope_entity_id: int,
                player_ids: list[int], now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(presence rows, stat rows) of some players on one scope entity: a page of its ranking. Blocking."""
     return (repository.breakdown_presence(server_id, kind, scope_type_id, now, player_ids=player_ids,
@@ -84,17 +92,18 @@ def read_scope(repository: Any, server_id: int, scope_type_id: int, kind: str, s
                                        scope_entity_id=scope_entity_id))
 
 
-def stat_columns(player_type: EntityType, include_hidden: bool = False) -> list[dict[str, Any]]:
+def stat_columns(player_type: EntityType, include_hidden: bool = False, counts: bool = True) -> list[dict[str, Any]]:
     """
     The columns a breakdown has: its own two counts, then every player stat that adds up over a period, then the
     derived stats, computed from those totals (derived_values). A stat that does not add up - a point in time, a
-    text - is left out, since a period counts nothing for it.
+    text - is left out, since a period counts nothing for it. `counts` False leaves the two counts out: a
+    breakdown kept by event has none (has_counts).
 
     `is_derived` on a column says the value is computed rather than stored, which is also what makes it
     unsortable in the database: `breakdown_ranking` ranks by a stored column only.
     """
     columns = [{"stat_key": key, **column, "is_main": True, "is_leaderboard": True, "is_derived": False}
-               for key, column in COUNTS.items()]
+               for key, column in COUNTS.items() if counts]
     derived = []
     for definition in player_type.stats.values():
         if not definition.is_derived and not definition.stat_type.is_cumulative:
@@ -191,7 +200,10 @@ def favourite_specs(player_type: EntityType, entity_manager: Any) -> list[tuple[
     types = {scope_type.code: scope_type for scope_type in breakdown_types(entity_manager)}
     specs = player_type.favourite_specs
     if specs is None:
-        return [(scope_type, FavouriteSpec(code, breakdown=code)) for code, scope_type in types.items()]
+        # scored by times played, which a breakdown kept by event does not have (has_counts): it is a favourite
+        # only when the pack names it, with a score
+        return [(scope_type, FavouriteSpec(code, breakdown=code)) for code, scope_type in types.items()
+                if has_counts(scope_type)]
     return [(types[spec.breakdown], spec) for spec in specs if spec.breakdown in types]
 
 

@@ -50,6 +50,14 @@ caused never is - a zombie's, or the human's own: a suicide or an admin's slay i
 **Who wins a fight.** A round the zombies win is a `boss_win` for **every** boss still standing whose fight began,
 read off BossHP's own list of bosses rather than a "current fight" that the next boss to initialize would reset.
 
+**Each boss's players (#776).** The boss type keeps a [breakdown by event](../guides/periods-and-awards.md#by-event-a-players-stats-against-each-boss-events-true):
+what every event a boss takes part in does to a player is added to that player's totals against that boss, so
+two bosses fought at once stay apart. A boss's page ranks its players - **Most damage to**, **Fought the most**,
+**Beat the most** (`bosses_beaten`: every human of the side that took it down), **Top hitter the most**, **Killed
+by the most** and **Most points from** it - each a block of its Overview and a tab, and its **Players** tab ranks
+them by any column. A player's profile has a **Bosses** section, a row per boss they took on. Fights from before
+the pack was loaded again are not in them: the totals start with the next fight.
+
 **The podium is the one the players saw.** TopDefenders and TopInfectors each have their own idea of what a defender
 is (damage or kills, by cvar) and announce it on everybody's screen; rewarding a different player from the one the
 server just crowned is worse than rewarding nobody. So `rank` is their own rank, read a frame after `round_end`

@@ -109,7 +109,8 @@ export function PlayerBreakdownTable({
   const columns: Column[] = [
     { label: data.display_name.replace(/s$/, ""), sort: "name", numeric: false },
     ...visible.map((column) => ({ label: column.display_name, sort: column.stat_key, align: "right" as const })),
-    { label: "Last played", sort: "last_at" },
+    // a breakdown kept by event (a boss, #776) is not played: it is what they did against it, last at that time
+    { label: data.events ? "Last time" : "Last played", sort: "last_at" },
   ];
 
   return (
@@ -179,16 +180,17 @@ export function ScopePlayersTable({
     { label: "#", align: "right" },
     { label: "Player" },
     ...shown.map((column) => ({ label: column.display_name, sort: column.stat_key, align: "right" as const })),
-    { label: "Last played" },
+    { label: data.events ? "Last time" : "Last played" },
   ];
 
   return (
-    <Card title="Who plays it" action={picker} bodyClassName="flush">
+    <Card title={data.events ? "Who took it on" : "Who plays it"} action={picker} bodyClassName="flush">
       <Table
         columns={columns}
         empty={data.items.length === 0}
         sort={{
-          by: sort.by,
+          // what the daemon ranked by: a breakdown kept by event has no times played to open on (#776)
+          by: data.sort ?? sort.by,
           desc: sort.desc,
           onSort: (by, desc) => {
             setSort({ by: by ?? "periods", desc });

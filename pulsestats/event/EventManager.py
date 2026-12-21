@@ -1145,6 +1145,10 @@ class EventManager:
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
         for change in changes:
             server.count_stat_change(change.entity, change.stat_key, change.old_value, change.new_value)
+        # ...and what they did against each entity of the event that keeps a breakdown by event (a boss, #776): every
+        # change it made, the ones a rule gave with set_entity_stat (a boss kill's points, given by the humans team's
+        # loop) and its listeners' too
+        server.count_event_breakdowns(participants, notifications.moved, occurred)
         # not for an event of the pause either: a map or a round played during it is no period of the ranking
         if not period_event and not paused:     # a period event: fired by the period manager itself, it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)

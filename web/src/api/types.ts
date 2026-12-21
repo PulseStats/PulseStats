@@ -474,7 +474,8 @@ export interface EntityDetail {
   /** False when an admin switched the profiles' Opponents tab off (the player type's data.opponents). Players only. */
   opponents_tab?: boolean;
   /** Set when this entity is what a breakdown is kept per (a map): its page lists its players. */
-  breakdown?: { period: string } | null;
+  /** `period` is null for a breakdown kept by event (a boss, #776): `events` is true then. */
+  breakdown?: { period: string | null; events?: boolean } | null;
   /**
    * What their signature draws when nothing is picked, and how many columns it has room for (#245).
    *
@@ -508,7 +509,9 @@ export interface LogType {
 export interface BreakdownType {
   entity_type: string;
   display_name: string;
-  period: string;
+  /** null for a breakdown kept by event (a boss, #776): `events` is true then, and it has no times played. */
+  period: string | null;
+  events?: boolean;
 }
 
 /** A column of a breakdown: its own `periods` (times played) and `seconds` (time played), then every stat that adds up. */
@@ -524,7 +527,9 @@ export interface BreakdownColumn {
 export interface PlayerBreakdown {
   entity_type: string;
   display_name: string;
-  period: string;
+  period: string | null;
+  /** Kept by event (a boss, #776): no times or time played, what they did against each one. */
+  events?: boolean;
   target_name: string;
   columns: BreakdownColumn[];
   items: {
@@ -561,6 +566,8 @@ export interface ScopePlayers extends Page<{
   sort: string;
   order: "asc" | "desc";
   columns: BreakdownColumn[];
+  /** Kept by event (a boss, #776): no times played, and `sort` is the column it fell back to. */
+  events?: boolean;
 }
 
 /**
