@@ -156,6 +156,13 @@ in its header: a switch per ranking its type gives it (off hides it on this page
 (`kills_world`: nobody counts kills with the world), a stat that is hidden from the reader, or a type they may not
 see is simply not shown.
 
+**The ones that name it (`info`, #777).** A stat ranking can be narrowed to the entities whose info names the
+entity it is shown on: `{"entity_type": "boss", "stat_key": "fights_started", "info": "map", "display_name":
+"Bosses of {name}"}` on the map type is, on each map's page, the bosses whose `map` info is that map, the most
+fought first. The info must name entities of the type the link is shown on (`entity_map` here): anywhere else it
+ranks nothing and is not shown, and the pack import refuses it. **See all** opens the ranked type's listing narrowed
+to them (`?info=map&info_value=<map>`) and sorted by the stat. The panel's editor has it as **Which ones**.
+
 **On a map: its breakdown.** A map is not a category - there is no stat per map, the maps are whatever the server
 plays - so a map's rankings are its [breakdown](periods-and-awards.md#a-players-stats-on-each-map-breakdown), the
 players ranked by what they did **on that map**. `"source": "breakdown"` on a type that keeps one, with a column as
@@ -172,7 +179,8 @@ by that column.
 What the packs ship: every weapon ranks its players by every stat about it (`category: weapon`: its kills and
 headshots, the defending damage dealt with it on the zombie packs), every team by every stat about it (the time on
 it; on `css_default` the kills on it too, `kills_as_ct` and `kills_as_t`), every hit group by its hits, and every map
-by times played, time played and kills there (defending damage, infections and zombie kills on the zombie packs).
+by times played, time played and kills there (defending damage, infections and zombie kills on the zombie packs),
+and on `css_ze` every map lists its bosses (`Bosses of <map>`).
 
 The import checks every link: a stat its type does not have, a column a breakdown does not have, a breakdown on a type
 that keeps none, an entity's category link that is about nothing. A type's `category` link may match nothing in the

@@ -942,6 +942,8 @@ def _link_summary(link: Any) -> dict[str, Any]:
         "stat": {"display_name": link.stat_display_name, "type": link.stat_type},
         "order": link.spec.order,
         "owned": link.owned,
+        # narrowed to the ones whose info of that key names this entity (#777): the bosses of a map
+        "info": link.spec.info,
     }
 
 
@@ -972,6 +974,19 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
         payload = await breakdowns.scope_players(code=entity_type.code, target_name=target, sort=link.stat_key,
                                                  order=spec.order, context=context, server=server, viewer=viewer,
                                                  paging=ask)
+        position = "position"
+    elif spec.info is not None:
+        # the ones that name this entity (#777): the bosses whose map is this map, its type's listing narrowed to
+        # them and sorted by the stat - every argument spelled out, as below
+        payload = await list_entities(code=link.entity_type.code, search=None, stat=link.stat_key, info=spec.info,
+                                      info_value=target, order=spec.order, text=None, text_match="contains",
+                                      min_value=None, max_value=None, created_since=None, created_before=None,
+                                      players_stat=None, by_players_count=False, players_how=None, subtype=None,
+                                      period=None, around=None, trend_days=7, context=context, server=server,
+                                      viewer=viewer, repository=repository, paging=ask)
+        for index, item in enumerate(payload["items"], start=offset + 1):
+            item["position"] = index
+            item.setdefault("online", False)
         position = "position"
     else:
         # the route itself, every argument spelled out: a Query() default is not a value outside a request

@@ -27,6 +27,9 @@ EntityType.breakdown_events), `"source": "breakdown"` ranks the players by what 
 there, its times played (`periods`) or its time played (`seconds`) - a map is not a category, it is wherever the
 server plays, so its links are its breakdown's columns rather than a stat per map.
 
+A stat ranking can be narrowed to the entities that name this one (`"info"`, #777): the bosses whose `map` info is
+this map, on the map's page - the other side of a column that links a boss to its map.
+
 Only the shape is checked here (parse_links): a stat is checked where the stats are known - the pack import, which
 refuses a link naming a stat its type does not have, and the page, which leaves out one that went away since.
 """
@@ -52,7 +55,7 @@ MAX_LINKS = 32                 # links one entity or one type can declare: each 
 DEFAULT_LIMIT = 5              # rows a block shows when the link does not say
 MAX_LIMIT = 25
 MAX_DISPLAY_NAME = 128
-FIELDS = frozenset({"entity_type", "stat_key", "category", "display_name", "source", "order", "limit"})
+FIELDS = frozenset({"entity_type", "stat_key", "category", "display_name", "source", "order", "limit", "info"})
 # what a stat key may say about the entity it is shown on: its target name, as the game names it or in lower case
 STAT_PLACEHOLDERS = ("{target_name}", "{target_name_lower}")
 # what a breakdown counts itself (entity/breakdown.py COUNTS), named like stats
@@ -69,6 +72,7 @@ class LinkSpec:
     source: str = "stat"
     order: str = "desc"
     limit: int = DEFAULT_LIMIT
+    info: str | None = None                     # only the ranked entities whose info of that key names this one (#777)
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,9 @@ class Link:
     @property
     def key(self) -> str:
         """What tells two links of one page apart: the same stat ranked the same way twice is one link."""
-        return f"{self.spec.source}:{self.entity_type.code}:{self.stat_key}:{self.spec.order}"
+        key = f"{self.spec.source}:{self.entity_type.code}:{self.stat_key}:{self.spec.order}"
+        # narrowed to the ones that name this entity (#777) is another ranking than all of them
+        return f"{key}:{self.spec.info}" if self.spec.info else key
 
     @property
     def stat_display_name(self) -> str:
@@ -116,6 +122,9 @@ def parse_links(raw: Any, where: str = "data.links") -> list[LinkSpec]:
     - `display_name`: the block's title. `{name}` is the entity's name, `{target_name}` its target name, `{stat}` the
       stat's name. Without one it is "Most <stat>" ("Least <stat>" with `"order": "asc"`).
     - `order`: `desc` (the most first, the default) or `asc`; `limit`: rows shown, 1-25 (5).
+    - `info` (a stat ranking only): only the ranked entities whose info of that key names the entity it is shown
+      on - `{"entity_type": "boss", "stat_key": "fights_started", "info": "map"}` on a map is the bosses whose `map`
+      is that map (#777). The info must point at entities of the type the link is shown on (`entity_<type>`).
 
     Raises ValueError saying what is wrong, like every other setting of a type's `data` (EntityType.check_data).
     """
@@ -156,6 +165,12 @@ def parse_link(entry: Any, where: str) -> LinkSpec:
     if display_name is not None and (not isinstance(display_name, str) or not display_name.strip()
                                      or len(display_name) > MAX_DISPLAY_NAME):
         raise ValueError(f"{where}.display_name must be a non-empty string (max {MAX_DISPLAY_NAME})")
+    info = entry.get("info")
+    if info is not None:
+        if source != "stat":
+            raise ValueError(f"{where}.info narrows a ranking by a stat: a breakdown's players are already this entity's")
+        if not is_identifier(info):
+            raise ValueError(f"{where}.info must be an info key of the ranked type")
     order = entry.get("order", "desc")
     if order not in ORDERS:
         raise ValueError(f"{where}.order must be one of {', '.join(ORDERS)}")
@@ -163,7 +178,7 @@ def parse_link(entry: Any, where: str) -> LinkSpec:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"{where}.limit must be a whole number from 1 to {MAX_LIMIT}")
     return LinkSpec(entity_type, stat_key, category, display_name.strip() if display_name else None, source, order,
-                    limit)
+                    limit, info)
 
 
 def fill_stat_key(stat_key: str, target_name: str) -> str:
@@ -251,6 +266,8 @@ def _expand(spec: LinkSpec, owned: bool, entity_type: EntityType, target_name: s
             return []
         return [Link(spec, ranked, key, title(spec, definition.display_name, name, target_name), definition, owned)]
 
+    if spec.info is not None and not names_type(ranked, spec.info, entity_type.code):
+        return []                               # an info that is not there, or names something else
     if spec.category is not None:
         definitions = [definition for definition in ranked.stats.values()
                        if definition.category is not None
@@ -263,6 +280,12 @@ def _expand(spec: LinkSpec, owned: bool, entity_type: EntityType, target_name: s
     return [Link(spec, ranked, definition.stat_key, title(spec, definition.display_name, name, target_name),
                  definition, owned)
             for definition in definitions if _rankable(definition)]
+
+
+def names_type(ranked: EntityType, info_key: str, code: str) -> bool:
+    """Whether `ranked` has an info `info_key` that names an entity of type `code` (`entity_<code>`)."""
+    definition = ranked.infos.get(info_key)
+    return definition is not None and getattr(definition, "value_entity_type_code", None) == code
 
 
 def _rankable(definition: EntityStatDefinition) -> bool:

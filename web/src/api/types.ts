@@ -589,6 +589,8 @@ export interface EntityLinkSummary {
   order: "asc" | "desc";
   /** Declared on this entity itself rather than on its type. */
   owned: boolean;
+  /** Only the ranked entities whose info of this key names this entity (#777): the bosses of a map. */
+  info?: string | null;
 }
 
 /** One row of a ranking an entity links to. */

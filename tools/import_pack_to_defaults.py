@@ -598,6 +598,13 @@ def validate_pack(bundle: dict) -> list[str]:
             about.setdefault((item.get("entity_type"), category.entity_type), []).append(
                 (category.group, category.target_name))
 
+    # (type, info key) -> its value type: what a link's `info` (#777) must be, an entity of the page's type
+    naming: dict[tuple[str, str], str] = {}
+    for item in bundle.get("infos") or []:
+        if isinstance(item, dict):
+            config = item.get("value_config") if isinstance(item.get("value_config"), dict) else {}
+            naming[(item.get("entity_type"), item.get("info_key"))] = str(config.get("type") or item.get("value_type"))
+
     def check_links(code: str, specs: list, target_name: str | None = None) -> None:
         """Each link of a type's (target_name None) or of one entity's page ranks something that exists."""
         for index, spec in enumerate(specs):
@@ -614,6 +621,9 @@ def validate_pack(bundle: dict) -> list[str]:
             else:
                 columns = rankable.get(spec.entity_type, set())
                 what = f"a numeric stat of '{spec.entity_type}'"
+            if spec.info is not None and naming.get((spec.entity_type, spec.info)) != f"entity_{code}":
+                raise ValueError(f"{where}: '{spec.entity_type}' has no info '{spec.info}' naming a '{code}' "
+                                 f"(entity_{code})")
             if spec.category is not None:
                 tagged = [(group, target) for group, target in about.get((spec.entity_type, code), [])
                           if (spec.category is True or group == spec.category)
