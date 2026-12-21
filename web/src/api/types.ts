@@ -1925,3 +1925,41 @@ export interface Health {
   players_online: number;
   authenticated: boolean;
 }
+
+/** What reads a formula (the Formulas page): a stat's or an info's rule on one event, an event's listeners, a formula. */
+export interface FormulaReader {
+  kind: "stat" | "info" | "listener" | "formula";
+  entity_type?: string;
+  key?: string;
+  name?: string;
+  event?: string | null;
+}
+
+/** A config key that is a formula: the value the rules score with, its name, its category and what reads it. */
+export interface FormulaItem {
+  key: string;
+  display_name: string;
+  category: string;
+  description: string | null;
+  value: string | number | boolean;
+  /** A string that is an expression, worked out on each event; a number or a boolean is the value itself. */
+  is_expression: boolean;
+  /** This server's own value, null when it reads the pack's (or nothing of its own). */
+  own: unknown;
+  /** The pack's value of a pack formula. */
+  pack: unknown;
+  is_pack: boolean;
+  /** A pack formula this server changed: Reset takes the pack's value back. */
+  modified: boolean;
+  used_by: FormulaReader[];
+  /** A config group that is on sets it now; `base` is what it goes back to. */
+  group?: string;
+  base?: unknown;
+}
+
+export interface FormulaListing {
+  items: FormulaItem[];
+  categories: string[];
+  /** The sample event a preview works a value out on, unless the page sends its own. */
+  sample: Record<string, unknown>;
+}

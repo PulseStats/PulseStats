@@ -523,3 +523,14 @@ export function IconCrown(props: IconProps) {
     </Icon>
   );
 }
+
+/** A formula: an italic f with its bar. */
+export function IconFormula(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 20c2 0 2.6-1.8 3.2-5l1.6-8.4C13.4 3.8 14.2 3 16 3" />
+      <path d="M7.5 9.5h8" />
+      <path d="M15 14l5 5M20 14l-5 5" />
+    </Icon>
+  );
+}

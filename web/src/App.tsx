@@ -53,6 +53,7 @@ const EntityPage = page(() => import("./pages/EntityPage"));
 const EntityTypePage = page(() => import("./pages/EntityTypePage"));
 const EntityTypesPage = page(() => import("./pages/EntityTypesPage"));
 const FavouritePage = page(() => import("./pages/FavouritePage"));
+const FormulasPage = page(() => import("./pages/FormulasPage"));
 const EventsPage = page(() => import("./pages/EventsPage"));
 const GamesPage = page(() => import("./pages/GamesPage"));
 const HlstatsImportPage = page(() => import("./pages/HlstatsImportPage"));
@@ -120,6 +121,7 @@ export default function App() {
         <Route path="servers/:serverRef/webhooks" element={guarded(["servers.manage"], <WebhooksPage />)} />
         {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
+        <Route path="servers/:serverRef/formulas" element={guarded(["servers.manage"], <FormulasPage />)} />
 
         <Route path="packs" element={guarded(["definitions.manage"], <PacksPage />)} />
         <Route path="hlstats" element={guarded(["servers.manage"], <HlstatsImportPage />)} />
