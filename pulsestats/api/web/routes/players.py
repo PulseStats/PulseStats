@@ -49,7 +49,7 @@ from pulsestats.api.web.routes.events import with_server_roles, without_unseen_t
 from pulsestats.core.Repository import RankingRules
 from pulsestats.entity import breakdown
 from pulsestats.period.PeriodManager import is_part
-from pulsestats.utils.common import parse_steam_id, steam_ids, utcnow
+from pulsestats.utils.common import parse_steam_id, search_steam64, steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
@@ -1719,7 +1719,9 @@ async def search_everywhere(
     sensitive = _sensitive(viewer)
     # an address is searched for whoever may see addresses (#778), beside the name it could also be
     ip = text if sensitive and steam64 is None and looks_like_ip(text) else None
-    rows = await context.run(repository.search_players, list(by_type), None if steam64 else text, steam64,
+    # a bare account id (301015813) is not a sure SteamID: it is looked up as one AND as a name (search_steam64)
+    account = search_steam64(text) if steam64 is None else None
+    rows = await context.run(repository.search_players, list(by_type), None if steam64 else text, steam64 or account,
                              sensitive, limit * SEARCH_ROWS_PER_PERSON, ip)
 
     # each server's main stat, the number its Players page ranks by: one query for every row of the answer
@@ -1772,7 +1774,8 @@ async def search_everywhere(
         if rank < person["_rank"]:
             # what found them, from their best match: a name they used before or an address says which (#778)
             person["_rank"] = rank
-            person["matched_on"] = row.get("matched_on") or ("steam_id" if steam64 else "name")
+            person["matched_on"] = row.get("matched_on") or (
+                "steam_id" if row["target_name"] == (steam64 or account) else "name")
             person["matched_value"] = row.get("matched_value")
         person["online"] = person["online"] or online
         person["servers"].append({

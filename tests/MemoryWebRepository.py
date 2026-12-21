@@ -17,7 +17,7 @@ from datetime import timedelta
 from typing import Any, Collection, Sequence
 
 from pulsestats.api.web.repository import day_activity
-from pulsestats.utils.common import utcnow
+from pulsestats.utils.common import search_steam64, utcnow
 
 
 def _ids(entity_id: Any) -> set[int]:
@@ -247,7 +247,7 @@ class MemoryWebRepository:
                 # like the SQL: a free-text search also looks inside the text infos it was given
                 haystacks += [str(value) for (eid, iid), value in self.repository.info_values.items()
                               if eid == entity_id and iid in wanted_search_infos]
-                matched = any(search.lower() in one.lower() for one in haystacks)
+                matched = any(search.lower() in one.lower() for one in haystacks) or name == search_steam64(search)
                 # ...and matches an entity info against the target names whose NAME matched (the SQL's
                 # search_info_targets): a chat row holds a SteamID, so "Alice" can only match this way
                 for iid, targets in (search_info_targets or {}).items():
@@ -414,7 +414,7 @@ class MemoryWebRepository:
             profile = self.repository.players.get(entity_id) or {}
             data = self._data_of(entity_id)
             haystack = f"{target_name} {profile.get('current_name') or ''} {data.get('display_name') or ''}"
-            if search.lower() in haystack.lower():
+            if search.lower() in haystack.lower() or str(target_name) == search_steam64(search):
                 found.append(str(target_name))
         return found
 
@@ -649,6 +649,8 @@ class MemoryWebRepository:
         needle = search.lower()
         if needle in target.lower() or needle in str(profile.get("current_name", "")).lower():
             return True
+        if target == search_steam64(search):                  # any spelling of their SteamID
+            return True
         if any(needle in old.lower() for old in self._changes_of(entity_id, "name")):
             return True
         return search_ips and any(address.startswith(search) for address in
@@ -681,7 +683,7 @@ class MemoryWebRepository:
                     matched = {"matched_on": "ip", "matched_value": hits[0]}
             if steam64:
                 rank = 0 if target == steam64 else rank
-            elif name:
+            if name and rank != 0:
                 # the SQL reads the address and the name apart and keeps the better match of the two
                 by_name = 0 if current == text else 1 if current.startswith(text) else 2 if text in current else None
                 old = [value for value in self._changes_of(entity_id, "name") if text in value.lower()]
@@ -1085,7 +1087,7 @@ class MemoryWebRepository:
             if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
                 continue
             if search and search.lower() not in target_name.lower() and search.lower() not in str(
-                    profile.get("current_name", "")).lower():
+                    profile.get("current_name", "")).lower() and target_name != search_steam64(search):
                 continue
             if info_id is not None and info_value is not None:
                 stored = self.repository.info_values.get((entity_id, int(info_id)))
@@ -1383,7 +1385,8 @@ class MemoryWebRepository:
                 continue
             player = self.repository.players.get(awarded_entity) or {}
             current_name = player.get("current_name")
-            if winner and winner.lower() not in f"{current_name or ''} {target_name or ''}".lower():
+            if winner and winner.lower() not in f"{current_name or ''} {target_name or ''}".lower() \
+                    and target_name != search_steam64(winner):
                 continue
             if exclude_hidden_players and self._is_hidden(awarded_entity):
                 continue

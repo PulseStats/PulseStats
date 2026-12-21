@@ -406,6 +406,22 @@ def parse_steam_id(text: Any) -> str | None:
     return str(STEAM64_BASE + account_id)
 
 
+def search_steam64(text: Any) -> str | None:
+    """
+    The SteamID64 a player search may also mean: any spelling parse_steam_id() reads, and a bare account id too
+    (`301015813`, the number a Steam3 id holds and some tools print alone). Unlike parse_steam_id() it is an
+    **extra** match, never the only one: a search for "1337" still finds the player called 1337, and also the
+    account 1337 when there is one. None when the text is no SteamID at all.
+    """
+    steam64 = parse_steam_id(text)
+    if steam64 is not None or not isinstance(text, str):
+        return steam64
+    value = text.strip()
+    if value.isdigit() and len(value) <= 10 and 0 < int(value) < 2**32:
+        return str(STEAM64_BASE + int(value))
+    return None
+
+
 def steam_ids(target_name: Any) -> dict[str, str] | None:
     """
     Every spelling of one SteamID: `{"steam64", "steam32", "steam3", "account_id"}`, or None for a

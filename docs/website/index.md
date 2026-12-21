@@ -70,8 +70,9 @@ periods, online only...). A filter narrows the query itself, so the pager and th
 
 The **Find a player** box in the sidebar (the magnifier when the sidebar is folded to icons, beside the account
 menu in a theme laid out across the top) looks for somebody on every server and game at once. Type a name, or
-paste a SteamID in any spelling - `STEAM_1:0:123`, `[U:1:246]`, a SteamID64 or a Steam profile link - and press
-Enter. The results list each person once, with their avatar and a chip per server they play on: the game, their
+paste a SteamID in any spelling - `STEAM_1:0:123`, `[U:1:246]`, a SteamID64, a Steam profile link or the bare
+account id - and press Enter. A server's Players page, its days, the awards' winner search and a profile's
+opponents take every spelling too. The results list each person once, with their avatar and a chip per server they play on: the game, their
 value of the stat that server ranks by and when they were last there. A chip opens their profile on that server;
 the **Game** and **Server** selects narrow the search. On a server's Players page, **Search all servers** beside
 the search box carries what you typed to the same page.
