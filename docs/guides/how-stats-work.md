@@ -64,6 +64,13 @@ back.
   count towards it, not the AFK players, the spectators or the bots (`MinPlayersActive`, `MinPlayersBot`), and every
   round start says in the chat that stats are paused and how many more players it takes. A kill streak only counts
   the kills that were counted: the kills from before the minimum was reached do not pay out later.
+- **A round that ended too fast.** The game plugins send how long each round lasted with its `round_end`
+  (`duration`, in seconds, from their own round start), and every shipped pack's `round_end` rules count only
+  when it is at least `MinRoundSeconds` (**120** by default, a pack config value on a server's **Configuration**
+  page; `0` counts every round). A shorter round adds no round and no round win to anybody, and the pack's
+  `round_end` listener says so in the chat: "This round lasted 45s: shorter than 120s, it does not count." It is
+  all in the packs (`event.duration >= config.MinRoundSeconds` in each rule): a pack of your own decides the same
+  way, or not at all. A round whose start the plugin did not see (loaded mid-round) sends no duration and counts.
 - **Bots.** Bots and events involving bots are ignored, unless you turn them on in **Settings**: killing a bot gives
   no kill, no headshot and no kill streak.
 

@@ -69,6 +69,9 @@ int g_iHealth[MAXPLAYERS + 1];
 // 0 = not known (a plugin loaded mid-round), 1 = a round is on, 2 = it ended: a game that fires two of the events
 // for one round end (round_end and teamplay_round_win) counts it once
 int g_iRoundState;
+// when the round being played started (GetGameTime), 0 while none has: round_end sends how long it lasted
+// (`duration`, whole seconds) and the pack decides whether that was long enough (MinRoundSeconds)
+float g_fRoundStartedAt;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -182,6 +185,7 @@ public void OnMapStart()
 {
 	GetCurrentMap(g_sMap, sizeof(g_sMap));
 	g_iRoundState = 0;
+	g_fRoundStartedAt = 0.0;                      // the game clock starts again with the map
 	// SourceMod calls OnMapStart for a plugin loaded in the middle of a map too: that is not the start of a map
 	if (g_bLateLoad)
 	{
@@ -531,6 +535,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	if (g_iRoundState == 1)            // the same round start, told twice
 		return;
 	g_iRoundState = 1;
+	g_fRoundStartedAt = GetGameTime();
 
 	PulseStatsEvent data = new PulseStatsEvent("round_start");
 	data.SetString("map", g_sMap);
@@ -568,6 +573,9 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	}
 	else
 		data.SetString("winner", "none");
+	// how long the round lasted; not sent for a round whose start this plugin did not see (loaded mid-round)
+	if (g_fRoundStartedAt > 0.0)
+		data.SetInt("duration", RoundToFloor(GetGameTime() - g_fRoundStartedAt));
 	data.Send();
 
 	if (winner > 0)

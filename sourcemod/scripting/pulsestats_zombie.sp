@@ -72,6 +72,9 @@ public Plugin myinfo =
 
 ConVar g_cvSuperInfectWindow;
 char g_sMap[PLATFORM_MAX_PATH];
+// when the round being played started (GetGameTime), 0 while none has: round_end sends how long it lasted
+// (`duration`, whole seconds) and the pack decides whether that was long enough (MinRoundSeconds)
+float g_fRoundStartedAt;
 bool g_bHasStartedMap;
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
 
@@ -188,6 +191,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnMapStart()
 {
 	GetCurrentMap(g_sMap, sizeof(g_sMap));
+	g_fRoundStartedAt = 0.0;                      // the game clock starts again with the map
 	// SourceMod calls OnMapStart for a plugin loaded in the middle of a map too (a reload, an update): that is not
 	// the start of a map. Pushed, map_start closed the map period that was running - its awards given out on half
 	// a map - and opened a second one. The next map is a change.
@@ -423,6 +427,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 		g_fInfectedAt[client] = 0.0;
 	}
 
+	g_fRoundStartedAt = GetGameTime();
 	PulseStatsEvent data = new PulseStatsEvent("round_start");
 	data.SetString("map", g_sMap);
 	data.Send();
@@ -493,6 +498,9 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	g_bRoundEndPaused = PulseStats_IsPausedNow();
 	PulseStatsEvent data = new PulseStatsEvent("round_end");
 	data.SetString("map", g_sMap);
+	// how long the round lasted; not sent for a round whose start this plugin did not see (loaded mid-round)
+	if (g_fRoundStartedAt > 0.0)
+		data.SetInt("duration", RoundToFloor(GetGameTime() - g_fRoundStartedAt));
 	switch (winner)
 	{
 		case TEAM_HUMANS:

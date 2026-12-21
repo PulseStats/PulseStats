@@ -410,12 +410,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'consortium'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'consortium'", "then": 1}]}]
                     }
                 }
             }
@@ -432,12 +427,7 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'consortium'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'consortium'", "then": 1}]}]
                     }
                 }
             }
@@ -453,12 +443,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'empire'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'empire'", "then": 1}]}]
                     }
                 }
             }
@@ -475,12 +460,7 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'empire'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'empire'", "then": 1}]}]
                     }
                 }
             }

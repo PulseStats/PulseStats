@@ -101,12 +101,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'iris'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'iris'", "then": 1}]}]
                     }
                 }
             }
@@ -123,12 +118,7 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'iris'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'iris'", "then": 1}]}]
                     }
                 }
             }
@@ -144,12 +134,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'hidden'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'hidden'", "then": 1}]}]
                     }
                 }
             }
@@ -166,12 +151,7 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'hidden'",
-                                "then": 1
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'hidden'", "then": 1}]}]
                     }
                 }
             }
