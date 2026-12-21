@@ -202,14 +202,6 @@ class ChangeVariables(Mapping[str, Any]):
         return sum(1 for _ in self)
 
 
-def _clock(seconds: float) -> str:
-    """A round's length as a chat line says it: 0:45, 2:00, 1:02:03."""
-    total = max(0, int(seconds))
-    hours, rest = divmod(total, 3600)
-    minutes, secs = divmod(rest, 60)
-    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
-
-
 def _info_context(definition: Any, value: Any) -> Any:
     """
     One value of an info as a template reads it (#779): an info that names another entity is what
@@ -499,28 +491,6 @@ class EventManager:
                     template,
                 )
                 self.send_notification(target, message)
-
-    def _announce_short_round(self, lasted: float) -> None:
-        """
-        MinRoundMessage in the chat (MinRoundAnnounce, once per round): the round that just ended does not count.
-        A template like a notification's: `{round.duration}`, `{round.seconds}`, `{round.min_duration}`,
-        `{round.min_seconds}`, `{config.<key>}` and the color tags.
-        """
-        server = self.server
-        template = server.short_round_message(lasted)
-        if template is None:
-            return
-        minimum = float(server.config.get("MinRoundSeconds", 0) or 0)
-        config_context = {"ChatTag": "", **server.config.to_context()}
-        context = {"config": config_context, "now": now_ts(),
-                   "round": {"seconds": int(lasted), "duration": _clock(lasted),
-                             "min_seconds": int(minimum), "min_duration": _clock(minimum)}}
-        try:
-            message = TEMPLATE_TOKEN.sub(
-                lambda match: self._format_template_token(match.group(1), context, "round_end"), template)
-            self.send_notification("broadcast", message)
-        except (ValueError, EvaluationError) as e:
-            self._warn_once(("short-round-message", str(e)), "MinRoundMessage could not be sent: %s", e)
 
     def _queue_info_notifications(self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity],
                                   info_changes: list[tuple[Entity, Any, Any, Any]],
@@ -1210,14 +1180,8 @@ class EventManager:
             exempt = period_event or event.ignore_min_players
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
-            # ---- MinRoundSeconds: a round that ended too fast gives no stats, and the chat is told once ----------
-            names = (event.event_name, event.event_override_name)
-            server.note_round(names, occurred)
-            lasted = None if period_event or paused else server.round_too_short(names, occurred)
-            if lasted is not None and not below_minimum:
-                self._announce_short_round(lasted)
-            changes = [] if below_minimum or paused or lasted is not None else self._apply_rules(
-                event, payload, participants, standins, standin_changes)
+            changes = [] if below_minimum or paused else self._apply_rules(event, payload, participants, standins,
+                                                                           standin_changes)
             notifications.moved.extend(changes)     # after what the rules gave others, before what the listeners will
             # the infos worked out from stats (value_config.from_stats: a player's badge), for everybody the event
             # involved or moved whose values changed since theirs were last worked out (a rule's set_entity_stat
