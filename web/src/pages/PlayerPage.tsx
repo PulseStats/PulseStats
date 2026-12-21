@@ -588,11 +588,11 @@ export default function PlayerPage() {
                 </div>
               </div>
               <div className="profile-identity">
-                {/* One account, four spellings. The SteamID64 is the identity the daemon stores and what a
-                    Steam profile link is made of, so everybody gets it. The other three are what somebody has
-                    to paste somewhere — a SourceMod config wants STEAM_1:…, a plugin or an API wants [U:1:…] —
-                    which is an admin's errand, not something a visitor reading a profile has any use for, so
-                    they need players.manage (#224). A bot has no SteamID and gets the plain row alone. */}
+                {/* One account, four spellings, for everybody: the SteamID64 is the identity the daemon stores
+                    and what a Steam profile link is made of, and the other three are what a reader pastes
+                    elsewhere — a SourceMod config wants STEAM_1:…, a plugin or an API wants [U:1:…]. They are all
+                    worked out from the SteamID64, which the page already shows, so none of them is private (they
+                    used to need players.manage, #224). A bot has no SteamID and gets the plain row alone. */}
                 <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />
                 {/* their Steam profile, for everybody: the SteamID64 is what its address is made of, and a bot,
                     which has none, gets no link */}
@@ -610,7 +610,7 @@ export default function PlayerPage() {
                     }
                   />
                 )}
-                {profile?.steam_ids && can("players.manage") && (
+                {profile?.steam_ids && (
                   <>
                     <Fact label="SteamID32" value={<CopyValue value={profile.steam_ids.steam32} />} />
                     <Fact label="SteamID3" value={<CopyValue value={profile.steam_ids.steam3} />} />
