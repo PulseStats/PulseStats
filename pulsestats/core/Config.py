@@ -89,14 +89,6 @@ class Config:
             # 2 count the events they are in for the others only, 3 count them under the id Steam did not check,
             # 0 ignore them (nobody gets a profile from an id Steam has not validated, except with 3)
             "UnvalidatedPlayers": 1,
-            # a round shorter than this many seconds (round_start to round_end) gives no stats: its outcome events
-            # (MinRoundEvents) are logged but their rules do not run, and MinRoundAnnounce says so in the chat. 0: off
-            "MinRoundSeconds": 120,
-            "MinRoundEvents": "round_end, round_win, round_won, round_lost, round_mvp, cts_win, terrorists_win, "
-                              "round_top_defender, round_top_infector",
-            "MinRoundAnnounce": True,
-            "MinRoundMessage": "{config.ChatTag} This round lasted {olive}{round.duration}{default}: shorter than "
-                               "{olive}{round.min_duration}{default}, it does not count.",
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
         # A player's own Steam picture as their picture on the website. Needs a Steam Web API key
@@ -182,19 +174,6 @@ class Config:
                                                  "or spectating is not one of them. Off: everybody connected counts.",
         "ServerConfig_Default.MinPlayersBot": "MinPlayers counts the bots too. Off (the default): a server filled up "
                                               "with bots still needs MinPlayers humans before anything counts.",
-        "ServerConfig_Default.MinRoundSeconds": "A round shorter than this many seconds, from its round_start to its "
-                                                "round_end, does not count: the stat rules of its MinRoundEvents do "
-                                                "not run (the round is still logged, its infos and periods follow). "
-                                                "0 turns it off. A round whose start the daemon did not see counts.",
-        "ServerConfig_Default.MinRoundEvents": "The events that are a round's outcome, skipped when the round was too "
-                                               "short (MinRoundSeconds): its end and the wins, MVPs and podiums sent "
-                                               "with it. A list: \"round_end, cts_win\".",
-        "ServerConfig_Default.MinRoundAnnounce": "Say in the chat, once per round, that a round was too short to "
-                                                 "count (MinRoundMessage).",
-        "ServerConfig_Default.MinRoundMessage": "What MinRoundAnnounce says. {round.duration} and {round.seconds} are "
-                                                "how long the round lasted, {round.min_duration} and "
-                                                "{round.min_seconds} MinRoundSeconds; {config.<key>} and the color "
-                                                "tags work as in any notification.",
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "ServerConfig_Default.RankingShowBots": "Show the bots in the players' ranking and count them in the rank "

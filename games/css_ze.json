@@ -2743,20 +2743,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.winner in ['humans', 'zombies']",
-                                "then": {
-                                    "for": "player in server.online_players",
-                                    "do": [
-                                        {
-                                            "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
-                                            "then": "entity_manager.set_entity_stat('player', player, 'human_wins' if event.winner == 'humans' else 'zombie_wins', 'increment', 1)"
-                                        }
-                                    ]
-                                }
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner in ['humans', 'zombies']", "then": {"for": "player in server.online_players", "do": [{"if": "player.is_alive and player.infos.current_team.target_name == event.winner", "then": "entity_manager.set_entity_stat('player', player, 'human_wins' if event.winner == 'humans' else 'zombie_wins', 'increment', 1)"}]}}]}]
                     }
                 }
             }
@@ -2772,20 +2759,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.winner == 'zombies'",
-                                "then": {
-                                    "for": "player in server.online_players",
-                                    "do": [
-                                        {
-                                            "if": "player.infos.round_mz == true",
-                                            "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_win_points) or True) and (player_manager.send_notification(player, config.ChatTag + ' The zombies won and you were a {olive}Mother Zombie{default}: you got {yellow}' + str(config.css_zescape.mother_zombie_win_points) + ' point(s){default} {grey}(' + format_num(player.stats.skill) + '){default}') or True)"
-                                        }
-                                    ]
-                                }
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'zombies'", "then": {"for": "player in server.online_players", "do": [{"if": "player.infos.round_mz == true", "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_win_points) or True) and (player_manager.send_notification(player, config.ChatTag + ' The zombies won and you were a {olive}Mother Zombie{default}: you got {yellow}' + str(config.css_zescape.mother_zombie_win_points) + ' point(s){default} {grey}(' + format_num(player.stats.skill) + '){default}') or True)"}]}}]}]
                     }
                 }
             }
@@ -2817,20 +2791,7 @@
                                 }
                             ]
                         },
-                        "increment": [
-                            {
-                                "if": "'round_alive_winners' in variables and variables.round_alive_winners <= 3",
-                                "then": {
-                                    "for": "player in server.online_players",
-                                    "do": [
-                                        {
-                                            "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
-                                            "then": "entity_manager.set_entity_stat('player', player, ('human_' if event.winner == 'humans' else 'zombie_') + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
-                                        }
-                                    ]
-                                }
-                            }
-                        ]
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "'round_alive_winners' in variables and variables.round_alive_winners <= 3", "then": {"for": "player in server.online_players", "do": [{"if": "player.is_alive and player.infos.current_team.target_name == event.winner", "then": "entity_manager.set_entity_stat('player', player, ('human_' if event.winner == 'humans' else 'zombie_') + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"}]}}]}]
                     }
                 }
             }
@@ -3559,6 +3520,20 @@
             "pulsestats_zombie.sp"
         ],
         "scenarios": [
+            {
+                "name": "a round shorter than MinRoundSeconds gives the winners nothing",
+                "players": {"A": "Alice", "B": "Bob"},
+                "steps": [
+                    {"event": "player_team", "data": {"player": "$A", "team": "zombies", "oldteam": "none"}},
+                    {"event": "player_team", "data": {"player": "$B", "team": "humans", "oldteam": "none"}},
+                    {"event": "round_start", "data": {"map": "ze_test"}},
+                    {"event": "round_end", "data": {"winner": "humans", "map": "ze_test", "duration": 30}}
+                ],
+                "expect": [
+                    {"entity_type": "player", "target_name": "$B", "stat": "human_wins", "equals": 0},
+                    {"notified": "This round lasted 30s: shorter than 120s, it does not count.", "equals": 1}
+                ]
+            },
             {
                 "name": "a zombie that kills a human instead of infecting them (#791)",
                 "_comment": "zombiereloaded's immunity mode kill (the Nemesis zombies): the human dies and stays dead, no ZR_OnClientInfected comes, and pulsestats_zombie reads it off the real player_death as player_infect with killed",

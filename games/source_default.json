@@ -544,6 +544,7 @@
         {
             "event_name": "round_end",
             "event_displayname": "Round end",
+            "description": "winner: the winning team, or none. duration: how long the round lasted, in whole seconds, from the plugin's own round_start (0: not measured). A round shorter than MinRoundSeconds counts nothing.",
             "roles": {
                 "srv": "server",
                 "team": "team",
@@ -553,8 +554,21 @@
                 "winner": {
                     "type": "string",
                     "default": "none"
+                },
+                "duration": {
+                    "type": "int",
+                    "default": 0
                 }
-            }
+            },
+            "listeners": [
+                {
+                    "description": "A round shorter than MinRoundSeconds counts nothing (every round_end rule checks event.duration): say so, once, to everybody.",
+                    "enabled": "event.duration > 0 and event.duration < config.MinRoundSeconds",
+                    "notification": {
+                        "broadcast": "{config.ChatTag} This round lasted {olive}{event.duration}s{default}: shorter than {olive}{config.MinRoundSeconds}s{default}, it does not count."
+                    }
+                }
+            ]
         },
         {
             "event_name": "team_score",
@@ -1242,7 +1256,7 @@
                 "initial": 0,
                 "events": {
                     "round_end": {
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -1260,7 +1274,7 @@
                 "events": {
                     "round_end": {
                         "role": "team",
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -1815,7 +1829,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -1873,7 +1887,7 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -1964,7 +1978,7 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -2425,6 +2439,7 @@
         }
     ],
     "server_config": {
+        "MinRoundSeconds": 120,
         "MainPlayerStat": "skill",
         "SkillMinChange": 2,
         "SkillMaxChange": 25,
@@ -2436,6 +2451,7 @@
         "MilestoneKills": "100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000"
     },
     "server_config_descriptions": {
+        "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
         "MainPlayerStat": "The stat the game's servers rank players by when nobody names one (the leaderboard, the rank of a connect, !top).",
         "SkillMinChange": "The smallest skill change of a kill. Kept for packs of your own: the shipped rules do not read it.",
         "SkillMaxChange": "The most skill one kill can give, when SkillRatioCap is 0.",
@@ -2619,6 +2635,24 @@
             "pulsestats_source.sp"
         ],
         "scenarios": [
+            {
+                "name": "a round shorter than MinRoundSeconds counts nothing and says so",
+                "_comment": "round_end's duration (seconds, from the plugin's round_start) under MinRoundSeconds (120): no rule of it runs, and the listener tells everybody. One long enough, or with no duration, counts",
+                "players": {"A": "Alice"},
+                "steps": [
+                    {"event": "round_start", "data": {"map": "dm_lockdown"}},
+                    {"event": "round_end", "data": {"winner": "none", "map": "dm_lockdown", "duration": 45}},
+                    {"event": "round_start", "data": {"map": "dm_lockdown"}},
+                    {"event": "round_end", "data": {"winner": "none", "map": "dm_lockdown", "duration": 130}},
+                    {"event": "round_start", "data": {"map": "dm_lockdown"}},
+                    {"event": "round_end", "data": {"winner": "none", "map": "dm_lockdown"}}
+                ],
+                "expect": [
+                    {"entity_type": "map", "target_name": "dm_lockdown", "stat": "rounds", "equals": 2},
+                    {"notified": "This round lasted 45s: shorter than 120s, it does not count.", "equals": 1},
+                    {"notified": "does not count", "equals": 1}
+                ]
+            },
             {
                 "name": "a headshot with a pistol in a round the red team wins",
                 "players": {
