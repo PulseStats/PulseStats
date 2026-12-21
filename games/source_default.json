@@ -918,44 +918,9 @@
                     "player_death": [
                         {
                             "role": "attacker",
-                            "variables": {
-                                "skill_ratio": "victim.stats.skill / max(attacker.stats.skill, 1)"
-                            },
                             "increment": {
                                 "variable": "attacker_skill_change",
-                                "value": [
-                                    {
-                                        "if": "attacker.target_name == victim.target_name",
-                                        "then": 0
-                                    },
-                                    {
-                                        "elif": "config.SkillRatioCap <= 0",
-                                        "then": [
-                                            {
-                                                "if": "int(variables.skill_ratio * 5 * weapon.infos.multiplier) > config.SkillMaxChange",
-                                                "then": "config.SkillMaxChange"
-                                            },
-                                            {
-                                                "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)"
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "else": [
-                                            {
-                                                "if": "variables.skill_ratio < 0.7",
-                                                "then": "int(0.7 * 5 * weapon.infos.multiplier)"
-                                            },
-                                            {
-                                                "elif": "variables.skill_ratio > 1.4",
-                                                "then": "int(1.4 * 5 * weapon.infos.multiplier)"
-                                            },
-                                            {
-                                                "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)"
-                                            }
-                                        ]
-                                    }
-                                ]
+                                "value": "config.skill.player_death.attacker"
                             },
                             "notification": {
                                 "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
@@ -963,52 +928,9 @@
                         },
                         {
                             "role": "victim",
-                            "variables": {
-                                "victim_skill_change_raw": [
-                                    {
-                                        "if": "'attacker_skill_change' in variables",
-                                        "then": [
-                                            {
-                                                "if": "config.SkillMode == 1",
-                                                "then": "int(variables.attacker_skill_change * 0.75)"
-                                            },
-                                            {
-                                                "elif": "config.SkillMode == 2",
-                                                "then": "int(variables.attacker_skill_change * 0.5)"
-                                            },
-                                            {
-                                                "elif": "config.SkillMode == 3",
-                                                "then": "int(variables.attacker_skill_change * 0.25)"
-                                            },
-                                            {
-                                                "elif": "config.SkillMode == 4",
-                                                "then": 0
-                                            },
-                                            {
-                                                "else": "variables.attacker_skill_change"
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "else": 0
-                                    }
-                                ]
-                            },
                             "decrement": {
                                 "variable": "victim_skill_change",
-                                "value": [
-                                    {
-                                        "if": "variables.victim_skill_change_raw <= 0",
-                                        "then": 0
-                                    },
-                                    {
-                                        "elif": "variables.victim_skill_change_raw > config.SkillMaxChange",
-                                        "then": "config.SkillMaxChange"
-                                    },
-                                    {
-                                        "else": "variables.victim_skill_change_raw"
-                                    }
-                                ]
+                                "value": "config.skill.player_death.victim"
                             },
                             "notification": {
                                 "victim": {
@@ -2465,7 +2387,9 @@
         "skill.revenge": 3,
         "skill.award_given": 10,
         "team_points.round_win": 2,
-        "skill.round_win": 2
+        "skill.round_win": 2,
+        "skill.player_death.attacker": "0 if attacker.target_name == victim.target_name else min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange) if config.SkillRatioCap <= 0 else int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)",
+        "skill.player_death.victim": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * (0.75 if config.SkillMode == 1 else 0.5 if config.SkillMode == 2 else 0.25 if config.SkillMode == 3 else 0 if config.SkillMode == 4 else 1)))) if 'attacker_skill_change' in variables else 0"
     },
     "server_config_descriptions": {
         "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
@@ -2494,7 +2418,31 @@
         "skill.revenge": "The skill a player gets on \"Revenge\" (revenge). Negative takes points away.",
         "skill.award_given": "The skill a player gets for winning an award (first place; not the shameful ones such as most deaths).",
         "team_points.round_win": "The team points a team gets on \"Round won\" (round_win). Negative takes points away.",
-        "skill.round_win": "The skill every online player of the team gets on \"Round won\" (round_win). Negative takes points away."
+        "skill.round_win": "The skill every online player of the team gets on \"Round won\" (round_win). Negative takes points away.",
+        "skill.player_death.attacker": "The skill a kill gives the attacker: 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange (SkillRatioCap above 0: the ratio held between 0.7 and 1.4 instead). 0 for a kill of yourself.",
+        "skill.player_death.victim": "The skill the victim of a kill loses: what the attacker got, times the share SkillMode says (0 all, 1 three quarters, 2 half, 3 a quarter, 4 nothing), at most SkillMaxChange."
+    },
+    "formulas": {
+        "TeamKillPenalty": {"display_name": "Points lost for a team kill", "category": "Player"},
+        "skill.headshot": {"display_name": "Points: Headshot", "category": "Player"},
+        "skill.kill_streak_2": {"display_name": "Points: Kill Streak 2", "category": "Player"},
+        "skill.kill_streak_3": {"display_name": "Points: Kill Streak 3", "category": "Player"},
+        "skill.kill_streak_4": {"display_name": "Points: Kill Streak 4", "category": "Player"},
+        "skill.kill_streak_5": {"display_name": "Points: Kill Streak 5", "category": "Player"},
+        "skill.kill_streak_6": {"display_name": "Points: Kill Streak 6", "category": "Player"},
+        "skill.kill_streak_7": {"display_name": "Points: Kill Streak 7", "category": "Player"},
+        "skill.kill_streak_8": {"display_name": "Points: Kill Streak 8", "category": "Player"},
+        "skill.kill_streak_9": {"display_name": "Points: Kill Streak 9", "category": "Player"},
+        "skill.kill_streak_10": {"display_name": "Points: Kill Streak 10", "category": "Player"},
+        "skill.kill_streak_11": {"display_name": "Points: Kill Streak 11", "category": "Player"},
+        "skill.kill_streak_12": {"display_name": "Points: Kill Streak 12", "category": "Player"},
+        "skill.domination": {"display_name": "Points: Domination", "category": "Player"},
+        "skill.revenge": {"display_name": "Points: Revenge", "category": "Player"},
+        "skill.award_given": {"display_name": "Points for winning an award", "category": "Player"},
+        "team_points.round_win": {"display_name": "Team points: Round won", "category": "Team"},
+        "skill.round_win": {"display_name": "Points: Round won", "category": "Player"},
+        "skill.player_death.attacker": {"display_name": "Points for a kill", "category": "Player"},
+        "skill.player_death.victim": {"display_name": "Points lost on death", "category": "Player"}
     },
     "entities": [
         {

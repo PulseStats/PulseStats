@@ -2819,6 +2819,16 @@
         "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
         "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills."
     },
+    "formulas": {
+        "css_zombie.infect_skill_points": {"display_name": "Points for an infection", "category": "Player"},
+        "css_zombie.super_infect_skill_points": {"display_name": "Points for the infection a super zombie started", "category": "Player"},
+        "css_zombie.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
+        "css_zombie.human_damage_points": {"display_name": "Points for damage to zombies", "category": "Player"},
+        "css_zombie.top_defender_skill_points": {"display_name": "Points for the top defender of a round", "category": "Round"},
+        "css_zombie.top_defender_podium_points": {"display_name": "Points for the podium of top defenders", "category": "Round"},
+        "css_zombie.top_infector_skill_points": {"display_name": "Points for the top infector of a round", "category": "Round"},
+        "css_zombie.top_infector_podium_points": {"display_name": "Points for the podium of top infectors", "category": "Round"}
+    },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
         "plugins": [

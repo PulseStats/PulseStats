@@ -708,6 +708,19 @@ def validate_pack(bundle: dict) -> list[str]:
                 errors.append(f"server_config_descriptions[{key}]: not a key of server_config")
             elif not isinstance(text, str) or not 0 < len(text) <= 255:
                 errors.append(f"server_config_descriptions[{key}]: must be a text of 1 to 255 characters")
+    from pulsestats.server.ServerConfig import clean_formula
+    formulas = bundle.get("formulas") or {}
+    if not isinstance(formulas, dict):
+        errors.append("formulas must be an object {'section.key': {'display_name': ..., 'category': ...}}")
+    else:
+        for key, meta in formulas.items():
+            if not isinstance(config, dict) or key not in config:
+                errors.append(f"formulas[{key}]: not a key of server_config")
+                continue
+            try:
+                clean_formula(meta)
+            except ValueError as e:
+                errors.append(f"formulas[{key}]: {e}")
 
     errors.extend(validate_tests(bundle, set(types)))
     return errors
@@ -864,8 +877,9 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
     for a in bundle.get("awards") or []:
         store.upsert_award(game_id, type_ids[a["entity_type"]], award_columns(a))
     descriptions = bundle.get("server_config_descriptions") or {}
+    formulas = bundle.get("formulas") or {}
     for key, value in (bundle.get("server_config") or {}).items():
-        store.upsert_server_config(game_id, key, value, descriptions.get(key))
+        store.upsert_server_config(game_id, key, value, descriptions.get(key), formulas.get(key))
 
     pruned = {}
     if prune:
@@ -884,6 +898,7 @@ class MemoryStore:
         self.types, self.infos, self.stats, self.entities, self.events, self.roles = {}, {}, {}, {}, {}, {}
         self.period_types, self.awards, self.server_config = {}, {}, {}
         self.server_config_descriptions = {}
+        self.server_config_formulas = {}
         self._n = 0
 
     def _id(self):
@@ -902,10 +917,12 @@ class MemoryStore:
         return self._up(self.period_types, (game_id, d["kind"]), {**d})
     def upsert_award(self, game_id, type_id, d):
         return self._up(self.awards, (game_id, d["period_kind"], d["award_key"], d.get("scope_target", "")), {**d, "entity_type_id": type_id})
-    def upsert_server_config(self, game_id, key, value, description=None):
+    def upsert_server_config(self, game_id, key, value, description=None, formula=None):
         self.server_config[(game_id, key)] = value
         if description:
             self.server_config_descriptions[(game_id, key)] = description
+        if formula:
+            self.server_config_formulas[(game_id, key)] = formula
     def upsert_info(self, game_id, type_id, d):
         return self._up(self.infos, (type_id, d["info_key"]), {**d})
     def upsert_stat(self, game_id, type_id, d):
@@ -978,11 +995,13 @@ class MysqlStore:
              json.dumps(d["value_config"]), d.get("image") or None,
              d.get("sort_order", "desc"), d.get("min_value", 1), d.get("top_n", 1), d.get("scope_target", ""), int(d.get("is_active", True))))
 
-    def upsert_server_config(self, game_id, key, value, description=None):
+    def upsert_server_config(self, game_id, key, value, description=None, formula=None):
         self.cur.execute(
-            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value, description) VALUES (%s, %s, %s, %s) "
-            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value), description = COALESCE(VALUES(description), description)",
-            (game_id, key, json.dumps(value), description or None))
+            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value, description, formula) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value), description = COALESCE(VALUES(description), description), "
+            "formula = COALESCE(VALUES(formula), formula)",
+            (game_id, key, json.dumps(value), description or None, json.dumps(formula) if formula else None))
 
     def upsert_info(self, game_id, type_id, d):
         self.cur.execute(

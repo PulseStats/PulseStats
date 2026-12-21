@@ -36,6 +36,8 @@ class MemoryRepository:
         self.game_config_defaults: dict[int, dict[str, Any]] = {}
         self.game_config_descriptions: dict[int, dict[str, str]] = {}
         self.server_config_descriptions: dict[int, dict[str, str]] = {}
+        self.server_config_formulas: dict[int, dict[str, dict]] = {}
+        self.game_config_formulas: dict[int, dict[str, dict]] = {}
 
         self.entity_types: dict[tuple[int, str], dict] = {}
         self.stat_defs: dict[tuple[int, str], dict] = {}
@@ -93,6 +95,12 @@ class MemoryRepository:
     def load_server_config_descriptions(self, server_id):
         with self._lock:
             return dict(self.server_config_descriptions.get(server_id, {}))
+
+    def load_server_config_formulas(self, server_id):
+        return dict(self.server_config_formulas.get(server_id, {}))
+
+    def load_game_config_formulas(self, game_id):
+        return dict(self.game_config_formulas.get(game_id, {}))
 
     def load_game_config_defaults(self, game_id):
         with self._lock:

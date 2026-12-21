@@ -319,6 +319,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers_config (
     config_key   VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
     config_value JSON NOT NULL,
     description  VARCHAR(255) NULL,           -- what the key is for, given when it was added (migration 023)
+    formula      JSON NULL,                    -- {display_name, category}: the key is a formula of the Formulas page (035)
 
     PRIMARY KEY (server_id, config_key),
     FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE CASCADE
@@ -902,6 +903,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers_config_defaults (
     config_key   VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
     config_value JSON NOT NULL,
     description  VARCHAR(255) NULL,                  -- what the key is for (a pack's server_config_descriptions)
+    formula      JSON NULL,                          -- {display_name, category}: a formula (a pack's `formulas`, 035)
 
     PRIMARY KEY (game_id, config_key),
     FOREIGN KEY (game_id) REFERENCES pulsestats_games(id) ON DELETE RESTRICT

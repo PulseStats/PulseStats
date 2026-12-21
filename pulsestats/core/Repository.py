@@ -323,6 +323,22 @@ class Repository:
         )
         return {row["config_key"]: row["description"] for row in rows}
 
+    def load_server_config_formulas(self, server_id: int) -> dict[str, Any]:
+        """key -> {display_name, category}, of this server's own keys that are formulas (the Formulas page)."""
+        rows = self.db.fetch_all(
+            "SELECT config_key, formula FROM pulsestats_servers_config WHERE server_id = %s AND formula IS NOT NULL",
+            (server_id,)
+        )
+        return {row["config_key"]: json_loads_maybe(row["formula"]) for row in rows}
+
+    def load_game_config_formulas(self, game_id: int) -> dict[str, Any]:
+        """key -> {display_name, category}, of the game's defaults that are formulas (a pack's `formulas`)."""
+        rows = self.db.fetch_all(
+            "SELECT config_key, formula FROM pulsestats_servers_config_defaults WHERE game_id = %s AND formula IS NOT NULL",
+            (game_id,)
+        )
+        return {row["config_key"]: json_loads_maybe(row["formula"]) for row in rows}
+
     def update_server_runtime(self, server_id: int, **fields: Any) -> None:
         data = {k: v for k, v in fields.items() if k in _SERVER_RUNTIME_COLUMNS}
         if data:

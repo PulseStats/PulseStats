@@ -1959,6 +1959,14 @@
         "skill.grail_defended": "The skill a player gets on \"Defended the grail\" (grail_defended). Negative takes points away.",
         "skill.mvp_1": "The skill a player gets on \"MVP #1\" (mvp_1). Negative takes points away."
     },
+    "formulas": {
+        "skill.kill_assist": {"display_name": "Points: Kill assist", "category": "Player"},
+        "skill.objective_completed": {"display_name": "Points: Completed an objective", "category": "Player"},
+        "skill.chest_captured": {"display_name": "Points: Captured a chest", "category": "Player"},
+        "skill.chest_defended": {"display_name": "Points: Defended a chest", "category": "Player"},
+        "skill.grail_defended": {"display_name": "Points: Defended the grail", "category": "Player"},
+        "skill.mvp_1": {"display_name": "Points: MVP #1", "category": "Player"}
+    },
     "entities": [
         {
             "entity_type": "team",

@@ -1669,13 +1669,28 @@ class MemoryWebRepository:
 
     def server_config_rows(self, server_id: int) -> list[dict]:
         described = self.repository.server_config_descriptions.get(int(server_id), {})
-        return [{"config_key": key, "config_value": value, "description": described.get(key)}
+        formulas = self.repository.server_config_formulas.get(int(server_id), {})
+        return [{"config_key": key, "config_value": value, "description": described.get(key),
+                 "formula": formulas.get(key)}
                 for key, value in sorted(self.repository.server_config.get(int(server_id), {}).items())]
 
-    def set_server_config(self, server_id: int, key: str, value: Any, description: str | None = None) -> None:
+    def set_server_config(self, server_id: int, key: str, value: Any, description: str | None = None,
+                          formula: dict | None = None) -> None:
         self.repository.server_config.setdefault(int(server_id), {})[key] = value
         if description:
             self.repository.server_config_descriptions.setdefault(int(server_id), {})[key] = description
+        if formula:
+            self.repository.server_config_formulas.setdefault(int(server_id), {})[key] = dict(formula)
+
+    def set_server_config_formula(self, server_id: int, key: str, formula: dict | None) -> int:
+        if key not in self.repository.server_config.get(int(server_id), {}):
+            return 0
+        formulas = self.repository.server_config_formulas.setdefault(int(server_id), {})
+        if formula:
+            formulas[key] = dict(formula)
+        else:
+            formulas.pop(key, None)
+        return 1
 
     def set_server_config_description(self, server_id: int, key: str, description: str | None) -> int:
         if key not in self.repository.server_config.get(int(server_id), {}):
@@ -1687,13 +1702,17 @@ class MemoryWebRepository:
             described.pop(key, None)
         return 1
 
-    def set_game_config_default(self, game_id: int, key: str, value: Any, description: str | None = None) -> None:
+    def set_game_config_default(self, game_id: int, key: str, value: Any, description: str | None = None,
+                                formula: dict | None = None) -> None:
         self.repository.game_config_defaults.setdefault(int(game_id), {})[key] = value
         if description:
             self.repository.game_config_descriptions.setdefault(int(game_id), {})[key] = description
+        if formula:
+            self.repository.game_config_formulas.setdefault(int(game_id), {})[key] = dict(formula)
 
     def delete_server_config(self, server_id: int, key: str) -> int:
         self.repository.server_config_descriptions.get(int(server_id), {}).pop(key, None)
+        self.repository.server_config_formulas.get(int(server_id), {}).pop(key, None)
         return 1 if self.repository.server_config.get(int(server_id), {}).pop(key, None) is not None else 0
 
     def list_schedules(self, server_id: int) -> list[dict]:

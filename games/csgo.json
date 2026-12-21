@@ -2762,6 +2762,22 @@
         "skill.bomb_defused": "The skill every online player of the team gets on \"Bomb defused\" (bomb_defused). Negative takes points away.",
         "skill.all_hostages_rescued": "The skill every online player of the team gets on \"All hostages rescued\" (all_hostages_rescued). Negative takes points away."
     },
+    "formulas": {
+        "skill.planted_the_bomb": {"display_name": "Points: Planted the bomb", "category": "Player"},
+        "skill.defused_the_bomb": {"display_name": "Points: Defused the bomb", "category": "Player"},
+        "skill.spawned_with_the_bomb": {"display_name": "Points: Spawned with the bomb", "category": "Player"},
+        "skill.got_the_bomb": {"display_name": "Points: Picked up the bomb", "category": "Player"},
+        "skill.dropped_the_bomb": {"display_name": "Points: Dropped the bomb", "category": "Player"},
+        "skill.rescued_a_hostage": {"display_name": "Points: Rescued a hostage", "category": "Player"},
+        "skill.killed_a_hostage": {"display_name": "Points: Killed a hostage", "category": "Player"},
+        "team_points.team_planted_the_bomb": {"display_name": "Team points: Team planted the bomb", "category": "Team"},
+        "team_points.target_bombed": {"display_name": "Team points: Target bombed", "category": "Team"},
+        "team_points.bomb_defused": {"display_name": "Team points: Bomb defused", "category": "Team"},
+        "team_points.all_hostages_rescued": {"display_name": "Team points: All hostages rescued", "category": "Team"},
+        "skill.target_bombed": {"display_name": "Each player of the team: Target bombed", "category": "Round"},
+        "skill.bomb_defused": {"display_name": "Each player of the team: Bomb defused", "category": "Round"},
+        "skill.all_hostages_rescued": {"display_name": "Each player of the team: All hostages rescued", "category": "Round"}
+    },
     "entities": [
         {
             "entity_type": "team",

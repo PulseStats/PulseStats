@@ -134,13 +134,17 @@ class ServerManager:
         repo = self.pulsestats_handler.repository
         overrides = await asyncio.to_thread(repo.load_server_config, server.id)
         own = getattr(repo, "load_server_config_descriptions", None)
-        server.config.set_overrides(overrides, await asyncio.to_thread(own, server.id) if own is not None else {})
+        own_formulas = getattr(repo, "load_server_config_formulas", None)
+        server.config.set_overrides(overrides, await asyncio.to_thread(own, server.id) if own is not None else {},
+                                    await asyncio.to_thread(own_formulas, server.id) if own_formulas is not None else {})
         game_id = getattr(getattr(server, "game", None), "id", None)
         loader = getattr(repo, "load_game_config_defaults", None)
         if game_id is not None and loader is not None:
             describe = getattr(repo, "load_game_config_descriptions", None)
             descriptions = await asyncio.to_thread(describe, game_id) if describe is not None else {}
-            server.config.set_game_defaults(await asyncio.to_thread(loader, game_id), descriptions)
+            formulas_of = getattr(repo, "load_game_config_formulas", None)
+            formulas = await asyncio.to_thread(formulas_of, game_id) if formulas_of is not None else {}
+            server.config.set_game_defaults(await asyncio.to_thread(loader, game_id), descriptions, formulas)
         # the config groups that are on right now go on top (a Christmas event that started while we were down)
         await server.config_groups.reload()
 
