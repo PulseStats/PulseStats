@@ -5,11 +5,12 @@
  * rounds and the game's own scoreboard. Needs pulsestats_core. Use it INSTEAD of pulsestats_css.
  *   player_infect   a zombie infected a human: victim, attacker (absent for the Mother Zombie's own infection),
  *                   super (the player who infected 'attacker' within sm_pulsestats_zombie_super_infect_window,
- *                   a chain)
+ *                   a chain); killed: the zombie killed the human instead of infecting them (#791, immunity mode
+ *                   "kill": the Nemesis zombies), read off the real player_death
  *   player_hurt     human -> zombie damage, added up per attacker, victim, weapon and hitgroup and sent every
  *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc). A hit
  *                   that kills counts the health it took, not the damage the game says it carried (DamageTaken)
- *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here):
+ *   player_death    a human killed a zombie (a zombie's victims are player_infect, the killed ones too, not here):
  *                   victim, attacker, weapon, headshot (the game's own; sent with the attacker only, a death
  *                   to the world is nobody's headshot)
  *
@@ -223,12 +224,20 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	// nothing is being counted (#254): an infection is points. The chain is still followed - it is this
 	// plugin's own bookkeeping of who infected whom, and the super-infect window must not jump the gap
 	// between a server that was too empty to count and the same round once it is not.
-	if (!PulseStats_ShouldPushPoints("player_infect"))
-	{
-		g_iInfectedBy[client] = (attacker > 0 && attacker != client) ? GetClientUserId(attacker) : 0;
-		g_fInfectedAt[client] = GetGameTime();
-		return;
-	}
+	if (PulseStats_ShouldPushPoints("player_infect"))
+		SendInfection(client, attacker, motherInfect, false);
+	g_iInfectedBy[client] = (attacker > 0 && attacker != client) ? GetClientUserId(attacker) : 0;
+	g_fInfectedAt[client] = GetGameTime();
+}
+
+/**
+ * Push player_infect: 'client' infected by 'attacker' - or, with 'killed', KILLED by that zombie and not infected
+ * (#791: zombiereloaded's immunity mode "kill", the Nemesis zombies, blocks the infection and kills the human
+ * instead, who stays dead). The pack counts both as the zombie's infection and the human's death, and tells them
+ * apart by 'killed'.
+ */
+void SendInfection(int client, int attacker, bool motherInfect, bool killed)
+{
 	// what this human did before they turned, before the infection that ends it
 	FlushHits(client);
 	PulseStatsEvent data = new PulseStatsEvent("player_infect");
@@ -241,6 +250,7 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	int superClient = 0;
 	if (!motherInfect && attacker > 0 && attacker != client)
 	{
+		// a human killed is not carried on: only an infection makes a zombie who infects in turn (no 'super')
 		PulseStats_MarkPlaying(attacker);           // infecting somebody is being there (PulseStats_MarkPlaying)
 		data.SetClient("attacker", attacker);
 		// g_iInfectedBy holds a userid (it survives a reconnect into another slot), so the chain is only
@@ -249,18 +259,17 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 		// a bot is only named where the daemon counts events with bots in them (IncludeBotsInvoled): it drops the
 		// WHOLE event that names one, so a chain started by a bot cost the human's infection and their victim's death
 		// - most of the infections missing on a server with bots, against its logs
-		if (infectedBy > 0 && PulseStats_IsCountedVictim(infectedBy)
+		if (!killed && infectedBy > 0 && PulseStats_IsCountedVictim(infectedBy)
 			&& (GetGameTime() - g_fInfectedAt[attacker]) <= g_cvSuperInfectWindow.FloatValue)
 			superClient = infectedBy;
 	}
 	data.SetBool("mother", motherInfect);
+	if (killed)
+		data.SetBool("killed", true);
 	if (superClient > 0)
 		data.SetClient("super", superClient);
 
 	data.Send();
-
-	g_iInfectedBy[client] = (attacker > 0 && attacker != client) ? GetClientUserId(attacker) : 0;
-	g_fInfectedAt[client] = GetGameTime();
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
@@ -275,13 +284,25 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 		return;
 	// the hits that killed the zombie, before the kill: player_hurt fires before player_death, so they are pending
 	FlushHits(victim);
-	// Infection is reported by ZR_OnClientInfected; the victim may already be a zombie here.
+	// A living zombie's victim. zombiereloaded (srcdslab's zr/infect.inc, InfectHumanToZombie) infects in this
+	// order: the human is marked a zombie, then it fires a player_death of its OWN - weapon
+	// zr_infect_event_weapon, the victim still alive - and only after that forwards ZR_OnClientInfected, which
+	// is what reports the infection (and the Mother Zombie's, which has no attacker and no such event). So a
+	// victim still alive here is that infection: nothing to push.
+	// A victim really dead is a human the zombie KILLED without infecting them (#791): immunity mode "kill"
+	// (the Nemesis zombies) blocks the infection and raises the damage until the human dies, and they stay dead.
+	// No forward comes for it, so it is pushed here, as the zombie's infection with 'killed'.
 	// ZR answers "is a zombie" only for a living client and throws otherwise: the victim of a player_death is
 	// dead, and so is the attacker of a suicide - an admin's slay is one, attacker == victim - which threw once
 	// per slain player. A dead attacker is no zombie infecting anybody, and the victim's side is its team.
 	if (attacker > 0 && attacker != victim && IsClientInGame(attacker) && IsPlayerAlive(attacker)
 		&& ZR_IsClientZombie(attacker) && GetClientTeam(victim) > 1)
+	{
+		if (!IsPlayerAlive(victim) && GetClientTeam(victim) == TEAM_HUMANS
+			&& PulseStats_ShouldPushPoints("player_infect"))       // #254
+			SendInfection(victim, attacker, false, true);
 		return;
+	}
 
 	// What's left: a suicide/fall death, or a human killing a zombie (attacker, when present, is a human: the
 	// zombie-attacker case above was already filtered out).

@@ -1005,7 +1005,7 @@ class GamePluginTests(unittest.TestCase):
         source = read(SCRIPTING / plugin.name)
         death_body = plugin.code["Event_PlayerDeath"][1]
         notify_body = plugin.code["PulseStats_OnNotify"][1]
-        infection_sender = plugin.code["ZR_OnClientInfected"][1]
+        infection_sender = plugin.code["SendInfection"][1]
         self.assertIn("#include <multicolors>", source)
         self.assertIn("ZR_IsClientZombie(attacker)", death_body)
         # ZR answers only for a living client (#359): the attacker is asked once it is known to be alive and not
@@ -1168,11 +1168,34 @@ class GamePluginTests(unittest.TestCase):
         window lost that infection, and the victim their death. On a server with bots it was most of the infections
         the logs had and PulseStats did not.
         """
-        infect = one("pulsestats_zombie.sp").code["ZR_OnClientInfected"][1]
-        self.assertRegex(infect, r"if \(infectedBy > 0 && PulseStats_IsCountedVictim\(infectedBy\)\n"
+        infect = one("pulsestats_zombie.sp").code["SendInfection"][1]
+        self.assertRegex(infect, r"if \(!killed && infectedBy > 0 && PulseStats_IsCountedVictim\(infectedBy\)\n"
                                  r"\t+&& \(GetGameTime\(\) - g_fInfectedAt\[attacker\]\)")
         self.assertLess(infect.index("superClient = infectedBy"), infect.index('data.SetClient("super", superClient)'))
         self.assertEqual(infect.count('SetClient("super"'), 1)
+
+    def test_a_zombie_that_kills_a_human_without_infecting_them_is_counted(self):
+        """
+        #791. zombiereloaded (srcdslab, zr/infect.inc InfectHumanToZombie) fires its OWN player_death for an
+        infection - the victim still alive, already a zombie - and only then ZR_OnClientInfected, which reports it.
+        Immunity mode "kill" (Nemesis) blocks the infection and really kills the human: no forward comes. So a
+        living zombie's victim that is still alive is the infection (nothing pushed here), and one that is dead is
+        a kill, pushed as player_infect with killed - the event the pack declares it on.
+        """
+        plugin = one("pulsestats_zombie.sp")
+        death = plugin.code["Event_PlayerDeath"][1]
+        zombie_branch = death[death.index("ZR_IsClientZombie(attacker)"):death.index("PulseStats_MarkPlaying(attacker)")]
+        self.assertIn("!IsPlayerAlive(victim)", zombie_branch)
+        self.assertIn("GetClientTeam(victim) == TEAM_HUMANS", zombie_branch)
+        self.assertIn("SendInfection(victim, attacker, false, true)", zombie_branch)
+        self.assertIn('PulseStats_ShouldPushPoints("player_infect")', zombie_branch)
+        self.assertNotIn("ZR_IsClientZombie(victim)", death)               # ZR throws for a dead client
+        self.assertIn("SendInfection(client, attacker, motherInfect, false)", plugin.code["ZR_OnClientInfected"][1])
+        self.assertIn('data.SetBool("killed", true)', plugin.code["SendInfection"][1])
+        self.assertIn("killed", plugin.pushed_events()["player_infect"])
+        for pack in ("css_zombie.json", "css_ze.json"):
+            event = next(e for e in imp.load_pack(ROOT / "games" / pack)["events"] if e["event_name"] == "player_infect")
+            self.assertEqual(event["event_data"]["killed"], {"type": "bool", "default": False}, pack)
 
     @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
