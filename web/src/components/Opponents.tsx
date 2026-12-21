@@ -18,6 +18,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api, serverPath } from "../api/client";
 import type { Opponent, OpponentSection, OpponentStatChoice, PlayerOpponents } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { searchSteam64 } from "../steamId";
 import {
   Card,
   Empty,
@@ -264,6 +265,8 @@ function OpponentTable({
   const count = section.opponents_count;
   const hasMore = count > section.opponents.length;
   const needle = search.trim().toLowerCase();
+  // any spelling of a SteamID finds that one opponent: STEAM_1:…, [U:1:…], a profile link, the account id
+  const steam64 = searchSteam64(search);
   // a search looks through every opponent, not only the top ones: it asks for all of them, as "View all" does
   const wantAll = expanded || (needle !== "" && hasMore);
   const full = useApi<PlayerOpponents>(wantAll ? path : null, { stat: section.stat_key, all: true });
@@ -274,7 +277,10 @@ function OpponentTable({
   const rows = current.opponents
     .filter(
       (opponent) =>
-        !needle || opponent.name.toLowerCase().includes(needle) || opponent.target_name.toLowerCase().includes(needle),
+        !needle ||
+        opponent.name.toLowerCase().includes(needle) ||
+        opponent.target_name.toLowerCase().includes(needle) ||
+        opponent.target_name === steam64,
     )
     .sort((left, right) => {
       const order = compareOpponents(left, right, sort.by) * (sort.desc ? -1 : 1);

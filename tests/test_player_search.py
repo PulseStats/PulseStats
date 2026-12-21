@@ -26,6 +26,13 @@ class ParseSteamIdTests(WebBase):
                          f"https://steamcommunity.com/profiles/{DOLLY}", f"steamcommunity.com/profiles/{DOLLY}/"):
             self.assertEqual(parse_steam_id(spelling), DOLLY, spelling)
 
+    async def test_a_search_also_reads_a_bare_account_id(self):
+        from pulsestats.utils.common import search_steam64
+        for spelling in (DOLLY, DOLLY_STEAM2, DOLLY_STEAM3, "301015813", " 301015813 "):
+            self.assertEqual(search_steam64(spelling), DOLLY, spelling)
+        for text in ("Dolly", "0", "99999999999", "", "STEAM_1:2:5"):
+            self.assertIsNone(search_steam64(text), text)
+
     async def test_names_and_bare_numbers_are_not_steam_ids(self):
         for text in ("Dolly", "1337", "301015813", "STEAM_1:2:5", "[U:1:0]", "BOT_Jerry", "",
                      "https://steamcommunity.com/id/dolly"):
@@ -181,6 +188,31 @@ class GlobalPlayerSearchTests(WebBase):
         exact = await self.search(self.admin, q="198.51.100.7")
         self.assertEqual({item["target_name"] for item in exact["items"]}, {DOLLY, OTHER})
         self.assertEqual({item["match"] for item in exact["items"]}, {"exact"})
+
+    async def test_a_bare_account_id_finds_them_and_still_the_names_that_hold_it(self):
+        await self.player(self.server, DOLLY, "Dolly")
+        await self.player(self.server, OTHER, "fan of 301015813")
+        body = await self.search(q="301015813")
+        found = {item["target_name"]: item["matched_on"] for item in body["items"]}
+        self.assertEqual(found, {DOLLY: "steam_id", OTHER: "name"})
+        self.assertEqual(body["items"][0]["target_name"], DOLLY)          # the account first: an exact match
+
+    async def test_a_servers_own_searches_take_any_spelling(self):
+        """The Players page, the daily ranking and an award's winner, not only the header's search."""
+        await self.player(self.server, DOLLY, "Dolly")
+        await self.player(self.server, OTHER, "Other")
+        spellings = (DOLLY, DOLLY_STEAM2, "STEAM_0:1:150507906", DOLLY_STEAM3, "U:1:301015813", "301015813",
+                     f"https://steamcommunity.com/profiles/{DOLLY}")
+        for spelling in spellings:
+            response = await self.visitor.get("/api/servers/test1/players", search=spelling)
+            self.assertEqual(response.status, 200, response.text)
+            self.assertEqual([item["target_name"] for item in response.json()["items"]], [DOLLY], spelling)
+
+    def test_the_sql_matches_the_steam_id_exactly_and_names_as_before(self):
+        from pulsestats.api.web.repository import _steam_match
+        self.assertEqual(_steam_match(DOLLY_STEAM3), (" OR e.target_name = %s", [DOLLY]))
+        self.assertEqual(_steam_match("301015813"), (" OR e.target_name = %s", [DOLLY]))
+        self.assertEqual(_steam_match("Dolly"), ("", []))
 
     async def test_a_servers_players_page_finds_old_names_and_for_admins_addresses(self):
         dolly = await self.player(self.server, DOLLY, "Dolly")

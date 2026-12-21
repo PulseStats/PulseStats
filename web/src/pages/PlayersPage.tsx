@@ -674,7 +674,7 @@ export default function PlayersPage({
             setOffset(0);
           }}
           // an old name finds them too, and an address for whoever may see addresses (#778)
-          placeholder={sensitive ? "Name, old name, SteamID or IP" : "Name, old name or SteamID"}
+          placeholder={sensitive ? "Name, old name, any SteamID or IP" : "Name, old name or any SteamID"}
         />
         {/* the same search on every server and game at once (GlobalSearch), with what was typed so far */}
         {!group && (

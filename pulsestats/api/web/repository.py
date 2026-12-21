@@ -24,7 +24,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.core.DatabaseHandler import DatabaseHandler
 from pulsestats.core.Repository import VALUE_COLUMNS, RankingRules, holders_stat_totals, stat_filter_clause
-from pulsestats.utils.common import json_loads_maybe, utcnow
+from pulsestats.utils.common import json_loads_maybe, search_steam64, utcnow
 
 # Columns of a stat value, by ValueType.column; a caller may only ask to sort by one of these.
 # shared with the daemon's own reads (core/Repository.py): a ranking narrowed by a sub-type's stat rule
@@ -192,6 +192,16 @@ def _like_anywhere(text: str) -> str:
     escaped = (text.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
                .replace("%", f"{_LIKE_ESCAPE}%").replace("_", f"{_LIKE_ESCAPE}_"))
     return f"%{escaped}%"
+
+
+def _steam_match(search: Any, column: str = "e.target_name") -> tuple[str, list[Any]]:
+    """
+    A player search's SteamID half: ` OR <column> = <SteamID64>` when what was typed is a SteamID in any spelling
+    (STEAM_1:1:150507906, [U:1:301015813], a profile URL, the bare account id - utils.common.search_steam64), with
+    its parameter; nothing otherwise. A LIKE over the target name only ever found the SteamID64 itself.
+    """
+    steam64 = search_steam64(search)
+    return (f" OR {column} = %s", [steam64]) if steam64 is not None else ("", [])
 
 
 def _like_prefix(text: str) -> str:
@@ -589,8 +599,9 @@ class WebRepository:
         if exclude_hidden_profiles:
             conditions.append("(p.entity_id IS NULL OR p.hide_profile = 0)")
         if search:
-            clauses = ["e.target_name LIKE %s", "p.current_name LIKE %s"]
-            where_params += [f"%{search}%", f"%{search}%"]
+            steam, steam_params = _steam_match(search)
+            clauses = ["e.target_name LIKE %s" + steam, "p.current_name LIKE %s"]
+            where_params += [f"%{search}%", *steam_params, f"%{search}%"]
             if search_info_ids:
                 # info_value is JSON, so a stored string is quoted in it; LIKE over the JSON text finds it either
                 # way, and JSON_UNQUOTE keeps a value that is exactly the needle matching too
@@ -878,8 +889,8 @@ class WebRepository:
             "SELECT e.target_name FROM pulsestats_entities e "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "WHERE e.type_id = %s AND (e.target_name LIKE %s OR p.current_name LIKE %s "
-            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s) LIMIT 500",
-            (int(type_id), f"%{search}%", f"%{search}%", f"%{search}%"),
+            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s" + _steam_match(search)[0] + ") LIMIT 500",
+            (int(type_id), f"%{search}%", f"%{search}%", f"%{search}%", *_steam_match(search)[1]),
         )
         return [str(row["target_name"]) for row in rows]
 
@@ -1028,10 +1039,11 @@ class WebRepository:
             conditions.append("p.hide_rank = 0")
         if search:
             # an old name is stored with a binary collation: LOWER() makes it as case-blind as current_name
-            matched = ["p.current_name LIKE %s", "e.target_name LIKE %s",
+            steam, steam_params = _steam_match(search)
+            matched = ["p.current_name LIKE %s", "e.target_name LIKE %s" + steam,
                        exists("FROM pulsestats_player_changes pc WHERE pc.player_id = e.id "
                               "AND pc.changed_key = 'name' AND LOWER(pc.changed_value) LIKE LOWER(%s)")]
-            params += [f"%{search}%", f"%{search}%", f"%{search}%"]
+            params += [f"%{search}%", f"%{search}%", *steam_params, f"%{search}%"]
             if search_ips:
                 matched += ["p.current_ip LIKE %s",
                             exists("FROM pulsestats_player_changes pc2 WHERE pc2.player_id = e.id "
@@ -1386,7 +1398,8 @@ class WebRepository:
                 f"{columns}, 0 AS match_rank {base} AND e.target_name = %s{privacy} "
                 f"ORDER BY p.last_seen DESC, e.id LIMIT %s",
                 (*type_ids, str(steam64), int(limit)))
-        elif name and len(rows) < int(limit):
+        # a bare account id (#: "301015813") is a SteamID and maybe a name too: both are read, the SteamID first
+        if name and len(rows) < int(limit):
             text = str(name)
             prefix, anywhere = _like_prefix(text), _like_anywhere(text)
             rows += self.db.fetch_all(
@@ -2141,8 +2154,9 @@ class WebRepository:
             params.append(until)
         if winner:
             # the display name a player carries now, the name an entity was stored under, or a raw SteamID
-            conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
-            params.extend([f"%{winner}%", f"%{winner}%"])
+            steam, steam_params = _steam_match(winner)
+            conditions.append(f"(p.current_name LIKE %s OR e.target_name LIKE %s{steam})")
+            params.extend([f"%{winner}%", f"%{winner}%", *steam_params])
         if exclude_hidden_players:
             # a ranking of people: the players who asked to be left out of rankings are, as on the leaderboard
             conditions.append("(p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0))")
@@ -3256,8 +3270,9 @@ class WebRepository:
             return [], 0
         conditions, params = ["e.type_id = %s"], [int(type_id)]
         if search:
-            conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
-            params += [f"%{search}%", f"%{search}%"]
+            steam, steam_params = _steam_match(search)
+            conditions.append(f"(p.current_name LIKE %s OR e.target_name LIKE %s{steam})")
+            params += [f"%{search}%", f"%{search}%", *steam_params]
         if info_id is not None and info_value is not None:
             # info_value is a JSON column, so a stored string is quoted inside it
             conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
