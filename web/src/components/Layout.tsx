@@ -35,6 +35,7 @@ import {
   IconConfig,
   IconDashboard,
   IconEvents,
+  IconFormula,
   IconGames,
   IconMenu,
   IconPeriods,
@@ -232,6 +233,8 @@ export default function Layout() {
           permission: "countdowns.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
         { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },
+        // the config keys the rules score with, by name and category: a view of the configuration, same permission
+        { to: `/servers/${current}/formulas`, label: "Formulas", icon: <IconFormula />, permission: "servers.manage" },
         // a webhook URL is a secret like the token, so it sits with the configuration under servers.manage
         { to: `/servers/${current}/webhooks`, label: "Webhooks", icon: <IconAnnounce />, permission: "servers.manage" },
       ]

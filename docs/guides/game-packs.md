@@ -32,6 +32,13 @@ theirs `<stat>.<event>` (`skill.kill_streak_5`, `team_points.round_win`), plus a
 (`skill.player_death.attacker` and `.victim`), and file them under **Player**, **Team**, **Round** or **Boss**.
 `display_name` (up to 128 characters) is required, `category` (up to 64) is not.
 
+On the website, a server's **Formulas** page (next to *Configuration*, `servers.manage`) lists them by category, with
+a search over their names, keys and descriptions, and says for each one what reads it ("Skill on player_death"). A
+pack's formula is edited (it then reads *modified*, the pack's value under it) and reset to its pack's value; a
+formula of the server's own is added, renamed, recategorised and deleted - unless a rule or another formula still
+reads it. The editor works the value out on a sample event (a kill between two 1000-point players, editable as JSON)
+while it is typed, and a formula can be copied to the other servers of the game.
+
 Three are shipped, one per game plugin:
 
 | Pack | For | With |
