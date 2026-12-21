@@ -74,10 +74,11 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
   key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
   (`skill` too on the shipped packs: the main stat and the ranking are the same stat) is what answers then.
-- **Milestones**: every shipped pack announces in chat when a player's kills or skill go over a round number
-  ("Alice just reached 1,000 kills!"; the zombie packs also their zombie kills and infections). `MilestoneAnnounce`
-  turns it off, and `MilestoneKills` / `MilestoneSkill` (`MilestonePoints` and `MilestoneInfections` on the zombie
-  packs) say which numbers: [the shipped packs' milestones](rules-time-and-notifications.md#the-shipped-packs).
+- **Milestones**: every shipped pack announces in chat when a player's kills go over a round number ("Alice just
+  reached 1,000 kills!"; the zombie packs their zombie kills and infections), and when a player earns a badge ("Alice
+  just earned the Veteran badge!", #779: the points have no milestone of their own). `MilestoneAnnounce` turns it
+  off, and `MilestoneKills` (`MilestoneInfections` on the zombie packs) says which numbers: [the shipped packs'
+  milestones](rules-time-and-notifications.md#the-shipped-packs).
 
 ## A pack built on another one (`extends`)
 

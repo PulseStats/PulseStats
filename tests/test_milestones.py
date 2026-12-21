@@ -5,8 +5,9 @@ Milestone announcements: a stat's own `notification` and the `milestone()` funct
 `notification` belongs to one rule of one event, and `skill` alone is changed by a dozen rules that the packs built
 on css_default / source_default each redefine; so the stat itself carries the announcement
 (`value_config.notification`, sent after any event that changed it) and `milestone(old, new, steps)` says which line
-was crossed. Every shipped pack announces its kills (zombie kills and infections on the zombie packs) and its points,
-behind MilestoneAnnounce, MilestoneKills and MilestoneSkill.
+was crossed. Every shipped pack announces its kills (zombie kills and infections on the zombie packs) behind
+MilestoneAnnounce and MilestoneKills. Points are announced as the badges they earn (#779): the player's `badge` info
+carries a notification of its own, sent when an event's changes earn a higher one.
 """
 import unittest
 from unittest import mock
@@ -107,12 +108,12 @@ class StatNotificationTests(ReportBase):
         await self.c.push_events(death(3, A, B))                    # 101: nothing more to say
         self.assertEqual(len(self.milestones()), 1)
 
-    async def test_the_points_milestone_and_its_switches(self):
+    async def test_the_switches(self):
         await self.c.push_events(death(1, A, B))
-        self.player(A).set_stat_value("skill", 1498)
+        self.player(A).set_stat_value("kills", 249)
         await self.c.push_events(death(2, A, B))
         self.assertEqual(self.milestones(), ["{green}[PulseStats]{default} {lightgreen}Alice{default} just reached "
-                                             "a skill of {olive}1,500{default}!"])
+                                             "{olive}250{default} kills!"])
         # MilestoneAnnounce false: nothing; an empty list of lines: nothing
         self.server.config.set_override("MilestoneAnnounce", False)
         self.player(A).set_stat_value("kills", 99)
@@ -123,17 +124,14 @@ class StatNotificationTests(ReportBase):
         await self.c.push_events(death(4, A, B))
         self.assertEqual(len(self.milestones()), 1)
 
-    async def test_a_team_reward_announces_it_too(self):
-        """The round win is a rule of the team that gives each of its players the skill (set_entity_stat)."""
+    async def test_the_points_have_no_milestone_of_their_own(self):
+        """#779: skill is announced as the badges it earns (tests/test_badge_announcements.py), not at 1,500."""
         await self.c.request({"method": "push", "push": {"type": "info", "entity_type": "player", "target_name": A,
                                                          "info_key": "current_team", "value": "CT"}})
         self.player(A).set_stat_value("skill", 1499)
         reply = await self.c.push_events({"name": "cts_win", "seq": 1, "data": {"team": "CT"}})
         self.assertEqual(self.player(A).get_stat_value("skill"), 1501, reply)
-        self.assertEqual(self.milestones("cts_win"), ["{green}[PulseStats]{default} {lightgreen}Alice{default} just "
-                                                      "reached a skill of {olive}1,500{default}!"])
-        await self.c.push_events(death(2, A, B))                    # above the line already: nothing more to say
-        self.assertEqual(self.milestones(), [])
+        self.assertEqual(self.milestones("cts_win"), [])
 
     async def test_a_rule_and_a_set_entity_stat_moving_it_in_one_event_say_it_once(self):
         give = "entity_manager.set_entity_stat('player', attacker, 'frags', 'increment', 1) and 1"
@@ -225,19 +223,24 @@ class StatNotificationValidationTests(unittest.TestCase):
 class ShippedPacksTests(unittest.TestCase):
     """Every shipped pack announces its milestones, the packs built on another one included (they merge the stat)."""
 
-    def test_every_pack_announces_kills_and_points(self):
+    def test_every_pack_announces_kills_and_badges(self):
         for path in ALL_PACKS:
             pack = load_pack(path)
             stats = {s["stat_key"]: s for s in pack["stats"] if s["entity_type"] == "player"}
+            infos = {i["info_key"]: i for i in pack["infos"] if i["entity_type"] == "player"}
             with self.subTest(pack=path.name):
                 config = pack["server_config"]
                 self.assertIs(config.get("MilestoneAnnounce"), True)
-                points = "MilestonePoints" if "zombie_kills" in stats else "MilestoneSkill"
-                for key in ("MilestoneAnnounce", "MilestoneKills", points):
+                for key in ("MilestoneAnnounce", "MilestoneKills"):
                     self.assertIn(key, pack["server_config_descriptions"])
+                # #779: points are the badges' to announce, no milestone of their own
+                for key in ("MilestoneSkill", "MilestonePoints"):
+                    self.assertNotIn(key, config)
+                self.assertFalse(stats["skill"]["value_config"].get("notification"))
                 announced = [key for key in ("kills", "zombie_kills") if key in stats]
                 self.assertTrue(announced, "a pack without a kills stat")
-                for key in (*announced, "skill"):
-                    notification = stats[key]["value_config"].get("notification") or {}
+                notifications = [(key, stats[key]["value_config"].get("notification") or {}) for key in announced]
+                notifications.append(("badge", infos["badge"]["value_config"].get("notification") or {}))
+                for key, notification in notifications:
                     self.assertIn("config.MilestoneAnnounce", notification.get("enabled", ""), key)
                     self.assertIn("broadcast", notification, key)

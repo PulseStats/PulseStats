@@ -814,8 +814,7 @@
             "SkillMinChange",
             "SkillMaxChange",
             "SkillRatioCap",
-            "SkillMode",
-            "MilestoneSkill"
+            "SkillMode"
         ]
     },
     "entity_types": [
@@ -1258,10 +1257,6 @@
             "description": "Points earned from infecting, defending, killing zombies, fighting bosses and topping the round's defenders or infectors. The skill of a boss kill is given by the humans team's rewarded_players loop. Configurable: server_config css_zescape.*",
             "value_config": {
                 "scoreboard": 3,
-                "notification": {
-                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints) and not this.is_bot",
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints))}{default} points!"
-                },
                 "events": {
                     "player_infect": [
                         {
@@ -3513,7 +3508,6 @@
         "css_zescape.boss_human_kill_points": 2,
         "css_zescape.boss_wipe_points": 25,
         "css_zescape.mother_zombie_win_points": 5,
-        "MilestonePoints": "2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000",
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000"
     },
     "server_config_descriptions": {
@@ -3533,10 +3527,9 @@
         "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
         "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans.",
         "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end).",
-        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections, MilestonePoints): \"Alice just reached 1,000 zombie kills!\". false turns them all off.",
+        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): \"Alice just reached 1,000 zombie kills!\", and when a player earns a badge: \"Alice just earned the Veteran badge!\" (#779). false turns them all off.",
         "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
-        "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills.",
-        "MilestonePoints": "The points announced as milestones, written like MilestoneKills. Points can go down: climbing back over one announces it again."
+        "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills."
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
@@ -3929,7 +3922,7 @@
             },
             {
                 "name": "a milestone is announced once, on the kill that reaches it",
-                "_comment": "MilestoneKills 2, 5: Bob's 2nd zombie kill says it, the 3rd says nothing. Bob's points: 1005, 1010, 1015 (css_zescape.zombie_kill_skill_points), so 1010 is said once. Alice's 2nd infection reaches MilestoneInfections 2.",
+                "_comment": "MilestoneKills 2, 5: Bob's 2nd zombie kill says it, the 3rd says nothing. Alice's 2nd infection reaches MilestoneInfections 2.",
                 "players": {
                     "A": "Alice",
                     "B": "Bob",
@@ -3937,8 +3930,7 @@
                 },
                 "config": {
                     "MilestoneKills": "2, 5",
-                    "MilestoneInfections": "2",
-                    "MilestonePoints": "1010"
+                    "MilestoneInfections": "2"
                 },
                 "steps": [
                     {
@@ -4029,7 +4021,8 @@
                     },
                     {
                         "notified": "Bob just reached 1,010 points!",
-                        "equals": 1
+                        "equals": 0,
+                        "_comment": "#779: points are announced as the badges they earn, not as milestones of their own"
                     },
                     {
                         "notified": "Alice just reached 2 infections!",
@@ -4037,7 +4030,7 @@
                     },
                     {
                         "notified": "just reached",
-                        "equals": 3
+                        "equals": 2
                     }
                 ]
             },
@@ -4051,8 +4044,7 @@
                 "config": {
                     "MilestoneAnnounce": false,
                     "MilestoneKills": "2, 5",
-                    "MilestoneInfections": "2",
-                    "MilestonePoints": "1010"
+                    "MilestoneInfections": "2"
                 },
                 "steps": [
                     {

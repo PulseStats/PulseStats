@@ -191,15 +191,33 @@ line at all.
 
 ### The shipped packs
 
-Every shipped pack announces a player's kills and their skill this way (the zombie packs: their zombie kills, their
-infections and their points), with these keys of its `server_config`, on a server's **Configuration** page:
+Every shipped pack announces a player's kills this way (the zombie packs: their zombie kills and their infections),
+with these keys of its `server_config`, on a server's **Configuration** page:
 
 | Key | Default | |
 |---|---|---|
-| `MilestoneAnnounce` | `true` | `false` turns every milestone message off |
+| `MilestoneAnnounce` | `true` | `false` turns every milestone message off, the badges' too |
 | `MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | the kills (the zombie packs: zombie kills) announced |
-| `MilestoneSkill` | `1500, 2000, 2500, 3000, 4000, 5000` | not on the zombie packs: the skill announced |
-| `MilestonePoints` | `2500, 5000, 10000`... up to `1000000` | zombie packs only: the points announced (a key of its own, as a CS:S server can share the game) |
 | `MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | zombie packs only: the infections announced |
 
 A list or a single number (`1000`: every thousand); empty announces nothing for that stat.
+
+**The points are announced as badges (#779).** The skill (the points on the zombie packs) has no milestone of its own
+any more - `MilestoneSkill` and `MilestonePoints` are gone. Its lines are the badges': a player who earns a higher
+badge is announced to everybody, "Alice just earned the Veteran badge!", whatever stat the badge is about, so moving a
+badge's **Needed** moves the announcement with it. It is the player `badge` info's own notification:
+
+```json
+{"entity_type": "player", "info_key": "badge", "value_config": {"type": "entity_badge", "initial": "",
+  "from_stats": "entity_manager.highest_earned('badge', stats)",
+  "notification": {"enabled": "config.MilestoneAnnounce and not this.is_bot and variables.this_badge_new.target_name != '' and (...)",
+                   "broadcast": "{config.ChatTag} {this.current_name} just earned the {variables.this_badge_new.infos.name} badge!"}}}
+```
+
+An info worked out from stats (`from_stats`) can have a `notification` like a stat's own - `this` and `broadcast`, an
+`enabled` - sent when an event's changes change it. `variables.this_<info>_old` and `variables.this_<info>_new` are its
+value before and after; an info that names another entity reads as `this.infos.<info>` does, an object with its
+`target_name` and its `infos`, so `.infos.name` is the badge's name and `.infos.order` its place on the ladder. The
+shipped one says nothing for a badge lost (skill goes down too), and nothing is announced when a player's badge is
+worked out again as they connect. A server whose database still has `MilestoneSkill` / `MilestonePoints` rows keeps
+them unread.
