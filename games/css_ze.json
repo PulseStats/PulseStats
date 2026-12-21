@@ -899,7 +899,18 @@
             "data": {
                 "overview_tiles": ["@rank", "points", "fights_count", "wins", "win_rate", "kills", "damage_taken"],
                 "type_image": "/api/images/types/boss.svg",
-                "auto_create": true
+                "auto_create": true,
+                "_comment_breakdown": "breakdown by event (#776): what every event a boss takes part in does to a player's stats is added to that player's totals against that boss - the damage of its boss_damage, the points and the fight of its boss_fight_end, the death of its boss_kill, the points and the win its boss_dead gives every human. Two bosses fought at once stay apart, which a period could not do. Its page has a Players tab, and a player's profile a Bosses section",
+                "breakdown": {"events": true},
+                "_comment_links": "links: the rankings each boss's page shows, its players by what they did against it (its breakdown's columns)",
+                "links": [
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "boss_damage", "display_name": "Most damage to {name}"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "bosses_fights_count", "display_name": "Fought {name} the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "bosses_beaten", "display_name": "Beat {name} the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "boss_top_hits", "display_name": "Top hitter of {name} the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "boss_deaths", "display_name": "Killed by {name} the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "skill", "display_name": "Most points from {name}"}
+                ]
             }
         },
         {
@@ -1485,6 +1496,17 @@
                         "increment": 1
                     }
                 }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "bosses_beaten",
+            "display_name": "Bosses beaten",
+            "is_leaderboard": true,
+            "description": "Bosses this player's side took down while they were on it: the humans team's rewarded_players loop gives it with the points of a boss kill (boss_dead). Against each boss, what a boss's page ranks as who beat it most (#776)",
+            "value_config": {
+                "type": "int",
+                "initial": 0
             }
         },
         {
@@ -3126,7 +3148,7 @@
         {
             "entity_type": "team",
             "stat_key": "rewarded_players",
-            "description": "Players of this side given the skill of a boss kill: boss_dead is pushed ONCE and this loops over the humans on the server (#215). Each turn also tells its player, since a stat changed through entity_manager has no notification of its own.",
+            "description": "Players of this side given the skill of a boss kill and a bosses_beaten: boss_dead is pushed ONCE and this loops over the humans on the server (#215). Each turn tells its player too.",
             "value_config": {
                 "events": {
                     "boss_dead": {
@@ -3136,7 +3158,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.boss_kill_skill_points) and player_manager.send_notification(player, concat(config.ChatTag, ' Your team took down the boss: {yellow}+', str(config.css_zescape.boss_kill_skill_points), ' point(s){default}'))"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'bosses_beaten', 'increment', 1) and entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.boss_kill_skill_points) and player_manager.send_notification(player, concat(config.ChatTag, ' Your team took down the boss: {yellow}+', str(config.css_zescape.boss_kill_skill_points), ' point(s){default}'))"
                                 }
                             ]
                         }
@@ -3844,6 +3866,13 @@
                         "info": "map",
                         "equals": "ze_test",
                         "_comment": "#775: the fight set the map the boss belongs to"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$C",
+                        "stat": "bosses_beaten",
+                        "equals": 1,
+                        "_comment": "#776: every human of the side that took it down beat it, not only its hitters"
                     },
                     {
                         "entity_type": "team",

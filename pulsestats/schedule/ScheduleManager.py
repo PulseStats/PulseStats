@@ -191,7 +191,7 @@ class ScheduleManager:
         none - has nothing to clear, and the schedule says so instead of doing nothing quietly.
         """
         em = self.server.entity_manager
-        as_scope = entity_type.breakdown_period is not None
+        as_scope = entity_type.keeps_breakdown
         if not as_scope and not breakdown.breakdown_types(em):
             self.logger.warning("[%s] schedule: no type keeps a breakdown, nothing to reset for '%s'",
                                 self.server.short_name, entity_type.code)
@@ -215,6 +215,8 @@ class ScheduleManager:
             open_ids = [period.id for period in period_manager.open.values()]
             await asyncio.to_thread(self.repository.reset_open_period_stats, open_ids, entity_type.id, entity_id)
 
+        # what the events counted and no flush wrote yet (#776, a breakdown kept by event) goes first, the same way
+        self.server.forget_event_breakdowns({int(one) for one in ids}, as_scope)
         deleted = await asyncio.to_thread(self.repository.reset_breakdowns, entity_type.id, entity_id, as_scope)
         if deleted:
             self.logger.info("[%s] schedule reset %d breakdown rows of '%s'%s", self.server.short_name, deleted,

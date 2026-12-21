@@ -1008,9 +1008,12 @@ class GetRequest(Request):
         if code is None:
             return
         scope_type = em.get_entity_type(code=code) if isinstance(code, str) else None
-        if scope_type is None or scope_type.breakdown_period is None or scope_type.is_player:
+        if scope_type is None or not scope_type.keeps_breakdown:
             raise RequestError(f"'{code}' keeps no breakdown of its players' stats")
         target = get.get("breakdown_target")
+        if target is None and scope_type.breakdown_period is None:
+            # a breakdown kept by event (#776, a boss) has no period that says which one is "now"
+            raise RequestError(f"'{code}' keeps its breakdown by event: name the 'breakdown_target'")
         if target is None:
             period = self.server.period_manager.open.get(scope_type.breakdown_period)
             target = period.scope_target if period is not None else None

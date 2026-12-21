@@ -77,8 +77,13 @@ class FlushBatch:
     period_infos: list[tuple[int, int, int, Any, Any]] = field(default_factory=list)  # period_id, entity_id, info_id, before, after
     period_players: list[tuple[int, int]] = field(default_factory=list)              # period_id, player entity id
     stat_changes: list[StatChangeRow] = field(default_factory=list)                   # the main stat's log (#363)
+    # what the events of an entity that keeps a breakdown by event moved (#776, EntityType.breakdown_events), added to
+    # its totals: (scope entity id, player id, stat id, delta), and (scope entity id, player id, last change)
+    breakdown_stats: list[tuple[int, int, int, float]] = field(default_factory=list)
+    breakdown_players: list[tuple[int, int, datetime]] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
         return not (self.stat_values or self.info_values or self.events or self.server_seqs or self.period_stats
-                    or self.period_infos or self.period_players or self.stat_changes)
+                    or self.period_infos or self.period_players or self.stat_changes or self.breakdown_stats
+                    or self.breakdown_players)

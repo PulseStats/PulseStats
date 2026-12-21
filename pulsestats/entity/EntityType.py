@@ -484,6 +484,27 @@ class EntityType:
         period = config.get("period") if isinstance(config, dict) else None
         return period if isinstance(period, str) and is_identifier(period) else None
 
+    @property
+    def breakdown_events(self) -> bool:
+        """
+        Whether this type keeps a per-player breakdown **by event** (#776): `{"breakdown": {"events": true}}`.
+
+        A boss is not somewhere a period can be scoped to: two of them can be fought at once, and what a player did
+        between their `boss_start` and their end is not all about either. What IS about one boss is what an event it
+        takes part in does: the damage a `boss_damage` deals it, the points its `boss_fight_end` gives, the human its
+        `boss_kill` kills. So every change an event makes to a player's stats that add up is added to a total per
+        (entity of this type in the event, player), straight away rather than when a period closes
+        (Server.count_event_breakdowns). The readers are the same as a period breakdown's; there are no periods to
+        count, so its "times played" and "time played" columns do not exist.
+        """
+        config = self.data.get("breakdown")
+        return isinstance(config, dict) and config.get("events") is True
+
+    @property
+    def keeps_breakdown(self) -> bool:
+        """Whether this type keeps a breakdown of the players' stats at all: by period (a map) or by event (a boss)."""
+        return not self.is_player and (self.breakdown_period is not None or self.breakdown_events)
+
     @staticmethod
     def check_data(data: Any) -> None:
         """
@@ -495,9 +516,11 @@ class EntityType:
             raise ValueError("data must be an object")
         if "breakdown" in data:
             config = data["breakdown"]
-            if not isinstance(config, dict) or set(config) != {"period"} or not isinstance(config["period"], str) \
-                    or not is_identifier(config["period"]):
-                raise ValueError('data.breakdown must be {"period": "<period kind>"}')
+            by_period = (isinstance(config, dict) and set(config) == {"period"} and isinstance(config["period"], str)
+                         and is_identifier(config["period"]))
+            by_event = isinstance(config, dict) and set(config) == {"events"} and config["events"] is True
+            if not by_period and not by_event:
+                raise ValueError('data.breakdown must be {"period": "<period kind>"} or {"events": true}')
         if "favourites" in data:
             parse_favourites(data["favourites"])
         for key in ("ranking_columns", "pack_ranking_columns"):

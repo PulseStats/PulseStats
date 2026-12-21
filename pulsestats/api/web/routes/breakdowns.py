@@ -47,7 +47,7 @@ def _sensitive(viewer: Viewer) -> bool:
 def _scope_type(server: Any, code: str, viewer: Viewer) -> Any:
     """The type `code`, when it keeps a breakdown: anything else has no per-player table to show."""
     scope_type = get_entity_type(server, code, viewer)
-    if scope_type.breakdown_period is None or scope_type.is_player:
+    if not scope_type.keeps_breakdown:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             f"'{code}' keeps no breakdown of its players' stats (data.breakdown)")
     return scope_type
@@ -56,7 +56,7 @@ def _scope_type(server: Any, code: str, viewer: Viewer) -> Any:
 def describe_types(server: Any, viewer: Viewer) -> list[dict[str, Any]]:
     """The breakdowns a player's profile has a section for, for this viewer: `[{entity_type, display_name, period}]`."""
     return [{"entity_type": scope_type.code, "display_name": scope_type.display_name,
-             "period": scope_type.breakdown_period}
+             "period": scope_type.breakdown_period, **({"events": True} if scope_type.breakdown_events else {})}
             for scope_type in breakdown.breakdown_types(server.entity_manager)
             if can_see_type(server, scope_type, viewer)]
 
@@ -91,6 +91,16 @@ async def group_favourites(context: WebContext, server: Any, player_ids: list[in
         totals = breakdown.describe(player_type, presence, stats, include_hidden=True)
         rows.append(breakdown.favourite(scope_type, totals, spec, player_type))
     return ser.describe_favourites(rows, server.entity_manager)
+
+
+def _default_sort(player_type: Any, columns: list[dict[str, Any]]) -> str | None:
+    """
+    What a breakdown kept by event (#776) is sorted by when nothing is asked: it has no times played, so the
+    players' main stat (the points gained against it) when it is a column, else its first stored column.
+    """
+    keys = [column["stat_key"] for column in columns if not column["is_derived"]]
+    main = next((definition.stat_key for definition in player_type.stats.values() if definition.is_main), None)
+    return main if main in keys else (keys[0] if keys else None)
 
 
 def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
@@ -144,14 +154,20 @@ async def player_breakdown(
     presence, stats = await context.run(breakdown.read_player, context.repository, server.id, scope_type.id,
                                         scope_type.breakdown_period, int(row["id"]), utcnow())
     rows = breakdown.describe(player_type, presence, stats, include_hidden=include_hidden)
+    counts = breakdown.has_counts(scope_type)
+    columns = breakdown.stat_columns(player_type, include_hidden, counts)
+    # the most played first; a breakdown kept by event (#776) has no times played: its first column, then
+    first = None if counts else _default_sort(player_type, columns)
     items = sorted((_scope_row(scope_type, one) for one in rows.values()),
-                   key=lambda item: (-item["periods"], -item["seconds"], item["target_name"] or ""))
+                   key=lambda item: ((-item["periods"], -item["seconds"]) if first is None
+                                     else (-float(item["values"].get(first) or 0), 0), item["target_name"] or ""))
     return {
         "entity_type": scope_type.code,
         "display_name": scope_type.display_name,
         "period": scope_type.breakdown_period,
+        **({"events": True} if scope_type.breakdown_events else {}),
         "target_name": target_name,
-        "columns": breakdown.stat_columns(player_type, include_hidden),
+        "columns": columns,
         "items": items,
         "favourite": ser.describe_favourites([_favourite_of(server, scope_type, rows)], server.entity_manager)[0],
     }
@@ -189,8 +205,12 @@ async def scope_players(
 
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    columns = breakdown.stat_columns(player_type, include_hidden)
-    if sort in breakdown.COUNTS:
+    counts = breakdown.has_counts(scope_type)
+    columns = breakdown.stat_columns(player_type, include_hidden, counts)
+    if sort in breakdown.COUNTS and not counts:
+        # a breakdown kept by event (#776) has no times played, which is what a page asks for first
+        sort = _default_sort(player_type, columns) or sort
+    if sort in breakdown.COUNTS and counts:
         order_by: int | str = sort
     else:
         definition = player_type.stats.get(sort)
@@ -231,5 +251,5 @@ async def scope_players(
         })
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload.update({"entity_type": scope_type.code, "target_name": target_name, "sort": sort, "order": order,
-                    "columns": columns})
+                    "columns": columns, **({"events": True} if scope_type.breakdown_events else {})})
     return payload

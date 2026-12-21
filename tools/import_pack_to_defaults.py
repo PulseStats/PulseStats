@@ -573,9 +573,10 @@ def validate_pack(bundle: dict) -> list[str]:
                         raise ValueError(f"{where}: {wrong} are not stats of group '{spec.group}'")
                     continue
                 scope = types.get(spec.breakdown)
-                if scope is None or scope.breakdown_period is None or not entity_type.is_player:
+                if scope is None or not scope.keeps_breakdown or not entity_type.is_player:
                     raise ValueError(f"{where}: '{spec.breakdown}' keeps no breakdown of the players' stats")
-                wrong = sorted(set(spec.score or {}) - {"periods", "seconds"} - cumulative.get(code, set()))
+                counts = {"periods", "seconds"} if scope.breakdown_period is not None else set()
+                wrong = sorted(set(spec.score or {}) - counts - cumulative.get(code, set()))
                 if wrong:
                     raise ValueError(f"{where}: {wrong} are not columns of a breakdown (periods, seconds or a "
                                      f"player stat that adds up)")
@@ -604,9 +605,11 @@ def validate_pack(bundle: dict) -> list[str]:
             if spec.entity_type not in types:
                 raise ValueError(f"{where}: unknown entity type '{spec.entity_type}'")
             if spec.source == "breakdown":
-                if types[code].breakdown_period is None or types[code].is_player:
+                if not types[code].keeps_breakdown:
                     raise ValueError(f"{where}: '{code}' keeps no breakdown (data.breakdown), so it has no players to rank")
-                columns = {"periods", "seconds"} | cumulative.get(spec.entity_type, set())
+                # a breakdown kept by event (#776) counts no periods, so it has no times or time played
+                counts = {"periods", "seconds"} if types[code].breakdown_period is not None else set()
+                columns = counts | cumulative.get(spec.entity_type, set())
                 what = "a breakdown column (periods, seconds or a player stat that adds up)"
             else:
                 columns = rankable.get(spec.entity_type, set())

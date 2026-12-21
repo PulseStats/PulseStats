@@ -22,8 +22,8 @@ A link is declared in one of two places:
   lists `kills_p90` and `headshots_p90` on the P90 and the AK-47's on the AK-47, with nothing named.
 
 A link whose stat does not exist for the entity it is shown on (`kills_world`: nobody counts kills with the world)
-is simply not shown. On a type that keeps a breakdown (the maps, EntityType.breakdown_period), `"source":
-"breakdown"` ranks the players by what they did **on that entity**: the map's own players ranked by their kills
+is simply not shown. On a type that keeps a breakdown (the maps, EntityType.breakdown_period; the bosses,
+EntityType.breakdown_events), `"source": "breakdown"` ranks the players by what they did **on that entity**: the map's own players ranked by their kills
 there, its times played (`periods`) or its time played (`seconds`) - a map is not a category, it is wherever the
 server plays, so its links are its breakdown's columns rather than a stat per map.
 
@@ -238,10 +238,12 @@ def _expand(spec: LinkSpec, owned: bool, entity_type: EntityType, target_name: s
     if ranked is None:
         return []
     if spec.source == "breakdown":
-        if entity_type.breakdown_period is None or entity_type.is_player or not ranked.is_player:
+        if not entity_type.keeps_breakdown or not ranked.is_player:
             return []
         key = fill_stat_key(spec.stat_key or "", target_name)
         if key in BREAKDOWN_COUNTS:
+            if entity_type.breakdown_period is None:
+                return []                       # a breakdown kept by event (#776) counts no periods
             return [Link(spec, ranked, key, title(spec, BREAKDOWN_COUNTS[key][0], name, target_name), None, owned)]
         definition = ranked.stats.get(key)
         # a breakdown keeps what adds up over a period, and a derived stat is computed per map, never stored
