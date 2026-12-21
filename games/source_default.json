@@ -1020,98 +1020,98 @@
                     ],
                     "headshot": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.headshot",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a headshot ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_2": {
                         "role": "attacker",
-                        "increment": 1,
+                        "increment": "config.skill.kill_streak_2",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 2-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_3": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.kill_streak_3",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 3-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_4": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.kill_streak_4",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 4-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_5": {
                         "role": "attacker",
-                        "increment": 4,
+                        "increment": "config.skill.kill_streak_5",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 5-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_6": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.kill_streak_6",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 6-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_7": {
                         "role": "attacker",
-                        "increment": 6,
+                        "increment": "config.skill.kill_streak_7",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 7-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_8": {
                         "role": "attacker",
-                        "increment": 7,
+                        "increment": "config.skill.kill_streak_8",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 8-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_9": {
                         "role": "attacker",
-                        "increment": 8,
+                        "increment": "config.skill.kill_streak_9",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 9-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_10": {
                         "role": "attacker",
-                        "increment": 9,
+                        "increment": "config.skill.kill_streak_10",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 10-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_11": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.kill_streak_11",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 11-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "kill_streak_12": {
                         "role": "attacker",
-                        "increment": 11,
+                        "increment": "config.skill.kill_streak_12",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 12+-kill streak ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "domination": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.domination",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for dominating a player ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "revenge": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.revenge",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for getting revenge ({format_num(attacker.stats.skill)})."
                         }
@@ -1121,11 +1121,11 @@
                         "increment": [
                             {
                                 "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills']",
-                                "then": 10
+                                "then": "config.skill.award_given"
                             }
                         ],
                         "notification": {
-                            "player": "{config.ChatTag} {player.current_name} earned 10 skill points for receiving the award '{event.award_name}'."
+                            "player": "{config.ChatTag} {player.current_name} earned {variables.player_skill_delta} skill point(s) for receiving the award '{event.award_name}'."
                         }
                     }
                 }
@@ -1292,7 +1292,7 @@
                 "events": {
                     "round_win": {
                         "role": "team",
-                        "increment": 2
+                        "increment": "config.team_points.round_win"
                     }
                 }
             }
@@ -1313,7 +1313,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team won the round: you got {olive}2 point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.round_win) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team won the round: you got {olive}', str(config.skill.round_win), ' point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -2448,7 +2448,24 @@
         "TeamKillPenalty": 10,
         "ChatTag": "{green}[PulseStats]{default}",
         "MilestoneAnnounce": true,
-        "MilestoneKills": "100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000"
+        "MilestoneKills": "100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000",
+        "skill.headshot": 1,
+        "skill.kill_streak_2": 1,
+        "skill.kill_streak_3": 2,
+        "skill.kill_streak_4": 3,
+        "skill.kill_streak_5": 4,
+        "skill.kill_streak_6": 5,
+        "skill.kill_streak_7": 6,
+        "skill.kill_streak_8": 7,
+        "skill.kill_streak_9": 8,
+        "skill.kill_streak_10": 9,
+        "skill.kill_streak_11": 10,
+        "skill.kill_streak_12": 11,
+        "skill.domination": 5,
+        "skill.revenge": 3,
+        "skill.award_given": 10,
+        "team_points.round_win": 2,
+        "skill.round_win": 2
     },
     "server_config_descriptions": {
         "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
@@ -2460,7 +2477,24 @@
         "TeamKillPenalty": "The skill a player loses for killing a teammate (a team_kill). The teammate loses nothing.",
         "ChatTag": "The tag in front of every chat message the pack's rules send, with colour codes ({green}, {default}...).",
         "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills...): \"Alice just reached 1,000 kills!\", and when a player earns a badge: \"Alice just earned the Veteran badge!\" (#779). false turns them all off.",
-        "MilestoneKills": "The kill counts announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none."
+        "MilestoneKills": "The kill counts announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
+        "skill.headshot": "The skill a player gets on \"Headshot\" (headshot). Negative takes points away.",
+        "skill.kill_streak_2": "The skill a player gets on \"Kill Streak 2\" (kill_streak_2). Negative takes points away.",
+        "skill.kill_streak_3": "The skill a player gets on \"Kill Streak 3\" (kill_streak_3). Negative takes points away.",
+        "skill.kill_streak_4": "The skill a player gets on \"Kill Streak 4\" (kill_streak_4). Negative takes points away.",
+        "skill.kill_streak_5": "The skill a player gets on \"Kill Streak 5\" (kill_streak_5). Negative takes points away.",
+        "skill.kill_streak_6": "The skill a player gets on \"Kill Streak 6\" (kill_streak_6). Negative takes points away.",
+        "skill.kill_streak_7": "The skill a player gets on \"Kill Streak 7\" (kill_streak_7). Negative takes points away.",
+        "skill.kill_streak_8": "The skill a player gets on \"Kill Streak 8\" (kill_streak_8). Negative takes points away.",
+        "skill.kill_streak_9": "The skill a player gets on \"Kill Streak 9\" (kill_streak_9). Negative takes points away.",
+        "skill.kill_streak_10": "The skill a player gets on \"Kill Streak 10\" (kill_streak_10). Negative takes points away.",
+        "skill.kill_streak_11": "The skill a player gets on \"Kill Streak 11\" (kill_streak_11). Negative takes points away.",
+        "skill.kill_streak_12": "The skill a player gets on \"Kill Streak 12\" (kill_streak_12). Negative takes points away.",
+        "skill.domination": "The skill a player gets on \"Domination\" (domination). Negative takes points away.",
+        "skill.revenge": "The skill a player gets on \"Revenge\" (revenge). Negative takes points away.",
+        "skill.award_given": "The skill a player gets for winning an award (first place; not the shameful ones such as most deaths).",
+        "team_points.round_win": "The team points a team gets on \"Round won\" (round_win). Negative takes points away.",
+        "skill.round_win": "The skill every online player of the team gets on \"Round won\" (round_win). Negative takes points away."
     },
     "entities": [
         {

@@ -179,55 +179,55 @@
                         "increment": [
                             {
                                 "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_killed_a_hostage', 'best_action_dropped_the_bomb']",
-                                "then": 10
+                                "then": "config.skill.award_given"
                             }
                         ]
                     },
                     "planted_the_bomb": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.planted_the_bomb",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting the bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "defused_the_bomb": {
                         "role": "attacker",
-                        "increment": 10,
+                        "increment": "config.skill.defused_the_bomb",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing the bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "spawned_with_the_bomb": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.spawned_with_the_bomb",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for spawning with the bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "got_the_bomb": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.got_the_bomb",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "dropped_the_bomb": {
                         "role": "attacker",
-                        "increment": -2,
+                        "increment": "config.skill.dropped_the_bomb",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for dropping the bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "rescued_a_hostage": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.rescued_a_hostage",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a hostage ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_a_hostage": {
                         "role": "attacker",
-                        "increment": -15,
+                        "increment": "config.skill.killed_a_hostage",
                         "notification": {
                             "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing a hostage ({format_num(attacker.stats.skill)})."
                         }
@@ -242,19 +242,19 @@
                 "events": {
                     "team_planted_the_bomb": {
                         "role": "team",
-                        "increment": 2
+                        "increment": "config.team_points.team_planted_the_bomb"
                     },
                     "target_bombed": {
                         "role": "team",
-                        "increment": 5
+                        "increment": "config.team_points.target_bombed"
                     },
                     "bomb_defused": {
                         "role": "team",
-                        "increment": 5
+                        "increment": "config.team_points.bomb_defused"
                     },
                     "all_hostages_rescued": {
                         "role": "team",
-                        "increment": 10
+                        "increment": "config.team_points.all_hostages_rescued"
                     }
                 }
             }
@@ -271,7 +271,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team bombed the target: you got {olive}5 point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.target_bombed) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team bombed the target: you got {olive}', str(config.skill.target_bombed), ' point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -283,7 +283,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team defused the bomb: you got {olive}5 point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.bomb_defused) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team defused the bomb: you got {olive}', str(config.skill.bomb_defused), ' point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -295,7 +295,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 10) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team rescued all the hostages: you got {olive}10 point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.all_hostages_rescued) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team rescued all the hostages: you got {olive}', str(config.skill.all_hostages_rescued), ' point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -2730,6 +2730,38 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.planted_the_bomb": 10,
+        "skill.defused_the_bomb": 10,
+        "skill.spawned_with_the_bomb": 2,
+        "skill.got_the_bomb": 2,
+        "skill.dropped_the_bomb": -2,
+        "skill.rescued_a_hostage": 5,
+        "skill.killed_a_hostage": -15,
+        "team_points.team_planted_the_bomb": 2,
+        "team_points.target_bombed": 5,
+        "team_points.bomb_defused": 5,
+        "team_points.all_hostages_rescued": 10,
+        "skill.target_bombed": 5,
+        "skill.bomb_defused": 5,
+        "skill.all_hostages_rescued": 10
+    },
+    "server_config_descriptions": {
+        "skill.planted_the_bomb": "The skill a player gets on \"Planted the bomb\" (planted_the_bomb). Negative takes points away.",
+        "skill.defused_the_bomb": "The skill a player gets on \"Defused the bomb\" (defused_the_bomb). Negative takes points away.",
+        "skill.spawned_with_the_bomb": "The skill a player gets on \"Spawned with the bomb\" (spawned_with_the_bomb). Negative takes points away.",
+        "skill.got_the_bomb": "The skill a player gets on \"Picked up the bomb\" (got_the_bomb). Negative takes points away.",
+        "skill.dropped_the_bomb": "The skill a player gets on \"Dropped the bomb\" (dropped_the_bomb). Negative takes points away.",
+        "skill.rescued_a_hostage": "The skill a player gets on \"Rescued a hostage\" (rescued_a_hostage). Negative takes points away.",
+        "skill.killed_a_hostage": "The skill a player gets on \"Killed a hostage\" (killed_a_hostage). Negative takes points away.",
+        "team_points.team_planted_the_bomb": "The team points a team gets on \"Team planted the bomb\" (team_planted_the_bomb). Negative takes points away.",
+        "team_points.target_bombed": "The team points a team gets on \"Target bombed\" (target_bombed). Negative takes points away.",
+        "team_points.bomb_defused": "The team points a team gets on \"Bomb defused\" (bomb_defused). Negative takes points away.",
+        "team_points.all_hostages_rescued": "The team points a team gets on \"All hostages rescued\" (all_hostages_rescued). Negative takes points away.",
+        "skill.target_bombed": "The skill every online player of the team gets on \"Target bombed\" (target_bombed). Negative takes points away.",
+        "skill.bomb_defused": "The skill every online player of the team gets on \"Bomb defused\" (bomb_defused). Negative takes points away.",
+        "skill.all_hostages_rescued": "The skill every online player of the team gets on \"All hostages rescued\" (all_hostages_rescued). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

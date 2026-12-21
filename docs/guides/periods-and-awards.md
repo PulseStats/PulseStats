@@ -312,7 +312,8 @@ A stat that counts the awards a player won and tells the winner:
     "notification": {"player": "{green}[PulseStats]{default} You are {event.award_name} of {event.period_scope}!"}}}}}
 ```
 
-The shipped packs (not the zombie ones) give the winner of an award 10 skill points this way. The awards for doing
+The shipped packs (not the zombie ones) give the winner of an award skill points this way: `skill.award_given` on
+the server's Configuration page, 10 by default. The awards for doing
 badly - most deaths, suicides or team kills, and the most of an action that costs skill - are given too, but pay nothing:
 the rule's condition leaves their `award_key` out.
 

@@ -127,42 +127,42 @@
                 "events": {
                     "point_captured": {
                         "role": "attacker",
-                        "increment": 6,
+                        "increment": "config.skill.point_captured",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing an area ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "capture_blocked": {
                         "role": "attacker",
-                        "increment": 6,
+                        "increment": "config.skill.capture_blocked",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for blocking a capture ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "bomb_planted": {
                         "role": "attacker",
-                        "increment": 6,
+                        "increment": "config.skill.bomb_planted",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting a bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "bomb_defused": {
                         "role": "attacker",
-                        "increment": 6,
+                        "increment": "config.skill.bomb_defused",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing a bomb ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_planter": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.killed_planter",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a bomb planter ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_defuser": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.killed_defuser",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a bomb defuser ({format_num(attacker.stats.skill)})."
                         }
@@ -177,18 +177,18 @@
                 "events": {
                     "team_point_captured": {
                         "role": "team",
-                        "increment": 1
+                        "increment": "config.team_points.team_point_captured"
                     },
                     "team_bomb_planted": {
                         "role": "team",
-                        "increment": 1
+                        "increment": "config.team_points.team_bomb_planted"
                     },
                     "team_bomb_defused": {
                         "role": "team",
-                        "increment": 1
+                        "increment": "config.team_points.team_bomb_defused"
                     },
                     "round_win": {
-                        "increment": 5
+                        "increment": "config.team_points.round_win"
                     }
                 }
             }
@@ -1443,6 +1443,29 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.point_captured": 6,
+        "skill.capture_blocked": 6,
+        "skill.bomb_planted": 6,
+        "skill.bomb_defused": 6,
+        "skill.killed_planter": 2,
+        "skill.killed_defuser": 2,
+        "team_points.team_point_captured": 1,
+        "team_points.team_bomb_planted": 1,
+        "team_points.team_bomb_defused": 1,
+        "team_points.round_win": 5
+    },
+    "server_config_descriptions": {
+        "skill.point_captured": "The skill a player gets on \"Captured a point\" (point_captured). Negative takes points away.",
+        "skill.capture_blocked": "The skill a player gets on \"Blocked a capture\" (capture_blocked). Negative takes points away.",
+        "skill.bomb_planted": "The skill a player gets on \"Planted a bomb\" (bomb_planted). Negative takes points away.",
+        "skill.bomb_defused": "The skill a player gets on \"Bomb defused\" (bomb_defused). Negative takes points away.",
+        "skill.killed_planter": "The skill a player gets on \"Killed a bomb planter\" (killed_planter). Negative takes points away.",
+        "skill.killed_defuser": "The skill a player gets on \"Killed a bomb defuser\" (killed_defuser). Negative takes points away.",
+        "team_points.team_point_captured": "The team points a team gets on \"Team captured a point\" (team_point_captured). Negative takes points away.",
+        "team_points.team_bomb_planted": "The team points a team gets on \"Team planted a bomb\" (team_bomb_planted). Negative takes points away.",
+        "team_points.team_bomb_defused": "The team points a team gets on \"Team defused a bomb\" (team_bomb_defused). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

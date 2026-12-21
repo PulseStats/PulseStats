@@ -159,42 +159,42 @@
                 "events": {
                     "kill_assist": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.kill_assist",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "objective_completed": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.objective_completed",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for completing an objective ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "chest_captured": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.chest_captured",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a chest ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "chest_defended": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.chest_defended",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a chest carrier ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "grail_defended": {
                         "role": "attacker",
-                        "increment": 2,
+                        "increment": "config.skill.grail_defended",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the grail carrier ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "mvp_1": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.mvp_1",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the best player of the round ({format_num(attacker.stats.skill)})."
                         }
@@ -1943,6 +1943,22 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.kill_assist": 2,
+        "skill.objective_completed": 3,
+        "skill.chest_captured": 3,
+        "skill.chest_defended": 2,
+        "skill.grail_defended": 2,
+        "skill.mvp_1": 5
+    },
+    "server_config_descriptions": {
+        "skill.kill_assist": "The skill a player gets on \"Kill assist\" (kill_assist). Negative takes points away.",
+        "skill.objective_completed": "The skill a player gets on \"Completed an objective\" (objective_completed). Negative takes points away.",
+        "skill.chest_captured": "The skill a player gets on \"Captured a chest\" (chest_captured). Negative takes points away.",
+        "skill.chest_defended": "The skill a player gets on \"Defended a chest\" (chest_defended). Negative takes points away.",
+        "skill.grail_defended": "The skill a player gets on \"Defended the grail\" (grail_defended). Negative takes points away.",
+        "skill.mvp_1": "The skill a player gets on \"MVP #1\" (mvp_1). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "team",

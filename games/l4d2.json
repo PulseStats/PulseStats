@@ -23,55 +23,55 @@
                 "events": {
                     "killed_spitter": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.killed_spitter",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Spitter ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_jockey": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.killed_jockey",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Jockey ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "killed_charger": {
                         "role": "attacker",
-                        "increment": 3,
+                        "increment": "config.skill.killed_charger",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Charger ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "defibrillated_teammate": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.defibrillated_teammate",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a teammate back with a defibrillator ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "jockey_ride": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.jockey_ride",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for riding a survivor ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "charger_pummel": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.charger_pummel",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pummeling a survivor ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "bilebomb_tank": {
                         "role": "attacker",
-                        "increment": 5,
+                        "increment": "config.skill.bilebomb_tank",
                         "notification": {
                             "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for covering a Tank in bile ({format_num(attacker.stats.skill)})."
                         }
                     },
                     "friendly_fire": {
-                        "increment": -3
+                        "increment": "config.skill.friendly_fire"
                     }
                 }
             }
@@ -1187,6 +1187,25 @@
             "min_value": 1
         }
     ],
+    "server_config": {
+        "skill.killed_spitter": 3,
+        "skill.killed_jockey": 3,
+        "skill.killed_charger": 3,
+        "skill.defibrillated_teammate": 5,
+        "skill.jockey_ride": 5,
+        "skill.charger_pummel": 5,
+        "skill.bilebomb_tank": 5,
+        "skill.friendly_fire": -3
+    },
+    "server_config_descriptions": {
+        "skill.killed_spitter": "The skill a player gets on \"Killed a Spitter\" (killed_spitter). Negative takes points away.",
+        "skill.killed_jockey": "The skill a player gets on \"Killed a Jockey\" (killed_jockey). Negative takes points away.",
+        "skill.killed_charger": "The skill a player gets on \"Killed a Charger\" (killed_charger). Negative takes points away.",
+        "skill.defibrillated_teammate": "The skill a player gets on \"Defibrillated a teammate\" (defibrillated_teammate). Negative takes points away.",
+        "skill.jockey_ride": "The skill a player gets on \"Rode a survivor\" (jockey_ride). Negative takes points away.",
+        "skill.charger_pummel": "The skill a player gets on \"Pummeled a survivor\" (charger_pummel). Negative takes points away.",
+        "skill.bilebomb_tank": "The skill a player gets on \"Bile-bombed a Tank\" (bilebomb_tank). Negative takes points away."
+    },
     "entities": [
         {
             "entity_type": "weapon",

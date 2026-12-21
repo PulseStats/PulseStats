@@ -18,11 +18,19 @@ def skill_events(pack):
 PAYING_PACKS = [path for path in ALL_PACKS if "award_given" in skill_events(load_pack(path))]
 
 
+def fixed_points(pack, value):
+    """A rule's fixed points: a number, or a `config.<key>` naming one of the pack's server_config defaults."""
+    if isinstance(value, str) and value.startswith("config."):
+        value = (pack.get("server_config") or {}).get(value[len("config."):])
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def costly_events(pack):
-    """The events that only take skill away: a fixed negative increment, or the team kill's penalty."""
+    """The events that only take skill away: fixed negative points, or the team kill's penalty."""
     return {name for name, rule in skill_events(pack).items()
             if isinstance(rule, dict) and ("decrement" in rule
-                                           or isinstance(rule.get("increment"), int) and rule["increment"] < 0)}
+                                           or (points := fixed_points(pack, rule.get("increment"))) is not None
+                                           and points < 0)}
 
 
 def unflattering_awards(pack):

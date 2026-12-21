@@ -45,9 +45,13 @@ After that, everything the pack set up can be changed on the website. The most c
 
 ## Points: the numbers the rules use
 
-Most rules do not contain their numbers directly. They read them from the server's **Configuration** page: for
-example the Zombie Escape pack's rule for killing a zombie reads `css_zescape.zombie_kill_skill_points`. To change how
-much something is worth, change that value: no rule editing needed. See
+The rules of the shipped packs do not contain their numbers directly. They read them from the server's
+**Configuration** page: for example the Zombie Escape pack's rule for killing a zombie reads
+`css_zescape.zombie_kill_skill_points`. Every fixed amount of points is one of these keys, named after the stat and
+the event: `skill.planted_the_bomb` (10 on CS:S), `skill.kill_streak_5`, `skill.award_given` (the winner of an
+award), `team_points.round_win`, and on CS:S `skill.cts_win` and the like for what each player of a winning team
+gets. A negative value takes points away (`skill.killed_a_hostage` is -15). To change how much something is worth,
+change that value: no rule editing needed, and a [config group](config-groups.md) can change it for a while. See
 [Change how many points something is worth](recipes.md#change-how-many-points-something-is-worth).
 
 ## Live and saved
