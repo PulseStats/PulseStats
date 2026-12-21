@@ -64,6 +64,11 @@ back.
   count towards it, not the AFK players, the spectators or the bots (`MinPlayersActive`, `MinPlayersBot`), and every
   round start says in the chat that stats are paused and how many more players it takes. A kill streak only counts
   the kills that were counted: the kills from before the minimum was reached do not pay out later.
+- **A round that ended too fast.** A round shorter than `MinRoundSeconds` (**2 minutes** by default) does not count:
+  its end and what comes with it - the win, the MVP, the podiums (`MinRoundEvents`) - give no points and add no
+  round to anybody, and the chat says "This round lasted 0:45: shorter than 2:00, it does not count." once
+  (`MinRoundAnnounce`, `MinRoundMessage`). It stops a round restarted or ended at once from paying out. The kills
+  and infections played during it still count; `0` turns it off. On a server's **Configuration** page.
 - **Bots.** Bots and events involving bots are ignored, unless you turn them on in **Settings**: killing a bot gives
   no kill, no headshot and no kill streak.
 

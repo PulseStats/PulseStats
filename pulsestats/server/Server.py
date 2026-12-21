@@ -135,6 +135,11 @@ class Server:
         self.stat_change_buffer: deque[StatChangeRow] = deque()
         # the breakdowns kept by event (#776, EntityType.breakdown_events) not written yet: (scope entity id, player
         # id, stat id) -> what the events added, and (scope entity id, player id) -> when the last of them did
+        # the round being played, for MinRoundSeconds: when its round_start was, whether it was found too short
+        # (its round_end and what comes with it then count nothing) and whether the chat was told
+        self.round_started_at: datetime | None = None
+        self.round_short: bool = False
+        self.round_short_announced: bool = False
         self.event_breakdown_stats: dict[tuple[int, int, int], float] = {}
         self.event_breakdown_players: dict[tuple[int, int], datetime] = {}
         # what MAX_BUFFERED_EVENTS dropped since the last warning about it, and when that warning was (monotonic)
@@ -604,6 +609,42 @@ class Server:
             reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after,
             period_id=period.id if period is not None else None))
 
+    def note_round(self, names: tuple[str | None, ...], occurred_at: datetime) -> None:
+        """A round_start opens the round MinRoundSeconds measures; a map_start ends it (a new map, no round yet)."""
+        if "round_start" in names:
+            self.round_started_at = occurred_at
+            self.round_short = self.round_short_announced = False
+        elif "map_start" in names:
+            self.round_started_at = None
+            self.round_short = self.round_short_announced = False
+
+    def round_too_short(self, names: tuple[str | None, ...], occurred_at: datetime) -> float | None:
+        """
+        How long the round lasted when an event of its outcome (MinRoundEvents) comes too soon after its
+        round_start (MinRoundSeconds), None when it counts. Once its round_end was too short, everything else of
+        that round's outcome is too - a podium or an MVP sent a moment later included - until the next round_start.
+        A round whose start the daemon did not see (a restart mid-round) counts: there is nothing to measure.
+        """
+        minimum = _number(self.config.get("MinRoundSeconds", 0))
+        if minimum <= 0 or self.round_started_at is None:
+            return None
+        outcome = _names(self.config.get("MinRoundEvents", ""))
+        if not any(name in outcome for name in names if name):
+            return None
+        lasted = max(0.0, (occurred_at - self.round_started_at).total_seconds())
+        if not self.round_short and lasted >= minimum:
+            return None
+        if "round_end" in names:
+            self.round_short = True
+        return lasted
+
+    def short_round_message(self, lasted: float) -> str | None:
+        """MinRoundMessage, once per round and only with MinRoundAnnounce: None when there is nothing to say."""
+        if self.round_short_announced or not self.config.get("MinRoundAnnounce", True):
+            return None
+        self.round_short_announced = True
+        return str(self.config.get("MinRoundMessage", "") or "") or None
+
     def count_event_breakdowns(self, participants: Mapping[str, Entity], changes: list[Any],
                                occurred_at: datetime) -> None:
         """
@@ -807,3 +848,18 @@ class Server:
 
     def __str__(self) -> str:
         return f"{self.name} ({self.ip}:{self.port})"
+
+
+def _number(value: Any) -> float:
+    """A config value as a number of seconds; anything that is not one is 0 (off)."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _names(value: Any) -> set[str]:
+    """MinRoundEvents: a list, or the text an admin types ("round_end, cts_win" or "round_end cts_win")."""
+    if isinstance(value, (list, tuple, set)):
+        return {str(one).strip() for one in value if str(one).strip()}
+    return {one for one in str(value or "").replace(",", " ").split() if one}
