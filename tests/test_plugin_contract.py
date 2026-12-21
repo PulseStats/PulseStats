@@ -1551,7 +1551,8 @@ class ZombieEscapeTests(unittest.TestCase):
         (`css_zombie.*` / `css_zescape.*`) - except that a stat of the shared half may react to MORE events
         there, which is exactly what `skill` does with the boss fights, and that the pages of its types lead with
         other tiles (`overview_tiles`, #548) and their rankings draw other bars (`ranking_bars`, #688): the bosses
-        are only there.
+        are only there. For the same reason a type's rankings (`links`) may go on after the zombie pack's: a map
+        lists its bosses (#777).
         """
         zombie = imp.load_pack(ROOT / "games" / "css_zombie.json")
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
@@ -1579,9 +1580,13 @@ class ZombieEscapeTests(unittest.TestCase):
                     mine.pop("description", None)
                     other.pop("description", None)
                     if kind == "entity_types":
+                        # the zombie pack's rankings first, unchanged; the escape pack may add its own after them
+                        ours, extra = (mine.get("data") or {}).get("links") or [], (other.get("data") or {}).get("links") or []
+                        self.assertEqual(normalized(extra[:len(ours)]), normalized(ours))
                         for one in (mine, other):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
-                                           if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars")}
+                                           if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
+                                                        "links", "_comment_links")}
                     self.assertEqual(normalized(mine), normalized(other))
 
         theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
