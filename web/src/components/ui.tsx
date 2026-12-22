@@ -1189,8 +1189,47 @@ export function Tabs<T extends string>({
   /** many tabs (an entity page's rankings): they go on to new lines instead of scrolling out of reach */
   wrap?: boolean;
 }) {
+  const bar = useRef<HTMLDivElement>(null);
+
+  /**
+   * Every page's tabs move the same way: what the picked tab shows slides in from its side - from the right for a
+   * tab further along, from the left for one before it - and fades in. It is drawn on the elements that follow the
+   * tab bar (and its toolbar), once the page has rendered the new tab; a fade only, with reduced motion.
+   */
+  function pick(next: T) {
+    if (next === value) return;
+    const from = options.findIndex((option) => option.value === value);
+    const to = options.findIndex((option) => option.value === next);
+    onChange(next);
+    const element = bar.current;
+    if (!element || typeof element.animate !== "function") return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const shift = to < from ? -14 : 14;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const host = element.parentElement?.classList.contains("toolbar") ? element.parentElement : element;
+        const panels: Element[] = [];
+        for (let sibling = host.nextElementSibling; sibling && panels.length < 12; sibling = sibling.nextElementSibling) {
+          if (sibling.matches(".modal-backdrop, script, style")) continue;
+          panels.push(sibling);
+        }
+        for (const panel of panels) {
+          panel.animate(
+            reduced
+              ? [{ opacity: 0 }, { opacity: 1 }]
+              : [
+                  { opacity: 0, transform: `translateX(${shift}px)` },
+                  { opacity: 1, transform: "translateX(0)" },
+                ],
+            { duration: reduced ? 120 : 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+          );
+        }
+      }),
+    );
+  }
+
   return (
-    <div className={wrap ? "tabs wrap" : "tabs"} role={asSwitch ? "group" : "tablist"} aria-label={label}>
+    <div ref={bar} className={wrap ? "tabs wrap" : "tabs"} role={asSwitch ? "group" : "tablist"} aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -1200,7 +1239,7 @@ export function Tabs<T extends string>({
           aria-selected={asSwitch ? undefined : value === option.value}
           aria-pressed={asSwitch ? value === option.value : undefined}
           className="tab"
-          onClick={() => onChange(option.value)}
+          onClick={() => pick(option.value)}
         >
           {option.label}
           {option.count !== undefined && <span className="muted"> {option.count}</span>}

@@ -163,7 +163,11 @@ export default function EntityTypePage() {
   // the JSON tab is a schema author's view, not a reader's: see JsonBlock
   const schemaEditor = can("definitions.manage");
   // null = whatever this type's default is; it depends on `detail`, which has not loaded yet here
-  const [tabState, setTab] = useState<Tab | null>(null);
+  // ?tab=definitions opens that tab (a link to a type's definitions); otherwise the page picks its default below
+  const [tabState, setTab] = useState<Tab | null>(() => {
+    const asked = new URLSearchParams(window.location.search).get("tab");
+    return asked === "ranking" || asked === "entities" || asked === "definitions" || asked === "json" ? asked : null;
+  });
   const [offset, setOffset] = useState(0);
   const search = url.q;
   // a new search leaves "Go to message" (#297): the API refuses ?around= with any narrowing, so keeping it in the
@@ -195,6 +199,8 @@ export default function EntityTypePage() {
     });
   // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
   const definitionSearch = url.find;
+  // the category tab of the definitions ("" is all of them)
+  const [definitionSection, setDefinitionSection] = useState("");
   const setDefinitionSearch = (value: string) => setUrl({ find: value });
   const debounced = useDebounced(search);
   // the advanced search's "sent by" resolves a name on the server (#270): one request per pause, not per key
@@ -649,6 +655,21 @@ export default function EntityTypePage() {
       matchesNeedle(definition.display_name, definition.info_key, definition.description),
     ),
   };
+  // ...in the type's categories, the empty ones left out; the picked category tab narrows them to one
+  const definitionSections: Section[] = detail.sections?.length ? detail.sections : [{ key: "general", name: "General", order: 0 }];
+  const knownSections = new Set(definitionSections.map((section) => section.key));
+  const sectionKeyOf = (definition: { section?: string }) =>
+    definition.section && knownSections.has(definition.section) ? definition.section : "general";
+  const definitionGroups = definitionSections
+    .map((section) => ({
+      section,
+      stats: shownDefinitions.stats.filter((definition) => sectionKeyOf(definition) === section.key),
+      infos: shownDefinitions.infos.filter((definition) => sectionKeyOf(definition) === section.key),
+    }))
+    .filter((group) => group.stats.length + group.infos.length > 0);
+  const visibleDefinitionGroups = definitionSection
+    ? definitionGroups.filter((group) => group.section.key === definitionSection)
+    : definitionGroups;
   // What the listing is actually ranked by, which for a country with nothing chosen is the server's choice of
   // player stat rather than nothing at all (#208): the API answers it as `players_sorted_by`.
   const sortedByPlayersStat = playersStat || entities.data?.players_sorted_by || "";
@@ -873,11 +894,11 @@ export default function EntityTypePage() {
           ]}
         />
 
-        {tab === "definitions" && detail.stats.length + detail.infos.length > 8 && (
+        {tab === "definitions" && (
           <SearchInput
             value={definitionSearch}
             onChange={setDefinitionSearch}
-            placeholder="Find a stat or an info"
+            placeholder="Find a stat or an info: its name, key or description"
           />
         )}
 
@@ -1563,6 +1584,206 @@ export default function EntityTypePage() {
               </div>
             )}
             {reference.error && <ErrorBox error={reference.error} onRetry={reference.reload} />}
+            {/* the definitions in the type's categories: a tab each, the search across all of them, and a card per
+                category with its stats and its infos together (entity/sections.py) */}
+            <div className="toolbar definitions-toolbar">
+              <Can permission="definitions.manage">
+                <button type="button" className="button small" onClick={() => setAddingStat(true)}>
+                  <IconPlus /> New stat
+                </button>
+                <button type="button" className="button ghost small" onClick={() => setAddingInfo(true)}>
+                  <IconPlus /> New info
+                </button>
+              </Can>
+              <span className="spacer" />
+              <span className="muted">
+                {shownDefinitions.stats.length} of {detail.stats.length} stats · {shownDefinitions.infos.length} of{" "}
+                {detail.infos.length} infos
+              </span>
+            </div>
+            {definitionGroups.length > 1 && (
+              <Tabs
+                asSwitch
+                wrap
+                label="Category"
+                value={definitionSection}
+                onChange={setDefinitionSection}
+                options={[
+                  { value: "", label: "All", count: shownDefinitions.stats.length + shownDefinitions.infos.length },
+                  ...definitionGroups.map((group) => ({
+                    value: group.section.key,
+                    label: group.section.name,
+                    count: group.stats.length + group.infos.length,
+                  })),
+                ]}
+              />
+            )}
+            {visibleDefinitionGroups.length === 0 && (
+              <Card>
+                <Empty>
+                  {definitionSearch ? <>Nothing matches “{definitionSearch}”.</> : "This type has no stat or info yet."}
+                </Empty>
+              </Card>
+            )}
+            {visibleDefinitionGroups.map(({ section, stats, infos }) => (
+              <Card
+                key={section.key}
+                title={
+                  <>
+                    {section.name}{" "}
+                    <span className="muted definition-counts">
+                      {stats.length} {stats.length === 1 ? "stat" : "stats"} · {infos.length}{" "}
+                      {infos.length === 1 ? "info" : "infos"}
+                    </span>
+                  </>
+                }
+                bodyClassName="flush"
+              >
+                {stats.length > 0 && (
+                  <Table
+                    columns={[
+                      { label: "Stat" },
+                      { label: "Type" },
+                      ...(schemaEditor ? [{ label: "Changed by" }] : []),
+                      { label: "" },
+                    ]}
+                  >
+                    {stats.map((definition) => (
+                      <tr key={definition.id}>
+                        <td>
+                          <DefinitionName
+                            name={definition.display_name}
+                            definitionKey={definition.stat_key}
+                            description={definition.description}
+                            badges={
+                              <>
+                                {/* one badge: the main stat IS the one the type is ranked by */}
+                                {definition.stat_key === detail.main_stat && <Badge tone="info">main · ranked by</Badge>}
+                                {definition.is_leaderboard && <Badge>leaderboard</Badge>}
+                                {/* flags of the definition, not facts about the stat: a reader has no use for
+                                    "derived" or for which scoreboard column a pack asked for (#224) */}
+                                {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                                {schemaEditor && definition.is_derived && <Badge tone="warn">derived</Badge>}
+                                {schemaEditor && definition.scoreboard != null && (
+                                  <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
+                                )}
+                              </>
+                            }
+                          />
+                        </td>
+                        <td className="nowrap">
+                          <span className="definition-type">{definition.type}</span>
+                          {!definition.is_derived && (
+                            <span className="muted definition-sub">from {formatValue(definition.initial)}</span>
+                          )}
+                        </td>
+                        {schemaEditor && (
+                          <td className="wrap">
+                            <RuleSummary
+                              derived={definition.is_derived}
+                              formula={definition.formula}
+                              events={Object.keys(definition.value_config?.events ?? {})}
+                            />
+                          </td>
+                        )}
+                        <td className="shrink">
+                          <Can permission="definitions.manage">
+                            <div className="row nowrap">
+                              <button
+                                type="button"
+                                className="button quiet small"
+                                aria-label={`Edit ${definition.stat_key}`}
+                                onClick={() => setEditingStat(definition)}
+                              >
+                                <IconEdit />
+                              </button>
+                              <button
+                                type="button"
+                                className="button quiet small"
+                                aria-label={`Delete ${definition.stat_key}`}
+                                onClick={() => void deleteStat(definition)}
+                              >
+                                <IconTrash />
+                              </button>
+                            </div>
+                          </Can>
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+                {infos.length > 0 && (
+                  <Table
+                    columns={[
+                      { label: "Info" },
+                      { label: "Type" },
+                      ...(schemaEditor ? [{ label: "Changed by" }] : []),
+                      { label: "" },
+                    ]}
+                  >
+                    {infos.map((definition) => (
+                      <tr key={definition.id}>
+                        <td>
+                          <DefinitionName
+                            name={definition.display_name}
+                            definitionKey={definition.info_key}
+                            description={definition.description}
+                            badges={
+                              <>
+                                {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                                {schemaEditor && definition.scoreboard != null && (
+                                  <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
+                                )}
+                                {schemaEditor && definition.ranking != null && (
+                                  <Badge>{typeof definition.ranking === "number" ? `ranking #${definition.ranking}` : "ranking"}</Badge>
+                                )}
+                              </>
+                            }
+                          />
+                        </td>
+                        <td className="nowrap">
+                          <span className="definition-type">{definition.type}</span>
+                          {definition.default !== null && definition.default !== "" && (
+                            <span className="muted definition-sub">from {formatValue(definition.default)}</span>
+                          )}
+                        </td>
+                        {schemaEditor && (
+                          <td className="wrap">
+                            <RuleSummary
+                              derived={false}
+                              formula={null}
+                              events={Object.keys(definition.value_config?.events ?? {})}
+                            />
+                          </td>
+                        )}
+                        <td className="shrink">
+                          <Can permission="definitions.manage">
+                            <div className="row nowrap">
+                              <button
+                                type="button"
+                                className="button quiet small"
+                                aria-label={`Edit ${definition.info_key}`}
+                                onClick={() => setEditingInfo(definition)}
+                              >
+                                <IconEdit />
+                              </button>
+                              <button
+                                type="button"
+                                className="button quiet small"
+                                aria-label={`Delete ${definition.info_key}`}
+                                onClick={() => void deleteInfo(definition)}
+                              >
+                                <IconTrash />
+                              </button>
+                            </div>
+                          </Can>
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+              </Card>
+            ))}
             {/* What this type's profiles prefer, and how each one is worked out. It belongs with the
                 definitions because that is what it is - a property of the type, decided from the stats listed
                 right below it - and it was previously only writable as raw JSON (#199). */}
@@ -1575,201 +1796,17 @@ export default function EntityTypePage() {
             {/* the rankings every one of its entities' pages shows ("Most FN P90 kills" on the P90) */}
             <LinksEditor serverRef={serverRef} detail={detail} onSaved={type.reload} />
             <Can permission="definitions.manage">
-              <CategoriesEditor key={JSON.stringify(detail.sections)} serverRef={serverRef} detail={detail} onSaved={type.reload} />
+              <details className="stat-group categories-fold">
+                <summary>
+                  <span className="stat-group-name">Manage the categories</span>
+                  <span className="spacer" />
+                  <Badge>{(detail.sections ?? []).length}</Badge>
+                </summary>
+                <div className="stat-group-body">
+                  <CategoriesEditor key={JSON.stringify(detail.sections)} serverRef={serverRef} detail={detail} onSaved={type.reload} />
+                </div>
+              </details>
             </Can>
-            <Card
-              title={`Stats (${detail.stats.length})`}
-              action={
-                <Can permission="definitions.manage">
-                  <button type="button" className="button small" onClick={() => setAddingStat(true)}>
-                    <IconPlus /> New stat
-                  </button>
-                </Can>
-              }
-              bodyClassName="flush"
-            >
-              {/* Four columns, not seven. The old table put the key and the display name in separate columns
-                  (the same thing twice), then the type and its starting value in two more columns three
-                  characters wide, then a column of badges — so the one thing worth reading, what the stat
-                  reacts to, was squeezed into a wrapping blob at the end. Identity is now one cell, the type
-                  carries its own starting value, and the rule gets the room. */}
-              <Table
-                columns={[
-                  { label: "Stat" },
-                  { label: "Type" },
-                  // which events move it: the rule, which is what a schema author came for. A reader wants
-                  // to know what "Infections" means, not that it is written by `player_infect` (#224).
-                  ...(schemaEditor ? [{ label: "Changed by" }] : []),
-                  { label: "" },
-                ]}
-                empty={shownDefinitions.stats.length === 0}
-              >
-                {bySection(shownDefinitions.stats, detail.sections).flatMap(({ section, items }) => [
-                  <tr key={`section-${section.key}`} className="table-group-row">
-                    <td colSpan={schemaEditor ? 4 : 3}>
-                      <strong>{section.name}</strong> <span className="muted">{items.length}</span>
-                    </td>
-                  </tr>,
-                  ...items.map((definition) => (
-                  <tr key={definition.id}>
-                    <td>
-                      <DefinitionName
-                        name={definition.display_name}
-                        definitionKey={definition.stat_key}
-                        description={definition.description}
-                        badges={
-                          <>
-                            {/* one badge: the main stat IS the one the type is ranked by */}
-                            {definition.stat_key === detail.main_stat && <Badge tone="info">main · ranked by</Badge>}
-                            {definition.is_leaderboard && <Badge>leaderboard</Badge>}
-                            {/* flags of the definition, not facts about the stat: a reader has no use for
-                                "derived" or for which scoreboard column a pack asked for (#224) */}
-                            {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
-                            {schemaEditor && definition.is_derived && <Badge tone="warn">derived</Badge>}
-                            {schemaEditor && definition.scoreboard != null && (
-                              <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
-                            )}
-                          </>
-                        }
-                      />
-                    </td>
-                    <td className="nowrap">
-                      <span className="definition-type">{definition.type}</span>
-                      {!definition.is_derived && (
-                        <span className="muted definition-sub">from {formatValue(definition.initial)}</span>
-                      )}
-                    </td>
-                    {schemaEditor && (
-                      <td className="wrap">
-                        <RuleSummary
-                          derived={definition.is_derived}
-                          formula={definition.formula}
-                          events={Object.keys(definition.value_config?.events ?? {})}
-                        />
-                      </td>
-                    )}
-                    <td className="shrink">
-                      <Can permission="definitions.manage">
-                        <div className="row nowrap">
-                          <button
-                            type="button"
-                            className="button quiet small"
-                            aria-label={`Edit ${definition.stat_key}`}
-                            onClick={() => setEditingStat(definition)}
-                          >
-                            <IconEdit />
-                          </button>
-                          <button
-                            type="button"
-                            className="button quiet small"
-                            aria-label={`Delete ${definition.stat_key}`}
-                            onClick={() => void deleteStat(definition)}
-                          >
-                            <IconTrash />
-                          </button>
-                        </div>
-                      </Can>
-                    </td>
-                  </tr>
-                  )),
-                ])}
-              </Table>
-              {definitionSearch && shownDefinitions.stats.length === 0 && detail.stats.length > 0 && (
-                <Empty>No stat matches “{definitionSearch}”.</Empty>
-              )}
-            </Card>
-
-            <Card
-              title={`Infos (${detail.infos.length})`}
-              action={
-                <Can permission="definitions.manage">
-                  <button type="button" className="button small" onClick={() => setAddingInfo(true)}>
-                    <IconPlus /> New info
-                  </button>
-                </Can>
-              }
-              bodyClassName="flush"
-            >
-              <Table
-                columns={[
-                  { label: "Info" },
-                  { label: "Type" },
-                  ...(schemaEditor ? [{ label: "Changed by" }] : []),
-                  { label: "" },
-                ]}
-                empty={shownDefinitions.infos.length === 0}
-              >
-                {bySection(shownDefinitions.infos, detail.sections).flatMap(({ section, items }) => [
-                  <tr key={`section-${section.key}`} className="table-group-row">
-                    <td colSpan={schemaEditor ? 4 : 3}>
-                      <strong>{section.name}</strong> <span className="muted">{items.length}</span>
-                    </td>
-                  </tr>,
-                  ...items.map((definition) => (
-                  <tr key={definition.id}>
-                    <td>
-                      <DefinitionName
-                        name={definition.display_name}
-                        definitionKey={definition.info_key}
-                        description={definition.description}
-                        badges={
-                          <>
-                            {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
-                            {schemaEditor && definition.scoreboard != null && (
-                              <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
-                            )}
-                            {schemaEditor && definition.ranking != null && (
-                              <Badge>{typeof definition.ranking === "number" ? `ranking #${definition.ranking}` : "ranking"}</Badge>
-                            )}
-                          </>
-                        }
-                      />
-                    </td>
-                    <td className="nowrap">
-                      <span className="definition-type">{definition.type}</span>
-                      {definition.default !== null && definition.default !== "" && (
-                        <span className="muted definition-sub">from {formatValue(definition.default)}</span>
-                      )}
-                    </td>
-                    {schemaEditor && (
-                      <td className="wrap">
-                        <RuleSummary
-                          derived={false}
-                          formula={null}
-                          events={Object.keys(definition.value_config?.events ?? {})}
-                        />
-                      </td>
-                    )}
-                    <td className="shrink">
-                      <Can permission="definitions.manage">
-                        <div className="row nowrap">
-                          <button
-                            type="button"
-                            className="button quiet small"
-                            aria-label={`Edit ${definition.info_key}`}
-                            onClick={() => setEditingInfo(definition)}
-                          >
-                            <IconEdit />
-                          </button>
-                          <button
-                            type="button"
-                            className="button quiet small"
-                            aria-label={`Delete ${definition.info_key}`}
-                            onClick={() => void deleteInfo(definition)}
-                          >
-                            <IconTrash />
-                          </button>
-                        </div>
-                      </Can>
-                    </td>
-                  </tr>
-                  )),
-                ])}
-              </Table>
-              {definitionSearch && shownDefinitions.infos.length === 0 && detail.infos.length > 0 && (
-                <Empty>No info matches “{definitionSearch}”.</Empty>
-              )}
-            </Card>
           </>
         )}
 
@@ -1931,13 +1968,21 @@ function RuleSummary({
     );
   }
   if (events.length === 0) return <span className="muted">nothing yet</span>;
+  // a stat moved by twenty events (a player's skill) is a wall of chips: the first few, and how many more
+  const shown = events.slice(0, 6);
+  const more = events.slice(6);
   return (
     <span className="definition-events">
-      {events.map((name) => (
+      {shown.map((name) => (
         <code key={name} className="event-chip">
           {name}
         </code>
       ))}
+      {more.length > 0 && (
+        <span className="muted event-more" title={more.join(", ")}>
+          +{more.length} more
+        </span>
+      )}
     </span>
   );
 }
@@ -1947,17 +1992,3 @@ function scoreboardBadge(scoreboard: boolean | number): string {
   return typeof scoreboard === "number" ? `scoreboard #${scoreboard}` : "scoreboard";
 }
 
-/**
- * Definitions in the type's categories, in its order (the search's matches too, so a search reads by category):
- * [{section, items}], the empty ones left out.
- */
-function bySection<T extends { section?: string }>(items: T[], sections: Section[] | undefined): { section: Section; items: T[] }[] {
-  const order = sections && sections.length ? sections : [{ key: "general", name: "General", order: 0 }];
-  const known = new Set(order.map((section) => section.key));
-  return order
-    .map((section) => ({
-      section,
-      items: items.filter((item) => (item.section && known.has(item.section) ? item.section : "general") === section.key),
-    }))
-    .filter((group) => group.items.length > 0);
-}

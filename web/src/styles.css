@@ -9276,3 +9276,13 @@ td .message-preview {
   display: grid;
   gap: 0.25rem;
 }
+
+/* the definitions tab: its add buttons and counts above the category tabs, a card per category */
+.definitions-toolbar {
+  margin-bottom: 0.25rem;
+}
+.definition-counts {
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin-left: 0.35rem;
+}
