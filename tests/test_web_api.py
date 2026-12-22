@@ -1747,7 +1747,7 @@ class SchemaEditorTests(WebBase):
             "stat_key": "panel_headshots",
             "display_name": "Headshots (added from the panel)",
             "is_leaderboard": True,
-            "value_config": {"section": "general", 
+            "value_config": {"section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {"player_death": {"role": "attacker",
