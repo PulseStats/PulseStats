@@ -27,6 +27,8 @@ Load `games/css_ze.json` and every stat below follows.
 | The zombies win | `round_end` (`winner`: zombies) | every Mother Zombie of the round (`round_mz`, alive or not) gets a `mother_zombie_wins` and `css_zescape.mother_zombie_win_points` of skill, and is told |
 | The round ends | `round_top_defender` / `round_top_infector` from `pulsestats_zombie`, one per player of the podium each plugin crowns, with their `rank` | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
 
+**Knife damage is not defending damage.** A human's knife hits on a zombie give no defense points and are left out of their (and the server's) *Defending damage*, the total those points are counted from; the knife's own weapon stats still count them.
+
 The boss damage is batched for the same reason the hits are ([Chat, hits and shots](chat-hits-and-shots.md)): a human emptying a P90 into a boss is sixty
 health changes a second, and BossHP sees every one of them. The push hangs off `Hits_Add()`, the one place every
 hit on a boss goes through — so it counts what BossHP counts, whatever reported it — and is added up **per boss
