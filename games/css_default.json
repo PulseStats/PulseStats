@@ -237,7 +237,7 @@
                 "_comment_notification": "#779: the milestone of the ladder. A badge earned (a higher Order, or a higher Needed on a tie) is announced to everybody, whatever stat it is about; one lost is not, and neither is one worked out again when a player connects",
                 "notification": {
                     "enabled": "config.MilestoneAnnounce and not this.is_bot and variables.this_badge_new.target_name != '' and (variables.this_badge_old.target_name == '' or variables.this_badge_new.infos.order > variables.this_badge_old.infos.order or (variables.this_badge_new.infos.order == variables.this_badge_old.infos.order and variables.this_badge_new.infos.needed > variables.this_badge_old.infos.needed))",
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_badge_new.infos.name or variables.this_badge_new.target_name}{default} badge!"
+                    "broadcast": {"key": "notify.info.badge.broadcast"}
                 }
             }
         },
@@ -519,7 +519,7 @@
                     "description": "While MinPlayers holds (stats paused), tell everybody at every round start how many players it takes. Who counts: MinPlayersActive, MinPlayersBot.",
                     "enabled": "not server.counting.counted and not server.counting.paused",
                     "notification": {
-                        "broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks."
+                        "broadcast": {"key": "notify.listener.round_start.r0.broadcast"}
                     }
                 }
             ]
@@ -532,14 +532,14 @@
                     "description": "Tell everybody the ranking stopped: nothing played from now on counts.",
                     "enabled": "event.paused",
                     "notification": {
-                        "broadcast": "{config.ChatTag} {red}Ranking paused for an event{default}: nothing played from now on counts for points, ranks or awards."
+                        "broadcast": {"key": "notify.listener.ranking_pause.r0.broadcast"}
                     }
                 },
                 {
                     "description": "Tell everybody the ranking counts again.",
                     "enabled": "not event.paused",
                     "notification": {
-                        "broadcast": "{config.ChatTag} {green}Ranking resumed{default}: points and ranks count again."
+                        "broadcast": {"key": "notify.listener.ranking_pause.r1.broadcast"}
                     }
                 }
             ]
@@ -552,7 +552,7 @@
                     "description": "Somebody who joins during an event's ranking pause (#753) is told nothing they play counts.",
                     "enabled": "server.counting.paused and not player.is_bot",
                     "notification": {
-                        "player": "{config.ChatTag} {red}The ranking is paused for an event{default}: nothing you play counts for points or ranks until it resumes."
+                        "player": {"key": "notify.listener.player_connect.r0.player"}
                     }
                 }
             ]
@@ -581,7 +581,7 @@
                     "description": "A round shorter than MinRoundSeconds counts nothing (every round_end rule checks event.duration): say so, once, to everybody.",
                     "enabled": "event.duration > 0 and event.duration < config.MinRoundSeconds",
                     "notification": {
-                        "broadcast": "{config.ChatTag} This round lasted {olive}{event.duration}s{default}: shorter than {olive}{config.MinRoundSeconds}s{default}, it does not count."
+                        "broadcast": {"key": "notify.listener.round_end.r0.broadcast"}
                     }
                 }
             ]
@@ -988,7 +988,7 @@
                 "initial": 0,
                 "notification": {
                     "enabled": "config.MilestoneAnnounce and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills) and not this.is_bot",
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!"
+                    "broadcast": {"key": "notify.kills.broadcast"}
                 },
                 "scoreboard": 3,
                 "events": {
@@ -1080,8 +1080,8 @@
                         "role": "attacker",
                         "decrement": "config.TeamKillPenalty",
                         "notification": {
-                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing your teammate {lightgreen}{victim.current_name}{default} ({format_num(attacker.stats.skill)}).",
-                            "victim": "{config.ChatTag} Your teammate {lightgreen}{attacker.current_name}{default} killed you and lost {red}{variables.attacker_skill_delta} point(s){default} for it."
+                            "attacker": {"key": "notify.skill.team_kill.attacker"},
+                            "victim": {"key": "notify.skill.team_kill.victim"}
                         }
                     },
                     "player_death": [
@@ -1092,7 +1092,7 @@
                                 "value": "config.skill.player_death.attacker"
                             },
                             "notification": {
-                                "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                                "attacker": {"key": "notify.skill.player_death.r0.attacker"}
                             }
                         },
                         {
@@ -1104,7 +1104,7 @@
                             "notification": {
                                 "victim": {
                                     "enabled": "attacker",
-                                    "message": "{config.ChatTag} You lost {red}{variables.victim_skill_delta} point(s){default} ({format_num(victim.stats.skill)}): {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing you."
+                                    "key": "notify.skill.player_death.r1.victim"
                                 }
                             }
                         }
@@ -1113,154 +1113,154 @@
                         "role": "attacker",
                         "increment": "config.skill.planted_the_bomb",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting the bomb ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.planted_the_bomb.attacker"}
                         }
                     },
                     "defused_the_bomb": {
                         "role": "attacker",
                         "increment": "config.skill.defused_the_bomb",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing the bomb ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.defused_the_bomb.attacker"}
                         }
                     },
                     "rescued_a_hostage": {
                         "role": "attacker",
                         "increment": "config.skill.rescued_a_hostage",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a hostage ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.rescued_a_hostage.attacker"}
                         }
                     },
                     "killed_a_hostage": {
                         "role": "attacker",
                         "increment": "config.skill.killed_a_hostage",
                         "notification": {
-                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing a hostage ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_a_hostage.attacker"}
                         }
                     },
                     "spawned_with_the_bomb": {
                         "role": "attacker",
                         "increment": "config.skill.spawned_with_the_bomb",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for spawning with the bomb ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.spawned_with_the_bomb.attacker"}
                         }
                     },
                     "got_the_bomb": {
                         "role": "attacker",
                         "increment": "config.skill.got_the_bomb",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the bomb ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.got_the_bomb.attacker"}
                         }
                     },
                     "dropped_the_bomb": {
                         "role": "attacker",
                         "increment": "config.skill.dropped_the_bomb",
                         "notification": {
-                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for dropping the bomb ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.dropped_the_bomb.attacker"}
                         }
                     },
                     "became_vip": {
                         "role": "attacker",
                         "increment": "config.skill.became_vip",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming the VIP ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.became_vip.attacker"}
                         }
                     },
                     "headshot": {
                         "role": "attacker",
                         "increment": "config.skill.headshot",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a headshot ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.headshot.attacker"}
                         }
                     },
                     "kill_streak_2": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_2",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 2-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_2.attacker"}
                         }
                     },
                     "kill_streak_3": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_3",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 3-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_3.attacker"}
                         }
                     },
                     "kill_streak_4": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_4",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 4-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_4.attacker"}
                         }
                     },
                     "kill_streak_5": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_5",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 5-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_5.attacker"}
                         }
                     },
                     "kill_streak_6": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_6",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 6-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_6.attacker"}
                         }
                     },
                     "kill_streak_7": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_7",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 7-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_7.attacker"}
                         }
                     },
                     "kill_streak_8": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_8",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 8-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_8.attacker"}
                         }
                     },
                     "kill_streak_9": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_9",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 9-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_9.attacker"}
                         }
                     },
                     "kill_streak_10": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_10",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 10-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_10.attacker"}
                         }
                     },
                     "kill_streak_11": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_11",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 11-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_11.attacker"}
                         }
                     },
                     "kill_streak_12": {
                         "role": "attacker",
                         "increment": "config.skill.kill_streak_12",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 12+-kill streak ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_streak_12.attacker"}
                         }
                     },
                     "domination": {
                         "role": "attacker",
                         "increment": "config.skill.domination",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for dominating a player ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.domination.attacker"}
                         }
                     },
                     "revenge": {
                         "role": "attacker",
                         "increment": "config.skill.revenge",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for getting revenge ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.revenge.attacker"}
                         }
                     },
                     "award_given": {
@@ -1272,7 +1272,7 @@
                             }
                         ],
                         "notification": {
-                            "player": "{config.ChatTag} {player.current_name} earned {variables.player_skill_delta} skill point(s) for receiving the award '{event.award_name}'."
+                            "player": {"key": "notify.skill.award_given.player"}
                         }
                     }
                 }
@@ -1580,14 +1580,14 @@
                         "role": "team",
                         "increment": "config.team_points.cts_win",
                         "notification": {
-                            "broadcast": "{config.ChatTag} Counter-Terrorists earned {variables.team_team_points_change} team points for winning the round."
+                            "broadcast": {"key": "notify.team.team_points.cts_win.broadcast"}
                         }
                     },
                     "terrorists_win": {
                         "role": "team",
                         "increment": "config.team_points.terrorists_win",
                         "notification": {
-                            "broadcast": "{config.ChatTag} Terrorists earned {variables.team_team_points_change} team points for winning the round."
+                            "broadcast": {"key": "notify.team.team_points.terrorists_win.broadcast"}
                         }
                     },
                     "all_hostages_rescued": {
@@ -5542,7 +5542,43 @@
             {
                 "else": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change)))"
             }
-        ]
+        ],
+        "notify.info.badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_badge_new.infos.name or variables.this_badge_new.target_name}{default} badge!",
+        "notify.listener.round_start.r0.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks.",
+        "notify.listener.ranking_pause.r0.broadcast": "{config.ChatTag} {red}Ranking paused for an event{default}: nothing played from now on counts for points, ranks or awards.",
+        "notify.listener.ranking_pause.r1.broadcast": "{config.ChatTag} {green}Ranking resumed{default}: points and ranks count again.",
+        "notify.listener.player_connect.r0.player": "{config.ChatTag} {red}The ranking is paused for an event{default}: nothing you play counts for points or ranks until it resumes.",
+        "notify.listener.round_end.r0.broadcast": "{config.ChatTag} This round lasted {olive}{event.duration}s{default}: shorter than {olive}{config.MinRoundSeconds}s{default}, it does not count.",
+        "notify.kills.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!",
+        "notify.skill.team_kill.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing your teammate {lightgreen}{victim.current_name}{default} ({format_num(attacker.stats.skill)}).",
+        "notify.skill.team_kill.victim": "{config.ChatTag} Your teammate {lightgreen}{attacker.current_name}{default} killed you and lost {red}{variables.attacker_skill_delta} point(s){default} for it.",
+        "notify.skill.player_death.r0.attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)}).",
+        "notify.skill.player_death.r1.victim": "{config.ChatTag} You lost {red}{variables.victim_skill_delta} point(s){default} ({format_num(victim.stats.skill)}): {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing you.",
+        "notify.skill.planted_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting the bomb ({format_num(attacker.stats.skill)}).",
+        "notify.skill.defused_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing the bomb ({format_num(attacker.stats.skill)}).",
+        "notify.skill.rescued_a_hostage.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a hostage ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_a_hostage.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing a hostage ({format_num(attacker.stats.skill)}).",
+        "notify.skill.spawned_with_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for spawning with the bomb ({format_num(attacker.stats.skill)}).",
+        "notify.skill.got_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the bomb ({format_num(attacker.stats.skill)}).",
+        "notify.skill.dropped_the_bomb.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for dropping the bomb ({format_num(attacker.stats.skill)}).",
+        "notify.skill.became_vip.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming the VIP ({format_num(attacker.stats.skill)}).",
+        "notify.skill.headshot.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a headshot ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_2.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 2-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_3.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 3-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_4.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 4-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_5.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 5-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_6.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 6-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_7.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 7-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_8.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 8-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_9.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 9-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_10.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 10-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_11.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 11-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.kill_streak_12.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 12+-kill streak ({format_num(attacker.stats.skill)}).",
+        "notify.skill.domination.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for dominating a player ({format_num(attacker.stats.skill)}).",
+        "notify.skill.revenge.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for getting revenge ({format_num(attacker.stats.skill)}).",
+        "notify.skill.award_given.player": "{config.ChatTag} {player.current_name} earned {variables.player_skill_delta} skill point(s) for receiving the award '{event.award_name}'.",
+        "notify.team.team_points.cts_win.broadcast": "{config.ChatTag} Counter-Terrorists earned {variables.team_team_points_change} team points for winning the round.",
+        "notify.team.team_points.terrorists_win.broadcast": "{config.ChatTag} Terrorists earned {variables.team_team_points_change} team points for winning the round."
     },
     "server_config_descriptions": {
         "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
@@ -6588,5 +6624,43 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.info.badge.broadcast": {"display_name": "Badge → everyone", "category": "Badge"},
+        "notify.listener.round_start.r0.broadcast": {"display_name": "Round start (listener) → everyone", "category": "Events"},
+        "notify.listener.ranking_pause.r0.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
+        "notify.listener.ranking_pause.r1.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
+        "notify.listener.player_connect.r0.player": {"display_name": "Player connect (listener) → the player", "category": "Events"},
+        "notify.listener.round_end.r0.broadcast": {"display_name": "Round end (listener) → everyone", "category": "Events"},
+        "notify.kills.broadcast": {"display_name": "Kills → everyone", "category": "Kills"},
+        "notify.skill.team_kill.attacker": {"display_name": "Skill: Team kill → the attacker", "category": "Skill"},
+        "notify.skill.team_kill.victim": {"display_name": "Skill: Team kill → the victim", "category": "Skill"},
+        "notify.skill.player_death.r0.attacker": {"display_name": "Skill: Player death → the attacker", "category": "Skill"},
+        "notify.skill.player_death.r1.victim": {"display_name": "Skill: Player death → the victim", "category": "Skill"},
+        "notify.skill.planted_the_bomb.attacker": {"display_name": "Skill: Planted The Bomb → the attacker", "category": "Skill"},
+        "notify.skill.defused_the_bomb.attacker": {"display_name": "Skill: Defused The Bomb → the attacker", "category": "Skill"},
+        "notify.skill.rescued_a_hostage.attacker": {"display_name": "Skill: Rescued A Hostage → the attacker", "category": "Skill"},
+        "notify.skill.killed_a_hostage.attacker": {"display_name": "Skill: Killed A Hostage → the attacker", "category": "Skill"},
+        "notify.skill.spawned_with_the_bomb.attacker": {"display_name": "Skill: Spawned With The Bomb → the attacker", "category": "Skill"},
+        "notify.skill.got_the_bomb.attacker": {"display_name": "Skill: Got The Bomb → the attacker", "category": "Skill"},
+        "notify.skill.dropped_the_bomb.attacker": {"display_name": "Skill: Dropped The Bomb → the attacker", "category": "Skill"},
+        "notify.skill.became_vip.attacker": {"display_name": "Skill: Became Vip → the attacker", "category": "Skill"},
+        "notify.skill.headshot.attacker": {"display_name": "Skill: Headshot → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_2.attacker": {"display_name": "Skill: Kill Streak 2 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_3.attacker": {"display_name": "Skill: Kill Streak 3 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_4.attacker": {"display_name": "Skill: Kill Streak 4 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_5.attacker": {"display_name": "Skill: Kill Streak 5 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_6.attacker": {"display_name": "Skill: Kill Streak 6 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_7.attacker": {"display_name": "Skill: Kill Streak 7 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_8.attacker": {"display_name": "Skill: Kill Streak 8 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_9.attacker": {"display_name": "Skill: Kill Streak 9 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_10.attacker": {"display_name": "Skill: Kill Streak 10 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_11.attacker": {"display_name": "Skill: Kill Streak 11 → the attacker", "category": "Skill"},
+        "notify.skill.kill_streak_12.attacker": {"display_name": "Skill: Kill Streak 12 → the attacker", "category": "Skill"},
+        "notify.skill.domination.attacker": {"display_name": "Skill: Domination → the attacker", "category": "Skill"},
+        "notify.skill.revenge.attacker": {"display_name": "Skill: Revenge → the attacker", "category": "Skill"},
+        "notify.skill.award_given.player": {"display_name": "Skill: Award given → the player", "category": "Skill"},
+        "notify.team.team_points.cts_win.broadcast": {"display_name": "Team points: Cts Win → everyone", "category": "Team points"},
+        "notify.team.team_points.terrorists_win.broadcast": {"display_name": "Team points: Terrorists Win → everyone", "category": "Team points"}
     }
 }

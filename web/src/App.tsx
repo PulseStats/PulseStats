@@ -54,6 +54,7 @@ const EntityTypePage = page(() => import("./pages/EntityTypePage"));
 const EntityTypesPage = page(() => import("./pages/EntityTypesPage"));
 const FavouritePage = page(() => import("./pages/FavouritePage"));
 const FormulasPage = page(() => import("./pages/FormulasPage"));
+const NotificationsPage = page(() => import("./pages/NotificationsPage"));
 const EventsPage = page(() => import("./pages/EventsPage"));
 const GamesPage = page(() => import("./pages/GamesPage"));
 const HlstatsImportPage = page(() => import("./pages/HlstatsImportPage"));
@@ -122,6 +123,7 @@ export default function App() {
         {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
         <Route path="servers/:serverRef/formulas" element={guarded(["servers.manage"], <FormulasPage />)} />
+        <Route path="servers/:serverRef/notifications" element={guarded(["servers.manage"], <NotificationsPage />)} />
 
         <Route path="packs" element={guarded(["definitions.manage"], <PacksPage />)} />
         <Route path="hlstats" element={guarded(["servers.manage"], <HlstatsImportPage />)} />

@@ -44,6 +44,45 @@ _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
 # have their braces neutralised like a role's name (EventManager._format_template_token).
 TRUSTED_PREFIXES = ("config.", "server.", "variables.")
 
+
+class MessageKey(str):
+    """
+    A notification that names its message instead of carrying it: {"key": "notify.skill.player_death.attacker"}.
+    The text is that config key's value - a template, or if / elif / else branches of templates - read when the
+    message is sent, so a server changes it on its Notifications page without touching the rule (resolve_message).
+    """
+
+    @property
+    def key(self) -> str:
+        return str(self)
+
+
+def resolve_message(template: str, context: Mapping[str, Any]) -> str | None:
+    """
+    The template to render for a notification: itself, or for a MessageKey the text its config key holds in the
+    rule's context (`config`), the branch whose condition is true when it is branches. None sends nothing: no
+    such key on this server, no branch that applies, or an empty text. A condition that fails raises
+    EvaluationError, like a notification's `enabled` does.
+    """
+    if not isinstance(template, MessageKey):
+        return template
+    node: Any = context.get("config")
+    for part in template.key.split("."):
+        if not isinstance(node, Mapping) or part not in node:
+            return None
+        node = node[part]
+    if isinstance(node, str):
+        return node or None
+    from pulsestats.resolvers.Evaluator import config_branches
+    branches = config_branches(node)
+    if branches is None:
+        return None
+    for condition, text in branches:
+        if condition is None or (condition if isinstance(condition, bool)
+                                 else Evaluator.evaluate_condition(condition, context)):
+            return text if isinstance(text, str) and text else None
+    return None
+
 # ---- loops ---------------------------------------------------------------------------------------------------
 # A loop runs its body once per item, and an event rule runs for every event: the bounds are what keep a pack from
 # turning one round_end into a million evaluations. A server holds at most 65 players in CS:S (101 in the games
@@ -298,6 +337,15 @@ class ValueResolver:
             enabled: Any = 1
             if isinstance(config, str):
                 message = config
+            elif (isinstance(config, Mapping) and "key" in config and set(config).issubset({"key", "enabled"})
+                  and isinstance(config.get("key"), str)):
+                # a message of the Notifications page: the config key holding its text (or texts by condition)
+                if not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", config["key"]):
+                    raise ValueError(f"'notification' for '{recipient}' in event '{event_name}': "
+                                     f"'{config['key']}' is not a config key")
+                message = MessageKey(config["key"])
+                if "enabled" in config:
+                    enabled = cls._check_notification_enabled(config["enabled"], event_name)
             elif isinstance(config, Mapping) and set(config).issubset({"message", "enabled"}) and isinstance(config.get("message"), str):
                 message = config["message"]
                 if "enabled" in config:

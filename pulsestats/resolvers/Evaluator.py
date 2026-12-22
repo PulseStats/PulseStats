@@ -586,8 +586,11 @@ def config_branches(value: Any) -> list[tuple[str | bool | None, Any]] | None:
     return pairs
 
 
-def check_config_branches(value: list) -> None:
-    """Raise ValueError saying what is wrong with if / elif / else branches: the shape a rule's `increment` has."""
+def check_config_branches(value: list, text: bool = False) -> None:
+    """
+    Raise ValueError saying what is wrong with if / elif / else branches: the shape a rule's `increment` has.
+    `text`: the branches of a notification, whose values are chat messages (templates), not expressions.
+    """
     if not isinstance(value, list) or not value:
         raise ValueError("branches are a list: an if, any elif, and an else")
     for index, item in enumerate(value):
@@ -608,7 +611,7 @@ def check_config_branches(value: list) -> None:
                 raise ValueError(f"{where}: the else is the last branch")
             if "then" in item:
                 raise ValueError(f"{where}: an else has its value as \"else\", not \"then\"")
-            _check_branch_value(item["else"], f"{where} (else)")
+            _check_branch_value(item["else"], f"{where} (else)", text)
             continue
         if kind == "if" and index:
             raise ValueError(f"{where}: only the first branch is an if, the others are elif")
@@ -624,12 +627,17 @@ def check_config_branches(value: list) -> None:
                 Evaluator.check_syntax(condition)
             except EvaluationError as e:
                 raise ValueError(f"{where}: {e}") from None
-        _check_branch_value(item["then"], f"{where} (then)")
-    if "else" not in value[-1]:
+        _check_branch_value(item["then"], f"{where} (then)", text)
+    if "else" not in value[-1] and not text:
         raise ValueError("the last branch is an else: what the value is when no condition is true")
 
 
-def _check_branch_value(value: Any, where: str) -> None:
+def _check_branch_value(value: Any, where: str, text: bool = False) -> None:
+    if text:
+        # a message: any text a chat line can be (an empty one sends nothing)
+        if not isinstance(value, str) or len(value) > 1024:
+            raise ValueError(f"{where}: a message of at most 1024 characters")
+        return
     if isinstance(value, bool) or isinstance(value, (int, float)):
         return
     if not isinstance(value, str) or not value.strip():

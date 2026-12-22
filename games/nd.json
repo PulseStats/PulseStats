@@ -220,105 +220,105 @@
                         "role": "attacker",
                         "increment": "config.skill.promoted_to_commander",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming your team's commander ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.promoted_to_commander.attacker"}
                         }
                     },
                     "killed_commander": {
                         "role": "attacker",
                         "increment": "config.skill.killed_commander",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the enemy commander ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_commander.attacker"}
                         }
                     },
                     "destroyed_armoury": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_armoury",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an armoury ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_armoury.attacker"}
                         }
                     },
                     "destroyed_artillery": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_artillery",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an artillery ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_artillery.attacker"}
                         }
                     },
                     "destroyed_assembler": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_assembler",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an assembler ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_assembler.attacker"}
                         }
                     },
                     "destroyed_flamethrower_turret": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_flamethrower_turret",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a flamethrower turret ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_flamethrower_turret.attacker"}
                         }
                     },
                     "destroyed_wireless_repeater": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_wireless_repeater",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a wireless repeater ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_wireless_repeater.attacker"}
                         }
                     },
                     "destroyed_power_station": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_power_station",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a power station ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_power_station.attacker"}
                         }
                     },
                     "destroyed_radar": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_radar",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a radar station ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_radar.attacker"}
                         }
                     },
                     "destroyed_power_relay": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_power_relay",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a relay tower ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_power_relay.attacker"}
                         }
                     },
                     "destroyed_rocket_turret": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_rocket_turret",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a rocket turret ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_rocket_turret.attacker"}
                         }
                     },
                     "destroyed_sonic_turret": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_sonic_turret",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a sonic turret ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_sonic_turret.attacker"}
                         }
                     },
                     "destroyed_supply_station": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_supply_station",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a supply station ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_supply_station.attacker"}
                         }
                     },
                     "destroyed_transport_gate": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_transport_gate",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a transport gate ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_transport_gate.attacker"}
                         }
                     },
                     "destroyed_machinegun_turret": {
                         "role": "attacker",
                         "increment": "config.skill.destroyed_machinegun_turret",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a machine gun turret ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.destroyed_machinegun_turret.attacker"}
                         }
                     }
                 }
@@ -2055,7 +2055,22 @@
         "team_points.resource_captured": 1,
         "team_points.bunker_damaged": 1,
         "team_points.round_lost": -20,
-        "team_points.round_win": 20
+        "team_points.round_win": 20,
+        "notify.skill.promoted_to_commander.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming your team's commander ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_commander.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the enemy commander ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_armoury.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an armoury ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_artillery.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an artillery ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_assembler.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an assembler ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_flamethrower_turret.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a flamethrower turret ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_wireless_repeater.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a wireless repeater ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_power_station.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a power station ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_radar.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a radar station ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_power_relay.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a relay tower ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_rocket_turret.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a rocket turret ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_sonic_turret.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a sonic turret ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_supply_station.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a supply station ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_transport_gate.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a transport gate ({format_num(attacker.stats.skill)}).",
+        "notify.skill.destroyed_machinegun_turret.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a machine gun turret ({format_num(attacker.stats.skill)})."
     },
     "server_config_descriptions": {
         "skill.promoted_to_commander": "The skill a player gets on \"Promoted to commander\" (promoted_to_commander). Negative takes points away.",
@@ -2574,5 +2589,22 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.skill.promoted_to_commander.attacker": {"display_name": "Skill: Promoted to commander → the attacker", "category": "Skill"},
+        "notify.skill.killed_commander.attacker": {"display_name": "Skill: Killed the commander → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_armoury.attacker": {"display_name": "Skill: Destroyed an armoury → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_artillery.attacker": {"display_name": "Skill: Destroyed an artillery → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_assembler.attacker": {"display_name": "Skill: Destroyed an assembler → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_flamethrower_turret.attacker": {"display_name": "Skill: Destroyed a flamethrower turret → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_wireless_repeater.attacker": {"display_name": "Skill: Destroyed a wireless repeater → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_power_station.attacker": {"display_name": "Skill: Destroyed a power station → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_radar.attacker": {"display_name": "Skill: Destroyed a radar station → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_power_relay.attacker": {"display_name": "Skill: Destroyed a relay tower → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_rocket_turret.attacker": {"display_name": "Skill: Destroyed a rocket turret → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_sonic_turret.attacker": {"display_name": "Skill: Destroyed a sonic turret → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_supply_station.attacker": {"display_name": "Skill: Destroyed a supply station → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_transport_gate.attacker": {"display_name": "Skill: Destroyed a transport gate → the attacker", "category": "Skill"},
+        "notify.skill.destroyed_machinegun_turret.attacker": {"display_name": "Skill: Destroyed a machine gun turret → the attacker", "category": "Skill"}
     }
 }

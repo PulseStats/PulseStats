@@ -60,6 +60,31 @@ The panel has a **Normal / Advanced** switch (in the sidebar, remembered by the 
   an editor that writes a value as a **number**, **branches** (if / elif / else rows: a condition and a value each,
   then the else) or an **expression**, where branches show as the pack's JSON list and can be edited there. An old one-line `a if b else c` opens as branches.
 
+### Notifications
+
+A rule's chat message is a **notification** of the pack: a named config key a manager changes on the server's
+**Notifications** page, the way a formula is changed on the Formulas page. The rule names it, and the pack holds
+its text in `server_config` and its name in `notifications` (merged key by key, like `formulas`):
+
+```json
+"notification": {"attacker": {"key": "notify.skill.player_death.r0.attacker"},
+                 "victim": {"key": "notify.skill.player_death.r1.victim", "enabled": "attacker"}},
+...
+"server_config": {"notify.skill.player_death.r0.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} got ..."},
+"notifications": {"notify.skill.player_death.r0.attacker": {"display_name": "Skill: Player died → the attacker", "category": "Skill"}}
+```
+
+The value is a template, or **if / elif / else branches** of templates (a condition and a message each, `label`
+naming the case on the page); the first true case is sent, none sends nothing. `enabled` stays the rule's. A rule
+may still carry its text itself (`"attacker": "..."`): it is simply not on the page. Every shipped pack names its
+notifications this way (`notify.<stat>.<event>[.r<rule>].<recipient>`); the messages built inside an expression
+(`player_manager.send_notification(...)`) are not notifications.
+
+On the website (`servers.manage`), Normal mode changes a message's words and colours - a field per message, the
+placeholders of the pack's text as buttons, the chat line drawn as the game draws it - and Advanced mode its
+conditions and its raw text. In Advanced mode the Formulas and Notifications pages are the sidebar's **Developer**
+section. Both tables show a value as a summary: a number, the message, "Conditions · 3 cases" or "Expression".
+
 ### Categories (sections)
 
 Every stat and info is shown in one **category** of its type: a tab of its pages on the website, a menu of

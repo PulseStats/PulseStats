@@ -97,6 +97,8 @@ function readIconsOnly(): boolean {
 
 export default function Layout() {
   const auth = useAuth();
+  // Advanced (developer) mode gathers the pages that hold a server's rules' values under one Developer entry
+  const [uiMode] = useUiMode();
   const { me, signedIn, can, logout } = auth;
   const { site, visitorTheme, setVisitorTheme, theme, themes } = useSite();
   // A theme laid out across the top (Horizon) has a header with the navigation instead of a sidebar, on a
@@ -234,8 +236,19 @@ export default function Layout() {
           permission: "countdowns.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
         { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },
-        // the config keys the rules score with, by name and category: a view of the configuration, same permission
-        { to: `/servers/${current}/formulas`, label: "Formulas", icon: <IconFormula />, permission: "servers.manage" },
+        // the config keys the rules score with and the messages they send, by name and category: views of the
+        // configuration, same permission. In Advanced mode they are the Developer entry's; in Normal mode two entries
+        ...(uiMode === "advanced"
+          ? [{ to: `/servers/${current}/formulas`, label: "Developer", icon: <IconCode />, permission: "servers.manage",
+               children: [
+                 { to: `/servers/${current}/formulas`, label: "Formulas" },
+                 { to: `/servers/${current}/notifications`, label: "Notifications" },
+               ] }]
+          : [
+              { to: `/servers/${current}/formulas`, label: "Formulas", icon: <IconFormula />, permission: "servers.manage" },
+              { to: `/servers/${current}/notifications`, label: "Notifications", icon: <IconAnnounce />,
+                permission: "servers.manage" },
+            ]),
         // a webhook URL is a secret like the token, so it sits with the configuration under servers.manage
         { to: `/servers/${current}/webhooks`, label: "Webhooks", icon: <IconAnnounce />, permission: "servers.manage" },
       ]

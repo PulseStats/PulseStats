@@ -1981,6 +1981,8 @@ export interface FormulaItem {
   is_expression: boolean;
   /** Its value is if / elif / else branches. */
   is_branches: boolean;
+  /** "formula", or "notification" for a chat message of the Notifications page. */
+  kind?: "formula" | "notification";
   /** This server's own value, null when it reads the pack's (or nothing of its own). */
   own: unknown;
   /** The pack's value of a pack formula. */

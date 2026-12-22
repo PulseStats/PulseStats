@@ -44,7 +44,7 @@ from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
 from pulsestats.entity.EntityType import PACK_DEFAULTS
 from pulsestats.entity.links import parse_links
 from pulsestats.resolvers.Evaluator import check_config_branches, ternary_to_branches
-from pulsestats.server.ServerConfig import clean_formula
+from pulsestats.server.ServerConfig import NOTIFICATION, clean_formula, kind_of, pack_meta
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
 logger = logging.getLogger(__name__)
@@ -462,8 +462,13 @@ async def generate(context: Any, repository: Any, server: Any, entity_types: lis
     pack["server_config"] = dict(sorted(server.config.pack_values().items()))
     pack["server_config_descriptions"] = dict(sorted(server.config.pack_descriptions().items()))
     formulas = server.config.pack_formulas()
-    if formulas:
-        pack["formulas"] = dict(sorted(formulas.items()))
+    plain = {key: meta for key, meta in formulas.items() if kind_of(meta) != NOTIFICATION}
+    messages = {key: {k: v for k, v in meta.items() if k != "kind"} for key, meta in formulas.items()
+                if kind_of(meta) == NOTIFICATION}
+    if plain:
+        pack["formulas"] = dict(sorted(plain.items()))
+    if messages:
+        pack["notifications"] = dict(sorted(messages.items()))
     # the definitions' own value_config / data objects are in there: the pack is the caller's to change
     return copy.deepcopy(pack)
 
@@ -599,10 +604,12 @@ async def apply_rest(context: Any, repository: Any, server: Any,
     if not isinstance(descriptions, dict):
         errors.append("server_config_descriptions: must be an object {'key': 'what it is for'}")
         descriptions = {}
-    formulas = bundle.get("formulas") or {}
-    if not isinstance(formulas, dict):
-        errors.append("formulas: must be an object {'key': {'display_name': ..., 'category': ...}}")
-        formulas = {}
+    for section in ("formulas", "notifications"):
+        if not isinstance(bundle.get(section) or {}, dict):
+            errors.append(f"{section}: must be an object {{'key': {{'display_name': ..., 'category': ...}}}}")
+    # a notification is kept like a formula, marked {"kind": "notification"} (ServerConfig.pack_meta)
+    formulas = pack_meta({section: bundle.get(section) if isinstance(bundle.get(section), dict) else {}
+                          for section in ("formulas", "notifications")})
     game = getattr(server, "game", None)
     for key, value in server_config.items():
         try:
@@ -630,12 +637,13 @@ async def _apply_game_config_default(context: Any, repository: Any, server: Any,
     """
     if not isinstance(key, str) or not server.config.valid_key(key):
         raise ValueError("the key must be dotted identifiers")
-    if formula and isinstance(value, str):
-        # a formula written on one line, `a if b else c`, is stored as the branches it is
+    message = kind_of(formula) == NOTIFICATION
+    if formula and isinstance(value, str) and not message:
+        # a formula written on one line, `a if b else c`, is stored as the branches it is (a message is text)
         value = ternary_to_branches(value) or value
     if isinstance(value, list):
-        # a formula written as if / elif / else branches, the shape of a rule's `increment`
-        check_config_branches(value)
+        # a formula written as if / elif / else branches, the shape of a rule's `increment`; a message's are texts
+        check_config_branches(value, text=message)
     elif not isinstance(value, (str, int, float, bool)):
         raise ValueError("the value must be a string, a number, a boolean or if / elif / else branches")
     if description is not None and (not isinstance(description, str) or len(description) > 255):

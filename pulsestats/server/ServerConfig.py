@@ -52,6 +52,24 @@ def shipped_descriptions(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, str]:
     return found
 
 
+def pack_meta(bundle: Any) -> dict[str, Any]:
+    """
+    key -> its {display_name, category} of a pack: its `formulas` and its `notifications`, the latter marked
+    {"kind": "notification"} - the one shape every reader of a pack stores (the `formula` column of the config).
+    """
+    if not isinstance(bundle, dict):
+        return {}
+    out: dict[str, Any] = {}
+    formulas = bundle.get("formulas")
+    if isinstance(formulas, dict):
+        out.update(formulas)
+    notifications = bundle.get("notifications")
+    if isinstance(notifications, dict):
+        for key, meta in notifications.items():
+            out[key] = {**meta, "kind": NOTIFICATION} if isinstance(meta, dict) else meta
+    return out
+
+
 @functools.cache
 def shipped_formulas(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, dict[str, str]]:
     """key -> {display_name, category} of the `formulas` of every shipped pack, like shipped_descriptions."""
@@ -61,8 +79,8 @@ def shipped_formulas(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, dict[str, st
             bundle = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        formulas = bundle.get("formulas") if isinstance(bundle, dict) else None
-        if isinstance(formulas, dict):
+        formulas = pack_meta(bundle)
+        if formulas:
             for key, meta in formulas.items():
                 try:
                     cleaned = clean_formula(meta)
@@ -74,6 +92,14 @@ def shipped_formulas(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, dict[str, st
 
 
 FORMULA_FIELDS = {"display_name": 128, "category": 64}
+# what a key with a {display_name, category} is: a formula (no "kind", every key before notifications) or a message
+NOTIFICATION = "notification"
+KINDS = ("formula", NOTIFICATION)
+
+
+def kind_of(meta: Any) -> str:
+    """"notification" for a notification's meta, else "formula"."""
+    return NOTIFICATION if isinstance(meta, dict) and meta.get("kind") == NOTIFICATION else "formula"
 
 
 def clean_formula(meta: Any) -> dict[str, str] | None:
@@ -86,10 +112,17 @@ def clean_formula(meta: Any) -> dict[str, str] | None:
         return None
     if not isinstance(meta, dict):
         raise ValueError("a formula is an object {display_name, category}")
-    unknown = set(meta) - set(FORMULA_FIELDS)
+    unknown = set(meta) - set(FORMULA_FIELDS) - {"kind"}
     if unknown:
         raise ValueError(f"a formula has no {', '.join(sorted(unknown))} (only {', '.join(FORMULA_FIELDS)})")
     out: dict[str, str] = {}
+    # a NOTIFICATION is kept the same way (the Notifications page): a config key whose value is a chat message, or
+    # if / elif / else branches of messages, that a rule's notification names ({"key": "notify..."})
+    kind = meta.get("kind")
+    if kind is not None and kind not in KINDS:
+        raise ValueError(f"a formula's kind is one of {', '.join(KINDS)}")
+    if kind == NOTIFICATION:
+        out["kind"] = NOTIFICATION
     for field, limit in FORMULA_FIELDS.items():
         value = meta.get(field)
         if value is None:

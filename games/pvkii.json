@@ -165,42 +165,42 @@
                         "role": "attacker",
                         "increment": "config.skill.kill_assist",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_assist.attacker"}
                         }
                     },
                     "objective_completed": {
                         "role": "attacker",
                         "increment": "config.skill.objective_completed",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for completing an objective ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.objective_completed.attacker"}
                         }
                     },
                     "chest_captured": {
                         "role": "attacker",
                         "increment": "config.skill.chest_captured",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a chest ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.chest_captured.attacker"}
                         }
                     },
                     "chest_defended": {
                         "role": "attacker",
                         "increment": "config.skill.chest_defended",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a chest carrier ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.chest_defended.attacker"}
                         }
                     },
                     "grail_defended": {
                         "role": "attacker",
                         "increment": "config.skill.grail_defended",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the grail carrier ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.grail_defended.attacker"}
                         }
                     },
                     "mvp_1": {
                         "role": "attacker",
                         "increment": "config.skill.mvp_1",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the best player of the round ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.mvp_1.attacker"}
                         }
                     }
                 }
@@ -2078,7 +2078,13 @@
         "skill.chest_captured": 3,
         "skill.chest_defended": 2,
         "skill.grail_defended": 2,
-        "skill.mvp_1": 5
+        "skill.mvp_1": 5,
+        "notify.skill.kill_assist.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)}).",
+        "notify.skill.objective_completed.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for completing an objective ({format_num(attacker.stats.skill)}).",
+        "notify.skill.chest_captured.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a chest ({format_num(attacker.stats.skill)}).",
+        "notify.skill.chest_defended.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a chest carrier ({format_num(attacker.stats.skill)}).",
+        "notify.skill.grail_defended.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the grail carrier ({format_num(attacker.stats.skill)}).",
+        "notify.skill.mvp_1.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the best player of the round ({format_num(attacker.stats.skill)})."
     },
     "server_config_descriptions": {
         "skill.kill_assist": "The skill a player gets on \"Kill assist\" (kill_assist). Negative takes points away.",
@@ -2764,5 +2770,13 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.skill.kill_assist.attacker": {"display_name": "Skill: Kill assist → the attacker", "category": "Skill"},
+        "notify.skill.objective_completed.attacker": {"display_name": "Skill: Completed an objective → the attacker", "category": "Skill"},
+        "notify.skill.chest_captured.attacker": {"display_name": "Skill: Captured a chest → the attacker", "category": "Skill"},
+        "notify.skill.chest_defended.attacker": {"display_name": "Skill: Defended a chest → the attacker", "category": "Skill"},
+        "notify.skill.grail_defended.attacker": {"display_name": "Skill: Defended the grail → the attacker", "category": "Skill"},
+        "notify.skill.mvp_1.attacker": {"display_name": "Skill: MVP #1 → the attacker", "category": "Skill"}
     }
 }

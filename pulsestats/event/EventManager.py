@@ -23,7 +23,9 @@ from pulsestats.event.listeners import evaluate as evaluate_listener_value, pars
 from pulsestats.player.PlayerManager import PlayerManager, is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver, LazyView, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
-from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token, operand_loops
+from pulsestats.resolvers.ValueResolver import (
+    TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token, operand_loops, resolve_message,
+)
 from pulsestats.server.Connection import RateLimiter
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
@@ -485,6 +487,9 @@ class EventManager:
                         "Notification of stat '%s' (%s) could not evaluate enabled: %s", change.stat_key, recipient, e,
                     )
                     continue
+                template = self._message_template(template, change_context, event.event_name)
+                if template is None:
+                    continue                    # a named message this server has no text for (or no case of applies)
                 message = TEMPLATE_TOKEN.sub(
                     lambda match, token_context=change_context: self._format_template_token(
                         match.group(1), token_context, event.event_name),
@@ -534,6 +539,9 @@ class EventManager:
                         "Notification of info '%s' (%s) could not evaluate enabled: %s", key, recipient, e,
                     )
                     continue
+                template = self._message_template(template, change_context, event.event_name)
+                if template is None:
+                    continue                    # a named message this server has no text for (or no case of applies)
                 message = TEMPLATE_TOKEN.sub(
                     lambda match, token_context=change_context: self._format_template_token(
                         match.group(1), token_context, event.event_name),
@@ -613,6 +621,9 @@ class EventManager:
                         event_name, recipient, e,
                     )
                     continue
+                template = self._message_template(template, change_context, event_name)
+                if template is None:
+                    continue                    # a named message this server has no text for (or no case of applies)
                 message = TEMPLATE_TOKEN.sub(
                     lambda match, token_context=change_context: self._format_template_token(
                         match.group(1), token_context, event_name),
@@ -628,6 +639,19 @@ class EventManager:
                 seen.add(key)
                 rendered.append({"recipient": recipient, "target_name": target_name, "message": message})
         return rendered
+
+    def _message_template(self, template: str, context: Mapping[str, Any], event_name: str) -> str | None:
+        """
+        The template of one notification: the rule's own text, or the text its config key holds now (a message of
+        the Notifications page, resolve_message). None sends nothing; a condition of its branches that fails is
+        logged once, like a failing `enabled`.
+        """
+        try:
+            return resolve_message(template, context)
+        except EvaluationError as e:
+            self._warn_once(("notification-message", event_name, str(template), str(e)),
+                            "Notification '%s' of event '%s' could not pick its message: %s", template, event_name, e)
+            return None
 
     def _format_template_token(self, token: str, context: Mapping[str, Any], event_name: str) -> str:
         if is_color_token(token):
@@ -1273,6 +1297,9 @@ class EventManager:
                     target = "broadcast" if recipient == "broadcast" else context.get(recipient)
                     if target is None:
                         continue            # a role that did not resolve: nobody to send it to
+                    template = self._message_template(template, context, event.event_name)
+                    if template is None:
+                        continue                    # a named message this server has no text for (or no case of applies)
                     message = TEMPLATE_TOKEN.sub(
                         lambda match, token_context=context: self._format_template_token(
                             match.group(1), token_context, event.event_name),

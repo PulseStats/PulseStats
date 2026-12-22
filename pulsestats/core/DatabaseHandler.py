@@ -349,10 +349,12 @@ class DatabaseHandler:
         from pulsestats.utils.common import json_loads_maybe
 
         game_rows = self.fetch_all(
-            "SELECT game_id, config_key, config_value FROM pulsestats_servers_config_defaults WHERE formula IS NOT NULL"
+            "SELECT game_id, config_key, config_value, formula FROM pulsestats_servers_config_defaults "
+            "WHERE formula IS NOT NULL"
         )
         server_rows = self.fetch_all(
-            "SELECT c.server_id, c.config_key, c.config_value FROM pulsestats_servers_config c "
+            "SELECT c.server_id, c.config_key, c.config_value, COALESCE(c.formula, d.formula) AS formula "
+            "FROM pulsestats_servers_config c "
             "JOIN pulsestats_servers s ON s.id = c.server_id "
             "LEFT JOIN pulsestats_servers_config_defaults d ON d.game_id = s.game_id AND d.config_key = c.config_key "
             "WHERE c.formula IS NOT NULL OR d.formula IS NOT NULL"
@@ -361,6 +363,8 @@ class DatabaseHandler:
         for table, owner, rows in (("pulsestats_servers_config_defaults", "game_id", game_rows),
                                    ("pulsestats_servers_config", "server_id", server_rows)):
             for row in rows:
+                if (json_loads_maybe(row.get("formula")) or {}).get("kind") == "notification":
+                    continue                      # a message is text: "a if b else c" in it is words
                 branches = ternary_to_branches(json_loads_maybe(row["config_value"]))
                 if branches is None:
                     continue
