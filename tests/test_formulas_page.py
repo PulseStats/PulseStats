@@ -24,7 +24,8 @@ class FormulasPageTests(WebBase):
         self.assertLessEqual({"Player", "Team", "Round"}, set(body["categories"]))
         kill = next(item for item in body["items"] if item["key"] == "skill.player_death.attacker")
         self.assertEqual((kill["display_name"], kill["category"]), ("Points for a kill", "Player"))
-        self.assertTrue(kill["is_pack"] and kill["is_expression"])
+        self.assertTrue(kill["is_pack"] and kill["is_expression"] and kill["is_branches"])
+        self.assertEqual([next(iter(branch)) for branch in kill["value"]], ["if", "elif", "else"])
         self.assertFalse(kill["modified"])          # the test server holds its pack's values as its own: the same
         self.assertIn({"kind": "stat", "entity_type": "player", "key": "skill", "name": "Skill", "event": "player_death"},
                       kill["used_by"])
@@ -56,6 +57,35 @@ class FormulasPageTests(WebBase):
             with self.subTest(value=bad):
                 self.assertEqual((await self.admin.patch(f"{BASE}/{key}", {"value": bad})).status, 400)
         self.assertEqual((await self.admin.patch(f"{BASE}/{key}", {"value": 12})).status, 200)
+
+    async def test_a_value_may_be_if_elif_else_branches(self):
+        key = "skill.planted_the_bomb"
+        branches = [{"if": "event.headshot", "then": 12, "label": "Headshot"}, {"elif": "server.players > 10", "then": 11},
+                    {"else": 10}]
+        edited = await self.admin.patch(f"{BASE}/{key}", {"value": branches})
+        self.assertEqual(edited.status, 200, edited.text)
+        self.assertTrue(edited.json()["is_branches"] and edited.json()["modified"])
+        self.assertEqual(self.server.config.get(key), branches)
+        for bad in ([{"if": "event.headshot", "then": 1}],                          # no else
+                    [{"if": "attackr.stats.skill > 1", "then": 1}, {"else": 0}],    # a name no event has
+                    [{"if": "event.headshot +", "then": 1}, {"else": 0}],
+                    [{"then": 1}]):
+            with self.subTest(value=bad):
+                self.assertEqual((await self.admin.patch(f"{BASE}/{key}", {"value": bad})).status, 400)
+        created = await self.admin.post(BASE, {"key": "points.boss", "display_name": "Boss", "value": branches})
+        self.assertEqual(created.status, 201, created.text)
+        # the pack's kill formula, edited as branches, goes back to them on reset
+        kill = await self.item("skill.player_death.attacker")
+        changed = [dict(kill["value"][0], then=1), *kill["value"][1:]]
+        self.assertEqual((await self.admin.patch(f"{BASE}/skill.player_death.attacker", {"value": changed})).status, 200)
+        reset = await self.admin.post(f"{BASE}/skill.player_death.attacker/reset")
+        self.assertEqual(reset.json()["value"], kill["value"])
+
+    async def test_formulas_are_not_listed_with_the_config_values(self):
+        rows = (await self.admin.get("/api/servers/test1/config")).json()["items"]
+        names = {row["key"]: row["formula_name"] for row in rows}
+        self.assertEqual(names["skill.player_death.attacker"], "Points for a kill")
+        self.assertIsNone(names["SkillMode"])
 
     async def test_a_formula_of_the_servers_own_is_added_edited_and_deleted(self):
         created = await self.admin.post(BASE, {"key": "points.boss", "display_name": "Boss points", "category": "Boss",

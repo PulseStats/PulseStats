@@ -30,7 +30,9 @@ from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes.servers import _check_kind, _is_formula
 from pulsestats.api.web.schemas import Body
 from pulsestats.event.Event import RESERVED_NAMES
-from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator, config_formula_names
+from pulsestats.resolvers.Evaluator import (
+    EvaluationError, Evaluator, check_config_branches, config_formula_names, config_value_names,
+)
 from pulsestats.server.ServerConfig import FORMULA_FIELDS, ServerConfig, clean_formula
 
 router = APIRouter(prefix="/api/servers", tags=["formulas"])
@@ -46,11 +48,11 @@ class FormulaCreateBody(Body):
     display_name: str = Field(min_length=1, max_length=FORMULA_FIELDS["display_name"])
     category: str | None = Field(None, max_length=FORMULA_FIELDS["category"])
     description: str | None = Field(None, max_length=_DESCRIPTION_MAX)
-    value: str | int | float | bool
+    value: str | int | float | bool | list[dict[str, Any]]
 
 
 class FormulaUpdateBody(Body):
-    value: str | int | float | bool | None = None
+    value: str | int | float | bool | list[dict[str, Any]] | None = None
     display_name: str | None = Field(None, max_length=FORMULA_FIELDS["display_name"])
     category: str | None = Field(None, max_length=FORMULA_FIELDS["category"])
     description: str | None = Field(None, max_length=_DESCRIPTION_MAX)
@@ -95,8 +97,8 @@ def readers(server: Any) -> dict[str, list[dict[str, Any]]]:
         if event.listeners:
             scan(_text(event.listeners), {"kind": "listener", "event": event.event_name})
     for key, value in server.config.merged().items():
-        if isinstance(value, str):
-            scan(value, {"kind": "formula", "key": key})
+        if isinstance(value, (str, list)):
+            scan(value if isinstance(value, str) else _text(value), {"kind": "formula", "key": key})
     return found
 
 
@@ -111,6 +113,8 @@ def _item(server: Any, key: str, own: dict[str, Any], used: dict[str, list[dict[
         "description": server.config.description_of(key),
         "value": value,
         "is_expression": _is_formula(value),
+        # if / elif / else branches: [{"if": ..., "then": ...}, {"elif": ...}, {"else": ...}]
+        "is_branches": isinstance(value, list) and config_value_names(value) is not None,
         "own": own.get(key),
         "pack": server.config.game_value(key) if is_pack else None,
         "is_pack": is_pack,
@@ -153,8 +157,18 @@ def _known_names(server: Any) -> set[str]:
 
 
 def _check_value(server: Any, key: str, value: Any) -> None:
-    """A number, a boolean, or an expression every name of which some rule has (a typo is refused here)."""
+    """
+    A number, a boolean, an expression, or if / elif / else branches of them; every name it reads is one some rule
+    has (a typo is refused here).
+    """
     if isinstance(value, bool) or isinstance(value, (int, float)):
+        return
+    if isinstance(value, list):
+        try:
+            check_config_branches(value)
+        except ValueError as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}': {e}") from None
+        _check_names(server, key, config_value_names(value) or frozenset())
         return
     if not isinstance(value, str) or not value.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' is a number, true / false or an expression")
@@ -167,6 +181,10 @@ def _check_value(server: Any, key: str, value: Any) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{key}': {value!r} is not an expression (a word alone is text): write a number, "
                             "true / false, or something to work out such as 2 if event.headshot else 1")
+    _check_names(server, key, names)
+
+
+def _check_names(server: Any, key: str, names: frozenset[str]) -> None:
     unknown = sorted(names - _known_names(server))
     if unknown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,

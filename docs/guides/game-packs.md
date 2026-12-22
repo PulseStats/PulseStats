@@ -17,7 +17,11 @@ it is searched by and the group it is listed in.
 ```json
 "server_config": {
     "skill.planted_the_bomb": 10,
-    "skill.player_death.attacker": "0 if attacker.target_name == victim.target_name else min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange) if config.SkillRatioCap <= 0 else ..."
+    "skill.player_death.attacker": [
+        {"if": "attacker.target_name == victim.target_name", "then": 0, "label": "Killed themselves"},
+        {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange)"},
+        {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)"}
+    ]
 },
 "formulas": {
     "skill.planted_the_bomb": {"display_name": "Points: Planted the bomb", "category": "Player"},
@@ -25,20 +29,32 @@ it is searched by and the group it is listed in.
 }
 ```
 
-A formula is a config key like any other (its value a number or a [config formula](rules.md), worked out in the
-context of the rule that reads it), so a server overrides it and a [config group](config-groups.md) changes it for a
+A formula is a config key like any other (its value a number, a [config formula](rules.md) or **if / elif / else
+branches**, worked out in the context of the rule that reads it), so a server overrides it and a [config group](config-groups.md) changes it for a
 while. A rule reads it as `config.<key>`: `"increment": "config.skill.planted_the_bomb"`. The shipped packs name
 theirs `<stat>.<event>` (`skill.kill_streak_5`, `team_points.round_win`), plus a role when one event scores twice
 (`skill.player_death.attacker` and `.victim`), and file them under **Player**, **Team**, **Round** or **Boss**.
 `display_name` (up to 128 characters) is required, `category` (up to 64) is not.
 
-On the website, a server's **Formulas** page (next to *Configuration*, `servers.manage`) lists them by category, with
-a search over their names, keys and descriptions, and says for each one what reads it ("Skill on player_death"). A
-pack's formula is edited (it then reads *modified*, the pack's value under it) and reset to its pack's value; a
-formula of the server's own is added, renamed, recategorised and deleted - unless a rule or another formula still
-reads it. The editor writes a value three ways: a **number**, **conditions** ("if `event.headshot` then `2`", as
-many as needed, then "otherwise `1`": the expression `2 if event.headshot else 1`, read back into rows when it is
-opened again) or the **expression** itself. A formula can be copied to the other servers of the game.
+Branches are written like a rule's `increment`: an `if`, any number of `elif`, and an `else` last (required: a
+formula always has a value). Each `then` (and the `else`) is a number or an expression; the first branch whose
+condition is true gives the value. A branch may have a `label` (up to 128 characters), the plain words the panel's
+Normal mode shows instead of the condition ("Killed themselves"). Prefer branches to one long `a if b else c if d else
+e` line: each case is one line, and a manager can change its number without reading the expression.
+
+On the website, a server's **Formulas** page (next to *Configuration*, `servers.manage`) lists them by category. A
+formula is listed there and not on the *Configuration* page, which says how many it leaves to the Formulas page.
+
+The panel has a **Normal / Advanced** switch (in the sidebar, remembered by the browser; Normal by default):
+
+- **Normal** is for a manager: each formula is its name, what it does and its value. A number is changed in a number
+  field; branches are listed one per line, by their `label` (or their condition), and the ones whose value is a
+  number have a number field. Reset takes a pack's formula back to its pack's value.
+- **Advanced** adds the keys (`config.<key>`), what reads each formula ("Skill on player_death"), the filters
+  (modified, the server's own, read by nothing), adding, renaming, recategorising and deleting a formula of the
+  server's own (unless a rule or another formula still reads it), copying one to the other servers of the game, and
+  an editor that writes a value as a **number**, **branches** (if / elif / else rows: a condition and a value each,
+  then the else) or an **expression**. An old one-line `a if b else c` opens as branches.
 
 Three are shipped, one per game plugin:
 

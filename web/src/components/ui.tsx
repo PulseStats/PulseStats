@@ -553,6 +553,7 @@ export function Modal({
   children,
   footer,
   wide = false,
+  side = false,
 }: {
   open: boolean;
   title: ReactNode;
@@ -561,6 +562,8 @@ export function Modal({
   footer?: ReactNode;
   /** For the editors (a rule, an event type): a dialog the width of a form with two columns. */
   wide?: boolean;
+  /** A panel along the right edge, the page still in sight beside it (the Formulas page's editor). */
+  side?: boolean;
 }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -607,11 +610,11 @@ export function Modal({
   if (!shown) return null;
   return createPortal(
     <div
-      className={`modal-backdrop${leaving ? " leaving" : ""}`}
+      className={`modal-backdrop${side ? " side" : ""}${leaving ? " leaving" : ""}`}
       onMouseDown={(event) => !leaving && event.target === event.currentTarget && onClose()}
     >
       <div
-        className={`modal${wide ? " wide" : ""}`}
+        className={`modal${wide ? " wide" : ""}${side ? " side" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

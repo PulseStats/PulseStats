@@ -1712,6 +1712,8 @@ export interface ConfigRow {
   takes_formula: boolean;
   is_formula: boolean;
   base_is_formula?: boolean;
+  /** The key is a formula: listed and edited on the Formulas page under this name, not on the Configuration page. */
+  formula_name?: string | null;
 }
 
 /** Config values that are only in force some of the time (`pulsestats_config_groups`): Christmas, a happy hour. */
@@ -1941,9 +1943,12 @@ export interface FormulaItem {
   display_name: string;
   category: string;
   description: string | null;
-  value: string | number | boolean;
-  /** A string that is an expression, worked out on each event; a number or a boolean is the value itself. */
+  /** A number, an expression, or if / elif / else branches ([{"if": ..., "then": ...}, ..., {"else": ...}]). */
+  value: string | number | boolean | Array<Record<string, unknown>>;
+  /** Worked out on each event (an expression or branches); a number or a boolean is the value itself. */
   is_expression: boolean;
+  /** Its value is if / elif / else branches. */
+  is_branches: boolean;
   /** This server's own value, null when it reads the pack's (or nothing of its own). */
   own: unknown;
   /** The pack's value of a pack formula. */

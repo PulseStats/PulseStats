@@ -696,9 +696,16 @@ def validate_pack(bundle: dict) -> list[str]:
     if not isinstance(config, dict):
         errors.append("server_config must be an object {'section.key': value}")
     else:
+        from pulsestats.resolvers.Evaluator import check_config_branches
         for key, value in config.items():
-            if not ServerConfig.valid_key(key) or not isinstance(value, (str, int, float, bool)):
-                errors.append(f"server_config[{key}]: key must be dotted identifiers and the value a string, number or boolean")
+            if isinstance(value, list) and ServerConfig.valid_key(key):
+                try:
+                    check_config_branches(value)        # a formula written as if / elif / else branches
+                except ValueError as e:
+                    errors.append(f"server_config[{key}]: {e}")
+            elif not ServerConfig.valid_key(key) or not isinstance(value, (str, int, float, bool)):
+                errors.append(f"server_config[{key}]: key must be dotted identifiers and the value a string, number, "
+                              "boolean or if / elif / else branches")
     descriptions = bundle.get("server_config_descriptions") or {}
     if not isinstance(descriptions, dict):
         errors.append("server_config_descriptions must be an object {'section.key': 'what it is for'}")

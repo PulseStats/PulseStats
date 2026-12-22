@@ -1,29 +1,87 @@
 /**
- * The value of a formula, written three ways:
+ * The value of a formula, and the two ways it is edited.
  *
- * - **Number**: a number field;
- * - **Conditions**: "if <condition> then <value>" rows and an "otherwise <value>", which is the expression
- *   `a if c1 else b if c2 else d` - the shape of the kill's formulas - so nobody has to write it;
- * - **Expression**: the text itself, for anything the rows cannot say.
+ * A value is a number, an expression (`2 if event.headshot else 1`) or **if / elif / else branches**, written like a
+ * rule's `increment`:
  *
- * What it edits is always the expression text (or the number): the conditions are read back out of it by splitting
- * it at its top-level ` if ` / ` else ` (not inside brackets or quotes), so "Points for a kill" opens as its three rows.
+ *     [{"if": "event.headshot", "then": 2, "label": "Headshot"}, {"elif": "...", "then": "..."}, {"else": 1}]
+ *
+ * - **FormulaValueEditor** (Advanced mode) writes it as a number, as branches (one row per case: a condition, a value
+ *   and an optional label, then the else) or as the expression itself. An old one-line `a if b else c if d else e`
+ *   opens as branches.
+ * - **SimpleValueEditor** (Normal mode) only changes numbers: a number, or the numbers of the branches, each named by
+ *   its label (or its condition). What is worked out by an expression is shown, not edited.
  */
 import { useState } from "react";
 
 import { IconPlus, IconTrash } from "./icons";
-import { Field, Tabs } from "./ui";
+import { Field, Tabs, formatValue } from "./ui";
 
-export type ValueMode = "number" | "conditions" | "expression";
+export type ValueMode = "number" | "branches" | "expression";
 
-export interface Branch {
+/** One branch as the API sends and takes it: exactly one of if / elif / else, a then, and an optional label. */
+export interface BranchItem {
+  if?: string | boolean;
+  elif?: string | boolean;
+  elseif?: string | boolean;
+  else?: string | number | boolean;
+  then?: string | number | boolean;
+  label?: string;
+}
+
+export type FormulaValue = string | number | boolean | BranchItem[];
+
+/** A branch as the editor holds it: text fields. */
+export interface Row {
+  when: string;
+  then: string;
+  label: string;
+}
+
+export interface Rows {
+  rows: Row[];
+  otherwise: string;
+  otherwiseLabel: string;
+}
+
+const NUMBER = /^-?\d+(\.\d+)?$/;
+
+/** A one-line `a if c1 else b if c2 else d`, split at its top-level if / else (old values were written so). */
+interface Branch {
   when: string;
   then: string;
 }
 
-export interface Conditions {
+interface Conditions {
   branches: Branch[];
   otherwise: string;
+}
+
+export function isBranches(value: unknown): value is BranchItem[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (item) => item && typeof item === "object" && ["if", "elif", "elseif", "else"].filter((key) => key in item).length === 1,
+    )
+  );
+}
+
+/** A value as the text of a field: an expression as it is written, a number as the number. */
+export function valueText(value: unknown): string {
+  return typeof value === "string" ? value : value === undefined || value === null ? "" : formatValue(value);
+}
+
+/** What was typed, as the value it is: a number, true / false, or the expression as text. */
+export function typedValue(raw: string): string | number | boolean {
+  const text = raw.trim();
+  if (text === "true" || text === "false") return text === "true";
+  if (NUMBER.test(text)) return Number(text);
+  return text;
+}
+
+export function isNumber(value: unknown): value is number {
+  return typeof value === "number" || (typeof value === "string" && NUMBER.test(value.trim()));
 }
 
 /** Where `word` (" if ", " else ") stands at the top level of `text`, from `from`: -1 when nowhere. */
@@ -94,77 +152,140 @@ export function composeConditions(conditions: Conditions): string {
   ].join(" ");
 }
 
-/** The way a value is best edited: a number as a number, `a if b else c` as conditions, the rest as text. */
-export function modeOf(raw: string): ValueMode {
-  const text = raw.trim();
-  if (text === "" || /^-?\d+(\.\d+)?$/.test(text)) return "number";
-  return parseConditions(text) ? "conditions" : "expression";
+/** Branches (or an old one-line `a if b else c`) as rows, null when the value is neither. */
+export function rowsOf(value: unknown): Rows | null {
+  if (isBranches(value)) {
+    const last = value[value.length - 1];
+    const hasElse = "else" in last;
+    const conditions = hasElse ? value.slice(0, -1) : value;
+    return {
+      rows: conditions.map((item) => ({
+        when: valueText(item.if ?? item.elif ?? item.elseif),
+        then: valueText(item.then),
+        label: item.label ?? "",
+      })),
+      otherwise: hasElse ? valueText(last.else) : "",
+      otherwiseLabel: hasElse ? (last.label ?? "") : "",
+    };
+  }
+  if (typeof value === "string") {
+    const parsed = parseConditions(value);
+    if (parsed)
+      return {
+        rows: parsed.branches.map((branch) => ({ when: branch.when, then: branch.then, label: "" })),
+        otherwise: parsed.otherwise,
+        otherwiseLabel: "",
+      };
+  }
+  return null;
+}
+
+/** The rows as the branches the API takes. */
+export function branchesOf(rows: Rows): BranchItem[] {
+  const branches: BranchItem[] = rows.rows.map((row, index) => {
+    const item: BranchItem = index === 0 ? { if: row.when.trim() } : { elif: row.when.trim() };
+    item.then = typedValue(row.then);
+    if (row.label.trim()) item.label = row.label.trim();
+    return item;
+  });
+  const otherwise: BranchItem = { else: typedValue(rows.otherwise) };
+  if (rows.otherwiseLabel.trim()) otherwise.label = rows.otherwiseLabel.trim();
+  return [...branches, otherwise];
+}
+
+/** The value written on lines, for reading: each branch on its own. */
+export function valueLines(value: unknown): string[] {
+  if (!isBranches(value)) return [valueText(value)];
+  return value.map((item, index) => {
+    if ("else" in item) return `else: ${valueText(item.else)}`;
+    const word = index === 0 ? "if" : "elif";
+    return `${word} ${valueText(item.if ?? item.elif ?? item.elseif)}: ${valueText(item.then)}`;
+  });
+}
+
+/** The way a value is best edited: a number as a number, branches (or `a if b else c`) as branches, the rest as text. */
+export function modeOf(value: unknown): ValueMode {
+  if (typeof value === "number" || typeof value === "boolean") return "number";
+  if (isBranches(value)) return "branches";
+  const text = valueText(value).trim();
+  if (text === "" || NUMBER.test(text)) return "number";
+  return parseConditions(text) ? "branches" : "expression";
 }
 
 /** What is missing before the value can be saved, or null. */
-export function valueProblem(mode: ValueMode, raw: string, conditions: Conditions): string | null {
-  if (mode === "number") return /^-?\d+(\.\d+)?$/.test(raw.trim()) ? null : "A number, such as 10 or -2.5.";
-  if (mode === "conditions") {
-    if (conditions.branches.some((branch) => !branch.when.trim() || !branch.then.trim()))
-      return "Every row needs a condition and a value.";
-    return conditions.otherwise.trim() ? null : "Say what it is otherwise.";
+export function valueProblem(value: unknown): string | null {
+  if (typeof value === "number" || typeof value === "boolean") return null;
+  if (Array.isArray(value)) {
+    const rows = rowsOf(value);
+    if (!rows) return "Every branch needs an if or an elif, and an else last.";
+    if (rows.rows.some((row) => !row.when.trim() || !row.then.trim())) return "Every case needs a condition and a value.";
+    return rows.otherwise.trim() ? null : "Say what the value is otherwise.";
   }
-  return raw.trim() ? null : "Write the expression.";
+  return typeof value === "string" && value.trim() ? null : "Write a value.";
 }
 
-const EMPTY: Conditions = { branches: [{ when: "", then: "" }], otherwise: "" };
+const EMPTY_ROWS: Rows = { rows: [{ when: "", then: "", label: "" }], otherwise: "", otherwiseLabel: "" };
 
-/**
- * Edits `raw` (the number or the expression text): `onChange` always gets the text the value is, whichever way
- * it is being written.
- */
+/** Advanced mode: the value as a number, if / elif / else branches or an expression. */
 export default function FormulaValueEditor({
-  raw,
+  value,
   onChange,
   packValue,
 }: {
-  raw: string;
-  /** The text the value is, and what is missing before it can be saved (null: nothing). */
-  onChange: (raw: string, problem: string | null) => void;
+  value: FormulaValue | "";
+  /** The value, and what is missing before it can be saved (null: nothing). */
+  onChange: (value: FormulaValue | "", problem: string | null) => void;
   /** The pack's value of a pack formula, shown under the editor. */
-  packValue?: string;
+  packValue?: unknown;
 }) {
-  const [mode, setMode] = useState<ValueMode>(() => modeOf(raw));
-  const [conditions, setConditions] = useState<Conditions>(() => parseConditions(raw) ?? EMPTY);
+  const [mode, setMode] = useState<ValueMode>(() => modeOf(value));
+  const [rows, setRows] = useState<Rows>(() => rowsOf(value) ?? EMPTY_ROWS);
+  const [raw, setRaw] = useState(() => (isBranches(value) ? "" : valueText(value)));
 
-  function emit(text: string, nextMode: ValueMode, nextConditions: Conditions) {
-    onChange(text, valueProblem(nextMode, text, nextConditions));
+  function emitRaw(text: string, nextMode: ValueMode) {
+    setRaw(text);
+    if (nextMode === "number") {
+      onChange(NUMBER.test(text.trim()) ? Number(text.trim()) : text, NUMBER.test(text.trim()) ? null : "A number, such as 10 or -2.5.");
+    } else {
+      onChange(text, text.trim() ? null : "Write the expression.");
+    }
+  }
+
+  function update(next: Rows) {
+    setRows(next);
+    const branches = branchesOf(next);
+    onChange(branches, valueProblem(branches));
   }
 
   function switchTo(next: ValueMode) {
-    if (next === "conditions") {
-      // what was typed becomes the "otherwise" of a first row, unless it already is conditions
-      const parsed = parseConditions(raw);
-      const start = parsed ?? { branches: [{ when: "", then: "" }], otherwise: raw.trim() };
-      setConditions(start);
-      emit(composeConditions(start), next, start);
-    } else if (next === "number" && !/^-?\d+(\.\d+)?$/.test(raw.trim())) {
-      emit("", next, conditions);
-    } else {
-      emit(raw, next, conditions);
+    if (next === "branches") {
+      // what was there becomes the else of a first case, unless it already is branches
+      const start = rowsOf(isBranches(value) ? value : raw) ?? { ...EMPTY_ROWS, otherwise: raw.trim() };
+      setMode(next);
+      update(start);
+      return;
     }
+    let text = raw;
+    if (mode === "branches") {
+      text = next === "expression" ? composeConditions({
+        branches: rows.rows.map((row) => ({ when: row.when, then: row.then })),
+        otherwise: rows.otherwise,
+      }) : "";
+    }
+    if (next === "number" && !NUMBER.test(text.trim())) text = "";
     setMode(next);
+    emitRaw(text, next);
   }
 
-  function update(next: Conditions) {
-    setConditions(next);
-    emit(composeConditions(next), "conditions", next);
-  }
-
-  function setBranch(index: number, change: Partial<Branch>) {
-    update({ ...conditions, branches: conditions.branches.map((branch, at) => (at === index ? { ...branch, ...change } : branch)) });
+  function setRow(index: number, change: Partial<Row>) {
+    update({ ...rows, rows: rows.rows.map((row, at) => (at === index ? { ...row, ...change } : row)) });
   }
 
   function move(index: number, by: number) {
-    const branches = [...conditions.branches];
-    const [branch] = branches.splice(index, 1);
-    branches.splice(index + by, 0, branch);
-    update({ ...conditions, branches });
+    const next = [...rows.rows];
+    const [row] = next.splice(index, 1);
+    next.splice(index + by, 0, row);
+    update({ ...rows, rows: next });
   }
 
   return (
@@ -176,7 +297,7 @@ export default function FormulaValueEditor({
         onChange={switchTo}
         options={[
           { value: "number", label: "Number" },
-          { value: "conditions", label: "Conditions" },
+          { value: "branches", label: "If / elif / else" },
           { value: "expression", label: "Expression" },
         ]}
       />
@@ -188,28 +309,28 @@ export default function FormulaValueEditor({
             className="input"
             inputMode="decimal"
             value={raw}
-            onChange={(event) => emit(event.target.value, "number", conditions)}
+            onChange={(event) => emitRaw(event.target.value, "number")}
           />
         </Field>
       )}
 
-      {mode === "conditions" && (
-        <div className="formula-conditions">
+      {mode === "branches" && (
+        <div className="formula-branches">
           <p className="field-hint">
-            The first row whose condition is true gives the value. A condition or a value reads the event:{" "}
+            The first case whose condition is true gives the value. A condition or a value reads the event:{" "}
             <code>event.headshot</code>, <code>attacker.stats.skill</code>, <code>weapon.infos.multiplier</code>,{" "}
-            <code>server.players</code>, <code>config.SkillMaxChange</code>...
+            <code>config.SkillMaxChange</code>... The label is what Normal mode shows instead of the condition.
           </p>
-          {conditions.branches.map((branch, index) => (
+          {rows.rows.map((row, index) => (
             <div key={index} className="formula-branch">
-              <span className="formula-word">{index === 0 ? "If" : "Else if"}</span>
+              <span className="formula-word">{index === 0 ? "if" : "elif"}</span>
               <input
                 className="input mono"
                 aria-label={`Condition ${index + 1}`}
                 placeholder="event.headshot"
                 spellCheck={false}
-                value={branch.when}
-                onChange={(event) => setBranch(index, { when: event.target.value })}
+                value={row.when}
+                onChange={(event) => setRow(index, { when: event.target.value })}
               />
               <span className="formula-word">then</span>
               <input
@@ -217,14 +338,14 @@ export default function FormulaValueEditor({
                 aria-label={`Value when condition ${index + 1} is true`}
                 placeholder="2"
                 spellCheck={false}
-                value={branch.then}
-                onChange={(event) => setBranch(index, { then: event.target.value })}
+                value={row.then}
+                onChange={(event) => setRow(index, { then: event.target.value })}
               />
               <div className="row nowrap">
                 <button
                   type="button"
                   className="button ghost small"
-                  aria-label={`Move row ${index + 1} up`}
+                  aria-label={`Move case ${index + 1} up`}
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
                 >
@@ -233,8 +354,8 @@ export default function FormulaValueEditor({
                 <button
                   type="button"
                   className="button ghost small"
-                  aria-label={`Move row ${index + 1} down`}
-                  disabled={index === conditions.branches.length - 1}
+                  aria-label={`Move case ${index + 1} down`}
+                  disabled={index === rows.rows.length - 1}
                   onClick={() => move(index, 1)}
                 >
                   ↓
@@ -242,33 +363,49 @@ export default function FormulaValueEditor({
                 <button
                   type="button"
                   className="button ghost small"
-                  aria-label={`Remove row ${index + 1}`}
-                  disabled={conditions.branches.length === 1}
-                  onClick={() => update({ ...conditions, branches: conditions.branches.filter((_, at) => at !== index) })}
+                  aria-label={`Remove case ${index + 1}`}
+                  disabled={rows.rows.length === 1}
+                  onClick={() => update({ ...rows, rows: rows.rows.filter((_, at) => at !== index) })}
                 >
                   <IconTrash />
                 </button>
               </div>
+              <input
+                className="input formula-label"
+                aria-label={`Label of case ${index + 1}`}
+                placeholder="Label (optional): Headshot"
+                maxLength={128}
+                value={row.label}
+                onChange={(event) => setRow(index, { label: event.target.value })}
+              />
             </div>
           ))}
+          <button
+            type="button"
+            className="button ghost small"
+            onClick={() => update({ ...rows, rows: [...rows.rows, { when: "", then: "", label: "" }] })}
+          >
+            <IconPlus /> Add an elif
+          </button>
           <div className="formula-branch">
-            <span className="formula-word">Otherwise</span>
+            <span className="formula-word">else</span>
             <input
               className="input mono formula-otherwise"
               aria-label="Value otherwise"
               placeholder="1"
               spellCheck={false}
-              value={conditions.otherwise}
-              onChange={(event) => update({ ...conditions, otherwise: event.target.value })}
+              value={rows.otherwise}
+              onChange={(event) => update({ ...rows, otherwise: event.target.value })}
+            />
+            <input
+              className="input formula-label"
+              aria-label="Label of the else"
+              placeholder="Label (optional): Any other kill"
+              maxLength={128}
+              value={rows.otherwiseLabel}
+              onChange={(event) => update({ ...rows, otherwiseLabel: event.target.value })}
             />
           </div>
-          <button
-            type="button"
-            className="button ghost small"
-            onClick={() => update({ ...conditions, branches: [...conditions.branches, { when: "", then: "" }] })}
-          >
-            <IconPlus /> Add a condition
-          </button>
         </div>
       )}
 
@@ -289,21 +426,106 @@ export default function FormulaValueEditor({
             rows={4}
             spellCheck={false}
             value={raw}
-            onChange={(event) => emit(event.target.value, "expression", conditions)}
+            onChange={(event) => emitRaw(event.target.value, "expression")}
           />
         </Field>
       )}
 
-      {mode === "conditions" && raw.trim() && (
-        <p className="field-hint">
-          As an expression: <code className="wrap">{raw}</code>
-        </p>
-      )}
       {packValue !== undefined && (
-        <p className="field-hint">
-          The pack's: <code className="wrap">{packValue}</code>
-        </p>
+        <div className="field-hint">
+          The pack's:
+          <pre className="formula-lines">{valueLines(packValue).join("\n")}</pre>
+        </div>
       )}
+    </div>
+  );
+}
+
+/** A case of the value in plain words: its label, or its condition when it has none. */
+function caseName(item: BranchItem, index: number): string {
+  if (item.label) return item.label;
+  if ("else" in item) return index === 0 ? "Always" : "Any other case";
+  return `When ${valueText(item.if ?? item.elif ?? item.elseif)}`;
+}
+
+/** Whether Normal mode has anything to change in the value: a number, or a branch whose value is a number. */
+export function simplyEditable(value: unknown): boolean {
+  if (typeof value === "number") return true;
+  if (isBranches(value)) return value.some((item) => isNumber("else" in item ? item.else : item.then));
+  return isNumber(value);
+}
+
+/**
+ * Normal mode: only the numbers. A number is a number field; branches are listed one case per line, by label, with a
+ * number field where the case's value is a number and "worked out automatically" where it is an expression.
+ */
+export function SimpleValueEditor({
+  value,
+  onChange,
+}: {
+  value: FormulaValue;
+  onChange: (value: FormulaValue, problem: string | null) => void;
+}) {
+  const [texts, setTexts] = useState<string[]>(() =>
+    isBranches(value) ? value.map((item) => valueText("else" in item ? item.else : item.then)) : [valueText(value)],
+  );
+
+  function set(index: number, text: string) {
+    const next = texts.map((old, at) => (at === index ? text : old));
+    setTexts(next);
+    const problem = next.some((entry, at) => isEditable(at) && !NUMBER.test(entry.trim())) ? "Each value is a number, such as 10 or -2.5." : null;
+    if (!isBranches(value)) {
+      onChange(NUMBER.test(text.trim()) ? Number(text.trim()) : text, problem);
+      return;
+    }
+    const branches = value.map((item, at) => {
+      if (!isEditable(at) || !NUMBER.test(next[at].trim())) return item;
+      const number = Number(next[at].trim());
+      return "else" in item ? { ...item, else: number } : { ...item, then: number };
+    });
+    onChange(branches, problem);
+  }
+
+  function isEditable(index: number): boolean {
+    if (!isBranches(value)) return true;
+    const item = value[index];
+    return isNumber("else" in item ? item.else : item.then);
+  }
+
+  if (!isBranches(value)) {
+    return (
+      <Field label="Value" htmlFor="formula-simple-number" hint="Negative takes points away.">
+        <input
+          id="formula-simple-number"
+          className="input"
+          inputMode="decimal"
+          value={texts[0]}
+          onChange={(event) => set(0, event.target.value)}
+        />
+      </Field>
+    );
+  }
+
+  return (
+    <div className="formula-cases">
+      {value.map((item, index) => (
+        <div key={index} className="formula-case">
+          <span className="formula-case-name">{caseName(item, index)}</span>
+          {isEditable(index) ? (
+            <input
+              className="input"
+              inputMode="decimal"
+              aria-label={caseName(item, index)}
+              value={texts[index]}
+              onChange={(event) => set(index, event.target.value)}
+            />
+          ) : (
+            <span className="muted" title={valueText("else" in item ? item.else : item.then)}>
+              worked out automatically
+            </span>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

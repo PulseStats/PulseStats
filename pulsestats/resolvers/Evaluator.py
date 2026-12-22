@@ -411,6 +411,53 @@ class Evaluator:
         names = config_formula_names(value)
         if names is None or not all(name in context or name in Evaluator.NAME_CONSTANTS for name in names):
             return value
+        inner = Evaluator._enter_config(key, context)
+        try:
+            return Evaluator._eval_node(_parse(value), inner)
+        except EvaluationError as e:
+            if context.get(_CONFIG_STACK):
+                raise
+            raise EvaluationError(f"config.{key} ({value!r}): {e}") from None
+        except _RUNTIME_ERRORS as e:
+            raise EvaluationError(f"config.{key} ({value!r}): {str(e) or type(e).__name__}") from e
+
+    @staticmethod
+    def _config_branches(node: ast.Attribute | ast.Subscript, value: list, context: Mapping[str, Any]) -> Any:
+        """
+        A list read under `config` that is if / elif / else branches, written like a rule's (#294):
+
+            [{"if": "attacker.target_name == victim.target_name", "then": 0},
+             {"elif": "config.SkillRatioCap <= 0", "then": "min(..., config.SkillMaxChange)"},
+             {"else": "int(...)"}]
+
+        The `then` of the first branch whose condition is true (or the `else`) is the value: a number as it is, an
+        expression worked out in the rule's context. Any other list is a list.
+        """
+        key = _node_config_key(node)
+        branches = config_branches(value)
+        if key is None or branches is None:
+            return value
+        inner = Evaluator._enter_config(key, context)
+        at = "else"
+        try:
+            for condition, then in branches:
+                at = "else" if condition is None else condition
+                if condition is None or (condition if isinstance(condition, bool) else
+                                         Evaluator._eval_node(_parse(condition), inner)):
+                    if isinstance(then, str) and config_formula_names(then) is not None:
+                        return Evaluator._eval_node(_parse(then), inner)
+                    return then
+        except EvaluationError as e:
+            if context.get(_CONFIG_STACK):
+                raise
+            raise EvaluationError(f"config.{key} (the branch {at!r}): {e}") from None
+        except _RUNTIME_ERRORS as e:
+            raise EvaluationError(f"config.{key} (the branch {at!r}): {str(e) or type(e).__name__}") from e
+        raise EvaluationError(f"config.{key}: no branch applies and there is no else")
+
+    @staticmethod
+    def _enter_config(key: str, context: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The context a config formula is worked out in, once the loop, depth and budget guards let it through."""
         stack: tuple[str, ...] = context.get(_CONFIG_STACK, ())
         if key in stack:
             raise EvaluationError(f"config.{key} reads itself: {' -> '.join(f'config.{k}' for k in (*stack, key))}")
@@ -421,14 +468,7 @@ class Evaluator:
             if budget[0] <= 0:
                 raise EvaluationError(f"config.{key}: one expression works out at most {MAX_CONFIG_FORMULAS} config formulas")
             budget[0] -= 1
-        try:
-            return Evaluator._eval_node(_parse(value), {**context, _CONFIG_STACK: (*stack, key)})
-        except EvaluationError as e:
-            if stack:
-                raise
-            raise EvaluationError(f"config.{key} ({value!r}): {e}") from None
-        except _RUNTIME_ERRORS as e:
-            raise EvaluationError(f"config.{key} ({value!r}): {str(e) or type(e).__name__}") from e
+        return {**context, _CONFIG_STACK: (*stack, key)}
 
     @staticmethod
     def _guard_binop(op_type: type, left: Any, right: Any) -> None:
@@ -519,6 +559,114 @@ def config_formula_names(text: str) -> frozenset[str] | None:
     return frozenset(node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and id(node) not in called)
 
 
+BRANCH_KEYS = ("if", "elif", "elseif", "else")
+# what a branch may say besides its condition and value: a name for the Formulas page's Normal mode
+_BRANCH_EXTRA = {"then", "label"}
+
+
+def config_branches(value: Any) -> list[tuple[str | bool | None, Any]] | None:
+    """
+    A config value that is if / elif / else branches as (condition, value) pairs, the else's condition None; None
+    when it is not branches at all (any other list, or anything else). See check_config_branches() for what makes
+    them right.
+    """
+    if not isinstance(value, list) or not value:
+        return None
+    pairs: list[tuple[str | bool | None, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        keys = [key for key in BRANCH_KEYS if key in item]
+        if len(keys) != 1:
+            return None
+        if keys[0] == "else":
+            pairs.append((None, item["else"]))
+        else:
+            pairs.append((item[keys[0]], item.get("then")))
+    return pairs
+
+
+def check_config_branches(value: list) -> None:
+    """Raise ValueError saying what is wrong with if / elif / else branches: the shape a rule's `increment` has."""
+    if not isinstance(value, list) or not value:
+        raise ValueError("branches are a list: an if, any elif, and an else")
+    for index, item in enumerate(value):
+        where = f"branch {index + 1}"
+        if not isinstance(item, dict):
+            raise ValueError(f"{where}: an object such as {{\"if\": \"event.headshot\", \"then\": 2}}")
+        keys = [key for key in BRANCH_KEYS if key in item]
+        if len(keys) != 1:
+            raise ValueError(f"{where}: needs exactly one of if / elif / else")
+        kind = keys[0]
+        unknown = set(item) - {kind, *_BRANCH_EXTRA}
+        if unknown:
+            raise ValueError(f"{where}: unknown key(s) {', '.join(sorted(unknown))}")
+        if "label" in item and not (isinstance(item["label"], str) and len(item["label"]) <= 128):
+            raise ValueError(f"{where}: a label is text of at most 128 characters")
+        if kind == "else":
+            if index != len(value) - 1:
+                raise ValueError(f"{where}: the else is the last branch")
+            if "then" in item:
+                raise ValueError(f"{where}: an else has its value as \"else\", not \"then\"")
+            _check_branch_value(item["else"], f"{where} (else)")
+            continue
+        if kind == "if" and index:
+            raise ValueError(f"{where}: only the first branch is an if, the others are elif")
+        if kind != "if" and not index:
+            raise ValueError(f"{where}: the first branch is an if")
+        if "then" not in item:
+            raise ValueError(f"{where}: no 'then'")
+        condition = item[kind]
+        if not isinstance(condition, bool):
+            if not isinstance(condition, str) or not condition.strip():
+                raise ValueError(f"{where}: the condition is an expression, such as event.headshot")
+            try:
+                Evaluator.check_syntax(condition)
+            except EvaluationError as e:
+                raise ValueError(f"{where}: {e}") from None
+        _check_branch_value(item["then"], f"{where} (then)")
+    if "else" not in value[-1]:
+        raise ValueError("the last branch is an else: what the value is when no condition is true")
+
+
+def _check_branch_value(value: Any, where: str) -> None:
+    if isinstance(value, bool) or isinstance(value, (int, float)):
+        return
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where}: a number, true / false or an expression")
+    try:
+        Evaluator.check_syntax(value)
+    except EvaluationError as e:
+        raise ValueError(f"{where}: {e}") from None
+
+
+def config_value_names(value: Any) -> frozenset[str] | None:
+    """
+    The names a config value reads when it is worked out (an expression, or if / elif / else branches), None when
+    it is the value itself (a number, text, any other list).
+    """
+    if isinstance(value, str):
+        return config_formula_names(value)
+    branches = config_branches(value)
+    if branches is None:
+        return None
+    names: set[str] = set()
+    for condition, then in branches:
+        for text in (condition, then):
+            if isinstance(text, str):
+                found = config_formula_names(text)
+                if found is None and text is condition:
+                    # a lone name as a condition (`event`) still reads it
+                    try:
+                        tree = _parse(text)
+                    except EvaluationError:
+                        continue
+                    if isinstance(tree, ast.Name):
+                        names.add(tree.id)
+                names.update(found or ())
+    return frozenset(names)
+
+
 # --------------------------------------------------------------------------------------
 # The compiled form of a node (Evaluator._eval_node)
 # --------------------------------------------------------------------------------------
@@ -581,6 +729,8 @@ def _build(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:  # noqa: C901 
                     value = base[attr]
                     if is_config and isinstance(value, str):
                         return Evaluator._config_value(node, value, context)
+                    if is_config and isinstance(value, list):
+                        return Evaluator._config_branches(node, value, context)
                     return value
                 raise EvaluationError(f"Key '{attr}' not found")
             raise EvaluationError(f"Cannot read '.{attr}' of a {type(base).__name__}")
@@ -599,6 +749,8 @@ def _build(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:  # noqa: C901 
                     value = base[index]
                     if is_config and isinstance(value, str):
                         return Evaluator._config_value(node, value, context)
+                    if is_config and isinstance(value, list):
+                        return Evaluator._config_branches(node, value, context)
                     return value
                 raise EvaluationError(f"Key {index!r} not found")
             if isinstance(base, (list, tuple, str)) and isinstance(index, int) and not isinstance(index, bool):

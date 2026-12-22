@@ -51,7 +51,7 @@ from pulsestats.api.web.schemas import (
 )
 from pulsestats.api.web.security import new_server_token
 from pulsestats.api.web.serializers import config_group_row, countdown_row, countdown_target, schedule_row
-from pulsestats.resolvers.Evaluator import config_formula_names
+from pulsestats.resolvers.Evaluator import config_value_names
 from pulsestats.server.ConfigGroups import CONFIG_GROUP_CHECK_SECONDS, check_group
 from pulsestats.server.ServerConfig import ServerConfig
 
@@ -174,7 +174,9 @@ async def get_config(
         item = {"key": key, "value": merged[key], "source": source,
                 "override": overrides.get(key), "default": defaults.get(key),
                 "description": server.config.description_of(key),
-                "takes_formula": takes_formula, "is_formula": takes_formula and _is_formula(merged[key])}
+                "takes_formula": takes_formula, "is_formula": takes_formula and _is_formula(merged[key]),
+                # a formula is edited on the Formulas page, under this name, and not listed with the config values
+                "formula_name": (server.config.formula_of(key) or {}).get("display_name")}
         if group is not None:
             base = server.config.base_value(key)
             item.update(group=group, base=base, base_is_formula=takes_formula and _is_formula(base))
@@ -251,7 +253,8 @@ def _kind(value: Any) -> str:
 
 
 def _is_formula(value: Any) -> bool:
-    return isinstance(value, str) and config_formula_names(value) is not None
+    """An expression, or if / elif / else branches: a value worked out on each event, not the value itself."""
+    return config_value_names(value) is not None
 
 
 def _is_number_or_boolean_text(value: Any) -> bool:

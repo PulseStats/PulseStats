@@ -8998,22 +8998,107 @@ input.toggle:focus-visible {
   padding: 0;
 }
 
-/* the Formulas page's value editor: "If [condition] then [value]" rows */
+/* the Formulas page's value editor: "if [condition] then [value]" rows, each with a label under it */
 .formula-value {
   display: grid;
   gap: 0.75rem;
 }
-.formula-conditions {
+.formula-branches {
   display: grid;
   gap: 0.5rem;
   justify-items: start;
 }
 .formula-branch {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1.4fr) auto minmax(0, 1fr) auto;
+  grid-template-columns: 3rem minmax(0, 1.4fr) auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.5rem;
   width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.formula-label {
+  grid-column: 2 / -1;
+  font-size: 0.85rem;
+}
+.formula-lines {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8rem;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.formula-number {
+  font-size: 1.05rem;
+}
+.formula-case-list li {
+  line-height: 1.5;
+}
+/* Normal mode: a case per line, its name and its number */
+.formula-cases {
+  display: grid;
+  gap: 0.5rem;
+}
+.formula-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.formula-case:last-child {
+  border-bottom: 0;
+}
+.formula-case-name {
+  font-weight: 560;
+}
+
+/* a Modal along the right edge (Modal side): the page stays in sight beside it */
+.modal-backdrop.side {
+  justify-content: flex-end;
+  padding: 0;
+  align-items: stretch;
+}
+.modal.side {
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+  max-height: 100vh;
+  height: 100vh;
+  width: min(40rem, 100%);
+}
+
+/* the Normal / Advanced switch in the sidebar */
+.mode-pill {
+  background: var(--border-strong);
+  border-radius: 999px;
+  flex: none;
+  height: 0.9rem;
+  margin-left: auto;
+  position: relative;
+  transition: background 0.15s;
+  width: 1.6rem;
+}
+.mode-pill::after {
+  background: var(--bg-elevated);
+  border-radius: 50%;
+  content: "";
+  height: 0.65rem;
+  left: 0.125rem;
+  position: absolute;
+  top: 0.125rem;
+  transition: transform 0.15s;
+  width: 0.65rem;
+}
+.mode-pill.on {
+  background: var(--accent);
+}
+.mode-pill.on::after {
+  transform: translateX(0.7rem);
+}
+.shell[data-sidebar="icons"] .mode-pill {
+  display: none;
 }
 .formula-word {
   color: var(--muted, inherit);
@@ -9021,7 +9106,7 @@ input.toggle:focus-visible {
   white-space: nowrap;
 }
 .formula-otherwise {
-  grid-column: 2 / 5;
+  grid-column: 2 / -1;
 }
 @media (max-width: 640px) {
   .formula-branch {

@@ -2,7 +2,8 @@
 import unittest
 
 from pulsestats.resolvers.Evaluator import (
-    _CONFIG_BUDGET, MAX_CONFIG_DEPTH, MAX_CONFIG_FORMULAS, Evaluator, EvaluationError, config_formula_names,
+    _CONFIG_BUDGET, MAX_CONFIG_DEPTH, MAX_CONFIG_FORMULAS, Evaluator, EvaluationError, check_config_branches,
+    config_formula_names, config_value_names,
 )
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.server.ServerConfig import ServerConfig
@@ -119,3 +120,64 @@ class ConfigFormulaInRulesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfigBranchesTests(unittest.TestCase):
+    """A config formula written as if / elif / else branches, like a rule's `increment`."""
+
+    BRANCHES = [
+        {"if": "event.headshot", "then": "config.base * 2", "label": "Headshot"},
+        {"elif": "server.players > 5", "then": 3},
+        {"else": "config.base"},
+    ]
+
+    def test_the_first_true_branch_gives_the_value(self):
+        ctx = context(points=self.BRANCHES, base=4)
+        self.assertEqual(Evaluator.evaluate("config.points", ctx), 8)
+        ctx["event"]["headshot"] = False
+        self.assertEqual(Evaluator.evaluate("config.points + 0", ctx), 3)
+        ctx["server"]["players"] = 2
+        self.assertEqual(Evaluator.evaluate("config['points']", ctx), 4)
+
+    def test_another_list_stays_a_list(self):
+        ctx = context(maps=["de_dust2", "cs_office"], rows=[{"a": 1}])
+        self.assertEqual(Evaluator.evaluate("config.maps", ctx), ["de_dust2", "cs_office"])
+        self.assertEqual(Evaluator.evaluate("config.rows", ctx), [{"a": 1}])
+
+    def test_no_branch_applies_is_an_error_naming_the_key(self):
+        ctx = context(points=[{"if": "event.headshot", "then": 1}])
+        ctx["event"]["headshot"] = False
+        with self.assertRaisesRegex(EvaluationError, "config.points: no branch applies"):
+            Evaluator.evaluate("config.points", ctx)
+
+    def test_a_failing_branch_names_its_key_and_its_condition(self):
+        ctx = context(points=[{"if": "server.missing > 1", "then": 1}, {"else": 0}])
+        with self.assertRaisesRegex(EvaluationError, r"config.points \(the branch 'server.missing > 1'\)"):
+            Evaluator.evaluate("config.points", ctx)
+
+    def test_branches_that_read_themselves_are_an_error(self):
+        ctx = context(a=[{"if": "True", "then": "config.a + 1"}, {"else": 0}])
+        with self.assertRaisesRegex(EvaluationError, "reads itself"):
+            Evaluator.evaluate("config.a", ctx)
+
+    def test_what_makes_branches_right(self):
+        check_config_branches(self.BRANCHES)
+        for bad, why in (
+            ([], "a list"),
+            ([{"if": "event.headshot", "then": 1}], "the last branch is an else"),
+            ([{"elif": "event.headshot", "then": 1}, {"else": 0}], "the first branch is an if"),
+            ([{"if": "a", "then": 1}, {"if": "b", "then": 2}, {"else": 0}], "only the first"),
+            ([{"if": "a"}, {"else": 0}], "no 'then'"),
+            ([{"else": 0}, {"if": "a", "then": 1}], "the else is the last"),
+            ([{"if": "a +", "then": 1}, {"else": 0}], "branch 1"),
+            ([{"if": "a", "then": 1, "colour": "red"}, {"else": 0}], "unknown key"),
+            ([{"if": "a", "then": ""}, {"else": 0}], "a number"),
+        ):
+            with self.subTest(why=why), self.assertRaisesRegex(ValueError, why):
+                check_config_branches(bad)
+
+    def test_the_names_branches_read(self):
+        self.assertEqual(config_value_names(self.BRANCHES), {"event", "config", "server"})
+        self.assertEqual(config_value_names("2 if event.headshot else 1"), {"event"})
+        self.assertIsNone(config_value_names(["de_dust2"]))
+        self.assertIsNone(config_value_names(5))
