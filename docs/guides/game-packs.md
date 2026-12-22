@@ -39,7 +39,9 @@ theirs `<stat>.<event>` (`skill.kill_streak_5`, `team_points.round_win`), plus a
 Branches are written like a rule's `increment`: an `if`, any number of `elif`, and an `else` last (required: a
 formula always has a value). Each `then` (and the `else`) is a number or an expression; the first branch whose
 condition is true gives the value. A branch may have a `label` (up to 128 characters), the plain words the panel's
-Normal mode shows instead of the condition ("Killed themselves"). Keep the numbers a manager tunes out of the expressions, as formulas of their own: the kill reads
+Normal mode shows instead of the condition ("Killed themselves"). A formula written on one line (`a if b else c if d else e`) is kept as the branches it is: the panel's Formulas API, a
+pack being applied and the daemon's start (for the values already stored) turn it into if / elif / else branches that
+give the same value. Keep the numbers a manager tunes out of the expressions, as formulas of their own: the kill reads
 `config.skill.kill_base_points` ("Base points for a kill", 5) and `config.SkillMaxChange` ("Most points one kill can
 give"), so Normal mode shows them as two number fields. Prefer branches to one long `a if b else c if d else
 e` line: each case is one line, and a manager can change its number without reading the expression.

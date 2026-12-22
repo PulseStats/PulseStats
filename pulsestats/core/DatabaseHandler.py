@@ -7,6 +7,7 @@ Handles the MYSQL database connection and applies the startup mysql or migration
 from __future__ import annotations
 
 import contextlib
+import json
 import functools
 import logging
 import queue
@@ -335,6 +336,39 @@ class DatabaseHandler:
         self._run_statements(statements)
         self.logger.info("Schema applied (%d statements)", len(statements))
         self._apply_migrations()
+        self._upgrade_one_line_formulas()
+
+    def _upgrade_one_line_formulas(self) -> None:
+        """
+        A formula stored on one line, `a if c1 else b if c2 else d` (a pack applied before formulas had branches,
+        or a value typed so), becomes the if / elif / else branches it is: the same value on every event, written
+        the way the packs write their rules. Only formulas (a key with a `formula` on the game or the server), only
+        a top-level conditional, and once: a value that is branches is never read as one again.
+        """
+        from pulsestats.resolvers.Evaluator import ternary_to_branches
+        from pulsestats.utils.common import json_loads_maybe
+
+        game_rows = self.fetch_all(
+            "SELECT game_id, config_key, config_value FROM pulsestats_servers_config_defaults WHERE formula IS NOT NULL"
+        )
+        server_rows = self.fetch_all(
+            "SELECT c.server_id, c.config_key, c.config_value FROM pulsestats_servers_config c "
+            "JOIN pulsestats_servers s ON s.id = c.server_id "
+            "LEFT JOIN pulsestats_servers_config_defaults d ON d.game_id = s.game_id AND d.config_key = c.config_key "
+            "WHERE c.formula IS NOT NULL OR d.formula IS NOT NULL"
+        )
+        changed = 0
+        for table, owner, rows in (("pulsestats_servers_config_defaults", "game_id", game_rows),
+                                   ("pulsestats_servers_config", "server_id", server_rows)):
+            for row in rows:
+                branches = ternary_to_branches(json_loads_maybe(row["config_value"]))
+                if branches is None:
+                    continue
+                self.execute(f"UPDATE {table} SET config_value = %s WHERE {owner} = %s AND config_key = %s",
+                             (json.dumps(branches), row[owner], row["config_key"]))
+                changed += 1
+        if changed:
+            self.logger.info("%d one-line formula(s) are now if / elif / else branches", changed)
 
     def _run_statements(self, statements: list[str]) -> None:
         with self.connection(reset=True) as conn:

@@ -101,7 +101,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'combine'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'combine'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -118,7 +128,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'combine'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'combine'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -134,7 +154,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'rebels'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'rebels'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -151,7 +181,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'rebels'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'rebels'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }

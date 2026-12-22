@@ -43,7 +43,7 @@ from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
 from pulsestats.entity.EntityType import PACK_DEFAULTS
 from pulsestats.entity.links import parse_links
-from pulsestats.resolvers.Evaluator import check_config_branches
+from pulsestats.resolvers.Evaluator import check_config_branches, ternary_to_branches
 from pulsestats.server.ServerConfig import clean_formula
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
@@ -627,6 +627,9 @@ async def _apply_game_config_default(context: Any, repository: Any, server: Any,
     """
     if not isinstance(key, str) or not server.config.valid_key(key):
         raise ValueError("the key must be dotted identifiers")
+    if formula and isinstance(value, str):
+        # a formula written on one line, `a if b else c`, is stored as the branches it is
+        value = ternary_to_branches(value) or value
     if isinstance(value, list):
         # a formula written as if / elif / else branches, the shape of a rule's `increment`
         check_config_branches(value)

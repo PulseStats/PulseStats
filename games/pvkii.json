@@ -291,7 +291,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'pirates'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'pirates'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -308,7 +318,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'pirates'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'pirates'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -324,7 +344,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'vikings'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'vikings'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -341,7 +371,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'vikings'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'vikings'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -357,7 +397,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'knights'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'knights'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -374,7 +424,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'knights'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'knights'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }

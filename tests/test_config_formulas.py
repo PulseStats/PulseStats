@@ -3,7 +3,7 @@ import unittest
 
 from pulsestats.resolvers.Evaluator import (
     _CONFIG_BUDGET, MAX_CONFIG_DEPTH, MAX_CONFIG_FORMULAS, Evaluator, EvaluationError, check_config_branches,
-    config_formula_names, config_value_names,
+    config_formula_names, config_value_names, ternary_to_branches,
 )
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.server.ServerConfig import ServerConfig
@@ -175,6 +175,21 @@ class ConfigBranchesTests(unittest.TestCase):
         ):
             with self.subTest(why=why), self.assertRaisesRegex(ValueError, why):
                 check_config_branches(bad)
+
+    def test_a_one_line_conditional_is_the_branches_it_is(self):
+        text = "12 if event.headshot else (-2 if server.players > 5 else config.base)"
+        branches = ternary_to_branches(text)
+        self.assertEqual(branches, [{"if": "event.headshot", "then": 12}, {"elif": "server.players > 5", "then": -2},
+                                    {"else": "config.base"}])
+        for headshot, players in ((True, 10), (False, 10), (False, 2)):
+            ctx = context(text=text, branches=branches, base=4)
+            ctx["event"]["headshot"], ctx["server"]["players"] = headshot, players
+            self.assertEqual(Evaluator.evaluate("config.branches", ctx), Evaluator.evaluate("config.text", ctx))
+        # only the top level: a conditional inside a call stays where it is
+        self.assertEqual(ternary_to_branches("max(0, 2 if event.headshot else 1) if event.weapon else 0"),
+                         [{"if": "event.weapon", "then": "max(0, 2 if event.headshot else 1)"}, {"else": 0}])
+        for not_one in ("max(0, 2 if event.headshot else 1)", "event.x + 1", "skill", 5, ["a"], "1 if"):
+            self.assertIsNone(ternary_to_branches(not_one), not_one)
 
     def test_the_names_branches_read(self):
         self.assertEqual(config_value_names(self.BRANCHES), {"event", "config", "server"})
