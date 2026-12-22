@@ -9116,3 +9116,35 @@ input.toggle:focus-visible {
     grid-column: auto;
   }
 }
+
+/* A tab's panel comes in from the side of the tab that was picked (the Formulas page's categories, the formula
+   editor's Number / If-elif-else / Expression): a short slide and fade, keyed on the tab so it plays on every switch. */
+.tab-panel-in {
+  animation: tab-panel-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.tab-panel-in[data-direction="back"] {
+  animation-name: tab-panel-in-back;
+}
+@keyframes tab-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes tab-panel-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel-in,
+  .tab-panel-in[data-direction="back"] {
+    animation: tab-panel-fade 0.12s linear both;
+  }
+  @keyframes tab-panel-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}

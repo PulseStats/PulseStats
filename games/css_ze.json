@@ -1411,7 +1411,15 @@
             "description": "Times this player died: killed as a zombie, or infected as a human - an infection is the human's death (player_infect). The Mother Zombie's own turning does not count: nobody killed them.",
             "value_config": {
                 "events": {
-                    "player_infect": {"role": "victim", "increment": [{"if": "not event.mother", "then": 1}]}
+                    "player_infect": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "not event.mother",
+                                "then": 1
+                            }
+                        ]
+                    }
                 }
             }
         },
@@ -1431,7 +1439,12 @@
                 "events": {
                     "player_infect": {
                         "role": "attacker",
-                        "increment": [{"if": "not event.killed", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "not event.killed",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1448,7 +1461,12 @@
                 "events": {
                     "player_infect": {
                         "role": "attacker",
-                        "increment": [{"if": "event.killed", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "event.killed",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2769,7 +2787,20 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": {"for": "player in server.online_players", "do": [{"if": "player.infos.current_team.target_name in ['humans', 'zombies']", "then": "entity_manager.set_entity_stat('player', player, 'rounds_played', 'increment', 1)"}]}}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.infos.current_team.target_name in ['humans', 'zombies']",
+                                            "then": "entity_manager.set_entity_stat('player', player, 'rounds_played', 'increment', 1)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
                     }
                 }
             }
@@ -2785,7 +2816,29 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner in ['humans', 'zombies']", "then": {"for": "player in server.online_players", "do": [{"if": "player.is_alive and player.infos.current_team.target_name == event.winner", "then": "entity_manager.set_entity_stat('player', player, 'human_wins' if event.winner == 'humans' else 'zombie_wins', 'increment', 1)"}]}}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner in ['humans', 'zombies']",
+                                        "then": {
+                                            "for": "player in server.online_players",
+                                            "do": [
+                                                {
+                                                    "if": "player.is_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
+                                                    "then": "entity_manager.set_entity_stat('player', player, 'human_wins', 'increment', 1)"
+                                                },
+                                                {
+                                                    "elif": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                    "then": "entity_manager.set_entity_stat('player', player, 'zombie_wins', 'increment', 1)"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -2801,7 +2854,25 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'zombies'", "then": {"for": "player in server.online_players", "do": [{"if": "player.infos.round_mz == true", "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_win_points) or True) and (player_manager.send_notification(player, config.ChatTag + ' The zombies won and you were a {olive}Mother Zombie{default}: you got {yellow}' + str(config.css_zescape.mother_zombie_win_points) + ' point(s){default} {grey}(' + format_num(player.stats.skill) + '){default}') or True)"}]}}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'zombies'",
+                                        "then": {
+                                            "for": "player in server.online_players",
+                                            "do": [
+                                                {
+                                                    "if": "player.infos.round_mz == true",
+                                                    "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_win_points) or True) and (player_manager.send_notification(player, config.ChatTag + ' The zombies won and you were a {olive}Mother Zombie{default}: you got {yellow}' + str(config.css_zescape.mother_zombie_win_points) + ' point(s){default} {grey}(' + format_num(player.stats.skill) + '){default}') or True)"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -2833,7 +2904,29 @@
                                 }
                             ]
                         },
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "'round_alive_winners' in variables and variables.round_alive_winners <= 3", "then": {"for": "player in server.online_players", "do": [{"if": "player.is_alive and player.infos.current_team.target_name == event.winner", "then": "entity_manager.set_entity_stat('player', player, ('human_' if event.winner == 'humans' else 'zombie_') + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"}]}}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "'round_alive_winners' in variables and variables.round_alive_winners <= 3",
+                                        "then": {
+                                            "for": "player in server.online_players",
+                                            "do": [
+                                                {
+                                                    "if": "player.is_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
+                                                    "then": "entity_manager.set_entity_stat('player', player, 'human_' + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
+                                                },
+                                                {
+                                                    "elif": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                    "then": "entity_manager.set_entity_stat('player', player, 'zombie_' + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }

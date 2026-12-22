@@ -31,7 +31,7 @@ from pulsestats.api.web.routes.servers import _check_kind, _is_formula
 from pulsestats.api.web.schemas import Body
 from pulsestats.event.Event import RESERVED_NAMES
 from pulsestats.resolvers.Evaluator import (
-    EvaluationError, Evaluator, check_config_branches, config_formula_names, config_value_names,
+    EvaluationError, Evaluator, check_config_branches, config_formula_names, config_value_names, ternary_to_branches,
 )
 from pulsestats.server.ServerConfig import FORMULA_FIELDS, ServerConfig, clean_formula
 
@@ -232,6 +232,8 @@ async def create_formula(
         raise HTTPException(status.HTTP_409_CONFLICT, f"This server already has '{key}'")
     if server.config.is_setting(key):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' is one of the daemon's own settings")
+    # a one-line `a if b else c` is kept as the if / elif / else branches it is
+    body.value = ternary_to_branches(body.value) or body.value
     _check_value(server, key, body.value)
     meta = _meta(body.display_name, body.category)
     description = _clean_text(body.description)
@@ -269,6 +271,8 @@ async def update_formula(
     if "value" in fields:
         if body.value is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "a value is required: Reset takes a pack's back")
+        # a one-line `a if b else c` is kept as the if / elif / else branches it is
+        body.value = ternary_to_branches(body.value) or body.value
         _check_value(server, key, body.value)
         _check_kind(server, key, server.config.get(key), body.value)
     changed: dict[str, Any] = {}

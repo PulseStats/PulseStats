@@ -482,7 +482,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'survivor'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'survivor'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -499,7 +509,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'survivor'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'survivor'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -515,7 +535,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'infected'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'infected'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -532,7 +562,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'infected'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'infected'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }

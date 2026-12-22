@@ -640,6 +640,49 @@ def _check_branch_value(value: Any, where: str) -> None:
         raise ValueError(f"{where}: {e}") from None
 
 
+def _plain(node: ast.expr, source: str) -> Any:
+    """A branch's value: a number literal as the number (so Normal mode edits it), anything else as its text."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return node.value
+    if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, (int, float)) and not isinstance(node.operand.value, bool)):
+        return -node.operand.value
+    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
+        return node.value
+    return ast.get_source_segment(source, node)
+
+
+def ternary_to_branches(value: Any) -> list[dict[str, Any]] | None:
+    """
+    A config formula written on one line, `a if c1 else b if c2 else d`, as the if / elif / else branches it is:
+
+        [{"if": "c1", "then": a}, {"elif": "c2", "then": b}, {"else": d}]
+
+    Only the top level is split (a conditional inside a call stays where it is); None when the value is not a
+    one-line conditional. The branches work out to the same value on every event.
+    """
+    if not isinstance(value, str):
+        return None
+    source = value.strip()
+    try:
+        node = ast.parse(source, mode="eval").body
+    except SyntaxError:
+        return None
+    if not isinstance(node, ast.IfExp):
+        return None
+    branches: list[dict[str, Any]] = []
+    while isinstance(node, ast.IfExp):
+        branches.append({"if" if not branches else "elif": ast.get_source_segment(source, node.test),
+                         "then": _plain(node.body, source)})
+        node = node.orelse
+    branches.append({"else": _plain(node, source)})
+    try:
+        check_config_branches(branches)
+    except ValueError:
+        return None
+    return branches
+
+
 def config_value_names(value: Any) -> frozenset[str] | None:
     """
     The names a config value reads when it is worked out (an expression, or if / elif / else branches), None when

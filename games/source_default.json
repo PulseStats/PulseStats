@@ -1178,7 +1178,12 @@
                 "initial": 0,
                 "events": {
                     "round_end": {
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1196,7 +1201,12 @@
                 "events": {
                     "round_end": {
                         "role": "team",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1751,7 +1761,12 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1809,7 +1824,12 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1900,7 +1920,12 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2390,17 +2415,49 @@
         "skill.round_win": 2,
         "skill.kill_base_points": 5,
         "skill.player_death.attacker": [
-            {"if": "attacker.target_name == victim.target_name", "then": 0, "label": "Killed themselves"},
-            {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * config.skill.kill_base_points * weapon.infos.multiplier), config.SkillMaxChange)", "label": "No ratio cap (SkillRatioCap is 0)"},
-            {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * config.skill.kill_base_points * weapon.infos.multiplier)"}
+            {
+                "if": "attacker.target_name == victim.target_name",
+                "then": 0,
+                "label": "Killed themselves"
+            },
+            {
+                "elif": "config.SkillRatioCap <= 0",
+                "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * config.skill.kill_base_points * weapon.infos.multiplier), config.SkillMaxChange)",
+                "label": "No ratio cap (SkillRatioCap is 0)"
+            },
+            {
+                "else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * config.skill.kill_base_points * weapon.infos.multiplier)"
+            }
         ],
         "skill.player_death.victim": [
-            {"if": "'attacker_skill_change' not in variables", "then": 0, "label": "No points were given for the kill"},
-            {"elif": "config.SkillMode == 1", "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.75)))", "label": "SkillMode 1: three quarters"},
-            {"elif": "config.SkillMode == 2", "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.5)))", "label": "SkillMode 2: half"},
-            {"elif": "config.SkillMode == 3", "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.25)))", "label": "SkillMode 3: a quarter"},
-            {"elif": "config.SkillMode == 4", "then": 0, "label": "SkillMode 4: nothing"},
-            {"else": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change)))"}
+            {
+                "if": "'attacker_skill_change' not in variables",
+                "then": 0,
+                "label": "No points were given for the kill"
+            },
+            {
+                "elif": "config.SkillMode == 1",
+                "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.75)))",
+                "label": "SkillMode 1: three quarters"
+            },
+            {
+                "elif": "config.SkillMode == 2",
+                "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.5)))",
+                "label": "SkillMode 2: half"
+            },
+            {
+                "elif": "config.SkillMode == 3",
+                "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.25)))",
+                "label": "SkillMode 3: a quarter"
+            },
+            {
+                "elif": "config.SkillMode == 4",
+                "then": 0,
+                "label": "SkillMode 4: nothing"
+            },
+            {
+                "else": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change)))"
+            }
         ]
     },
     "server_config_descriptions": {

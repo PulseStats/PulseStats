@@ -42,7 +42,7 @@ class FormulasPageTests(WebBase):
         self.assertEqual(edited.status, 200, edited.text)
         self.assertTrue(edited.json()["modified"])
         self.assertEqual(edited.json()["pack"], 10)
-        self.assertEqual(self.server.config.get(key), "15 if server.players > 10 else 10")
+        self.assertEqual(self.server.config.get(key), [{"if": "server.players > 10", "then": 15}, {"else": 10}])
         self.assertEqual((await self.admin.patch(f"{BASE}/{key}", {"display_name": "Mine"})).status, 400)
         self.assertEqual((await self.admin.delete(f"{BASE}/{key}")).status, 400)
         reset = await self.admin.post(f"{BASE}/{key}/reset")
@@ -81,6 +81,15 @@ class FormulasPageTests(WebBase):
         reset = await self.admin.post(f"{BASE}/skill.player_death.attacker/reset")
         self.assertEqual(reset.json()["value"], kill["value"])
 
+    async def test_a_one_line_conditional_is_saved_as_branches(self):
+        key = "skill.planted_the_bomb"
+        edited = await self.admin.patch(f"{BASE}/{key}", {"value": "15 if server.players > 10 else 10"})
+        self.assertEqual(edited.status, 200, edited.text)
+        self.assertEqual(self.server.config.get(key), [{"if": "server.players > 10", "then": 15}, {"else": 10}])
+        created = await self.admin.post(BASE, {"key": "points.boss", "display_name": "Boss",
+                                               "value": "2 if event.headshot else 1"})
+        self.assertEqual(created.json()["value"], [{"if": "event.headshot", "then": 2}, {"else": 1}])
+
     async def test_formulas_are_not_listed_with_the_config_values(self):
         rows = (await self.admin.get("/api/servers/test1/config")).json()["items"]
         names = {row["key"]: row["formula_name"] for row in rows}
@@ -92,7 +101,7 @@ class FormulasPageTests(WebBase):
                                                "description": "For the boss", "value": "2 if event.headshot else 1"})
         self.assertEqual(created.status, 201, created.text)
         self.assertEqual((created.json()["category"], created.json()["is_pack"]), ("Boss", False))
-        self.assertEqual(self.server.config.get("points.boss"), "2 if event.headshot else 1")
+        self.assertEqual(self.server.config.get("points.boss"), [{"if": "event.headshot", "then": 2}, {"else": 1}])
         self.assertIn("Boss", (await self.listing())["categories"])
         self.assertEqual((await self.admin.post(BASE, {"key": "points.boss", "display_name": "x", "value": 1})).status, 409)
         self.assertEqual((await self.admin.post(BASE, {"key": "bad key", "display_name": "x", "value": 1})).status, 400)

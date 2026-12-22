@@ -208,7 +208,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_blue'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_blue'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -225,7 +235,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_blue'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_blue'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -241,7 +261,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_red'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_red'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -258,7 +288,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_red'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_red'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -274,7 +314,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_yellow'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_yellow'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -291,7 +341,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_yellow'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_yellow'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -307,7 +367,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_green'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_green'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -324,7 +394,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'ff_team_green'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'ff_team_green'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -340,7 +420,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'attackers'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'attackers'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -357,7 +447,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'attackers'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'attackers'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -373,7 +473,17 @@
                 "events": {
                     "round_end": {
                         "role": "srv",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'defenders'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'defenders'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
@@ -390,7 +500,17 @@
                 "events": {
                     "round_end": {
                         "role": "map",
-                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": [{"if": "event.winner == 'defenders'", "then": 1}]}]
+                        "increment": [
+                            {
+                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
+                                "then": [
+                                    {
+                                        "if": "event.winner == 'defenders'",
+                                        "then": 1
+                                    }
+                                ]
+                            }
+                        ]
                     }
                 }
             }
