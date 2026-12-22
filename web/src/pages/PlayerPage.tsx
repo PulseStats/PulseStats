@@ -18,7 +18,7 @@
  * what somebody wants to show off, and the thing to paste into a forum signature belongs next to the identity
  * it is of rather than on a page of its own.
  */
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
@@ -48,6 +48,7 @@ import {
   IconSessions,
 } from "../components/icons";
 import { ActivityBar } from "./PlayersPage";
+import { groupBySection } from "./EntityPage";
 import {
   Badge,
   Can,
@@ -348,9 +349,6 @@ export default function PlayerPage() {
           label="Profile sections"
           idPrefix="profile"
         />
-        {tab === "stats" && data.stats.length > 1 && (
-          <SearchInput value={url.find} onChange={(value) => setUrl({ find: value })} placeholder="Find a stat" />
-        )}
       </div>
       {/* each section arrives the way a page does (.page-enter), keyed by the tab so it plays per section */}
       <div className="page-enter" key={tab}>
@@ -483,31 +481,30 @@ export default function PlayerPage() {
         )}
 
         {tab === "stats" && (
-          <Card title="Every stat" bodyClassName="flush">
-            <Table
-              align={[undefined, "right"]}
-              head={["Stat", "Value", "Changed"]}
-              empty={shownStats.length === 0}
-              emptyText={needle ? "No stat matches." : undefined}
-            >
-              {shownStats.map((stat) => (
-                <tr key={stat.stat_key}>
-                  <td className="wrap">
-                    {stat.display_name} <span className="muted">({stat.stat_key})</span>
-                    {stat.is_main && <Badge tone="info">main</Badge>}
-                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
-                  </td>
-                  <td className="numeric">
-                    <span className="stat-cell">
-                      <span className="stat-cell-value">{formatTypedValue(stat.value, stat.type)}</span>
-                      {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
-                    </span>
-                  </td>
-                  <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
-                </tr>
-              ))}
-            </Table>
-          </Card>
+          <PlayerStatsTab
+            stats={shownStats}
+            total={data.stats.length}
+            sections={data.sections}
+            mainStat={data.main_stat}
+            find={url.find}
+            onFind={(value) => setUrl({ find: value })}
+            renderRow={(stat) => (
+              <tr key={stat.stat_key}>
+                <td className="wrap">
+                  <span className="value-name">{stat.display_name}</span> <code className="muted">{stat.stat_key}</code>
+                  {stat.is_main && <Badge tone="info">main</Badge>}
+                  {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                </td>
+                <td className="numeric">
+                  <span className="stat-cell">
+                    <span className="stat-cell-value">{formatTypedValue(stat.value, stat.type)}</span>
+                    {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
+                  </span>
+                </td>
+                <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
+              </tr>
+            )}
+          />
         )}
 
         {tab === "opponents" && <Opponents serverRef={serverRef} targetName={targetName} />}
@@ -789,5 +786,91 @@ function AllSessions({ serverRef, targetName }: { serverRef: string; targetName:
         </>
       )}
     </Card>
+  );
+}
+
+/**
+ * A player's Stats tab, laid out like an entity's: the search, a tab per category (with its count), the main stat
+ * (skill) on its own first, then a card per category.
+ */
+function PlayerStatsTab({
+  stats,
+  total,
+  sections,
+  mainStat,
+  find,
+  onFind,
+  renderRow,
+}: {
+  stats: EntityDetail["stats"];
+  total: number;
+  sections: EntityDetail["sections"];
+  mainStat: string | null | undefined;
+  find: string;
+  onFind: (value: string) => void;
+  renderRow: (stat: EntityDetail["stats"][number]) => ReactNode;
+}) {
+  const [section, setSection] = useState("");
+  const main = stats.find((stat) => stat.stat_key === mainStat);
+  const groups = groupBySection(stats, sections, mainStat);
+  const shown = section ? groups.filter((group) => group.key === section) : groups;
+  const head = ["Stat", "Value", "Changed"];
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <SearchInput value={find} onChange={onFind} placeholder="Find a stat: its name or key" />
+        <span className="spacer" />
+        <span className="muted">
+          {stats.length === total ? `${total} stats` : `${stats.length} of ${total} stats`}
+        </span>
+      </div>
+      {groups.length > 1 && (
+        <Tabs
+          asSwitch
+          wrap
+          label="Category"
+          value={section}
+          onChange={setSection}
+          options={[
+            { value: "", label: "All", count: groups.reduce((sum, group) => sum + group.stats.length, 0) },
+            ...groups.map((group) => ({ value: group.key, label: group.label, count: group.stats.length })),
+          ]}
+        />
+      )}
+      {main && !section && (
+        <Card className="main-stat-card">
+          <div className="main-stat">
+            <span className="muted">{main.display_name}</span>
+            <strong className="main-stat-value">{formatTypedValue(main.value, main.type)}</strong>
+          </div>
+        </Card>
+      )}
+      {shown.length === 0 && !main && (
+        <Card>
+          <p className="muted">{find ? "No stat matches." : "No stats yet."}</p>
+        </Card>
+      )}
+      {shown.map((group) => (
+        <Card
+          key={group.key || "_none"}
+          title={
+            <span>
+              {group.label}{" "}
+              <span className="muted definition-counts">
+                {group.stats.length} {group.stats.length === 1 ? "stat" : "stats"}
+              </span>
+            </span>
+          }
+          bodyClassName="flush"
+        >
+          {/* the same column widths in every card, so the values line up down the tab */}
+          <div className="player-stat-table">
+            <Table align={[undefined, "right"]} head={head}>
+              {group.stats.map(renderRow)}
+            </Table>
+          </div>
+        </Card>
+      ))}
+    </div>
   );
 }
