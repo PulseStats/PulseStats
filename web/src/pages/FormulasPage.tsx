@@ -23,9 +23,9 @@ import { useUiMode } from "../hooks/useUiMode";
 import { useUrlState } from "../hooks/useUrlState";
 import FormulaValueEditor, {
   SimpleValueEditor,
+  branchesJson,
   isBranches,
   simplyEditable,
-  valueLines,
   valueProblem,
   valueText,
   type FormulaValue,
@@ -87,9 +87,9 @@ function PlainValue({ value }: { value: unknown }) {
   return <span className="muted">worked out on each event</span>;
 }
 
-/** The value for a developer: the expression, or the branches one per line. */
+/** The value for a developer: the expression, or the branches as the pack's JSON. */
 function CodeValue({ value }: { value: unknown }) {
-  return <pre className="formula-lines">{valueLines(value).join("\n")}</pre>;
+  return <pre className="formula-lines">{isBranches(value) ? branchesJson(value) : valueText(value)}</pre>;
 }
 
 export default function FormulasPage() {
@@ -669,10 +669,10 @@ function CopyFormulaDialog({
             {error}
           </div>
         )}
-        <p className="field-hint">
-          <code className="wrap">{valueLines(item.value).join(" · ")}</code> becomes the value of{" "}
-          <code>config.{item.key}</code> on each server picked here.
-        </p>
+        <div className="field-hint">
+          <CodeValue value={item.value} />
+          becomes the value of <code>config.{item.key}</code> on each server picked here.
+        </div>
         {servers.loading && !servers.data ? (
           <Spinner />
         ) : others.length === 0 ? (

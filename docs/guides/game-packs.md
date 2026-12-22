@@ -58,7 +58,7 @@ The panel has a **Normal / Advanced** switch (in the sidebar, remembered by the 
   (modified, the server's own, read by nothing), adding, renaming, recategorising and deleting a formula of the
   server's own (unless a rule or another formula still reads it), copying one to the other servers of the game, and
   an editor that writes a value as a **number**, **branches** (if / elif / else rows: a condition and a value each,
-  then the else) or an **expression**. An old one-line `a if b else c` opens as branches.
+  then the else) or an **expression**, where branches show as the pack's JSON list and can be edited there. An old one-line `a if b else c` opens as branches.
 
 Three are shipped, one per game plugin:
 
