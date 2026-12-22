@@ -17,13 +17,45 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 | `/servers/<server>/awards` | Who holds which award, and every award given. |
 | `/servers/<server>/events` | The event log (staff only). |
 | `/servers/<server>/schedules`, `/countdowns` | Maintenance jobs and countdowns. |
-| `/servers/<server>/config` | The server's configuration, each key with what it does, and its token (staff only). |
+| `/servers/<server>/config` | The server's configuration, each key with what it does, and its token (staff only). The formulas and notifications are not listed here: they have pages of their own. |
+| `/servers/<server>/formulas` | The values the server's stats are counted with ("Points for a kill", "Base points for a kill"...), by category: change a number, reset it to the pack's, add one (staff, `servers.manage`). See [Game packs](../guides/game-packs.md). |
+| `/servers/<server>/notifications` | The chat messages the server sends, by category: change their words and colours, with the line drawn the way the game's chat draws it (staff, `servers.manage`). |
 | `/servers/<server>/webhooks` | Where its closed periods' awards are posted: a Discord channel, with a test button (staff only). |
 | `/website` | The site's name, logo, theme and dashboard notice. |
 | `/settings`, `/users`, `/roles`, `/audit` | Administration. |
 
 `<server>` is a server's short name or its id, so `/servers/css1` and `/servers/3` are the same page. Every page is a
-real URL: a leaderboard or a player profile can be bookmarked and shared.
+real URL: a leaderboard or a player profile can be bookmarked and shared. A type's page opens on one of its tabs with
+`?tab=definitions` (or `ranking`, `entities`, `json`).
+
+## Normal and Advanced mode
+
+Staff who manage a server have a **Normal / Advanced** switch at the bottom of the menu, remembered by their browser
+(Normal by default):
+
+- **Normal** is for a manager: names, plain words and numbers. The Formulas page changes numbers, the Notifications
+  page changes words and colours, and a value worked out by an expression or by conditions shows as "Conditions · 3
+  cases" or "Expression" rather than as code.
+- **Advanced** (developer) shows everything: the config keys, the expressions and the if / elif / else conditions,
+  what reads each value, adding, deleting and copying. The menu gathers Formulas and Notifications under
+  **Developer**.
+
+## Stats in categories
+
+Every stat and info is in a **category** of its type (General, Combat, Weapons, Teams...), and the main stat (a
+player's skill) in none. An entity's page shows the main stat first, then its stats and its infos in a tab per
+category. A type's **Definitions** tab lists them by category too, with a search over names, keys and descriptions,
+and manages the categories (added, renamed, ordered, removed when empty). A new stat or info is given a category -
+picked, or created in the same form - and its event rules pick their messages from the Notifications page and their
+values' formulas from the Formulas page (a new one is made on that page first). See
+[Game packs](../guides/game-packs.md#categories-sections).
+
+## Deleting a server
+
+A server's page has **Delete**, for whoever manages servers. It deletes the server **with all its data** - its players
+and their stats, events, periods, awards, definitions and settings - after two warnings: what goes with it (its
+players, events and sessions counted), then the server's short name typed to confirm. A server that is connected
+right now is refused; to only stop one from counting and keep its history, edit it and turn it off instead.
 
 ## Comparing players
 

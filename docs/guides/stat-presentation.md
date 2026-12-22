@@ -5,6 +5,10 @@
     - Pure presentation: none of it changes what is counted.
 
 
+Where a stat is **shown** - the tab of its pages, the menu of `!stats` - is its *section*
+(`value_config.section`, [Game packs: Categories](game-packs.md#categories-sections)); what follows is what a stat
+is *about*, which decides the favourites.
+
 ## What a stat is about (`category`) and the favourites it answers
 
 A pack has many stats on one type that are each really about **one entity of another type**: `infections` is

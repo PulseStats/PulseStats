@@ -84,7 +84,10 @@ Infos take the same rules. This info marks the Mother Zombie and clears it for e
 
 Notifications belong to the stat rule that causes the change, not to the event definition. Add `notification` beside
 the operation in a stat's `value_config.events.<event>` rule. Its keys are recipient player roles, `this` or `broadcast`; its
-values can be chat templates or `{ "message": "...", "enabled": "expression" }` objects. `enabled` may also be set on
+values can be chat templates, `{ "message": "...", "enabled": "expression" }` objects, or - what the shipped packs do -
+`{ "key": "notify.skill.player_death.attacker", "enabled": ... }`, a **notification** of the server's Notifications page:
+the message is that config key's value, a template or if / elif / else branches of templates, read when it is sent, so a
+server changes it without touching the rule ([Game packs](game-packs.md#notifications)). `enabled` may also be set on
 the notification object to gate all recipients; it defaults to `1` (true). The expression uses the event/role context
 and may combine conditions (`and`, `or`, `not`, comparisons, the string functions), so a notification can be sent only
 for a headshot, or only for a human: `"enabled": "config.ConnectAnnounce and not player.is_bot"`. A name that does not
