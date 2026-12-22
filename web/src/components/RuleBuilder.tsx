@@ -20,10 +20,15 @@
  * fields, the entity types with their stats, the config keys, the functions, the colour tags), so the suggestions
  * under an expression are the ones that actually resolve on this server.
  */
-import { useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { ConditionRow, EventRule, RuleCheck, RuleReference, StatCategory, ValueConfig } from "../api/types";
+import type {
+  ConditionRow, EventRule, FormulaItem, FormulaListing, RuleCheck, RuleReference, StatCategory, ValueConfig,
+} from "../api/types";
+import { isBranches, valueText } from "./FormulaValueEditor";
+import { MessagePreview } from "./MessageEditor";
 import { useApi } from "../hooks/useApi";
 import CategoryField from "./CategoryField";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
@@ -105,7 +110,8 @@ export function isSimpleBlock(spec: unknown): spec is EventRule {
       if (typeof config === "string") return true;
       if (typeof config !== "object" || config === null) return false;
       const keys = Object.keys(config);
-      return keys.every((key) => key === "message" || key === "enabled");
+      // a message of the Notifications page ({key}) or one written here ({message})
+      return keys.every((key) => key === "message" || key === "key" || key === "enabled");
     });
     if (!simple) return false;
   }
@@ -141,6 +147,16 @@ function renameKey<T extends object>(object: T, from: string, to: string): T {
  * the README. What they do not remember is the exact spelling of a scope (`attacker.stats.kills`), which is what
  * the dropdown is for.
  */
+/**
+ * The server's formulas and notifications (the Formulas and Notifications pages), for the rule's pickers: a value
+ * picks a formula (config.<key>), a message picks a notification ({"key": ...}). New ones are made on those pages.
+ */
+const RuleCatalog = createContext<{ serverRef: string; formulas: FormulaItem[]; notifications: FormulaItem[] } | null>(null);
+
+function catalogOptions(items: FormulaItem[]) {
+  return items.map((item) => ({ value: item.key, label: item.display_name, key: item.key, group: item.category || "Other" }));
+}
+
 function ExpressionField({
   value,
   onChange,
@@ -158,6 +174,7 @@ function ExpressionField({
   numeric?: boolean;
 }) {
   const text = value === undefined || value === null ? "" : String(value);
+  const catalog = useContext(RuleCatalog);
   return (
     <div className="row nowrap" style={{ alignItems: "stretch" }}>
       <input
@@ -183,6 +200,18 @@ function ExpressionField({
           searchPlaceholder="Search a name: kills, attacker.stats…"
           onChange={(name) => name && onChange(`${text}${name}`)}
           options={suggestions.map((name) => ({ value: name, label: name.split(".").pop() ?? name, key: name }))}
+        />
+      )}
+      {/* a value may be a formula of the Formulas page: picked by its name, written as config.<key> */}
+      {numeric && catalog && catalog.formulas.length > 0 && (
+        <SearchPicker
+          className="search-picker-insert"
+          ariaLabel={`Use a formula in ${label}`}
+          value=""
+          placeholder="Formula…"
+          searchPlaceholder="Search a formula: kill, bomb, round…"
+          onChange={(key) => key && onChange(text.trim() ? `${text}config.${key}` : `config.${key}`)}
+          options={catalogOptions(catalog.formulas)}
         />
       )}
     </div>
@@ -215,6 +244,21 @@ function suggestionsFor(
  * One operation (increment / decrement / absolute)
  * ==================================================================================== */
 
+/** Where a value's formulas come from, and where a new one is made. */
+function FormulasHint() {
+  const catalog = useContext(RuleCatalog);
+  if (!catalog) return null;
+  return (
+    <span className="field-hint" style={{ display: "block" }}>
+      Use a formula with <strong>Formula…</strong> beside the value. For a new one, create it on the{" "}
+      <Link to={`/servers/${catalog.serverRef}/formulas`} target="_blank" rel="noreferrer">
+        Formulas page
+      </Link>{" "}
+      first.
+    </span>
+  );
+}
+
 function OperationEditor({
   operation,
   value,
@@ -243,6 +287,7 @@ function OperationEditor({
           <span className="field-hint" style={{ display: "block" }}>
             {OPERATION_HELP[operation]}
           </span>
+          <FormulasHint />
         </div>
         <div className="row">
           <button
@@ -381,6 +426,7 @@ function NotificationEditor({
 }) {
   const entries = Object.entries(notification).filter(([recipient]) => recipient !== "enabled");
   const gate = notification.enabled;
+  const catalog = useContext(RuleCatalog);
 
   function setRecipient(recipient: string, config: unknown) {
     onChange(withKey(notification, recipient, config));
@@ -391,6 +437,10 @@ function NotificationEditor({
       {entries.map(([recipient, config]) => {
         const message = typeof config === "string" ? config : String((config as { message?: string })?.message ?? "");
         const enabled = typeof config === "string" ? undefined : (config as { enabled?: unknown })?.enabled;
+        const named = typeof config === "object" && config !== null && "key" in config;
+        const key = named ? String((config as { key?: unknown }).key ?? "") : "";
+        const picked = catalog?.notifications.find((item) => item.key === key);
+        const withEnabled = (next: Record<string, unknown>) => (enabled === undefined ? next : { ...next, enabled });
         return (
           <div key={recipient} className="panel sunken">
             <div className="panel-head">
@@ -421,6 +471,51 @@ function NotificationEditor({
                 <IconTrash />
               </button>
             </div>
+            {named ? (
+              <div className="stack tight">
+                <SearchPicker
+                  ariaLabel={`The notification sent to ${recipient}`}
+                  value={key}
+                  placeholder="Pick a notification…"
+                  searchPlaceholder="Search a notification: kill, bomb, round…"
+                  onChange={(next) => setRecipient(recipient, withEnabled({ key: next }))}
+                  options={catalogOptions(catalog?.notifications ?? [])}
+                />
+                {picked ? (
+                  <div className="message-preview-box">
+                    <MessagePreview
+                      text={isBranches(picked.value)
+                        ? valueText("else" in picked.value[picked.value.length - 1]
+                          ? picked.value[picked.value.length - 1].else : picked.value[0].then)
+                        : valueText(picked.value)}
+                    />
+                    {isBranches(picked.value) && <span className="muted"> · one of {picked.value.length} cases</span>}
+                  </div>
+                ) : key ? (
+                  <p className="field-error">This server has no notification '{key}'.</p>
+                ) : null}
+                <span className="field-hint">
+                  The messages of the{" "}
+                  <Link to={`/servers/${catalog?.serverRef ?? ""}/notifications`} target="_blank" rel="noreferrer">
+                    Notifications page
+                  </Link>
+                  . For a new one, create it there first, then pick it here.{" "}
+                  <button type="button" className="button quiet small" onClick={() => setRecipient(recipient, withEnabled({ message: "" }))}>
+                    Write the text here instead
+                  </button>
+                </span>
+              </div>
+            ) : (
+            <>
+            {catalog && catalog.notifications.length > 0 && (
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={() => setRecipient(recipient, withEnabled({ key: "" }))}
+              >
+                Use a notification of the Notifications page
+              </button>
+            )}
             <textarea
               className="input mono"
               rows={2}
@@ -468,6 +563,8 @@ function NotificationEditor({
                 </button>
               ))}
             </div>
+            </>
+            )}
             <Field
               label="Only send it when"
               hint="An expression, or empty for always. Evaluated per recipient."
@@ -477,12 +574,13 @@ function NotificationEditor({
                 placeholder="always"
                 value={enabled}
                 suggestions={suggestions}
-                onChange={(next) =>
+                onChange={(next) => {
+                  const base: Record<string, unknown> = named ? { key } : { message };
                   setRecipient(
                     recipient,
-                    next === "" || next === undefined ? message : { message, enabled: next },
-                  )
-                }
+                    next === "" || next === undefined ? (named ? base : message) : { ...base, enabled: next },
+                  );
+                }}
               />
             </Field>
           </div>
@@ -494,7 +592,8 @@ function NotificationEditor({
           className="input input-narrow"
           aria-label="Add a message"
           value=""
-          onChange={(event) => event.target.value && setRecipient(event.target.value, "")}
+          onChange={(event) =>
+            event.target.value && setRecipient(event.target.value, catalog && catalog.notifications.length ? { key: "" } : "")}
         >
           <option value="">Add a message…</option>
           {recipients
@@ -769,7 +868,23 @@ function EventRuleCard({
  * The editor
  * ==================================================================================== */
 
-export default function ValueConfigEditor({
+export default function ValueConfigEditor(props: Parameters<typeof ValueConfigEditorForm>[0]) {
+  // the server's formulas and notifications: the pickers of the rule (servers.manage reads them; without it the
+  // fields stay free text)
+  const formulas = useApi<FormulaListing>(serverPath(props.serverRef, "/formulas"));
+  const notifications = useApi<FormulaListing>(serverPath(props.serverRef, "/notifications"));
+  const catalog = useMemo(
+    () => ({ serverRef: props.serverRef, formulas: formulas.data?.items ?? [], notifications: notifications.data?.items ?? [] }),
+    [props.serverRef, formulas.data, notifications.data],
+  );
+  return (
+    <RuleCatalog.Provider value={catalog}>
+      <ValueConfigEditorForm {...props} />
+    </RuleCatalog.Provider>
+  );
+}
+
+function ValueConfigEditorForm({
   serverRef,
   entityTypeCode,
   isPlayerType = false,
