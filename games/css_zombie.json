@@ -822,7 +822,10 @@
             "SkillMinChange",
             "SkillMaxChange",
             "SkillRatioCap",
-            "SkillMode"
+            "SkillMode",
+            "skill.kill_base_points",
+            "skill.player_death.attacker",
+            "skill.player_death.victim"
         ]
     },
     "entity_types": [

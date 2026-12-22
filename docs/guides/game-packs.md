@@ -19,8 +19,8 @@ it is searched by and the group it is listed in.
     "skill.planted_the_bomb": 10,
     "skill.player_death.attacker": [
         {"if": "attacker.target_name == victim.target_name", "then": 0, "label": "Killed themselves"},
-        {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange)"},
-        {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)"}
+        {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * config.skill.kill_base_points * weapon.infos.multiplier), config.SkillMaxChange)"},
+        {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * config.skill.kill_base_points * weapon.infos.multiplier)"}
     ]
 },
 "formulas": {
@@ -39,7 +39,9 @@ theirs `<stat>.<event>` (`skill.kill_streak_5`, `team_points.round_win`), plus a
 Branches are written like a rule's `increment`: an `if`, any number of `elif`, and an `else` last (required: a
 formula always has a value). Each `then` (and the `else`) is a number or an expression; the first branch whose
 condition is true gives the value. A branch may have a `label` (up to 128 characters), the plain words the panel's
-Normal mode shows instead of the condition ("Killed themselves"). Prefer branches to one long `a if b else c if d else
+Normal mode shows instead of the condition ("Killed themselves"). Keep the numbers a manager tunes out of the expressions, as formulas of their own: the kill reads
+`config.skill.kill_base_points` ("Base points for a kill", 5) and `config.SkillMaxChange` ("Most points one kill can
+give"), so Normal mode shows them as two number fields. Prefer branches to one long `a if b else c if d else
 e` line: each case is one line, and a manager can change its number without reading the expression.
 
 On the website, a server's **Formulas** page (next to *Configuration*, `servers.manage`) lists them by category. A
