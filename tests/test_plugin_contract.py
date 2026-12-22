@@ -1765,21 +1765,44 @@ class CommandPluginTests(unittest.TestCase):
         """
         source = read(SCRIPTING / "pulsestats_commands.sp")
         commands = functions(source)
-        for request, get_type in (("RequestRank", "rank"), ("RequestAwards", "awards"),
+        for request, get_type in (("RequestAwards", "awards"),
                                   ("RequestPeriod", "period"), ("RequestSession", "session")):
             with self.subTest(request=request):
                 self.assertIn(f'get.SetString("type", "{get_type}")', commands[request][1])
                 self.assertIn("AddViewer(get, client)", commands[request][1])
         # !session is the visit and !periods is the period: two questions, two requests (#209). !session used
         # to be !periods with a player in it, which answered with the map and its awards on top.
-        self.assertIn('RequestSession(client, id, name)', commands["Command_Session"][1])
+        self.assertIn('RequestSession(client, id, name, true, section)', commands["Command_Session"][1])
         self.assertNotIn("period", commands["RequestSession"][1])
         self.assertIn('RequestPeriod(client, "", "", "")', commands["Command_Periods"][1])
         # every command that takes an optional player resolves it the same way
-        for command in ("Command_Rank", "Command_Awards", "Command_Session"):
+        self.assertIn("TargetId(client, args, id, sizeof(id), name, sizeof(name)", commands["Command_Awards"][1])
+        # !stats, !rank, !points and !session take a player, a category, or both
+        for command in ("Command_Stats", "Command_Session"):
             with self.subTest(command=command):
-                self.assertIn("TargetId(client, args, id, sizeof(id), name, sizeof(name)",
+                self.assertIn("PlayerAndSection(client, args, target, section, sizeof(section)",
                               commands[command][1])
+
+    def test_rank_and_points_are_stats_and_getsession_reads_somebody_elses_visit(self):
+        """
+        !rank and !points open the !stats menu, whose "Player info" category says their rank and their badge;
+        !session is in the same categories, and !getsession reads another player's visit (their privacy is the
+        daemon's: a hidden profile is refused, a hidden rank has no place).
+        """
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        commands = functions(source)
+        for command in ("sm_rank", "sm_psrank", "sm_points", "sm_pspoints"):
+            with self.subTest(command=command):
+                self.assertIn(f'RegConsoleCmd("{command}", Command_Stats', source)
+        self.assertIn('RegConsoleCmd("sm_getsession", Command_GetSession', source)
+        self.assertIn("RequestSession(client, id, name, true, section)", commands["Command_GetSession"][1])
+        self.assertNotIn("RequestRank", source)
+        self.assertIn("AddPlayerInfoLines(menu, result)", commands["ShowSectionedMenu"][1])
+        self.assertIn("PS_INFO_SECTION", commands["ShowSectionedMenu"][1])
+        session = commands["ShowSessionMenu"][1]
+        self.assertIn('result.GetObject("sections")', session)
+        self.assertIn("AddSessionChanges(menu, changes, keys)", session)
+        self.assertIn("RequestSession(client, parts[1], \"\", false, parts[2])", commands["MenuHandler_Session"][1])
 
     def test_the_stats_menu_offers_the_awards_and_the_period_of_the_player_it_is_about(self):
         """
