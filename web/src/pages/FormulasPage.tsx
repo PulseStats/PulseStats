@@ -401,6 +401,72 @@ export default function FormulasPage() {
   );
 }
 
+const NEW_CATEGORY = "__new";
+
+/**
+ * A formula's category: one of the server's, none, or a new one named right here ("+ New category…"). A new
+ * category is simply the name the formula is saved with - the next formula lists it with the others.
+ */
+function CategoryPicker({
+  id,
+  value,
+  categories,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  categories: string[];
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const known = categories.includes(value) || value === "";
+  const [creating, setCreating] = useState(!known);
+  return (
+    <>
+      <Field label="Category" htmlFor={id} hint="Where it is listed: Player, Team, Round, Boss...">
+        <select
+          id={id}
+          className="input"
+          disabled={disabled}
+          value={creating ? NEW_CATEGORY : value}
+          onChange={(event) => {
+            if (event.target.value === NEW_CATEGORY) {
+              setCreating(true);
+              onChange("");
+            } else {
+              setCreating(false);
+              onChange(event.target.value);
+            }
+          }}
+        >
+          <option value="">No category (Other)</option>
+          {categories.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value={NEW_CATEGORY}>+ New category…</option>
+        </select>
+      </Field>
+      {creating && !disabled && (
+        <Field label="New category" htmlFor={`${id}-new`} hint="Its name: the formulas page lists it with the others.">
+          <input
+            id={`${id}-new`}
+            className="input"
+            required
+            maxLength={64}
+            autoFocus
+            placeholder="Bosses"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </Field>
+      )}
+    </>
+  );
+}
+
 /**
  * Add a formula, or change one, in a panel along the right edge. In Normal mode (`simple`) only its numbers; in
  * Advanced mode its value as a number, branches or an expression, and the name, category and description of a
@@ -530,21 +596,7 @@ function FormulaDialog({
                 onChange={(event) => setDisplayName(event.target.value)}
               />
             </Field>
-            <Field label="Category" htmlFor="formula-simple-category" hint="Player, Team, Round, Boss... or a new one.">
-              <input
-                id="formula-simple-category"
-                className="input"
-                maxLength={64}
-                list="formula-categories"
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
-              />
-              <datalist id="formula-categories">
-                {categories.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </Field>
+            <CategoryPicker id="formula-simple-category" value={category} categories={categories} onChange={setCategory} />
             <Field label="Description" htmlFor="formula-simple-description" hint="Optional: what it gives and when.">
               <input
                 id="formula-simple-description"
@@ -624,22 +676,13 @@ function FormulaDialog({
                   onChange={(event) => setDisplayName(event.target.value)}
                 />
               </Field>
-              <Field label="Category" htmlFor="formula-category" hint="Player, Team, Round, Boss... or a new one.">
-                <input
-                  id="formula-category"
-                  className="input"
-                  maxLength={64}
-                  list="formula-categories"
-                  disabled={pack}
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                />
-                <datalist id="formula-categories">
-                  {categories.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </Field>
+              <CategoryPicker
+                id="formula-category"
+                value={category}
+                categories={categories}
+                disabled={pack}
+                onChange={setCategory}
+              />
             </div>
             {!pack && (
               <Field label="Description" htmlFor="formula-description" hint="Optional: what it gives and when.">
