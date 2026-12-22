@@ -83,26 +83,37 @@ def card_height(stat_count: int, with_activity: bool = False) -> int:
 HEIGHT = card_height(COLUMNS)
 
 THEMES: dict[str, dict[str, str]] = {
-    # The panel's own tokens (web/src/styles.css), so a signature next to the site looks like it came from it.
-    "dark": {
-        "bg": "#141821",
-        "panel": "#1b212c",
-        "border": "#232936",
-        "text": "#e6e9f0",
-        "muted": "#99a1b3",
-        "accent": "#4c8dff",
-        "online": "#3fb950",
-    },
-    "light": {
-        "bg": "#ffffff",
-        "panel": "#f8fafc",
-        "border": "#e2e6ee",
-        "text": "#1f2430",
-        "muted": "#5b6577",
-        "accent": "#1f6feb",
-        "online": "#1a7f37",
-    },
+    # The website's own themes (web/src/site/themes.ts, their tokens in web/src/styles.css), so a signature pasted
+    # next to the site, or chosen to match it, is drawn in the same colours. `glow` is the second colour of the
+    # card's light and of its bars; `track` the empty part of a bar.
+    "pulse": {"bg": "#070b17", "bg2": "#111a36", "panel": "#0c1326", "border": "#1c2747", "text": "#e6edff",
+              "muted": "#96a5c9", "accent": "#9085e9", "glow": "#22d3ee", "track": "#1c2747",
+              "online": "#34d399", "warn": "#fbbf24", "danger": "#fb7185"},
+    "aurora": {"bg": "#0a0614", "bg2": "#1d1038", "panel": "#140d2c", "border": "#2b2252", "text": "#f1edff",
+               "muted": "#ada6d6", "accent": "#9085e9", "glow": "#ff4d8d", "track": "#2b2252",
+               "online": "#34d399", "warn": "#fbbf24", "danger": "#ff4d8d"},
+    "dark": {"bg": "#141821", "bg2": "#1b2232", "panel": "#1b212c", "border": "#232936", "text": "#e6e9f0",
+             "muted": "#99a1b3", "accent": "#4c8dff", "glow": "#7aa7ff", "track": "#232936",
+             "online": "#3fb950", "warn": "#d29922", "danger": "#f85149"},
+    "light": {"bg": "#ffffff", "bg2": "#eef3fb", "panel": "#f8fafc", "border": "#e2e6ee", "text": "#1f2430",
+              "muted": "#5b6577", "accent": "#1f6feb", "glow": "#54aeff", "track": "#e2e6ee",
+              "online": "#1a7f37", "warn": "#9a6700", "danger": "#cf222e"},
+    "nebula": {"bg": "#0c0a1c", "bg2": "#1e1740", "panel": "#15122b", "border": "#29244a", "text": "#ece9fc",
+               "muted": "#a59fc9", "accent": "#a78bfa", "glow": "#f472b6", "track": "#29244a",
+               "online": "#34d399", "warn": "#fbbf24", "danger": "#fb7185"},
+    "sandstone": {"bg": "#fffcf6", "bg2": "#f3ede2", "panel": "#fbf6ec", "border": "#e6dccb", "text": "#2a2118",
+                  "muted": "#6b5c4b", "accent": "#b0441c", "glow": "#d97706", "track": "#e6dccb",
+                  "online": "#2d6a2f", "warn": "#8f5a00", "danger": "#b42318"},
+    "armory": {"bg": "#11161b", "bg2": "#1d2630", "panel": "#182029", "border": "#2a3542", "text": "#e3e7eb",
+               "muted": "#9aa7b4", "accent": "#e2aa4e", "glow": "#f08a3c", "track": "#2a3542",
+               "online": "#5ccf86", "warn": "#f08a3c", "danger": "#ff7a6b"},
+    "horizon": {"bg": "#0b0f17", "bg2": "#18213a", "panel": "#121826", "border": "#222b3d", "text": "#eef1f8",
+                "muted": "#9ca7bf", "accent": "#93a4ff", "glow": "#4ade80", "track": "#222b3d",
+                "online": "#4ade80", "warn": "#fbbf24", "danger": "#fb7185"},
 }
+# what each is called in the panel's picker, in the website's order
+THEME_LABELS = {"pulse": "Pulse", "aurora": "Aurora", "dark": "Dark", "light": "Light", "nebula": "Nebula",
+                "sandstone": "Sandstone", "armory": "Armory", "horizon": "Horizon"}
 DEFAULT_THEME = "dark"
 
 # Only families a machine already has: a sealed SVG cannot fetch a web font, and a missing family silently
@@ -207,8 +218,23 @@ def _stat_columns(stats: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
     label is upper-cased on the way out, and `.upper()` over an escaped string turns `&amp;` into `&AMP;`,
     which is not an entity and takes the whole document with it.
     """
-    return [(format_number(stat.get("value")), str(stat.get("display_name") or stat.get("stat_key") or ""))
+    return [(str(stat["figure"]) if stat.get("figure") is not None else format_number(stat.get("value")),
+             str(stat.get("display_name") or stat.get("stat_key") or ""))
             for stat in list(stats)[:MAX_STATS]]
+
+
+def _bar_colour(stat: Mapping[str, Any], palette: Mapping[str, str]) -> str:
+    """
+    A cell's bar in the colour the Players ranking draws it: under the bar's `low` percentage red, under its `high`
+    yellow, else the accent (api/web/bars.py public_spec).
+    """
+    percent = float(stat.get("bar") or 0)
+    low, high = stat.get("bar_low"), stat.get("bar_high")
+    if isinstance(low, (int, float)) and percent < low:
+        return palette["danger"]
+    if isinstance(high, (int, float)) and percent < high:
+        return palette["warn"]
+    return "url(#ps-bar)"
 
 
 def _activity_bars(activity: Sequence[Mapping[str, Any]], top: float,
@@ -243,7 +269,7 @@ def _activity_bars(activity: Sequence[Mapping[str, Any]], top: float,
     for index, day in enumerate(activity):
         seconds = max(0.0, float(day.get("seconds") or 0))
         bar = max(1.0, height * (seconds / busiest))
-        colour = palette["accent"] if seconds > 0 else palette["border"]
+        colour = "url(#ps-day)" if seconds > 0 else palette["track"]
         parts.append(
             f'<rect x="{16 + span * index:.1f}" y="{top_y + height - bar:.1f}" width="{width:.1f}" '
             f'height="{bar:.1f}" rx="1.5" fill="{colour}"/>'
@@ -262,7 +288,8 @@ def _disc(name: str, hue: int, avatar: str | None, palette: Mapping[str, str]) -
     """
     if not (avatar or "").startswith("data:"):
         return [
-            f'<circle cx="42" cy="44" r="22" fill="hsl({hue} 45% 28%)"/>',
+            f'<circle cx="42" cy="44" r="23" fill="none" stroke="url(#ps-ring)" stroke-width="2"/>',
+            f'<circle cx="42" cy="44" r="21" fill="hsl({hue} 45% 28%)"/>',
             f'<text x="42" y="44" font-family="{FONT}" font-size="17" font-weight="700" fill="#ffffff" '
             f'text-anchor="middle" dominant-baseline="central">{_text(initials(name))}</text>',
         ]
@@ -270,7 +297,7 @@ def _disc(name: str, hue: int, avatar: str | None, palette: Mapping[str, str]) -
         '<defs><clipPath id="ps-avatar"><circle cx="42" cy="44" r="22"/></clipPath></defs>',
         f'<image x="20" y="22" width="44" height="44" clip-path="url(#ps-avatar)" '
         f'preserveAspectRatio="xMidYMid slice" href="{_text(avatar)}"/>',
-        f'<circle cx="42" cy="44" r="22" fill="none" stroke="{palette["border"]}"/>',
+        f'<circle cx="42" cy="44" r="23" fill="none" stroke="url(#ps-ring)" stroke-width="2"/>',
     ]
 
 
@@ -303,7 +330,8 @@ def render(
     that is not a `data:` URI is therefore ignored in favour of the initials.
     """
     palette = pick_theme(theme)
-    columns = _stat_columns(list(stats))
+    cells = list(stats)[:MAX_STATS]
+    columns = _stat_columns(cells)
     days = list(activity or [])
     height = card_height(len(columns), bool(days))
     hue = tint_hue(name)
@@ -311,12 +339,37 @@ def render(
     # the width of ONE cell, the same on every row: a last row of two stats keeps the size of the four above
     # it and is centred, rather than becoming two half-card-wide columns that match nothing
     column_width = (WIDTH - 32) / max(1, min(COLUMNS, len(columns)))
+    gap = 6
 
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" '
         f'viewBox="0 0 {WIDTH} {height}" role="img" '
         f'aria-label="{safe_name} on {_clip(server_name, 40)}">',
-        f'<rect width="{WIDTH}" height="{height}" rx="12" fill="{palette["bg"]}" '
+        # the theme's colours as gradients: the card's light, the stripe, the avatar's ring, the bars
+        '<defs>'
+        f'<linearGradient id="ps-bg" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0" stop-color="{palette["bg"]}"/><stop offset="1" stop-color="{palette["bg2"]}"/>'
+        '</linearGradient>'
+        f'<radialGradient id="ps-light" cx="1" cy="0" r="0.9">'
+        f'<stop offset="0" stop-color="{palette["accent"]}" stop-opacity="0.28"/>'
+        f'<stop offset="1" stop-color="{palette["accent"]}" stop-opacity="0"/></radialGradient>'
+        f'<linearGradient id="ps-ring" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0" stop-color="{palette["accent"]}"/><stop offset="1" stop-color="{palette["glow"]}"/>'
+        '</linearGradient>'
+        f'<linearGradient id="ps-bar" x1="0" y1="0" x2="1" y2="0">'
+        f'<stop offset="0" stop-color="{palette["accent"]}"/><stop offset="1" stop-color="{palette["glow"]}"/>'
+        '</linearGradient>'
+        f'<linearGradient id="ps-day" x1="0" y1="1" x2="0" y2="0">'
+        f'<stop offset="0" stop-color="{palette["accent"]}"/><stop offset="1" stop-color="{palette["glow"]}"/>'
+        '</linearGradient>'
+        f'<clipPath id="ps-card"><rect width="{WIDTH}" height="{height}" rx="14"/></clipPath>'
+        '</defs>',
+        f'<g clip-path="url(#ps-card)">',
+        f'<rect width="{WIDTH}" height="{height}" fill="url(#ps-bg)"/>',
+        f'<rect width="{WIDTH}" height="{height}" fill="url(#ps-light)"/>',
+        f'<rect width="4" height="{height}" fill="url(#ps-ring)"/>',
+        '</g>',
+        f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{height - 1}" rx="14" fill="none" '
         f'stroke="{palette["border"]}"/>',
         *_disc(name, hue, avatar, palette),
         f'<text x="76" y="38" font-family="{FONT}" font-size="19" font-weight="700" '
@@ -325,17 +378,23 @@ def render(
         f'fill="{palette["muted"]}">{_clip(server_name, 34)}</text>',
     ]
 
-    # the right-hand corner: the rank, or "online" for somebody playing right now. A hidden rank simply has
-    # nothing here - the privacy flag means the position is not public, not that it should read as "unranked".
+    # the right-hand corner: the rank in a badge. A hidden rank simply has nothing here - the privacy flag means
+    # the position is not public, not that it should read as "unranked".
     if rank is not None:
+        figure = f"#{format_number(rank)}"
+        badge = max(46, 14 + 12 * len(figure))
         parts.append(
-            f'<text x="{WIDTH - 16}" y="34" font-family="{FONT_MONO}" font-size="20" font-weight="700" '
-            f'fill="{palette["accent"]}" text-anchor="end">#{_text(format_number(rank))}</text>'
+            f'<rect x="{WIDTH - 16 - badge}" y="16" width="{badge}" height="28" rx="14" '
+            f'fill="{palette["accent"]}" fill-opacity="0.16" stroke="{palette["accent"]}" stroke-opacity="0.45"/>'
+        )
+        parts.append(
+            f'<text x="{WIDTH - 16 - badge / 2:.1f}" y="35" font-family="{FONT_MONO}" font-size="17" '
+            f'font-weight="700" fill="{palette["accent"]}" text-anchor="middle">{_text(figure)}</text>'
         )
         if rank_label:
             parts.append(
-                f'<text x="{WIDTH - 16}" y="50" font-family="{FONT}" font-size="10" '
-                f'fill="{palette["muted"]}" text-anchor="end" letter-spacing="0.06em">'
+                f'<text x="{WIDTH - 16 - badge / 2:.1f}" y="58" font-family="{FONT}" font-size="9" '
+                f'fill="{palette["muted"]}" text-anchor="middle" letter-spacing="0.08em">'
                 f'{_clip(rank_label.upper(), 16)}</text>'
             )
     if online:
@@ -345,9 +404,8 @@ def render(
             f'fill="{palette["online"]}" text-anchor="end">PLAYING NOW</text>'
         )
 
-    # The rows of stats. One panel per row, four cells in each, and a last row with fewer is centred over the
-    # same cell width - so the figures of a card with six stats line up in two tidy blocks instead of being
-    # stretched to the full width twice.
+    # The rows of stats: a tile per stat, four to a row, and a last row with fewer centred over the same cell
+    # width. A stat with a bar (the one its column has in the Players ranking) draws it along the tile's foot.
     for row_index in range(rows_of(len(columns))):
         row = columns[row_index * COLUMNS:(row_index + 1) * COLUMNS]
         if not row:
@@ -355,25 +413,41 @@ def render(
         top = HEADER + row_index * (ROW_HEIGHT + ROW_GAP)
         band = column_width * len(row)
         left = 16 + ((WIDTH - 32) - band) / 2
-        parts.append(
-            f'<rect x="{left:.1f}" y="{top}" width="{band:.1f}" height="{ROW_HEIGHT}" rx="8" '
-            f'fill="{palette["panel"]}" stroke="{palette["border"]}"/>'
-        )
         for index, (figure, label) in enumerate(row):
-            centre = left + column_width * (index + 0.5)
+            cell = cells[row_index * COLUMNS + index]
+            x = left + column_width * index + (gap / 2 if len(row) > 1 else 0)
+            width = column_width - (gap if len(row) > 1 else 0)
+            centre = x + width / 2
+            parts.append(
+                f'<rect x="{x:.1f}" y="{top}" width="{width:.1f}" height="{ROW_HEIGHT}" rx="9" '
+                f'fill="{palette["panel"]}" fill-opacity="0.85" stroke="{palette["border"]}"/>'
+            )
             parts.append(
                 f'<text x="{centre:.1f}" y="{top + 20}" font-family="{FONT_MONO}" font-size="17" '
                 f'font-weight="700" fill="{palette["text"]}" text-anchor="middle">{_text(figure)}</text>'
             )
             parts.append(
-                f'<text x="{centre:.1f}" y="{top + 36}" font-family="{FONT}" font-size="9" '
+                f'<text x="{centre:.1f}" y="{top + 33}" font-family="{FONT}" font-size="9" '
                 f'fill="{palette["muted"]}" text-anchor="middle" letter-spacing="0.06em">'
-                f'{_clip(label.upper(), 11)}</text>'
+                f'{_clip(label.upper(), 13)}</text>'
             )
+            bar = cell.get("bar") if isinstance(cell, Mapping) else None
+            if isinstance(bar, (int, float)) and not isinstance(bar, bool):
+                track = width - 20
+                filled = max(0.0, min(100.0, float(bar))) / 100 * track
+                parts.append(
+                    f'<rect x="{x + 10:.1f}" y="{top + 38}" width="{track:.1f}" height="4" rx="2" '
+                    f'fill="{palette["track"]}"/>'
+                )
+                if filled > 0:
+                    parts.append(
+                        f'<rect x="{x + 10:.1f}" y="{top + 38}" width="{max(2.0, filled):.1f}" height="4" rx="2" '
+                        f'fill="{_bar_colour(cell, palette)}"/>'
+                    )
     if not columns:
         # the empty card still has its one band (rows_of(0) is 1), so this writes inside it
         parts.append(
-            f'<rect x="16" y="{HEADER}" width="{WIDTH - 32}" height="{ROW_HEIGHT}" rx="8" '
+            f'<rect x="16" y="{HEADER}" width="{WIDTH - 32}" height="{ROW_HEIGHT}" rx="9" '
             f'fill="{palette["panel"]}" stroke="{palette["border"]}"/>'
         )
         parts.append(

@@ -18,15 +18,22 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { StatValue } from "../api/types";
-import { Card, CopyButton, Field, Tabs } from "./ui";
+import { api, serverPath } from "../api/client";
+import type { EntityDetail, StatValue } from "../api/types";
+import { Can, Card, CopyButton, Field, SwitchRow, Tabs, useToast } from "./ui";
 
+/** The card's palettes before the profile says which there are: the website's themes (signature.py THEMES). */
 const THEMES = [
-  { value: "dark" as const, label: "Dark" },
-  { value: "light" as const, label: "Light" },
+  { value: "pulse", label: "Pulse" },
+  { value: "aurora", label: "Aurora" },
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+  { value: "nebula", label: "Nebula" },
+  { value: "sandstone", label: "Sandstone" },
+  { value: "armory", label: "Armory" },
+  { value: "horizon", label: "Horizon" },
 ];
 
-type SignatureTheme = (typeof THEMES)[number]["value"];
 type Format = "html" | "bbcode" | "markdown" | "url";
 
 const FORMATS: { value: Format; label: string; hint: string }[] = [
@@ -68,6 +75,8 @@ export default function PlayerSignature({
   stats = [],
   defaults = [],
   maxStats = MAX_STATS,
+  settings,
+  onDefaultsSaved,
 }: {
   serverRef: string;
   targetName: string;
@@ -86,8 +95,20 @@ export default function PlayerSignature({
   defaults?: string[];
   /** The cap the API enforces (`signature.max_stats`). */
   maxStats?: number;
+  /** The rest of the profile's `signature`: the server's defaults, the themes, the ranking's columns and bars. */
+  settings?: EntityDetail["signature"];
+  /** After a manager saved the server's defaults: the profile reloads them. */
+  onDefaultsSaved?: () => void;
 }) {
-  const [theme, setTheme] = useState<SignatureTheme>("dark");
+  const fallback = settings?.defaults ?? { theme: "dark", bars: false, activity: false, activity_days: 14 };
+  const themes = settings?.themes ?? THEMES;
+  /** The theme, bars and chart the reader chose; null follows the server's default, and leaves it out of the link. */
+  const [chosenTheme, setTheme] = useState<string | null>(null);
+  const [chosenBars, setBars] = useState<boolean | null>(null);
+  const theme = chosenTheme ?? fallback.theme;
+  const showBars = chosenBars ?? fallback.bars;
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
   const [format, setFormat] = useState<Format>("html");
   /**
    * Which stats the card shows, in order. Null until somebody touches the picker, which is NOT the same as an
@@ -95,8 +116,9 @@ export default function PlayerSignature({
    * nobody has configured follows the server when its pack changes. An empty list is a deliberate "none".
    */
   const [chosen, setChosen] = useState<string[] | null>(null);
-  /** Their last fortnight as bars under the stats. Off by default: it is a second query for the API. */
-  const [activity, setActivity] = useState(false);
+  /** Their last days as bars under the stats: the server's default until the reader picks. */
+  const [chosenActivity, setActivity] = useState<boolean | null>(null);
+  const activity = chosenActivity ?? fallback.activity;
   const field = useRef<HTMLTextAreaElement>(null);
 
   // what the picker shows as picked: the reader's list, or the defaults it starts from
@@ -104,12 +126,47 @@ export default function PlayerSignature({
 
   // the order is the reader's: a chosen list is drawn in the order it was picked, because "put my K/D first"
   // is most of the reason to choose at all
+  // only what the reader changed goes into the link: the rest follows the server's defaults, so a manager who
+  // changes them changes every card pasted without its own choice
   const query = useMemo(() => {
-    const parameters = new URLSearchParams({ theme });
+    const parameters = new URLSearchParams();
+    if (chosenTheme && chosenTheme !== fallback.theme) parameters.set("theme", chosenTheme);
     if (chosen && chosen.length) parameters.set("stats", chosen.join(","));
-    if (activity) parameters.set("activity", "1");
+    if (chosenActivity !== null && chosenActivity !== fallback.activity) parameters.set("activity", chosenActivity ? "1" : "0");
+    if (chosenBars !== null && chosenBars !== fallback.bars) parameters.set("bars", chosenBars ? "1" : "0");
     return parameters.toString();
-  }, [theme, chosen, activity]);
+  }, [chosenTheme, chosen, chosenActivity, chosenBars, fallback.theme, fallback.activity, fallback.bars]);
+
+  // the columns to choose from: the ranking's own (activity, playtime) first, then every stat
+  const choices = [
+    ...(settings?.builtins ?? []).map((builtin) => ({ key: builtin.key, label: builtin.label })),
+    ...stats.map((stat) => ({ key: stat.stat_key, label: stat.display_name })),
+  ];
+  const withBars = new Set(settings?.bars ?? []);
+
+  /** This card's choice as every player's default (definitions.manage): PUT .../players/signature-defaults. */
+  async function saveDefaults() {
+    setSaving(true);
+    try {
+      await api.put(serverPath(serverRef, "/players/signature-defaults"), {
+        theme,
+        stats: chosen ?? [],
+        bars: showBars,
+        activity,
+        activity_days: fallback.activity_days,
+      });
+      toast.success("The server's signature saved", "Every card pasted without its own choice now draws this.");
+      setTheme(null);
+      setBars(null);
+      setActivity(null);
+      setChosen(null);
+      onDefaultsSaved?.();
+    } catch (caught) {
+      toast.failure("Could not save it", caught);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // the picture's real size, so the HTML snippet's width/height and the preview's box are what the API draws
   // rather than what it used to draw: four stats is one row, the fifth starts a second one
@@ -118,7 +175,7 @@ export default function PlayerSignature({
 
   const image = absolute(
     `/api/servers/${encodeURIComponent(serverRef)}/players/${encodeURIComponent(targetName)}/signature.svg` +
-      `?${query}`,
+      (query ? `?${query}` : ""),
   );
   const profile = absolute(`/servers/${encodeURIComponent(serverRef)}/players/${encodeURIComponent(targetName)}`);
   const alt = `${name} on ${serverRef}`;
@@ -165,11 +222,25 @@ export default function PlayerSignature({
   return (
     <Card
       title="Share these stats"
-      action={<Tabs value={theme} onChange={setTheme} options={THEMES} label="Which palette to draw it in" asSwitch />}
+      action={
+        <select
+          className="input input-narrow"
+          aria-label="Which of the website's themes to draw it in"
+          value={theme}
+          onChange={(event) => setTheme(event.target.value)}
+        >
+          {themes.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+              {option.value === fallback.theme ? " (server default)" : ""}
+            </option>
+          ))}
+        </select>
+      }
     >
       <p className="muted" style={{ marginTop: 0 }}>
         One picture of this profile, drawn by the server every time it is loaded — so it keeps up with the stats instead
-        of being a snapshot of today. Pick the palette, the stats, and whether it charts the last fortnight.
+        of being a snapshot of today. Pick the theme, the columns and their bars, and whether it charts the last days.
       </p>
       {/* the real endpoint, not a mock-up of it: what is on screen here is what will be on screen there.
           `height` follows the rows the chosen stats need, so the box does not jump as the picture loads. */}
@@ -177,7 +248,7 @@ export default function PlayerSignature({
         <img src={image} alt={alt} width={CARD_WIDTH} height={height} loading="lazy" />
       </div>
 
-      {stats.length > 0 && (
+      {choices.length > 0 && (
         <Field
           label="What it shows"
           hint={
@@ -189,21 +260,23 @@ export default function PlayerSignature({
           }
         >
           <div className="signature-stats">
-            {stats.map((stat) => {
-              const position = picked.indexOf(stat.stat_key);
+            {choices.map((stat) => {
+              const position = picked.indexOf(stat.key);
               // a stat that is picked but has no number yet is one of the defaults: the picker starts from
               // them, so they are shown as picked before anybody has touched a thing
               return (
                 <button
-                  key={stat.stat_key}
+                  key={stat.key}
                   type="button"
                   className={`signature-stat${position >= 0 ? " picked" : ""}`}
                   aria-pressed={position >= 0}
                   disabled={position < 0 && picked.length >= maxStats}
-                  onClick={() => toggle(stat.stat_key)}
+                  onClick={() => toggle(stat.key)}
+                  title={withBars.has(stat.key) ? "It has a bar in the Players ranking" : undefined}
                 >
                   {position >= 0 && <span className="signature-stat-order">{position + 1}</span>}
-                  {stat.display_name}
+                  {stat.label}
+                  {withBars.has(stat.key) && <span className="signature-stat-bar" aria-label="with a bar" />}
                 </button>
               );
             })}
@@ -233,6 +306,24 @@ export default function PlayerSignature({
           <span className="muted">Chart the last 14 days under the stats</span>
         </label>
       </Field>
+
+      <SwitchRow
+        label="Bars"
+        hint="Under each column that has one, the bar the Players ranking draws for it (its Columns' bars)."
+        checked={showBars}
+        onChange={setBars}
+      />
+
+      <Can permission="definitions.manage">
+        <div className="row signature-defaults">
+          <button type="button" className="button ghost small" disabled={saving} onClick={() => void saveDefaults()}>
+            {saving ? "Saving…" : "Make this the server's default"}
+          </button>
+          <span className="muted">
+            What every card draws when its link does not choose: the theme, the columns, the bars and the chart.
+          </span>
+        </div>
+      </Can>
 
       <Field label="Paste this" hint={current.hint} htmlFor="signature-snippet">
         <Tabs
