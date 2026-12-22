@@ -193,6 +193,11 @@ export function branchesOf(rows: Rows): BranchItem[] {
   return [...branches, otherwise];
 }
 
+/** Branches as the JSON a pack holds them in, laid out like the packs (4 spaces). */
+export function branchesJson(value: BranchItem[]): string {
+  return JSON.stringify(value, null, 4);
+}
+
 /** The value written on lines, for reading: each branch on its own. */
 export function valueLines(value: unknown): string[] {
   if (!isBranches(value)) return [valueText(value)];
@@ -248,6 +253,20 @@ export default function FormulaValueEditor({
     setRaw(text);
     if (nextMode === "number") {
       onChange(NUMBER.test(text.trim()) ? Number(text.trim()) : text, NUMBER.test(text.trim()) ? null : "A number, such as 10 or -2.5.");
+    } else if (text.trim().startsWith("[")) {
+      // branches written as the pack writes them: the JSON list of if / elif / else
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (caught) {
+        onChange(text, `Not valid JSON: ${(caught as Error).message}`);
+        return;
+      }
+      if (!isBranches(parsed)) {
+        onChange(text, 'A list of branches: [{"if": ..., "then": ...}, {"elif": ...}, {"else": ...}].');
+        return;
+      }
+      onChange(parsed, valueProblem(parsed));
     } else {
       onChange(text, text.trim() ? null : "Write the expression.");
     }
@@ -271,10 +290,8 @@ export default function FormulaValueEditor({
     }
     let text = raw;
     if (mode === "branches") {
-      text = next === "expression" ? composeConditions({
-        branches: rows.rows.map((row) => ({ when: row.when, then: row.then })),
-        otherwise: rows.otherwise,
-      }) : "";
+      // the branches as the pack writes them, one key per line - not squeezed into one `a if b else c` line
+      text = next === "expression" ? branchesJson(branchesOf(rows)) : "";
     }
     if (next === "number" && !NUMBER.test(text.trim())) text = "";
     setMode(next);
@@ -420,15 +437,16 @@ export default function FormulaValueEditor({
           htmlFor="formula-expression"
           hint={
             <>
-              Worked out on each event: <code>2 if event.headshot else 1</code>,{" "}
-              <code>min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5), config.SkillMaxChange)</code>.
+              An expression worked out on each event, such as{" "}
+              <code>min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5), config.SkillMaxChange)</code>, or
+              branches as the pack's JSON: <code>{'[{"if": "event.headshot", "then": 2}, {"else": 1}]'}</code>.
             </>
           }
         >
           <textarea
             id="formula-expression"
             className="input mono"
-            rows={4}
+            rows={Math.min(24, Math.max(4, raw.split("\n").length + 1))}
             spellCheck={false}
             value={raw}
             onChange={(event) => emitRaw(event.target.value, "expression")}
@@ -441,7 +459,7 @@ export default function FormulaValueEditor({
       {packValue !== undefined && (
         <div className="field-hint">
           The pack's:
-          <pre className="formula-lines">{valueLines(packValue).join("\n")}</pre>
+          <pre className="formula-lines">{isBranches(packValue) ? branchesJson(packValue) : valueText(packValue)}</pre>
         </div>
       )}
     </div>
