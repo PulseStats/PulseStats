@@ -5,12 +5,14 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "ff_team_blue_wins", "ff_team_red_wins", "ff_team_yellow_wins", "ff_team_green_wins", "attackers_wins", "defenders_wins", "kills", "headshots"]
             }
         },
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -36,7 +38,8 @@
             "data": {
                 "image": "/api/images/games/ff/weapons/{target_name_lower}.png"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [],
     "events": [],
@@ -47,6 +50,7 @@
             "display_name": "Time as Blue",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Blue Team",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -73,6 +77,7 @@
             "display_name": "Time as Red",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Red Team",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -99,6 +104,7 @@
             "display_name": "Time as Yellow",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Yellow Team",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -125,6 +131,7 @@
             "display_name": "Time as Green",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Green Team",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -151,6 +158,7 @@
             "display_name": "Time as an attacker",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Attackers",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -177,6 +185,7 @@
             "display_name": "Time as a defender",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Defenders",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -203,6 +212,7 @@
             "display_name": "Blue Team wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -230,6 +240,7 @@
             "display_name": "Blue Team wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -256,6 +267,7 @@
             "display_name": "Red Team wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -283,6 +295,7 @@
             "display_name": "Red Team wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -309,6 +322,7 @@
             "display_name": "Yellow Team wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -336,6 +350,7 @@
             "display_name": "Yellow Team wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -362,6 +377,7 @@
             "display_name": "Green Team wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -389,6 +405,7 @@
             "display_name": "Green Team wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -415,6 +432,7 @@
             "display_name": "Attackers wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -442,6 +460,7 @@
             "display_name": "Attackers wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -468,6 +487,7 @@
             "display_name": "Defenders wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -495,6 +515,7 @@
             "display_name": "Defenders wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -521,6 +542,7 @@
             "display_name": "Railgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_railgun",
@@ -543,6 +565,7 @@
             "display_name": "Tranq Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_tranq",
@@ -565,6 +588,7 @@
             "display_name": "Medkit kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_medkit",
@@ -587,6 +611,7 @@
             "display_name": "Spanner kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_spanner",
@@ -609,6 +634,7 @@
             "display_name": "Crowbar kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_crowbar",
@@ -631,6 +657,7 @@
             "display_name": "Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_shotgun",
@@ -653,6 +680,7 @@
             "display_name": "Napalm Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_napalm",
@@ -675,6 +703,7 @@
             "display_name": "IC kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_ic",
@@ -697,6 +726,7 @@
             "display_name": "Nail Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_nail",
@@ -719,6 +749,7 @@
             "display_name": "Super Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_supershotgun",
@@ -741,6 +772,7 @@
             "display_name": "Super Nailgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_supernailgun",
@@ -763,6 +795,7 @@
             "display_name": "Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_sniperrifle",
@@ -785,6 +818,7 @@
             "display_name": "Rocket Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_rpg",
@@ -807,6 +841,7 @@
             "display_name": "Pipe Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_pipelauncher",
@@ -829,6 +864,7 @@
             "display_name": "Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_knife",
@@ -851,6 +887,7 @@
             "display_name": "Grenade Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_grenadelauncher",
@@ -873,6 +910,7 @@
             "display_name": "Flamethrower kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_flamethrower",
@@ -895,6 +933,7 @@
             "display_name": "Dispenser kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dispenser",
@@ -917,6 +956,7 @@
             "display_name": "Auto Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_autorifle",
@@ -939,6 +979,7 @@
             "display_name": "Assault Cannon kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_assaultcannon",
@@ -961,6 +1002,7 @@
             "display_name": "Sentry Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sentrygun",
@@ -983,6 +1025,7 @@
             "display_name": "Frag Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_normal",
@@ -1005,6 +1048,7 @@
             "display_name": "Mirv Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_mirv",
@@ -1027,6 +1071,7 @@
             "display_name": "Emp Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_emp",
@@ -1049,6 +1094,7 @@
             "display_name": "Detpack kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:detpack",
@@ -1071,6 +1117,7 @@
             "display_name": "Umbrella kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_umbrella",
@@ -1093,6 +1140,7 @@
             "display_name": "Gas Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_gas",
@@ -1115,6 +1163,7 @@
             "display_name": "Tommygun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_tommygun",
@@ -1137,6 +1186,7 @@
             "display_name": "Nailgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:weapon_nailgun",
@@ -1159,6 +1209,7 @@
             "display_name": "Backstab kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:backstab",

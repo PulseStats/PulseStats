@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING, Mapping
 
+from pulsestats.entity.sections import parse_section_key
 from pulsestats.Constants import ValueType, parse_duration_value
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation
 from pulsestats.resolvers.ValueResolver import ValueResolver, operand_expressions
@@ -119,6 +120,8 @@ class EntityInfoDefinition:
             self.value_resolver.resolve()
         except ValueError as e:
             raise ValueError(f"Invalid value_config for info '{info_key}': {e}") from None
+        # the section (category) it is shown in on the website and in game (entity/sections.py)
+        parse_section_key(self.value_config.get("section"), f"info '{info_key}'")
         # `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else None
         self.scoreboard: bool | int | None = parse_scoreboard(self.value_config.get("scoreboard"), info_key)
         # `value_config.ranking` (#274): true or a column number when the type's listing and leaderboard show it

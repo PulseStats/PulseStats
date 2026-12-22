@@ -5,12 +5,14 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "punks_wins", "corps_wins", "kills", "headshots"]
             }
         },
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -26,7 +28,8 @@
                     }
                 }
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [],
     "events": [],
@@ -37,6 +40,7 @@
             "display_name": "Time as a Punk",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Punks",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -63,6 +67,7 @@
             "display_name": "Time as a Corp",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Corps",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -89,6 +94,7 @@
             "display_name": "Punks wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -116,6 +122,7 @@
             "display_name": "Punks wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -142,6 +149,7 @@
             "display_name": "Corps wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -169,6 +177,7 @@
             "display_name": "Corps wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -195,6 +204,7 @@
             "display_name": "Light Katana kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:light katana",
@@ -217,6 +227,7 @@
             "display_name": "Medium Katana kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:medium katana",
@@ -239,6 +250,7 @@
             "display_name": "Fatman Fist kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fatman fist",
@@ -261,6 +273,7 @@
             "display_name": "Machine Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:machine pistol",
@@ -283,6 +296,7 @@
             "display_name": "Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun",
@@ -305,6 +319,7 @@
             "display_name": "Laser Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:laser rifle",
@@ -327,6 +342,7 @@
             "display_name": "Bolt Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:boltgun",
@@ -349,6 +365,7 @@
             "display_name": "Smartlock Pistols kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smartlock pistols",
@@ -371,6 +388,7 @@
             "display_name": "Assault Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:assault rifle",
@@ -393,6 +411,7 @@
             "display_name": "Grenade Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade launcher",
@@ -415,6 +434,7 @@
             "display_name": "MK-808 Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mk-808 rifle",
@@ -437,6 +457,7 @@
             "display_name": "Tesla Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tesla rifle",
@@ -459,6 +480,7 @@
             "display_name": "Rocket Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rocket launcher",
@@ -481,6 +503,7 @@
             "display_name": "Minigun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:minigun",
@@ -503,6 +526,7 @@
             "display_name": "Ion Cannon kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ion cannon",
@@ -525,6 +549,7 @@
             "display_name": "Basilisk kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:basilisk",
@@ -547,6 +572,7 @@
             "display_name": "Frag Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:frag grenade",
@@ -569,6 +595,7 @@
             "display_name": "EMP Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:emp grenade",
@@ -591,6 +618,7 @@
             "display_name": "Spider Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spider grenade",
@@ -613,6 +641,7 @@
             "display_name": "Cortex Bomb kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:cortex bomb",
@@ -635,6 +664,7 @@
             "display_name": "Leg Boosters kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:leg boosters",
@@ -657,6 +687,7 @@
             "display_name": "Trap kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:trap",
@@ -679,6 +710,7 @@
             "display_name": "Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:turret",

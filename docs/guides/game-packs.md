@@ -60,6 +60,28 @@ The panel has a **Normal / Advanced** switch (in the sidebar, remembered by the 
   an editor that writes a value as a **number**, **branches** (if / elif / else rows: a condition and a value each,
   then the else) or an **expression**, where branches show as the pack's JSON list and can be edited there. An old one-line `a if b else c` opens as branches.
 
+### Categories (sections)
+
+Every stat and info is shown in one **category** of its type: a tab of its pages on the website, a menu of
+`!stats` / `!getstats` in game. A type declares its categories in `data.sections`, an object so a pack that
+`extends` another adds to its parent's, and each stat or info names its own in `value_config.section`:
+
+```json
+{"code": "player", "display_name": "Players", "data": {"sections": {
+    "combat": {"name": "Combat", "order": 10}, "weapons": {"name": "Weapons", "order": 20}}}},
+...
+{"entity_type": "player", "stat_key": "kills_ak47", "value_config": {"section": "weapons", "type": "int", ...}}
+```
+
+**General** (`general`) is always there. A stat or info without a category, or with one its type does not have, is
+shown in General, and loading the pack says which (the panel's *Load a pack* answers them as `warnings`). The type's
+main stat (a player's skill) is in none: it heads the page and `!stats`. Not to be confused with
+`value_config.category`, which says what a stat is *about* (the favourites).
+
+On the website, a type's page manages its categories (added, renamed, ordered, removed when empty - kept over the
+pack's when the pack is applied again), and a stat or info is created with a category picked, or a new one named.
+In game, `!stats` shows the main stat and the categories; `!stats weapons`, `!stats <player> weapons` open one.
+
 Three are shipped, one per game plugin:
 
 | Pack | For | With |

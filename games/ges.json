@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"rounds": {"name": "Rounds", "order": 17}, "weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}, "classes": {"name": "Classes", "order": 45}, "awards": {"name": "Awards", "order": 65}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,12 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "mi6_wins", "janus_wins", "kills", "headshots"],
                 "image": "/api/images/games/ges/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [
         {
@@ -42,6 +45,7 @@
             "display_name": "Current character",
             "description": "The character the player is playing right now",
             "value_config": {
+                "section": "general",
                 "type": "string",
                 "initial": "",
                 "events": {
@@ -334,6 +338,7 @@
             "display_name": "Time as MI6",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on MI6",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -360,6 +365,7 @@
             "display_name": "Time as Janus",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Janus",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -386,6 +392,7 @@
             "display_name": "MI6 wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -413,6 +420,7 @@
             "display_name": "MI6 wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -439,6 +447,7 @@
             "display_name": "Janus wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -466,6 +475,7 @@
             "display_name": "Janus wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -492,6 +502,7 @@
             "display_name": "Proximity Mines kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:proximitymine",
@@ -514,6 +525,7 @@
             "display_name": "Automatic Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:autoshotgun",
@@ -536,6 +548,7 @@
             "display_name": "Phantom kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:phantom",
@@ -558,6 +571,7 @@
             "display_name": "Hunting Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -580,6 +594,7 @@
             "display_name": "D5K Deutsche kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:d5k",
@@ -602,6 +617,7 @@
             "display_name": "Silver PP7 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:silverpp7",
@@ -624,6 +640,7 @@
             "display_name": "DD44 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dd44",
@@ -645,6 +662,7 @@
             "stat_key": "headshots_dd44",
             "display_name": "DD44 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dd44",
@@ -667,6 +685,7 @@
             "display_name": "Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade",
@@ -689,6 +708,7 @@
             "display_name": "Cougar Magnum kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:cougarmagnum",
@@ -710,6 +730,7 @@
             "stat_key": "headshots_cougarmagnum",
             "display_name": "Cougar Magnum headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:cougarmagnum",
@@ -732,6 +753,7 @@
             "display_name": "D5K (Silenced) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:d5k_silenced",
@@ -754,6 +776,7 @@
             "display_name": "Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun",
@@ -776,6 +799,7 @@
             "display_name": "Klobb kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:klobb",
@@ -798,6 +822,7 @@
             "display_name": "RC-P90 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rcp90",
@@ -820,6 +845,7 @@
             "display_name": "Remote Mines kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:remotemine",
@@ -842,6 +868,7 @@
             "display_name": "KF7 Soviet kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:kf7soviet",
@@ -863,6 +890,7 @@
             "stat_key": "headshots_kf7soviet",
             "display_name": "KF7 Soviet headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:kf7soviet",
@@ -885,6 +913,7 @@
             "display_name": "ZMG kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:zmg",
@@ -907,6 +936,7 @@
             "display_name": "Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniperrifle",
@@ -928,6 +958,7 @@
             "stat_key": "headshots_sniperrifle",
             "display_name": "Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniperrifle",
@@ -950,6 +981,7 @@
             "display_name": "Golden PP7 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:goldpp7",
@@ -972,6 +1004,7 @@
             "display_name": "US AR33 Assault kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ar33",
@@ -993,6 +1026,7 @@
             "stat_key": "headshots_ar33",
             "display_name": "US AR33 Assault headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ar33",
@@ -1015,6 +1049,7 @@
             "display_name": "Golden Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:goldengun",
@@ -1036,6 +1071,7 @@
             "stat_key": "headshots_goldengun",
             "display_name": "Golden Gun headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:goldengun",
@@ -1058,6 +1094,7 @@
             "display_name": "Throwing Knives kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:throwingknife",
@@ -1080,6 +1117,7 @@
             "display_name": "PP7 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pp7",
@@ -1101,6 +1139,7 @@
             "stat_key": "headshots_pp7",
             "display_name": "PP7 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pp7",
@@ -1123,6 +1162,7 @@
             "display_name": "PP7 (Silenced) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pp7_silenced",
@@ -1144,6 +1184,7 @@
             "stat_key": "headshots_pp7_silenced",
             "display_name": "PP7 (Silenced) headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pp7_silenced",
@@ -1166,6 +1207,7 @@
             "display_name": "Timed Mines kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:timedmine",
@@ -1188,6 +1230,7 @@
             "display_name": "Military Laser kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:militarylaser",
@@ -1210,6 +1253,7 @@
             "display_name": "Grenade Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenadelauncher",
@@ -1232,6 +1276,7 @@
             "display_name": "Rocket Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rocket",
@@ -1254,6 +1299,7 @@
             "display_name": "Taser kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:taser",
@@ -1276,6 +1322,7 @@
             "display_name": "Sniper Butt kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniperbutt",
@@ -1298,6 +1345,7 @@
             "display_name": "Slappers kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:slapper",
@@ -1320,6 +1368,7 @@
             "display_name": "Rocket Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rocketlauncher",
@@ -1342,6 +1391,7 @@
             "display_name": "Moonraker Laser kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:moonraker",
@@ -1363,6 +1413,7 @@
             "stat_key": "action_round_won",
             "display_name": "Won the round",
             "value_config": {
+                "section": "rounds",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1378,6 +1429,7 @@
             "stat_key": "action_award_most_deadly",
             "display_name": "Most Deadly",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1393,6 +1445,7 @@
             "stat_key": "action_award_most_honorable",
             "display_name": "Most Honorable",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1408,6 +1461,7 @@
             "stat_key": "action_award_most_professional",
             "display_name": "Most Professional",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1423,6 +1477,7 @@
             "stat_key": "action_award_marksmanship",
             "display_name": "Marksmanship Award",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1438,6 +1493,7 @@
             "stat_key": "action_award_ac10",
             "display_name": "AC-10 Award",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1453,6 +1509,7 @@
             "stat_key": "action_award_most_frantic",
             "display_name": "Most Frantic",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1468,6 +1525,7 @@
             "stat_key": "action_award_wheres_the_ammo",
             "display_name": "Where's the Ammo?",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1483,6 +1541,7 @@
             "stat_key": "action_award_lemming",
             "display_name": "Lemming",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1498,6 +1557,7 @@
             "stat_key": "action_award_longest_innings",
             "display_name": "Longest Innings",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1513,6 +1573,7 @@
             "stat_key": "action_award_shortest_innings",
             "display_name": "Shortest Innings",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1528,6 +1589,7 @@
             "stat_key": "action_award_most_dishonorable",
             "display_name": "Most Dishonorable",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1543,6 +1605,7 @@
             "stat_key": "action_award_wheres_the_armor",
             "display_name": "Where's the Armor?",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1558,6 +1621,7 @@
             "stat_key": "action_award_mostly_harmless",
             "display_name": "Mostly Harmless",
             "value_config": {
+                "section": "awards",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1574,6 +1638,7 @@
             "display_name": "Kills as Bond",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1594,6 +1659,7 @@
             "stat_key": "deaths_as_bond",
             "display_name": "Deaths as Bond",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1624,6 +1690,7 @@
             "display_name": "Lives as Bond",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1645,6 +1712,7 @@
             "display_name": "Kills as Boris",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1665,6 +1733,7 @@
             "stat_key": "deaths_as_boris",
             "display_name": "Deaths as Boris",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1695,6 +1764,7 @@
             "display_name": "Lives as Boris",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1716,6 +1786,7 @@
             "display_name": "Kills as Jaws",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1736,6 +1807,7 @@
             "stat_key": "deaths_as_jaws",
             "display_name": "Deaths as Jaws",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1766,6 +1838,7 @@
             "display_name": "Lives as Jaws",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1787,6 +1860,7 @@
             "display_name": "Kills as May Day",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1807,6 +1881,7 @@
             "stat_key": "deaths_as_mayday",
             "display_name": "Deaths as May Day",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1837,6 +1912,7 @@
             "display_name": "Lives as May Day",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1858,6 +1934,7 @@
             "display_name": "Kills as Mishkin",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1878,6 +1955,7 @@
             "stat_key": "deaths_as_mishkin",
             "display_name": "Deaths as Mishkin",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1908,6 +1986,7 @@
             "display_name": "Lives as Mishkin",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1929,6 +2008,7 @@
             "display_name": "Kills as Oddjob",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1949,6 +2029,7 @@
             "stat_key": "deaths_as_oddjob",
             "display_name": "Deaths as Oddjob",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1979,6 +2060,7 @@
             "display_name": "Lives as Oddjob",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2000,6 +2082,7 @@
             "display_name": "Kills as Ourumov",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2020,6 +2103,7 @@
             "stat_key": "deaths_as_ourumov",
             "display_name": "Deaths as Ourumov",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2050,6 +2134,7 @@
             "display_name": "Lives as Ourumov",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2071,6 +2156,7 @@
             "display_name": "Kills as Samedi",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2091,6 +2177,7 @@
             "stat_key": "deaths_as_samedi",
             "display_name": "Deaths as Samedi",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2121,6 +2208,7 @@
             "display_name": "Lives as Samedi",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2142,6 +2230,7 @@
             "display_name": "Kills as Valentin",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2162,6 +2251,7 @@
             "stat_key": "deaths_as_valentin",
             "display_name": "Deaths as Valentin",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2192,6 +2282,7 @@
             "display_name": "Lives as Valentin",
             "description": "How many times the player spawned as this character",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {

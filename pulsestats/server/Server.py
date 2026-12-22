@@ -25,6 +25,7 @@ from collections import deque
 from datetime import datetime, timedelta
 from typing import Any, Mapping, TYPE_CHECKING
 
+from pulsestats.entity.sections import unsectioned
 from pulsestats.Constants import INT64_MAX
 from pulsestats.core.Batch import PUSHED_PAUSE, STAT_CHANGE_REASON, BufferedEvent, FlushBatch, StatChangeRow
 from pulsestats.core.Repository import RankingRules
@@ -239,6 +240,10 @@ class Server:
                         errors.append(f"{key}[{label}]: {e}")
         # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
         await em.ensure_builtin_infos()
+        loose = unsectioned(em.entity_types.values(), self.main_stat)
+        if loose:
+            self.logger.warning("%d stat(s) / info(s) name no category (section) of their type and are shown in "
+                                "General: %s", len(loose), ", ".join(loose[:20]))
         return counts, errors
 
     # ----------------------------------------------------------------------------------

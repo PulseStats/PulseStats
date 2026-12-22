@@ -9148,3 +9148,48 @@ input.toggle:focus-visible {
     }
   }
 }
+
+/* ---- the categories (sections) of a type's stats and infos (entity/sections.py) -------------------------------
+   The entity page's main stat heads its stats tab, in no category; the type page lists its definitions under a row
+   per category; CategoriesEditor.tsx adds, renames, orders and removes them. */
+.main-stat-card .main-stat {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+.main-stat-value {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.table-group-row td {
+  background: var(--bg-subtle, transparent);
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+  padding-bottom: 0.35rem;
+  padding-top: 0.6rem;
+  text-transform: uppercase;
+}
+.categories-editor {
+  display: grid;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+}
+.categories-row {
+  align-items: center;
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+.categories-add {
+  align-items: end;
+  display: flex;
+  gap: 0.5rem;
+}
+.categories-add .field {
+  flex: 1;
+  margin: 0;
+}

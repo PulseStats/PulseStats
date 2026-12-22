@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}, "classes": {"name": "Classes", "order": 45}, "objectives": {"name": "Objectives", "order": 50}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,13 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "allies_wins", "axis_wins", "kills", "headshots"],
                 "image": "/api/images/games/dinodday/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}},
+        {"code": "team", "data": {"sections": {"objectives": {"name": "Objectives", "order": 50}}}}
     ],
     "infos": [
         {
@@ -42,6 +46,7 @@
             "display_name": "Current class",
             "description": "The class the player is playing right now",
             "value_config": {
+                "section": "general",
                 "type": "string",
                 "initial": "",
                 "events": {
@@ -170,6 +175,7 @@
             "display_name": "Time as the Allies",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Allies",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -196,6 +202,7 @@
             "display_name": "Time as the Axis",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Axis",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -222,6 +229,7 @@
             "display_name": "Allies wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -249,6 +257,7 @@
             "display_name": "Allies wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -275,6 +284,7 @@
             "display_name": "Axis wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -302,6 +312,7 @@
             "display_name": "Axis wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -328,6 +339,7 @@
             "display_name": "Berserk Punch kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fists",
@@ -350,6 +362,7 @@
             "display_name": "Flechette Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flechette",
@@ -372,6 +385,7 @@
             "display_name": "Jackrabbit kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:jackrabbit",
@@ -394,6 +408,7 @@
             "display_name": "Desmatosuchus Flak 30 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flak30",
@@ -416,6 +431,7 @@
             "display_name": "Karabiner 98 Sniper kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98sniper",
@@ -437,6 +453,7 @@
             "stat_key": "headshots_k98sniper",
             "display_name": "Karabiner 98 Sniper headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98sniper",
@@ -459,6 +476,7 @@
             "display_name": "Maschinengewehr 42 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mg42",
@@ -481,6 +499,7 @@
             "display_name": "Pterosaur Strike kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pterosaur",
@@ -503,6 +522,7 @@
             "display_name": "Claw Attack kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:claws",
@@ -525,6 +545,7 @@
             "display_name": "Karabiner 98 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98",
@@ -546,6 +567,7 @@
             "stat_key": "headshots_k98",
             "display_name": "Karabiner 98 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98",
@@ -568,6 +590,7 @@
             "display_name": "Mosin Nagant kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mosin",
@@ -589,6 +612,7 @@
             "stat_key": "headshots_mosin",
             "display_name": "Mosin Nagant headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mosin",
@@ -611,6 +635,7 @@
             "display_name": "Artillery Strike kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:artillery",
@@ -633,6 +658,7 @@
             "display_name": "PIAT Mk I kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:piat",
@@ -655,6 +681,7 @@
             "display_name": "Stielhandgranate 43 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:stickgrenade",
@@ -677,6 +704,7 @@
             "display_name": "P08 Luger kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:luger",
@@ -698,6 +726,7 @@
             "stat_key": "headshots_luger",
             "display_name": "P08 Luger headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:luger",
@@ -720,6 +749,7 @@
             "display_name": "Browning Automatic Rifle M1918 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bar",
@@ -742,6 +772,7 @@
             "display_name": "M1 Garand kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:garand",
@@ -763,6 +794,7 @@
             "stat_key": "headshots_garand",
             "display_name": "M1 Garand headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:garand",
@@ -785,6 +817,7 @@
             "display_name": "Kampfmesser kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:trenchknife",
@@ -807,6 +840,7 @@
             "display_name": "KA-BAR Combat Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:kabar",
@@ -829,6 +863,7 @@
             "display_name": "Colt M1911 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -850,6 +885,7 @@
             "stat_key": "headshots_pistol",
             "display_name": "Colt M1911 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -872,6 +908,7 @@
             "display_name": "Hand Grenade MKII kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade",
@@ -894,6 +931,7 @@
             "display_name": "Trench Gun M1897 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun",
@@ -916,6 +954,7 @@
             "display_name": "M1 Thompson kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:thompson",
@@ -938,6 +977,7 @@
             "display_name": "Maschinenpistole 40 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp40",
@@ -960,6 +1000,7 @@
             "display_name": "Sticky Bomb kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sticky",
@@ -982,6 +1023,7 @@
             "display_name": "Sturmgewehr 44 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp44",
@@ -1004,6 +1046,7 @@
             "display_name": "Dilophosaurus Claws kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dilophosaurus",
@@ -1026,6 +1069,7 @@
             "display_name": "Satchel Charge kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:satchel",
@@ -1048,6 +1092,7 @@
             "display_name": "Sten Mk II kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sten",
@@ -1070,6 +1115,7 @@
             "display_name": "Pistole 38 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p38",
@@ -1091,6 +1137,7 @@
             "stat_key": "headshots_p38",
             "display_name": "Pistole 38 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p38",
@@ -1113,6 +1160,7 @@
             "display_name": "Nagant M1894 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:nagant",
@@ -1134,6 +1182,7 @@
             "stat_key": "headshots_nagant",
             "display_name": "Nagant M1894 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:nagant",
@@ -1156,6 +1205,7 @@
             "display_name": "Fists kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fistsregular",
@@ -1178,6 +1228,7 @@
             "display_name": "Styracosaur kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:styracosaur",
@@ -1200,6 +1251,7 @@
             "display_name": "T-Rex Dual-MG42 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:trex",
@@ -1222,6 +1274,7 @@
             "display_name": "T-Rex Bomb Throw kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:trexbomb",
@@ -1244,6 +1297,7 @@
             "display_name": "Tankmine kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tankmine",
@@ -1266,6 +1320,7 @@
             "display_name": "Trigger .30cal kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:trigger",
@@ -1288,6 +1343,7 @@
             "display_name": "Stygimoloch MG34 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:stygimoloch",
@@ -1310,6 +1366,7 @@
             "display_name": "Compsognathus kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:compy",
@@ -1332,6 +1389,7 @@
             "display_name": "Flamethrower kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flamethrower",
@@ -1354,6 +1412,7 @@
             "display_name": "Microraptor Claws kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:microraptor",
@@ -1376,6 +1435,7 @@
             "display_name": "M1 Carbine kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:carbine",
@@ -1397,6 +1457,7 @@
             "stat_key": "headshots_carbine",
             "display_name": "M1 Carbine headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:carbine",
@@ -1419,6 +1480,7 @@
             "display_name": "M3 Grease Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:greasegun",
@@ -1441,6 +1503,7 @@
             "display_name": "Velociraptor Pounce kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pounce",
@@ -1463,6 +1526,7 @@
             "display_name": "Desmatosuchus Melee kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:desmamelee",
@@ -1485,6 +1549,7 @@
             "display_name": "Stygimoloch Headbutt kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:stygihead",
@@ -1507,6 +1572,7 @@
             "display_name": "Microraptor Acidspit kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spit",
@@ -1529,6 +1595,7 @@
             "display_name": "Trigger Headbutt kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:triggerhead",
@@ -1551,6 +1618,7 @@
             "display_name": "T-Rex Stomp kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:stomp",
@@ -1572,6 +1640,7 @@
             "stat_key": "action_kill_assist",
             "display_name": "Kill assist",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1587,6 +1656,7 @@
             "stat_key": "action_point_captured",
             "display_name": "Captured a point",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1602,6 +1672,7 @@
             "stat_key": "action_team_point_captured",
             "display_name": "Team captured a point",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1617,6 +1688,7 @@
             "stat_key": "action_killed_goat",
             "display_name": "Murdered a goat",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1633,6 +1705,7 @@
             "display_name": "Kills as Cpt. Jack Hardgrave",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1653,6 +1726,7 @@
             "stat_key": "deaths_as_hardgrave",
             "display_name": "Deaths as Cpt. Jack Hardgrave",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1683,6 +1757,7 @@
             "display_name": "Lives as Cpt. Jack Hardgrave",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1704,6 +1779,7 @@
             "display_name": "Kills as Cpl. Joe Spencer",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1724,6 +1800,7 @@
             "stat_key": "deaths_as_spencer",
             "display_name": "Deaths as Cpl. Joe Spencer",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1754,6 +1831,7 @@
             "display_name": "Lives as Cpl. Joe Spencer",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1775,6 +1853,7 @@
             "display_name": "Kills as Cpt. Nigel Blithe-Crossley",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1795,6 +1874,7 @@
             "stat_key": "deaths_as_blithe_crossley",
             "display_name": "Deaths as Cpt. Nigel Blithe-Crossley",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1825,6 +1905,7 @@
             "display_name": "Lives as Cpt. Nigel Blithe-Crossley",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1846,6 +1927,7 @@
             "display_name": "Kills as Ilona Vike",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1866,6 +1948,7 @@
             "stat_key": "deaths_as_vike",
             "display_name": "Deaths as Ilona Vike",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1896,6 +1979,7 @@
             "display_name": "Lives as Ilona Vike",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1917,6 +2001,7 @@
             "display_name": "Kills as Camille Brun",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1937,6 +2022,7 @@
             "stat_key": "deaths_as_brun",
             "display_name": "Deaths as Camille Brun",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1967,6 +2053,7 @@
             "display_name": "Lives as Camille Brun",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1988,6 +2075,7 @@
             "display_name": "Kills as Jakob Frank",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2008,6 +2096,7 @@
             "stat_key": "deaths_as_frank",
             "display_name": "Deaths as Jakob Frank",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2038,6 +2127,7 @@
             "display_name": "Lives as Jakob Frank",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2059,6 +2149,7 @@
             "display_name": "Kills as Trigger",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2079,6 +2170,7 @@
             "stat_key": "deaths_as_trigger",
             "display_name": "Deaths as Trigger",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2109,6 +2201,7 @@
             "display_name": "Lives as Trigger",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2130,6 +2223,7 @@
             "display_name": "Kills as Hptm. Kurt Streicher",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2150,6 +2244,7 @@
             "stat_key": "deaths_as_streicher",
             "display_name": "Deaths as Hptm. Kurt Streicher",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2180,6 +2275,7 @@
             "display_name": "Lives as Hptm. Kurt Streicher",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2201,6 +2297,7 @@
             "display_name": "Kills as OLt. Karl Hissmann",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2221,6 +2318,7 @@
             "stat_key": "deaths_as_hissmann",
             "display_name": "Deaths as OLt. Karl Hissmann",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2251,6 +2349,7 @@
             "display_name": "Lives as OLt. Karl Hissmann",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2272,6 +2371,7 @@
             "display_name": "Kills as Hpt.Fw. Wolfgang von Graff",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2292,6 +2392,7 @@
             "stat_key": "deaths_as_von_graff",
             "display_name": "Deaths as Hpt.Fw. Wolfgang von Graff",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2322,6 +2423,7 @@
             "display_name": "Lives as Hpt.Fw. Wolfgang von Graff",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2343,6 +2445,7 @@
             "display_name": "Kills as Velociraptor",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2363,6 +2466,7 @@
             "stat_key": "deaths_as_velociraptor",
             "display_name": "Deaths as Velociraptor",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2393,6 +2497,7 @@
             "display_name": "Lives as Velociraptor",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2414,6 +2519,7 @@
             "display_name": "Kills as Desmatosuchus",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2434,6 +2540,7 @@
             "stat_key": "deaths_as_desmatosuchus",
             "display_name": "Deaths as Desmatosuchus",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2464,6 +2571,7 @@
             "display_name": "Lives as Desmatosuchus",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2485,6 +2593,7 @@
             "display_name": "Kills as Dilophosaurus",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2505,6 +2614,7 @@
             "stat_key": "deaths_as_dilophosaurus",
             "display_name": "Deaths as Dilophosaurus",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2535,6 +2645,7 @@
             "display_name": "Lives as Dilophosaurus",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2556,6 +2667,7 @@
             "display_name": "Kills as Stygimoloch",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2576,6 +2688,7 @@
             "stat_key": "deaths_as_stygimoloch",
             "display_name": "Deaths as Stygimoloch",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2606,6 +2719,7 @@
             "display_name": "Lives as Stygimoloch",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2627,6 +2741,7 @@
             "display_name": "Kills as Styracosaurus",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2647,6 +2762,7 @@
             "stat_key": "deaths_as_styracosaurus",
             "display_name": "Deaths as Styracosaurus",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2677,6 +2793,7 @@
             "display_name": "Lives as Styracosaurus",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2698,6 +2815,7 @@
             "display_name": "Kills as T-Rex",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2718,6 +2836,7 @@
             "stat_key": "deaths_as_trex",
             "display_name": "Deaths as T-Rex",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2748,6 +2867,7 @@
             "display_name": "Lives as T-Rex",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2769,6 +2889,7 @@
             "display_name": "Kills as Compsognathus",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2789,6 +2910,7 @@
             "stat_key": "deaths_as_compsognathus",
             "display_name": "Deaths as Compsognathus",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2819,6 +2941,7 @@
             "display_name": "Lives as Compsognathus",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2840,6 +2963,7 @@
             "display_name": "Kills as Microraptor",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2860,6 +2984,7 @@
             "stat_key": "deaths_as_microraptor",
             "display_name": "Deaths as Microraptor",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2890,6 +3015,7 @@
             "display_name": "Lives as Microraptor",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {

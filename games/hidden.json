@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,12 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "iris_wins", "hidden_wins", "kills", "headshots"],
                 "image": "/api/images/games/hidden/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [],
     "events": [],
@@ -44,6 +47,7 @@
             "display_name": "Time as I.R.I.S.",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on I.R.I.S.",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -70,6 +74,7 @@
             "display_name": "Time as the Hidden",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Subject 617",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -96,6 +101,7 @@
             "display_name": "I.R.I.S. wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -123,6 +129,7 @@
             "display_name": "I.R.I.S. wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -149,6 +156,7 @@
             "display_name": "Subject 617 wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -176,6 +184,7 @@
             "display_name": "Subject 617 wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -202,6 +211,7 @@
             "display_name": "FN2000 Assault Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fn2000",
@@ -224,6 +234,7 @@
             "display_name": "FN P90 Sub Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90",
@@ -246,6 +257,7 @@
             "display_name": "Remington 870 MCS Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun",
@@ -268,6 +280,7 @@
             "display_name": "FN303 Less Lethal Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fn303",
@@ -290,6 +303,7 @@
             "display_name": "FN FiveSeven Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -312,6 +326,7 @@
             "display_name": "FNP-9 Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol2",
@@ -334,6 +349,7 @@
             "display_name": "Kabar D2 Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -356,6 +372,7 @@
             "display_name": "Pipe Bomb kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_projectile",
@@ -378,6 +395,7 @@
             "display_name": "Physics kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:physics",

@@ -560,6 +560,87 @@ function statSubtypeRule(statKey: string, op: string, value: string): string {
  * Stats and infos
  * ==================================================================================== */
 
+/** A category key from its name: "Kill streaks" is `kill_streaks`. */
+export function sectionKey(name: string): string {
+  return (
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 64) || "category"
+  );
+}
+
+const NEW_SECTION = "__new";
+
+/**
+ * The category a stat or info is shown in (`value_config.section`): one of its type's, or a new one named here,
+ * which is created on save (`saveSection`). A new stat or info must have one: the select starts empty.
+ */
+function SectionField({
+  id,
+  entityType,
+  value,
+  newName,
+  onChange,
+  onNewName,
+}: {
+  id: string;
+  entityType: EntityTypeDetail;
+  value: string;
+  newName: string;
+  onChange: (key: string) => void;
+  onNewName: (name: string) => void;
+}) {
+  const sections = entityType.sections ?? [{ key: "general", name: "General", order: 0 }];
+  return (
+    <div className="field-row">
+      <Field label="Category" htmlFor={id} hint="Where it is shown: a tab of its pages, a menu of !stats.">
+        <select id={id} className="input" required value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="" disabled>
+            Pick a category…
+          </option>
+          {sections.map((section) => (
+            <option key={section.key} value={section.key}>
+              {section.name}
+            </option>
+          ))}
+          <option value={NEW_SECTION}>+ New category…</option>
+        </select>
+      </Field>
+      {value === NEW_SECTION && (
+        <Field label="New category" htmlFor={`${id}-new`} hint={newName ? `Key: ${sectionKey(newName)}` : "Weapons, Objectives..."}>
+          <input
+            id={`${id}-new`}
+            className="input"
+            required
+            maxLength={64}
+            value={newName}
+            onChange={(event) => onNewName(event.target.value)}
+          />
+        </Field>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The section key to save a definition with: the one picked, or the new category - created first, after the
+ * type's others (PUT .../sections), when it was named in the form.
+ */
+async function saveSection(serverRef: string, entityType: EntityTypeDetail, value: string, newName: string): Promise<string> {
+  if (value !== NEW_SECTION) return value;
+  const key = sectionKey(newName);
+  const sections = entityType.sections ?? [{ key: "general", name: "General", order: 0 }];
+  if (!sections.some((section) => section.key === key)) {
+    await api.put(serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/sections`), {
+      sections: [...sections.map(({ key: k, name }) => ({ key: k, name })), { key, name: newName.trim() }],
+    });
+  }
+  return key;
+}
+
 export function StatDialog({
   serverRef,
   entityType,
@@ -584,6 +665,8 @@ export function StatDialog({
   const [valueConfig, setValueConfig] = useState<ValueConfig>(
     existing?.value_config ?? { type: "int", initial: 0 },
   );
+  const [section, setSection] = useState<string>(existing?.section ?? "");
+  const [newSection, setNewSection] = useState("");
   const { busy, error, save } = useSave(onSaved, "stat");
   // value_config.period_tracked, edited here rather than in the rule: it says what the periods keep, not how it changes
   const periodTracked = typeof valueConfig.period_tracked === "boolean" ? valueConfig.period_tracked : null;
@@ -602,10 +685,13 @@ export function StatDialog({
     event.preventDefault();
     const base = serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/stats`);
     void save(
-      () =>
-        existing
-          ? api.put(`${base}/${encodeURIComponent(existing.stat_key)}`, body)
-          : api.post(base, body),
+      async () => {
+        const key = await saveSection(serverRef, entityType, section, newSection);
+        const sent = { ...body, value_config: { ...valueConfig, section: key } };
+        return existing
+          ? api.put(`${base}/${encodeURIComponent(existing.stat_key)}`, sent)
+          : api.post(base, sent);
+      },
       existing ? `${displayName} saved` : `${displayName} added`,
     );
   }
@@ -657,6 +743,15 @@ export function StatDialog({
             />
           </Field>
         </div>
+
+        <SectionField
+          id="stat-section"
+          entityType={entityType}
+          value={section}
+          newName={newSection}
+          onChange={setSection}
+          onNewName={setNewSection}
+        />
 
         <Field label="Description" htmlFor="stat-description" hint="Optional. Shown next to the stat in the panel.">
           <input
@@ -863,6 +958,8 @@ export function InfoDialog({
   const [valueConfig, setValueConfig] = useState<ValueConfig>(
     existing?.value_config ?? { type: "string", initial: "" },
   );
+  const [section, setSection] = useState<string>(existing?.section ?? "");
+  const [newSection, setNewSection] = useState("");
   const { busy, error, save } = useSave(onSaved, "info");
 
   const body = {
@@ -877,8 +974,11 @@ export function InfoDialog({
     event.preventDefault();
     const base = serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/infos`);
     void save(
-      () =>
-        existing ? api.put(`${base}/${encodeURIComponent(existing.info_key)}`, body) : api.post(base, body),
+      async () => {
+        const key = await saveSection(serverRef, entityType, section, newSection);
+        const sent = { ...body, value_config: { ...valueConfig, section: key } };
+        return existing ? api.put(`${base}/${encodeURIComponent(existing.info_key)}`, sent) : api.post(base, sent);
+      },
       existing ? `${displayName} saved` : `${displayName} added`,
     );
   }
@@ -930,6 +1030,15 @@ export function InfoDialog({
             />
           </Field>
         </div>
+
+        <SectionField
+          id="info-section"
+          entityType={entityType}
+          value={section}
+          newName={newSection}
+          onChange={setSection}
+          onNewName={setNewSection}
+        />
 
         <Field label="Description" htmlFor="info-description" hint="Optional.">
           <input

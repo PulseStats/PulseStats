@@ -78,18 +78,23 @@ CLAN_MEMBERS_INFO: str = "members"
 # server whose schema predates clans has the clan type and nothing pointing at it.
 BUILTIN_INFOS: tuple[dict, ...] = (
     {"entity_type": "player", "info_key": PLAYER_CLAN_INFO, "display_name": "Clan",
-     "description": "The Steam group the player wears the tag of", "value_type": "entity_clan", "default_value": ""},
+     "description": "The Steam group the player wears the tag of", "value_type": "entity_clan", "default_value": "",
+     "value_config": {"section": "general"}},
     {"entity_type": "clan", "info_key": CLAN_NAME_INFO, "display_name": "Group name",
-     "description": "The name of the clan's Steam group", "value_type": "string", "default_value": ""},
+     "description": "The name of the clan's Steam group", "value_type": "string", "default_value": "",
+     "value_config": {"section": "general"}},
     {"entity_type": "clan", "info_key": CLAN_URL_INFO, "display_name": "Group link",
-     "description": "The link to the clan's Steam group", "value_type": "string", "default_value": ""},
+     "description": "The link to the clan's Steam group", "value_type": "string", "default_value": "",
+     "value_config": {"section": "general"}},
     # the one a ranking of clans shows beside the name (#352): the name and the link only repeat it
     {"entity_type": "clan", "info_key": CLAN_TAG_INFO, "display_name": "Tag",
-     "description": "The tag its members wear in game", "value_config": {"type": "string", "initial": "", "ranking": 1}},
+     "description": "The tag its members wear in game", "value_config": {"type": "string", "initial": "", "ranking": 1, "section": "general"}},
     {"entity_type": "clan", "info_key": CLAN_HEADLINE_INFO, "display_name": "Headline",
-     "description": "The headline of the clan's Steam group", "value_type": "string", "default_value": ""},
+     "description": "The headline of the clan's Steam group", "value_type": "string", "default_value": "",
+     "value_config": {"section": "general"}},
     {"entity_type": "clan", "info_key": CLAN_MEMBERS_INFO, "display_name": "Members on Steam",
-     "description": "How many members the Steam group has", "value_type": "int", "default_value": 0},
+     "description": "How many members the Steam group has", "value_type": "int", "default_value": 0,
+     "value_config": {"section": "general"}},
 )
 # The types the daemon creates itself and needs to auto-create (EntityManager._ensure_builtin_types): a connecting
 # player, this server, a player's GeoIP country and their Steam group (#304).

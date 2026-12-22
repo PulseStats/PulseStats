@@ -941,6 +941,7 @@ class GetRequest(Request):
         info_definitions = {key: d for key, d in entity_type.infos.items() if not d.is_hidden}
         stats = {key: em.stat_manager.read_value(entity, key, config_context) for key in stat_definitions}
         infos = {key: entity.get_info_value(key) for key in info_definitions}
+        main = self.server.main_stat(entity_type)
         result = {"entity_type": entity_type.code, "target_name": entity.target_name,
                         "name": entity.display_name, "stats": stats, "infos": infos,
                         "stat_order": sorted(stat_definitions,
@@ -956,6 +957,16 @@ class GetRequest(Request):
                         # and how to print the durations and points in time ("2h 06m", "5m ago"): the plugin
                         # only sees numbers. Only the keys whose raw value would read wrong are listed.
                         "display_values": {"stats": _display_values(stat_definitions, stats)},
+                        # the type's main stat (a player's skill): in no section, shown first, above them
+                        "main_stat": ({"key": main.stat_key, "name": main.display_name}
+                                      if main is not None and main.stat_key in stat_definitions else None),
+                        # the categories they are shown in (entity/sections.py): `!stats` opens these as a menu
+                        # first, each one's stats in stat_order and its infos
+                        "sections": entity_type.sectioned(
+                            [key for key in sorted(stat_definitions, key=lambda key: (
+                                entity.stats[key].modified_at if key in entity.stats
+                                and entity.stats[key].modified_at is not None else datetime.min), reverse=True)],
+                            list(info_definitions), main.stat_key if main is not None else None),
                         }
         if entity_type.favourites_available:
             # "Favourite team: Zombies" without the plugin knowing what a team is: the pack tagged the stats

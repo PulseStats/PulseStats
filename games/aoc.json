@@ -5,12 +5,14 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "the_mason_order_wins", "agathia_knights_wins", "kills", "headshots"]
             }
         },
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -26,7 +28,8 @@
                     }
                 }
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [],
     "events": [],
@@ -37,6 +40,7 @@
             "display_name": "Time as a Mason",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on The Mason Order",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -63,6 +67,7 @@
             "display_name": "Time as an Agathian",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Agathia Knights",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -89,6 +94,7 @@
             "display_name": "The Mason Order wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -116,6 +122,7 @@
             "display_name": "The Mason Order wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -142,6 +149,7 @@
             "display_name": "Agathia Knights wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -169,6 +177,7 @@
             "display_name": "Agathia Knights wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -195,6 +204,7 @@
             "display_name": "Flamberge kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flamberge",
@@ -217,6 +227,7 @@
             "display_name": "Longsword kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:longsword",
@@ -239,6 +250,7 @@
             "display_name": "Glaive kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glaive",
@@ -261,6 +273,7 @@
             "display_name": "Dual Daggers kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dual daggers",
@@ -283,6 +296,7 @@
             "display_name": "Flamberge & Kite Shield kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flamberge & kite shield",
@@ -305,6 +319,7 @@
             "display_name": "Chivalry kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:chivalry",
@@ -327,6 +342,7 @@
             "display_name": "Shortsword kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shortsword",
@@ -349,6 +365,7 @@
             "display_name": "Warhammer kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:warhammer",
@@ -371,6 +388,7 @@
             "display_name": "Mace kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mace",
@@ -393,6 +411,7 @@
             "display_name": "Mace & Buckler kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mace & buckler",
@@ -415,6 +434,7 @@
             "display_name": "Mason Broadsword & Shield kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:broadsword & evil shield",
@@ -437,6 +457,7 @@
             "display_name": "Crossbow kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:crossbow",
@@ -459,6 +480,7 @@
             "display_name": "Longbow kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:longbow",
@@ -481,6 +503,7 @@
             "display_name": "Longsword & Kite Shield kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:longsword & kite shield",
@@ -503,6 +526,7 @@
             "display_name": "Knights Broadsword & Shield kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:broadsword & good shield",
@@ -525,6 +549,7 @@
             "display_name": "Hatchet kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hatchet",
@@ -547,6 +572,7 @@
             "display_name": "Battle Axe kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:double axe",
@@ -569,6 +595,7 @@
             "display_name": "Mason Flail & Shield kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flail & evil shield",
@@ -591,6 +618,7 @@
             "display_name": "Knights Flail & Shield kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flail & good shield",
@@ -613,6 +641,7 @@
             "display_name": "Javelin kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:javelin",
@@ -635,6 +664,7 @@
             "display_name": "Spear & Buckler kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spear & buckler",
@@ -657,6 +687,7 @@
             "display_name": "Dagger kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dagger",
@@ -679,6 +710,7 @@
             "display_name": "Broadsword kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:broadsword",
@@ -701,6 +733,7 @@
             "display_name": "Throwing Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:throwing knife",
@@ -723,6 +756,7 @@
             "display_name": "Spiked Mace kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spiked mace",
@@ -745,6 +779,7 @@
             "display_name": "Spiked Mace & Buckler kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spiked mace & buckler",
@@ -767,6 +802,7 @@
             "display_name": "Halberd kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:halberd",
@@ -789,6 +825,7 @@
             "display_name": "Oil Pot kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:oil pot",
@@ -811,6 +848,7 @@
             "display_name": "Fists kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fists",
@@ -833,6 +871,7 @@
             "display_name": "Throwing Axe kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:throwing axe",

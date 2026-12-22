@@ -395,6 +395,9 @@ def _pack_type_data(entity_type: Any) -> dict[str, Any]:
         pack_value = data.pop(f"pack_{key}", None)
         if data.get(key) is None and pack_value is not None:
             data[key] = pack_value
+    # the sections are the pack's with the admin's laid over them: the pack written is what the panel shows
+    data["sections"] = {section["key"]: {"name": section["name"], "order": section["order"]}
+                        for section in entity_type.sections}
     return data
 
 

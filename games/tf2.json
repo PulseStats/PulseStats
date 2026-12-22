@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}, "classes": {"name": "Classes", "order": 45}, "objectives": {"name": "Objectives", "order": 50}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,13 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "red_wins", "blue_wins", "kills", "headshots"],
                 "image": "/api/images/games/tf2/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}},
+        {"code": "team", "data": {"sections": {"objectives": {"name": "Objectives", "order": 50}}}}
     ],
     "infos": [
         {
@@ -42,6 +46,7 @@
             "display_name": "Current class",
             "description": "The class the player is playing right now",
             "value_config": {
+                "section": "general",
                 "type": "string",
                 "initial": "",
                 "events": {
@@ -669,6 +674,7 @@
             "display_name": "Time as RED",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on RED",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -695,6 +701,7 @@
             "display_name": "Time as BLU",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on BLU",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -721,6 +728,7 @@
             "display_name": "RED wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -748,6 +756,7 @@
             "display_name": "RED wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -774,6 +783,7 @@
             "display_name": "BLU wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -801,6 +811,7 @@
             "display_name": "BLU wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -827,6 +838,7 @@
             "display_name": "Scatter Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:scattergun",
@@ -849,6 +861,7 @@
             "display_name": "Scout Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol_scout",
@@ -871,6 +884,7 @@
             "display_name": "Bat kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bat",
@@ -893,6 +907,7 @@
             "display_name": "Force-A-Nature kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:force_a_nature",
@@ -915,6 +930,7 @@
             "display_name": "The Sandman kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sandman",
@@ -937,6 +953,7 @@
             "display_name": "Rocket Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tf_projectile_rocket",
@@ -959,6 +976,7 @@
             "display_name": "Direct Hit kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rocketlauncher_directhit",
@@ -981,6 +999,7 @@
             "display_name": "Soldier Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun_soldier",
@@ -1003,6 +1022,7 @@
             "display_name": "Shovel kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shovel",
@@ -1025,6 +1045,7 @@
             "display_name": "Flamethrower kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flamethrower",
@@ -1047,6 +1068,7 @@
             "display_name": "Backburner kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:backburner",
@@ -1069,6 +1091,7 @@
             "display_name": "Pyro Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun_pyro",
@@ -1091,6 +1114,7 @@
             "display_name": "Flaregun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flaregun",
@@ -1113,6 +1137,7 @@
             "display_name": "Fire Axe kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fireaxe",
@@ -1135,6 +1160,7 @@
             "display_name": "Axtinguisher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:axtinguisher",
@@ -1157,6 +1183,7 @@
             "display_name": "Grenade Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tf_projectile_pipe",
@@ -1179,6 +1206,7 @@
             "display_name": "Stickybomb Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tf_projectile_pipe_remote",
@@ -1201,6 +1229,7 @@
             "display_name": "Bottle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bottle",
@@ -1223,6 +1252,7 @@
             "display_name": "Eyelander kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sword",
@@ -1245,6 +1275,7 @@
             "display_name": "Minigun (Sasha) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:minigun",
@@ -1267,6 +1298,7 @@
             "display_name": "Minigun (Natascha) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:natascha",
@@ -1289,6 +1321,7 @@
             "display_name": "Heavy Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun_hwg",
@@ -1311,6 +1344,7 @@
             "display_name": "Fists kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fists",
@@ -1333,6 +1367,7 @@
             "display_name": "Engy Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun_primary",
@@ -1355,6 +1390,7 @@
             "display_name": "Frontier Justice kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:frontier_justice",
@@ -1377,6 +1413,7 @@
             "display_name": "Engy Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -1399,6 +1436,7 @@
             "display_name": "Wrench kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:wrench",
@@ -1421,6 +1459,7 @@
             "display_name": "Gunslinger kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:robot_arm",
@@ -1443,6 +1482,7 @@
             "display_name": "Sentry Gun (Level 1) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:obj_sentrygun",
@@ -1465,6 +1505,7 @@
             "display_name": "Sentry Gun (Level 2) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:obj_sentrygun2",
@@ -1487,6 +1528,7 @@
             "display_name": "Sentry Gun (Level 3) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:obj_sentrygun3",
@@ -1509,6 +1551,7 @@
             "display_name": "Sentry Gun (Mini) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:obj_minisentry",
@@ -1531,6 +1574,7 @@
             "display_name": "Syringe Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:syringegun_medic",
@@ -1553,6 +1597,7 @@
             "display_name": "Blutsauger kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:blutsauger",
@@ -1575,6 +1620,7 @@
             "display_name": "Bone Saw kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bonesaw",
@@ -1597,6 +1643,7 @@
             "display_name": "Ubersaw kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ubersaw",
@@ -1619,6 +1666,7 @@
             "display_name": "Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniperrifle",
@@ -1640,6 +1688,7 @@
             "stat_key": "headshots_sniperrifle",
             "display_name": "Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniperrifle",
@@ -1662,6 +1711,7 @@
             "display_name": "Huntsman kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tf_projectile_arrow",
@@ -1683,6 +1733,7 @@
             "stat_key": "headshots_tf_projectile_arrow",
             "display_name": "Huntsman headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tf_projectile_arrow",
@@ -1705,6 +1756,7 @@
             "display_name": "Submachine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smg",
@@ -1727,6 +1779,7 @@
             "display_name": "Kukri kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:club",
@@ -1749,6 +1802,7 @@
             "display_name": "Revolver kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:revolver",
@@ -1771,6 +1825,7 @@
             "display_name": "Ambassador kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ambassador",
@@ -1792,6 +1847,7 @@
             "stat_key": "headshots_ambassador",
             "display_name": "Ambassador headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ambassador",
@@ -1814,6 +1870,7 @@
             "display_name": "Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -1836,6 +1893,7 @@
             "display_name": "Telefrag kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:telefrag",
@@ -1857,6 +1915,7 @@
             "stat_key": "action_flag_picked_up",
             "display_name": "Picked up the flag",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1872,6 +1931,7 @@
             "stat_key": "action_flag_captured",
             "display_name": "Captured the flag",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1887,6 +1947,7 @@
             "stat_key": "action_flag_defended",
             "display_name": "Defended the flag",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1902,6 +1963,7 @@
             "stat_key": "action_flag_dropped",
             "display_name": "Dropped the flag",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1917,6 +1979,7 @@
             "stat_key": "action_point_captured",
             "display_name": "Captured a point",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1932,6 +1995,7 @@
             "stat_key": "action_capture_blocked",
             "display_name": "Blocked a capture",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1947,6 +2011,7 @@
             "stat_key": "action_team_point_captured",
             "display_name": "Team captured a point",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1962,6 +2027,7 @@
             "stat_key": "action_built_sentrygun",
             "display_name": "Built a sentry gun",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1977,6 +2043,7 @@
             "stat_key": "action_built_minisentry",
             "display_name": "Built a mini sentry",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1992,6 +2059,7 @@
             "stat_key": "action_built_dispenser",
             "display_name": "Built a dispenser",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2007,6 +2075,7 @@
             "stat_key": "action_built_teleporter",
             "display_name": "Built a teleporter",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2022,6 +2091,7 @@
             "stat_key": "action_sapper_placed",
             "display_name": "Placed a sapper",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2037,6 +2107,7 @@
             "stat_key": "action_destroyed_sentrygun",
             "display_name": "Destroyed a sentry gun",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2052,6 +2123,7 @@
             "stat_key": "action_destroyed_minisentry",
             "display_name": "Destroyed a mini sentry",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2067,6 +2139,7 @@
             "stat_key": "action_destroyed_dispenser",
             "display_name": "Destroyed a dispenser",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2082,6 +2155,7 @@
             "stat_key": "action_destroyed_teleporter",
             "display_name": "Destroyed a teleporter",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2097,6 +2171,7 @@
             "stat_key": "action_sapper_removed",
             "display_name": "Removed a sapper",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2112,6 +2187,7 @@
             "stat_key": "action_kill_assist",
             "display_name": "Kill assist",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2127,6 +2203,7 @@
             "stat_key": "action_kill_assist_medic",
             "display_name": "Kill assist as a medic",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2142,6 +2219,7 @@
             "stat_key": "action_charge_deployed",
             "display_name": "Deployed an ubercharge",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2157,6 +2235,7 @@
             "stat_key": "action_backstab",
             "display_name": "Backstab",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2172,6 +2251,7 @@
             "stat_key": "action_first_blood",
             "display_name": "First blood",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2187,6 +2267,7 @@
             "stat_key": "action_crit_kill",
             "display_name": "Critical kill",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2202,6 +2283,7 @@
             "stat_key": "action_killed_charged_medic",
             "display_name": "Killed a charged medic",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2217,6 +2299,7 @@
             "stat_key": "action_mvp_1",
             "display_name": "MVP #1",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2232,6 +2315,7 @@
             "stat_key": "action_mvp_2",
             "display_name": "MVP #2",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2247,6 +2331,7 @@
             "stat_key": "action_mvp_3",
             "display_name": "MVP #3",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2262,6 +2347,7 @@
             "stat_key": "action_sandvich_stolen",
             "display_name": "Stole a sandvich",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2277,6 +2363,7 @@
             "stat_key": "action_stun",
             "display_name": "Stunned a player",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2292,6 +2379,7 @@
             "stat_key": "action_jarate",
             "display_name": "Jarated a player",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2307,6 +2395,7 @@
             "stat_key": "action_extinguished_teammate",
             "display_name": "Extinguished a teammate",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2322,6 +2411,7 @@
             "stat_key": "action_teleporter_used",
             "display_name": "Teleported a teammate",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2337,6 +2427,7 @@
             "stat_key": "action_defended_medic",
             "display_name": "Defended a medic",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2352,6 +2443,7 @@
             "stat_key": "action_buff_deployed",
             "display_name": "Deployed a banner",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2367,6 +2459,7 @@
             "stat_key": "action_escort_score",
             "display_name": "Escorted the cart",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2383,6 +2476,7 @@
             "display_name": "Kills as Scout",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2403,6 +2497,7 @@
             "stat_key": "deaths_as_scout",
             "display_name": "Deaths as Scout",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2433,6 +2528,7 @@
             "display_name": "Lives as Scout",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2454,6 +2550,7 @@
             "display_name": "Kills as Soldier",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2474,6 +2571,7 @@
             "stat_key": "deaths_as_soldier",
             "display_name": "Deaths as Soldier",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2504,6 +2602,7 @@
             "display_name": "Lives as Soldier",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2525,6 +2624,7 @@
             "display_name": "Kills as Pyro",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2545,6 +2645,7 @@
             "stat_key": "deaths_as_pyro",
             "display_name": "Deaths as Pyro",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2575,6 +2676,7 @@
             "display_name": "Lives as Pyro",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2596,6 +2698,7 @@
             "display_name": "Kills as Demoman",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2616,6 +2719,7 @@
             "stat_key": "deaths_as_demoman",
             "display_name": "Deaths as Demoman",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2646,6 +2750,7 @@
             "display_name": "Lives as Demoman",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2667,6 +2772,7 @@
             "display_name": "Kills as Heavy",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2687,6 +2793,7 @@
             "stat_key": "deaths_as_heavy",
             "display_name": "Deaths as Heavy",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2717,6 +2824,7 @@
             "display_name": "Lives as Heavy",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2738,6 +2846,7 @@
             "display_name": "Kills as Engineer",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2758,6 +2867,7 @@
             "stat_key": "deaths_as_engineer",
             "display_name": "Deaths as Engineer",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2788,6 +2898,7 @@
             "display_name": "Lives as Engineer",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2809,6 +2920,7 @@
             "display_name": "Kills as Medic",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2829,6 +2941,7 @@
             "stat_key": "deaths_as_medic",
             "display_name": "Deaths as Medic",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2859,6 +2972,7 @@
             "display_name": "Lives as Medic",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2880,6 +2994,7 @@
             "display_name": "Kills as Sniper",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2900,6 +3015,7 @@
             "stat_key": "deaths_as_sniper",
             "display_name": "Deaths as Sniper",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2930,6 +3046,7 @@
             "display_name": "Lives as Sniper",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2951,6 +3068,7 @@
             "display_name": "Kills as Spy",
             "is_leaderboard": true,
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2971,6 +3089,7 @@
             "stat_key": "deaths_as_spy",
             "display_name": "Deaths as Spy",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3001,6 +3120,7 @@
             "display_name": "Lives as Spy",
             "description": "How many times the player spawned as this class",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {

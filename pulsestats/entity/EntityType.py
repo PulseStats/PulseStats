@@ -20,6 +20,7 @@ from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.links import LinkSpec, parse_links
+from pulsestats.entity.sections import GENERAL, merged_sections, parse_sections
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.entity.subtype import Subtype, parse_subtype
 from pulsestats.utils.common import VersionedDict, is_identifier
@@ -42,7 +43,7 @@ OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity
 
 # What an admin chooses in the panel and a pack may name too. The pack's value is kept beside the choice, as
 # `data.pack_<key>`, so loading the pack again never undoes it (EntityManager.manage_entity_type_registry).
-PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars")
+PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars", "sections")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -532,6 +533,11 @@ class EntityType:
         for key in ("overview_tiles", "pack_overview_tiles"):
             if data.get(key) is not None:
                 parse_overview_tiles(data[key])
+        # the categories its stats and infos are shown in (entity/sections.py); an admin's may remove a pack's
+        if data.get("pack_sections") is not None:
+            parse_sections(data["pack_sections"], "data.pack_sections")
+        if data.get("sections") is not None:
+            parse_sections(data["sections"], "data.sections", allow_removal=True)
         # the stats a pack puts on the dashboard, what was gained in each over the last day (#341)
         if "dashboard" in data and (not isinstance(data["dashboard"], list) or len(data["dashboard"]) > 8
                                     or not all(isinstance(key, str) and is_identifier(key) for key in data["dashboard"])):
@@ -546,6 +552,37 @@ class EntityType:
         for key in ("links", "pack_links"):
             if data.get(key) is not None:
                 parse_links(data[key], f"data.{key}")
+
+    @property
+    def sections(self) -> list[dict[str, Any]]:
+        """
+        The categories this type's stats and infos are shown in, in order: [{"key", "name", "order"}], General
+        always among them (entity/sections.py). The pack's (`data.pack_sections`) with the admin's over them.
+        """
+        return merged_sections(self.data.get("pack_sections"), self.data.get("sections"))
+
+    def section_of(self, definition: Any) -> str:
+        """The section a stat or info is shown in: its own when this type has it, else General."""
+        key = (getattr(definition, "value_config", None) or {}).get("section")
+        return key if isinstance(key, str) and key in {section["key"] for section in self.sections} else GENERAL
+
+    def sectioned(self, stat_keys: Any, info_keys: Any, main_stat: str | None = None) -> list[dict[str, Any]]:
+        """
+        `stat_keys` and `info_keys` (in the order given) per section, the sections in their order, the empty
+        ones left out: [{"key", "name", "stats": [...], "infos": [...]}]. `main_stat` (the key Server.main_stat
+        gives) is in none: it is shown first, above them.
+        """
+        rows = {section["key"]: {"key": section["key"], "name": section["name"], "stats": [], "infos": []}
+                for section in self.sections}
+        main = main_stat
+        for kind, keys, definitions in (("stats", stat_keys, self.stats), ("infos", info_keys, self.infos)):
+            for key in keys:
+                if kind == "stats" and key == main:
+                    continue                      # the main stat heads the page and !stats, in no section
+                definition = definitions.get(key)
+                if definition is not None:
+                    rows[self.section_of(definition)][kind].append(key)
+        return [row for row in rows.values() if row["stats"] or row["infos"]]
 
     @property
     def links(self) -> list[LinkSpec]:

@@ -87,6 +87,15 @@ export interface StatDefinition {
   scoreboard?: boolean | number | null;
   /** The whole rule. What the editor edits and a PUT sends back. */
   value_config: ValueConfig;
+  /** The category (section) it is shown in: `value_config.section` when its type has it, else "general". */
+  section: string;
+}
+
+/** A category of a type's stats and infos (the daemon's entity/sections.py): a tab on its pages. */
+export interface Section {
+  key: string;
+  name: string;
+  order: number;
 }
 
 export interface InfoDefinition {
@@ -103,6 +112,8 @@ export interface InfoDefinition {
   /** Its `value_config.ranking` (#274): true or a column number when the type's ranking and listing show it. */
   ranking?: boolean | number | null;
   value_config: ValueConfig;
+  /** The category (section) it is shown in. */
+  section: string;
 }
 
 export interface EntityTypeSummary {
@@ -165,6 +176,8 @@ export interface EntityTypeSummary {
    */
   players_main_stat?: string | null;
   players_main_stat_display_name?: string | null;
+  /** The categories its stats and infos are shown in, in order, General among them (entity/sections.py). */
+  sections?: Section[];
   /** ...as what one member holds on average (the default) or all of them added up (`data.group_ranking`). */
   players_ranking_how?: "average" | "total" | null;
   /** The admin's choice of how the groups are ranked, or null for the default. */
@@ -283,8 +296,10 @@ export interface StatValue {
   is_leaderboard: boolean;
   is_main: boolean;
   is_derived: boolean;
-  /** What it is ABOUT, when the pack tagged it: a page groups its stats by `category.group` (#166). */
+  /** What it is ABOUT, when the pack tagged it (the favourites). */
   category: StatCategory | null;
+  /** The category (section) the page shows it in: a tab each. */
+  section?: string;
   updated_at: string | null;
 }
 
@@ -418,7 +433,13 @@ export interface EntityDetail {
     display?: string | null;
     /** ...and that entity's picture (a player's badge) */
     image?: string | null;
+    /** The category (section) the page shows it in. */
+    section?: string;
   }[];
+  /** Its type's categories, in order: the stats and infos are shown in one tab each. */
+  sections?: Section[];
+  /** The stat its type is ranked by (a player's skill): in no category, shown above them. */
+  main_stat?: string | null;
   /** The tiles its page leads with, in order: an admin's choice (data.overview_tiles, #545) or the defaults. */
   tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
   /** The rankings it links to ("Most FN P90 kills", data.links): each is a tab of its page. */

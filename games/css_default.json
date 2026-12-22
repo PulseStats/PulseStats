@@ -6,6 +6,7 @@
             "display_name": "Players",
             "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the gun they kill with most, its kills and its headshots counting 1 each (no score, so every stat of the weapon group counts with its own category weight); hitgroup: where they hit people most; map: the one they have played the most times",
             "data": {
+                "sections": {"combat": {"name": "Combat", "order": 10}, "rounds": {"name": "Rounds", "order": 17}, "weapons": {"name": "Weapons", "order": 20}, "hitgroups": {"name": "Hit groups", "order": 30}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}, "actions": {"name": "Actions", "order": 55}, "streaks": {"name": "Kill streaks", "order": 60}, "time": {"name": "Activity", "order": 70}},
                 "type_image": "/api/images/types/player.svg",
                 "auto_create": true,
                 "_comment_dashboard": "dashboard (#341): the stats the landing page adds up over every server for the last 24 hours",
@@ -38,6 +39,7 @@
             "display_name": "Maps",
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
+                "sections": {"combat": {"name": "Combat", "order": 10}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}},
                 "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "ts_wins", "kills", "headshots", "bombs_planted", "bombs_defused"],
                 "_comment_ranking_bars": "each map's share of what the whole server counted: its times played against the server's maps started, its rounds, kills... against the server's own. Green from 10% of it, red under 3%",
                 "ranking_bars": {
@@ -72,6 +74,7 @@
             "code": "team",
             "display_name": "Teams",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}, "actions": {"name": "Actions", "order": 55}},
                 "overview_tiles": ["@rank", "round_wins", "team_points"],
                 "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it)",
                 "links": [{"entity_type": "player", "category": true}],
@@ -129,6 +132,16 @@
                 "auto_create": false,
                 "type_image": "/api/images/hitgroups/svg/overview.svg"
             }
+        },
+        {
+            "code": "server",
+            "display_name": "Servers",
+            "_comment": "the daemon makes this type itself (Constants.BUILTIN_ENTITY_TYPES); the pack names it for the sections (categories) its stats are shown in",
+            "data": {
+                "sections": {"combat": {"name": "Combat", "order": 10}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}, "this_map": {"name": "This map", "order": 80}},
+                "type_image": "/api/images/types/server.svg",
+                "auto_create": true
+            }
         }
     ],
     "infos": [
@@ -138,6 +151,7 @@
             "display_name": "Current team",
             "description": "The team the player is currently on",
             "value_config": {
+                "section": "general",
                 "initial": "",
                 "type": "entity_team",
                 "events": {
@@ -154,6 +168,7 @@
             "display_name": "Current score",
             "description": "The player's score on the game's scoreboard right now (the website's online list shows it)",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "scoreboard": 1,
@@ -171,6 +186,7 @@
             "display_name": "Current deaths",
             "description": "How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score)",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "scoreboard": 2,
@@ -185,6 +201,7 @@
         {
             "entity_type": "player",
             "info_key": "country",
+            "value_config": {"section": "general", "type": "entity_country", "initial": ""},
             "display_name": "Country",
             "description": "The country the player is from",
             "value_type": "entity_country",
@@ -195,16 +212,16 @@
             "info_key": "name",
             "display_name": "Name",
             "description": "The badge's name",
-            "value_config": {"type": "string", "initial": ""}
+            "value_config": {"section": "general", "type": "string", "initial": ""}
         },
-        {"entity_type": "badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about - skill, playtime, kills, any stat a player counts (not a formula). Badges about different stats make one ladder: a player wears the highest one, by Order, they have reached", "value_config": {"type": "string", "initial": "skill"}},
-        {"entity_type": "badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; players' badges follow at their next event", "value_config": {"type": "float", "initial": 0, "ranking": true}},
+        {"entity_type": "badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about - skill, playtime, kills, any stat a player counts (not a formula). Badges about different stats make one ladder: a player wears the highest one, by Order, they have reached", "value_config": {"section": "general", "type": "string", "initial": "skill"}},
+        {"entity_type": "badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; players' badges follow at their next event", "value_config": {"section": "general", "type": "float", "initial": 0, "ranking": true}},
         {
             "entity_type": "badge",
             "info_key": "order",
             "display_name": "Order",
             "description": "Its place on the ladder, 1 for the first badge",
-            "value_config": {"type": "int", "initial": 0}
+            "value_config": {"section": "general", "type": "int", "initial": 0}
         },
         {
             "entity_type": "player",
@@ -212,6 +229,7 @@
             "display_name": "Badge",
             "description": "The highest badge on the ladder the player has reached - each badge says which stat it is about (skill by default, or playtime, kills...) and how much of it it takes - worked out whenever they play",
             "value_config": {
+                "section": "general",
                 "type": "entity_badge",
                 "initial": "",
                 "ranking": true,
@@ -226,6 +244,7 @@
         {
             "entity_type": "player",
             "info_key": "clan",
+            "value_config": {"section": "general", "type": "entity_clan", "initial": ""},
             "display_name": "Clan",
             "description": "The Steam group the player wears the tag of",
             "value_type": "entity_clan",
@@ -234,6 +253,7 @@
         {
             "entity_type": "weapon",
             "info_key": "slot",
+            "value_config": {"section": "general", "type": "string", "initial": "unknown"},
             "display_name": "Slot",
             "description": "Weapon slot",
             "value_type": "string",
@@ -242,6 +262,7 @@
         {
             "entity_type": "weapon",
             "info_key": "multiplier",
+            "value_config": {"section": "general", "type": "float", "initial": 1.0},
             "display_name": "Multiplier",
             "description": "Multiplier value",
             "value_type": "float",
@@ -253,6 +274,7 @@
             "display_name": "Current map",
             "description": "The map the game server is currently running",
             "value_config": {
+                "section": "general",
                 "initial": "",
                 "type": "entity_map",
                 "events": {
@@ -266,6 +288,7 @@
         {
             "entity_type": "team",
             "info_key": "color",
+            "value_config": {"section": "general", "type": "string", "initial": "#FFFFFF"},
             "display_name": "Team Color",
             "description": "Hex or display color code representing the team",
             "value_type": "string",
@@ -274,6 +297,7 @@
         {
             "entity_type": "team",
             "info_key": "name",
+            "value_config": {"section": "general", "type": "string", "initial": ""},
             "display_name": "Team Name",
             "description": "The display name of the team",
             "value_type": "string",
@@ -282,6 +306,7 @@
         {
             "entity_type": "team",
             "info_key": "order",
+            "value_config": {"section": "general", "type": "int", "initial": 0},
             "display_name": "Scoreboard Order",
             "description": "Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators)",
             "value_type": "int",
@@ -293,6 +318,7 @@
             "display_name": "Current score",
             "description": "The team's score on the game's scoreboard right now (the website's online list shows it)",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -306,6 +332,7 @@
         {
             "entity_type": "country",
             "info_key": "name",
+            "value_config": {"section": "general", "type": "string", "initial": ""},
             "display_name": "Country Name",
             "description": "The display name of the country",
             "value_type": "string",
@@ -314,6 +341,7 @@
         {
             "entity_type": "clan",
             "info_key": "name",
+            "value_config": {"section": "general", "type": "string", "initial": ""},
             "display_name": "Clan Name",
             "description": "The name of the clan's Steam group",
             "value_type": "string",
@@ -322,6 +350,7 @@
         {
             "entity_type": "clan",
             "info_key": "url",
+            "value_config": {"section": "general", "type": "string", "initial": ""},
             "display_name": "Steam group",
             "description": "The link to the clan's Steam group",
             "value_type": "string",
@@ -333,11 +362,12 @@
             "display_name": "Tag",
             "description": "The tag the clan's members wear in game, from its Steam group",
             "_comment": "ranking 1 (#352): the clans' ranking and listing show the tag beside the name, and not the name and link again",
-            "value_config": {"type": "string", "initial": "", "ranking": 1}
+            "value_config": {"section": "general", "type": "string", "initial": "", "ranking": 1}
         },
         {
             "entity_type": "clan",
             "info_key": "headline",
+            "value_config": {"section": "general", "type": "string", "initial": ""},
             "display_name": "Headline",
             "description": "The headline of the clan's Steam group",
             "value_type": "string",
@@ -346,6 +376,7 @@
         {
             "entity_type": "clan",
             "info_key": "members",
+            "value_config": {"section": "general", "type": "int", "initial": 0},
             "display_name": "Members on Steam",
             "description": "How many members the clan's Steam group has",
             "value_type": "int",
@@ -357,6 +388,7 @@
             "display_name": "Message",
             "description": "What was said",
             "value_config": {
+                "section": "general",
                 "initial": "",
                 "type": "string",
                 "events": {
@@ -372,6 +404,7 @@
             "info_key": "player",
             "display_name": "Sent by",
             "value_config": {
+                "section": "general",
                 "initial": "",
                 "type": "entity_player",
                 "events": {
@@ -946,6 +979,7 @@
             "description": "Kills (suicides don't count)",
             "is_leaderboard": true,
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "notification": {
@@ -977,6 +1011,7 @@
             "display_name": "Deaths",
             "is_leaderboard": true,
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -997,6 +1032,7 @@
             "display_name": "KPD",
             "description": "DERIVED: kills per death (the kills themselves while there is no death yet).",
             "value_config": {
+                "section": "combat",
                 "type": "float",
                 "initial": 0,
                 "formula": "round(stats.kills / stats.deaths, 2) if stats.deaths else stats.kills"
@@ -1007,6 +1043,7 @@
             "stat_key": "headshots",
             "display_name": "Headshots",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1030,6 +1067,7 @@
             "is_leaderboard": true,
             "description": "Rating. Both sides are computed from the values BEFORE the kill.",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 1000,
                 "min": 0,
@@ -1244,6 +1282,7 @@
             "is_leaderboard": true,
             "description": "No role needed: the event has exactly one 'weapon' role. A suicide or a death with no attacker is nobody's kill",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1264,6 +1303,7 @@
             "display_name": "Connections",
             "description": "Uses the BUILT-IN player_connect event (role 'player' is inferred)",
             "value_config": {
+                "section": "time",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1273,14 +1313,15 @@
                 }
             }
         },
-        {"entity_type": "player", "stat_key": "playtime", "display_name": "Play time", "description": "Every second on the server, AFK and spectating included - the BUILT-IN player_disconnect event's session_time, counted when the session ends", "value_config": {"type": "duration", "initial": 0, "period_tracked": true, "events": {"player_disconnect": {"increment": "event.session_time"}}}},
-        {"entity_type": "player", "stat_key": "active_playtime", "display_name": "Active play time", "description": "The seconds spent playing - not AFK, not spectating: the BUILT-IN player_disconnect event's playtime, counted when the session ends", "is_leaderboard": true, "value_config": {"type": "duration", "initial": 0, "period_tracked": true, "events": {"player_disconnect": {"increment": "event.playtime"}}}},
+        {"entity_type": "player", "stat_key": "playtime", "display_name": "Play time", "description": "Every second on the server, AFK and spectating included - the BUILT-IN player_disconnect event's session_time, counted when the session ends", "value_config": {"section": "time", "type": "duration", "initial": 0, "period_tracked": true, "events": {"player_disconnect": {"increment": "event.session_time"}}}},
+        {"entity_type": "player", "stat_key": "active_playtime", "display_name": "Active play time", "description": "The seconds spent playing - not AFK, not spectating: the BUILT-IN player_disconnect event's playtime, counted when the session ends", "is_leaderboard": true, "value_config": {"section": "time", "type": "duration", "initial": 0, "period_tracked": true, "events": {"player_disconnect": {"increment": "event.playtime"}}}},
         {
             "entity_type": "player",
             "stat_key": "afk_time",
             "display_name": "Time AFK",
             "description": "Uses the BUILT-IN player_state event: every span they spent away, added up as it closes",
             "value_config": {
+                "section": "time",
                 "type": "duration",
                 "initial": 0,
                 "events": {
@@ -1302,6 +1343,7 @@
             "display_name": "Time spectating",
             "description": "Uses the BUILT-IN player_state event: every span they spent in the spectators, added up as it closes",
             "value_config": {
+                "section": "time",
                 "type": "duration",
                 "initial": 0,
                 "events": {
@@ -1323,6 +1365,7 @@
             "display_name": "Time as a CT",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the counter-terrorists",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -1349,6 +1392,7 @@
             "display_name": "Time as a T",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the terrorists",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -1375,6 +1419,7 @@
             "display_name": "Kills as a CT",
             "description": "Kills (suicides don't count) while on the counter-terrorists: what a team's page ranks its players by, beside the time on it (links)",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -1401,6 +1446,7 @@
             "display_name": "Kills as a T",
             "description": "Kills (suicides don't count) while on the terrorists: what a team's page ranks its players by, beside the time on it (links)",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -1429,6 +1475,7 @@
             "is_leaderboard": true,
             "description": "Ranks the maps (!getstats map): map_start has exactly one 'map' role",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1444,6 +1491,7 @@
             "display_name": "Last played",
             "description": "When this map was last on, so a nomination menu can show the ones nobody has played lately",
             "value_config": {
+                "section": "general",
                 "type": "time",
                 "initial": "never",
                 "events": {
@@ -1461,6 +1509,7 @@
             "stat_key": "rounds_played",
             "display_name": "Rounds played",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1482,6 +1531,7 @@
             "display_name": "Round Wins",
             "description": "Total rounds won by the team",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "period_tracked": true,
@@ -1506,6 +1556,7 @@
             "is_leaderboard": true,
             "description": "Team reward points earned from configured team actions.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1564,6 +1615,7 @@
             "display_name": "Players rewarded",
             "description": "Players of this team given the skill of a team reward (round win, bomb, hostages, VIP): the plugin pushes the reward ONCE for the team and this loops over its online players, dead or alive, instead of one event per player (#215).",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1659,6 +1711,7 @@
             "stat_key": "action_begin_bomb_defuse_without_kit",
             "display_name": "Start Defusing the Bomb Without a Defuse Kit",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1674,6 +1727,7 @@
             "stat_key": "action_begin_bomb_defuse_with_kit",
             "display_name": "Start Defusing the Bomb With a Defuse Kit",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1689,6 +1743,7 @@
             "stat_key": "action_planted_the_bomb",
             "display_name": "Plant the Bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1704,6 +1759,7 @@
             "stat_key": "action_planted_the_bomb",
             "display_name": "Plant the Bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1719,6 +1775,7 @@
             "stat_key": "action_defused_the_bomb",
             "display_name": "Defuse the Bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1734,6 +1791,7 @@
             "stat_key": "action_touched_a_hostage",
             "display_name": "Touch a Hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1749,6 +1807,7 @@
             "stat_key": "action_rescued_a_hostage",
             "display_name": "Rescue a Hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1764,6 +1823,7 @@
             "stat_key": "action_rescued_a_hostage",
             "display_name": "Rescue a Hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1779,6 +1839,7 @@
             "stat_key": "action_killed_a_hostage",
             "display_name": "Kill a Hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1794,6 +1855,7 @@
             "stat_key": "action_killed_a_hostage",
             "display_name": "Kill a Hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1809,6 +1871,7 @@
             "stat_key": "action_spawned_with_the_bomb",
             "display_name": "Spawn with the Bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1824,6 +1887,7 @@
             "stat_key": "action_got_the_bomb",
             "display_name": "Pick up the Bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1839,6 +1903,7 @@
             "stat_key": "action_dropped_the_bomb",
             "display_name": "Drop the Bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1854,6 +1919,7 @@
             "stat_key": "action_cts_win",
             "display_name": "All Terrorists eliminated",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1869,6 +1935,7 @@
             "stat_key": "action_terrorists_win",
             "display_name": "All Counter-Terrorists eliminated",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1884,6 +1951,7 @@
             "stat_key": "action_all_hostages_rescued",
             "display_name": "Counter-Terrorists rescued all the hostages",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1899,6 +1967,7 @@
             "stat_key": "action_target_bombed",
             "display_name": "Terrorists bombed the target",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1914,6 +1983,7 @@
             "stat_key": "action_bomb_defused",
             "display_name": "Counter-Terrorists defused the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1929,6 +1999,7 @@
             "stat_key": "action_escaped_as_vip",
             "display_name": "VIP escaped",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1944,6 +2015,7 @@
             "stat_key": "action_assassinated_the_vip",
             "display_name": "Terrorists assassinated the VIP",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1959,6 +2031,7 @@
             "stat_key": "action_became_vip",
             "display_name": "Become the VIP",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1974,6 +2047,7 @@
             "stat_key": "action_headshot",
             "display_name": "Headshot",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1989,6 +2063,7 @@
             "stat_key": "action_round_mvp",
             "display_name": "Round MVP",
             "value_config": {
+                "section": "rounds",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2004,6 +2079,7 @@
             "stat_key": "action_kill_streak_2",
             "display_name": "Double Kill (2 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2019,6 +2095,7 @@
             "stat_key": "action_kill_streak_3",
             "display_name": "Triple Kill (3 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2034,6 +2111,7 @@
             "stat_key": "action_kill_streak_4",
             "display_name": "Domination (4 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2049,6 +2127,7 @@
             "stat_key": "action_kill_streak_5",
             "display_name": "Rampage (5 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2064,6 +2143,7 @@
             "stat_key": "action_kill_streak_6",
             "display_name": "Mega Kill (6 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2079,6 +2159,7 @@
             "stat_key": "action_kill_streak_7",
             "display_name": "Ownage (7 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2094,6 +2175,7 @@
             "stat_key": "action_kill_streak_8",
             "display_name": "Ultra Kill (8 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2109,6 +2191,7 @@
             "stat_key": "action_kill_streak_9",
             "display_name": "Killing Spree (9 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2124,6 +2207,7 @@
             "stat_key": "action_kill_streak_10",
             "display_name": "Monster Kill (10 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2139,6 +2223,7 @@
             "stat_key": "action_kill_streak_11",
             "display_name": "Unstoppable (11 kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2154,6 +2239,7 @@
             "stat_key": "action_kill_streak_12",
             "display_name": "God Like (12+ kills)",
             "value_config": {
+                "section": "streaks",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2169,6 +2255,7 @@
             "stat_key": "action_domination",
             "display_name": "Domination",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2184,6 +2271,7 @@
             "stat_key": "action_revenge",
             "display_name": "Revenge",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2200,6 +2288,7 @@
             "display_name": "Bundeswehr Advanced Combat Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -2221,6 +2310,7 @@
             "stat_key": "headshots_knife",
             "display_name": "Bundeswehr Advanced Combat Knife headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -2243,6 +2333,7 @@
             "display_name": "H&K USP .45 Tactical kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:usp",
@@ -2264,6 +2355,7 @@
             "stat_key": "headshots_usp",
             "display_name": "H&K USP .45 Tactical headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:usp",
@@ -2286,6 +2378,7 @@
             "display_name": "Glock 18 Select Fire kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glock",
@@ -2307,6 +2400,7 @@
             "stat_key": "headshots_glock",
             "display_name": "Glock 18 Select Fire headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glock",
@@ -2329,6 +2423,7 @@
             "display_name": "Desert Eagle .50AE kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:deagle",
@@ -2350,6 +2445,7 @@
             "stat_key": "headshots_deagle",
             "display_name": "Desert Eagle .50AE headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:deagle",
@@ -2372,6 +2468,7 @@
             "display_name": "Sig Sauer P-228 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p228",
@@ -2393,6 +2490,7 @@
             "stat_key": "headshots_p228",
             "display_name": "Sig Sauer P-228 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p228",
@@ -2415,6 +2513,7 @@
             "display_name": "Benelli M3 Super 90 Combat kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m3",
@@ -2436,6 +2535,7 @@
             "stat_key": "headshots_m3",
             "display_name": "Benelli M3 Super 90 Combat headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m3",
@@ -2458,6 +2558,7 @@
             "display_name": "Benelli/H&K M4 Super 90 XM1014 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:xm1014",
@@ -2479,6 +2580,7 @@
             "stat_key": "headshots_xm1014",
             "display_name": "Benelli/H&K M4 Super 90 XM1014 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:xm1014",
@@ -2501,6 +2603,7 @@
             "display_name": "H&K MP5-Navy kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp5navy",
@@ -2522,6 +2625,7 @@
             "stat_key": "headshots_mp5navy",
             "display_name": "H&K MP5-Navy headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp5navy",
@@ -2544,6 +2648,7 @@
             "display_name": "Steyr Tactical Machine Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tmp",
@@ -2565,6 +2670,7 @@
             "stat_key": "headshots_tmp",
             "display_name": "Steyr Tactical Machine Pistol headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tmp",
@@ -2587,6 +2693,7 @@
             "display_name": "FN P90 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90",
@@ -2608,6 +2715,7 @@
             "stat_key": "headshots_p90",
             "display_name": "FN P90 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90",
@@ -2630,6 +2738,7 @@
             "display_name": "Colt M4A1 Carbine kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4a1",
@@ -2651,6 +2760,7 @@
             "stat_key": "headshots_m4a1",
             "display_name": "Colt M4A1 Carbine headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4a1",
@@ -2673,6 +2783,7 @@
             "display_name": "Kalashnikov AK-47 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -2694,6 +2805,7 @@
             "stat_key": "headshots_ak47",
             "display_name": "Kalashnikov AK-47 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -2716,6 +2828,7 @@
             "display_name": "Sig Sauer SG-552 Commando kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sg552",
@@ -2737,6 +2850,7 @@
             "stat_key": "headshots_sg552",
             "display_name": "Sig Sauer SG-552 Commando headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sg552",
@@ -2759,6 +2873,7 @@
             "display_name": "Steyr Scout kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:scout",
@@ -2780,6 +2895,7 @@
             "stat_key": "headshots_scout",
             "display_name": "Steyr Scout headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:scout",
@@ -2802,6 +2918,7 @@
             "display_name": "Arctic Warfare Magnum (Police) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:awp",
@@ -2823,6 +2940,7 @@
             "stat_key": "headshots_awp",
             "display_name": "Arctic Warfare Magnum (Police) headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:awp",
@@ -2845,6 +2963,7 @@
             "display_name": "H&K G3/SG1 Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:g3sg1",
@@ -2866,6 +2985,7 @@
             "stat_key": "headshots_g3sg1",
             "display_name": "H&K G3/SG1 Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:g3sg1",
@@ -2888,6 +3008,7 @@
             "display_name": "M249 PARA Light Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m249",
@@ -2909,6 +3030,7 @@
             "stat_key": "headshots_m249",
             "display_name": "M249 PARA Light Machine Gun headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m249",
@@ -2931,6 +3053,7 @@
             "display_name": "High Explosive Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hegrenade",
@@ -2952,6 +3075,7 @@
             "stat_key": "headshots_hegrenade",
             "display_name": "High Explosive Grenade headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hegrenade",
@@ -2974,6 +3098,7 @@
             "display_name": "Flashbang kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flashbang",
@@ -2995,6 +3120,7 @@
             "stat_key": "headshots_flashbang",
             "display_name": "Flashbang headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flashbang",
@@ -3017,6 +3143,7 @@
             "display_name": "Dual Beretta 96G Elite kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:elite",
@@ -3038,6 +3165,7 @@
             "stat_key": "headshots_elite",
             "display_name": "Dual Beretta 96G Elite headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:elite",
@@ -3060,6 +3188,7 @@
             "display_name": "Steyr Aug kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:aug",
@@ -3081,6 +3210,7 @@
             "stat_key": "headshots_aug",
             "display_name": "Steyr Aug headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:aug",
@@ -3103,6 +3233,7 @@
             "display_name": "Ingram MAC-10 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mac10",
@@ -3124,6 +3255,7 @@
             "stat_key": "headshots_mac10",
             "display_name": "Ingram MAC-10 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mac10",
@@ -3146,6 +3278,7 @@
             "display_name": "FN Five-Seven kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fiveseven",
@@ -3167,6 +3300,7 @@
             "stat_key": "headshots_fiveseven",
             "display_name": "FN Five-Seven headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fiveseven",
@@ -3189,6 +3323,7 @@
             "display_name": "H&K UMP45 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ump45",
@@ -3210,6 +3345,7 @@
             "stat_key": "headshots_ump45",
             "display_name": "H&K UMP45 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ump45",
@@ -3232,6 +3368,7 @@
             "display_name": "Sig SG-550 Sniper kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sg550",
@@ -3253,6 +3390,7 @@
             "stat_key": "headshots_sg550",
             "display_name": "Sig SG-550 Sniper headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sg550",
@@ -3275,6 +3413,7 @@
             "display_name": "Fusil Automatique kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:famas",
@@ -3296,6 +3435,7 @@
             "stat_key": "headshots_famas",
             "display_name": "Fusil Automatique headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:famas",
@@ -3318,6 +3458,7 @@
             "display_name": "Galil kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:galil",
@@ -3339,6 +3480,7 @@
             "stat_key": "headshots_galil",
             "display_name": "Galil headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:galil",
@@ -3361,6 +3503,7 @@
             "display_name": "Smoke Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smokegrenade_projectile",
@@ -3382,6 +3525,7 @@
             "stat_key": "headshots_smokegrenade_projectile",
             "display_name": "Smoke Grenade headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smokegrenade_projectile",
@@ -3404,6 +3548,7 @@
             "display_name": "Rare Physics kill kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:prop_physics",
@@ -3425,6 +3570,7 @@
             "stat_key": "headshots_prop_physics",
             "display_name": "Rare Physics kill headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:prop_physics",
@@ -3446,6 +3592,7 @@
             "stat_key": "suicides",
             "display_name": "Suicides",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3466,6 +3613,7 @@
             "stat_key": "teamkills",
             "display_name": "Team kills",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3481,6 +3629,7 @@
             "stat_key": "generic_hits",
             "display_name": "Generic Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3508,6 +3657,7 @@
             "stat_key": "head_hits",
             "display_name": "Head Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3535,6 +3685,7 @@
             "stat_key": "chest_hits",
             "display_name": "Chest Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3562,6 +3713,7 @@
             "stat_key": "stomach_hits",
             "display_name": "Stomach Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3589,6 +3741,7 @@
             "stat_key": "left_arm_hits",
             "display_name": "Left-Arm Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3616,6 +3769,7 @@
             "stat_key": "right_arm_hits",
             "display_name": "Right-Arm Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3643,6 +3797,7 @@
             "stat_key": "left_leg_hits",
             "display_name": "Left-Leg Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3670,6 +3825,7 @@
             "stat_key": "right_leg_hits",
             "display_name": "Right-Leg Hits",
             "value_config": {
+                "section": "hitgroups",
                 "type": "int",
                 "initial": 0,
                 "category": {
@@ -3698,6 +3854,7 @@
             "display_name": "Kills",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3719,6 +3876,7 @@
             "display_name": "Rounds",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3740,6 +3898,7 @@
             "display_name": "Suicides",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3761,6 +3920,7 @@
             "display_name": "Headshots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3782,6 +3942,7 @@
             "display_name": "Bombs planted",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3798,6 +3959,7 @@
             "display_name": "Bombs defused",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3814,6 +3976,7 @@
             "display_name": "Counter-Terrorist round wins",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3840,6 +4003,7 @@
             "display_name": "Terrorist round wins",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3866,6 +4030,7 @@
             "display_name": "Map rounds",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3887,6 +4052,7 @@
             "display_name": "Map Counter-Terrorist wins",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3913,6 +4079,7 @@
             "display_name": "Map Terrorist wins",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3939,6 +4106,7 @@
             "display_name": "Maps started",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3955,6 +4123,7 @@
             "display_name": "Map changes",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3976,6 +4145,7 @@
             "display_name": "Counter-Terrorist shots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -3997,6 +4167,7 @@
             "display_name": "Map Counter-Terrorist shots",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4018,6 +4189,7 @@
             "display_name": "Counter-Terrorist hits",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4039,6 +4211,7 @@
             "display_name": "Map Counter-Terrorist hits",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4060,6 +4233,7 @@
             "display_name": "Terrorist shots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4081,6 +4255,7 @@
             "display_name": "Map Terrorist shots",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4102,6 +4277,7 @@
             "display_name": "Terrorist hits",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4123,6 +4299,7 @@
             "display_name": "Map Terrorist hits",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "section": "this_map",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4145,6 +4322,7 @@
             "display_name": "Rounds",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4167,6 +4345,7 @@
             "display_name": "Counter-Terrorist wins",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4194,6 +4373,7 @@
             "display_name": "Terrorist wins",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4221,6 +4401,7 @@
             "display_name": "Kills",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4243,6 +4424,7 @@
             "display_name": "Suicides",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4265,6 +4447,7 @@
             "display_name": "Headshots",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4287,6 +4470,7 @@
             "display_name": "Bombs planted",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4304,6 +4488,7 @@
             "display_name": "Bombs defused",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4321,6 +4506,7 @@
             "display_name": "Counter-Terrorist shots",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4343,6 +4529,7 @@
             "display_name": "Counter-Terrorist hits",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4365,6 +4552,7 @@
             "display_name": "Terrorist shots",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4387,6 +4575,7 @@
             "display_name": "Terrorist hits",
             "description": "Counter scoped to this map entity.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4409,6 +4598,7 @@
             "is_leaderboard": true,
             "display_name": "Total Hits",
             "value_config": {
+                "section": "general",
                 "type": "int",
                 "initial": 0,
                 "events": {

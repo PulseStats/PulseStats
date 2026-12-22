@@ -16,6 +16,7 @@
             "display_name": "Combine Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ctf_combine_turret",
@@ -38,6 +39,7 @@
             "display_name": "Rebel Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ctf_rebel_turret",
@@ -60,6 +62,7 @@
             "display_name": "OICW Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ctf_oicw",
@@ -82,6 +85,7 @@
             "display_name": "Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ctf_sniper",
@@ -104,6 +108,7 @@
             "display_name": "OICW Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_ctf_oicw_airburst",
@@ -126,6 +131,7 @@
             "display_name": "Alyx Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ctf_alyxgun",

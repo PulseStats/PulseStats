@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,13 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "consortium_wins", "empire_wins", "kills", "headshots"],
                 "image": "/api/images/games/nd/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}},
+        {"code": "team", "data": {"sections": {"objectives": {"name": "Objectives", "order": 50}}}}
     ],
     "infos": [],
     "events": [
@@ -353,6 +357,7 @@
             "display_name": "Time as the Consortium",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Consortium",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -379,6 +384,7 @@
             "display_name": "Time as the Empire",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Empire",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -405,6 +411,7 @@
             "display_name": "Consortium wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -432,6 +439,7 @@
             "display_name": "Consortium wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -458,6 +466,7 @@
             "display_name": "Empire wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -485,6 +494,7 @@
             "display_name": "Empire wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -511,6 +521,7 @@
             "display_name": "BLADES kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:armblade",
@@ -533,6 +544,7 @@
             "display_name": "KNIVES kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:armknives",
@@ -555,6 +567,7 @@
             "display_name": "Artillery kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:artillery",
@@ -577,6 +590,7 @@
             "display_name": "C1 AVENGER kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:avenger",
@@ -599,6 +613,7 @@
             "display_name": "BAG-90 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bag90",
@@ -621,6 +636,7 @@
             "display_name": "GAU-20P kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:chaingun",
@@ -643,6 +659,7 @@
             "display_name": "Commander Damage Ability kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:commander damage",
@@ -665,6 +682,7 @@
             "display_name": "Commander Poison Ability kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:commander poison",
@@ -687,6 +705,7 @@
             "display_name": "DAISYCUTTER kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:daisy cutter",
@@ -709,6 +728,7 @@
             "display_name": "FN-H F2100 TR kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:f2000",
@@ -731,6 +751,7 @@
             "display_name": "Flamethrower Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:flamethrower turret",
@@ -753,6 +774,7 @@
             "display_name": "M-87 FRAG kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:frag grenade",
@@ -775,6 +797,7 @@
             "display_name": "M52 HYDRA kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade launcher",
@@ -797,6 +820,7 @@
             "display_name": "M-95 L.A.W.S. kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m95",
@@ -819,6 +843,7 @@
             "display_name": "Machine-gun Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mg turret",
@@ -841,6 +866,7 @@
             "display_name": "MP-500 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp500",
@@ -863,6 +889,7 @@
             "display_name": "MP-7 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp7",
@@ -885,6 +912,7 @@
             "display_name": "NX-300 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:nx300",
@@ -907,6 +935,7 @@
             "display_name": "P12 POISON kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p12 grenade",
@@ -929,6 +958,7 @@
             "display_name": "P-900 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p900",
@@ -951,6 +981,7 @@
             "display_name": "PALADIN PLR-5 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:paladin",
@@ -973,6 +1004,7 @@
             "display_name": "PP-22 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pp22",
@@ -995,6 +1027,7 @@
             "display_name": "PSG-L kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:psg",
@@ -1017,6 +1050,7 @@
             "display_name": "R.E.D kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:R.E.D.",
@@ -1039,6 +1073,7 @@
             "display_name": "BLOWTORCH kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:repair tool",
@@ -1061,6 +1096,7 @@
             "display_name": "Rocket Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rocket turret",
@@ -1083,6 +1119,7 @@
             "display_name": "SPETZ-9 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun",
@@ -1105,6 +1142,7 @@
             "display_name": "Sonic Turret kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sonic turret",
@@ -1127,6 +1165,7 @@
             "display_name": "SP-5 K1 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sp5",
@@ -1149,6 +1188,7 @@
             "display_name": "U23 POISON kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:u23 grenade",
@@ -1171,6 +1211,7 @@
             "display_name": "X-01 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:x01",
@@ -1192,6 +1233,7 @@
             "stat_key": "action_promoted_to_commander",
             "display_name": "Promoted to commander",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1207,6 +1249,7 @@
             "stat_key": "action_killed_commander",
             "display_name": "Killed the commander",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1222,6 +1265,7 @@
             "stat_key": "action_destroyed_armoury",
             "display_name": "Destroyed an armoury",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1237,6 +1281,7 @@
             "stat_key": "action_destroyed_artillery",
             "display_name": "Destroyed an artillery",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1252,6 +1297,7 @@
             "stat_key": "action_destroyed_assembler",
             "display_name": "Destroyed an assembler",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1267,6 +1313,7 @@
             "stat_key": "action_destroyed_flamethrower_turret",
             "display_name": "Destroyed a flamethrower turret",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1282,6 +1329,7 @@
             "stat_key": "action_destroyed_wireless_repeater",
             "display_name": "Destroyed a wireless repeater",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1297,6 +1345,7 @@
             "stat_key": "action_destroyed_power_station",
             "display_name": "Destroyed a power station",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1312,6 +1361,7 @@
             "stat_key": "action_destroyed_radar",
             "display_name": "Destroyed a radar station",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1327,6 +1377,7 @@
             "stat_key": "action_destroyed_power_relay",
             "display_name": "Destroyed a relay tower",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1342,6 +1393,7 @@
             "stat_key": "action_destroyed_rocket_turret",
             "display_name": "Destroyed a rocket turret",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1357,6 +1409,7 @@
             "stat_key": "action_destroyed_sonic_turret",
             "display_name": "Destroyed a sonic turret",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1372,6 +1425,7 @@
             "stat_key": "action_destroyed_supply_station",
             "display_name": "Destroyed a supply station",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1387,6 +1441,7 @@
             "stat_key": "action_destroyed_transport_gate",
             "display_name": "Destroyed a transport gate",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1402,6 +1457,7 @@
             "stat_key": "action_destroyed_machinegun_turret",
             "display_name": "Destroyed a machine gun turret",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1417,6 +1473,7 @@
             "stat_key": "action_team_structure_destroyed",
             "display_name": "Team destroyed a structure",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1432,6 +1489,7 @@
             "stat_key": "action_resource_captured",
             "display_name": "Resource captured",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1447,6 +1505,7 @@
             "stat_key": "action_bunker_damaged",
             "display_name": "Damaged the enemy bunker",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1462,6 +1521,7 @@
             "stat_key": "action_round_lost",
             "display_name": "Round lost",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {

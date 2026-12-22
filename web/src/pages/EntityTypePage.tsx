@@ -27,8 +27,7 @@ import type {
   Period,
   StatColumn,
   StatDefinition,
-  TrendMeta,
-} from "../api/types";
+  TrendMeta, Section } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
@@ -48,6 +47,7 @@ import {
 import { useRuleReference } from "../components/RuleBuilder";
 import { SearchPicker, statOptions } from "../components/SearchPicker";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
+import CategoriesEditor from "../components/CategoriesEditor";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
   AdvancedSearch,
@@ -1574,6 +1574,9 @@ export default function EntityTypePage() {
             />
             {/* the rankings every one of its entities' pages shows ("Most FN P90 kills" on the P90) */}
             <LinksEditor serverRef={serverRef} detail={detail} onSaved={type.reload} />
+            <Can permission="definitions.manage">
+              <CategoriesEditor key={JSON.stringify(detail.sections)} serverRef={serverRef} detail={detail} onSaved={type.reload} />
+            </Can>
             <Card
               title={`Stats (${detail.stats.length})`}
               action={
@@ -1601,7 +1604,13 @@ export default function EntityTypePage() {
                 ]}
                 empty={shownDefinitions.stats.length === 0}
               >
-                {shownDefinitions.stats.map((definition) => (
+                {bySection(shownDefinitions.stats, detail.sections).flatMap(({ section, items }) => [
+                  <tr key={`section-${section.key}`} className="table-group-row">
+                    <td colSpan={schemaEditor ? 4 : 3}>
+                      <strong>{section.name}</strong> <span className="muted">{items.length}</span>
+                    </td>
+                  </tr>,
+                  ...items.map((definition) => (
                   <tr key={definition.id}>
                     <td>
                       <DefinitionName
@@ -1662,7 +1671,8 @@ export default function EntityTypePage() {
                       </Can>
                     </td>
                   </tr>
-                ))}
+                  )),
+                ])}
               </Table>
               {definitionSearch && shownDefinitions.stats.length === 0 && detail.stats.length > 0 && (
                 <Empty>No stat matches “{definitionSearch}”.</Empty>
@@ -1689,7 +1699,13 @@ export default function EntityTypePage() {
                 ]}
                 empty={shownDefinitions.infos.length === 0}
               >
-                {shownDefinitions.infos.map((definition) => (
+                {bySection(shownDefinitions.infos, detail.sections).flatMap(({ section, items }) => [
+                  <tr key={`section-${section.key}`} className="table-group-row">
+                    <td colSpan={schemaEditor ? 4 : 3}>
+                      <strong>{section.name}</strong> <span className="muted">{items.length}</span>
+                    </td>
+                  </tr>,
+                  ...items.map((definition) => (
                   <tr key={definition.id}>
                     <td>
                       <DefinitionName
@@ -1747,7 +1763,8 @@ export default function EntityTypePage() {
                       </Can>
                     </td>
                   </tr>
-                ))}
+                  )),
+                ])}
               </Table>
               {definitionSearch && shownDefinitions.infos.length === 0 && detail.infos.length > 0 && (
                 <Empty>No info matches “{definitionSearch}”.</Empty>
@@ -1928,4 +1945,19 @@ function RuleSummary({
 /** `value_config.scoreboard` as a badge: "scoreboard", or "scoreboard #2" when the pack gave the column a place. */
 function scoreboardBadge(scoreboard: boolean | number): string {
   return typeof scoreboard === "number" ? `scoreboard #${scoreboard}` : "scoreboard";
+}
+
+/**
+ * Definitions in the type's categories, in its order (the search's matches too, so a search reads by category):
+ * [{section, items}], the empty ones left out.
+ */
+function bySection<T extends { section?: string }>(items: T[], sections: Section[] | undefined): { section: Section; items: T[] }[] {
+  const order = sections && sections.length ? sections : [{ key: "general", name: "General", order: 0 }];
+  const known = new Set(order.map((section) => section.key));
+  return order
+    .map((section) => ({
+      section,
+      items: items.filter((item) => (item.section && known.has(item.section) ? item.section : "general") === section.key),
+    }))
+    .filter((group) => group.items.length > 0);
 }

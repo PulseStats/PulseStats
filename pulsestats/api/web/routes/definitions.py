@@ -38,6 +38,7 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import Field
 
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation, ValueType
 from pulsestats.api.web import permissions as perms
@@ -56,6 +57,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import (
+    Body,
     EntityTypeCreateBody,
     EntityTypeUpdateBody,
     EventTypeBody,
@@ -63,6 +65,7 @@ from pulsestats.api.web.schemas import (
     StatDefinitionBody,
 )
 from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.entity.sections import GENERAL, MAX_SECTIONS, NAME_MAX, parse_sections
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.event.Event import RESERVED_NAMES
 from pulsestats.resolvers.Evaluator import Evaluator
@@ -307,6 +310,62 @@ async def update_entity_type(
     return ser.entity_type_detail(updated, count, include_hidden=True, server=server)
 
 
+class SectionBody(Body):
+    key: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+
+
+class SectionsBody(Body):
+    sections: list[SectionBody] = Field(max_length=MAX_SECTIONS)
+
+
+@router.put("/{server_ref}/entity-types/{code}/sections")
+async def replace_sections(
+    code: str,
+    body: SectionsBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The categories (sections) a type's stats and infos are shown in, in the order given: added, renamed,
+    reordered and removed at once. General stays (it is where a stat with no category goes), and a category a
+    stat or info is still in cannot go - 409, naming them. Kept as the admin's `data.sections` over the pack's
+    (`data.pack_sections`), so loading the pack again does not undo it: a pack's category left out is `null`.
+    """
+    entity_type = get_entity_type(server, code)
+    keys = [section.key.strip() for section in body.sections]
+    if len(set(keys)) != len(keys):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A category is listed twice")
+    if GENERAL not in keys:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "General stays: it holds what has no other category")
+    current = {section["key"] for section in entity_type.sections}
+    gone = current - set(keys)
+    main = server.main_stat(entity_type)
+    still = [f"{key}" for definitions in (entity_type.stats, entity_type.infos)
+             for key, definition in definitions.items()
+             if entity_type.section_of(definition) in gone
+             and not (definitions is entity_type.stats and main is not None and key == main.stat_key)]
+    if still:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Move these out of the categories being removed first: {', '.join(sorted(still)[:15])}")
+    admin: dict[str, Any] = {section.key.strip(): {"name": section.name.strip(), "order": index * 10}
+                             for index, section in enumerate(body.sections)}
+    for key in parse_sections(entity_type.data.get("pack_sections"), "data.pack_sections"):
+        admin.setdefault(key, None)            # a pack's category left out: removed, and stays removed
+    data = {**entity_type.data, "sections": admin}
+    try:
+        updated = await server.entity_manager.register_entity_type(entity_type.code, entity_type.display_name, data)
+    except ValueError as error:
+        raise _bad_request(error) from None
+    await context.audit(viewer, "entity_type.sections", f"server:{server.short_name}/{code}",
+                        {"sections": keys}, client_ip(request))
+    count = await context.run(repository.count_entities_of_type, updated.id)
+    return ser.entity_type_detail(updated, count, include_hidden=True, server=server)
+
+
 @router.delete("/{server_ref}/entity-types/{code}")
 async def delete_entity_type(
     code: str,
@@ -360,9 +419,33 @@ async def delete_entity_type(
 # ======================================================================================
 # Stat definitions
 # ======================================================================================
+def _with_section(entity_type: Any, value_config: Any, existing: Any, what: str) -> dict[str, Any]:
+    """
+    `value_config` with its section (category) checked: one of the type's (entity/sections.py). A new stat or
+    info must name one - the panel makes the admin pick one or create one; a replaced one without it keeps its own.
+    """
+    config = dict(value_config or {})
+    keys = {section["key"] for section in entity_type.sections}
+    if config.get("section") is None:
+        own = (getattr(existing, "value_config", None) or {}).get("section") if existing is not None else None
+        if existing is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"Pick the category this {what} is shown in (value_config.section): "
+                                f"{', '.join(sorted(keys))}, or create one")
+        if own is not None:
+            config["section"] = own
+        return config
+    if config["section"] not in keys:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{entity_type.code}' has no category '{config['section']}': create it first")
+    return config
+
+
 async def _save_stat(context: WebContext, server: Any, viewer: Viewer, request: Request, entity_type: Any,
                      body: StatDefinitionBody, action: str) -> dict:
     fields = body.model_dump()
+    fields["value_config"] = _with_section(entity_type, fields.get("value_config"),
+                                           entity_type.stats.get(body.stat_key), "stat")
     try:
         await server.entity_manager.stat_manager.manage_stat_registry({"entity_type": entity_type.code, **fields})
     except ValueError as error:
@@ -470,6 +553,8 @@ async def delete_stat(
 async def _save_info(context: WebContext, server: Any, viewer: Viewer, request: Request, entity_type: Any,
                      body: InfoDefinitionBody, action: str) -> dict:
     fields = body.model_dump()
+    fields["value_config"] = _with_section(entity_type, fields.get("value_config"),
+                                           entity_type.infos.get(body.info_key), "info")
     try:
         await server.entity_manager.info_manager.manage_info_registry({"entity_type": entity_type.code, **fields})
     except ValueError as error:

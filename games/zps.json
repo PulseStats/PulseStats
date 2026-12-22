@@ -5,12 +5,14 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "survivor_wins", "undead_wins", "kills", "headshots"]
             }
         },
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -32,7 +34,8 @@
             "data": {
                 "image": "/api/images/games/zps/weapons/{target_name_lower}.png"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [],
     "events": [],
@@ -43,6 +46,7 @@
             "display_name": "Time as a survivor",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Survivors",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -69,6 +73,7 @@
             "display_name": "Time as a zombie",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Undead",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -95,6 +100,7 @@
             "display_name": "Survivors wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -122,6 +128,7 @@
             "display_name": "Survivors wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -148,6 +155,7 @@
             "display_name": "Undead wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -175,6 +183,7 @@
             "display_name": "Undead wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -201,6 +210,7 @@
             "display_name": "Zombie kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:arms",
@@ -223,6 +233,7 @@
             "display_name": "Carrier kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:carrierarms",
@@ -245,6 +256,7 @@
             "display_name": "AK-47 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -267,6 +279,7 @@
             "display_name": "MP5 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp5",
@@ -289,6 +302,7 @@
             "display_name": "Revolver kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:revolver",
@@ -311,6 +325,7 @@
             "display_name": "Glock 17 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glock",
@@ -333,6 +348,7 @@
             "display_name": "Glock 18c kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glock18c",
@@ -355,6 +371,7 @@
             "display_name": "Walther PPK kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ppk",
@@ -377,6 +394,7 @@
             "display_name": "Heckler & Kock USP kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:usp",
@@ -399,6 +417,7 @@
             "display_name": "Remington 870 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:870",
@@ -421,6 +440,7 @@
             "display_name": "Mossberg Super Shorty kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:supershorty",
@@ -443,6 +463,7 @@
             "display_name": "Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_frag",
@@ -465,6 +486,7 @@
             "display_name": "Sledgehammer kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sledgehammer",
@@ -487,6 +509,7 @@
             "display_name": "Crowbar kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:crowbar",
@@ -509,6 +532,7 @@
             "display_name": "Chair kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:chair",
@@ -531,6 +555,7 @@
             "display_name": "Keyboard kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:keyboard",
@@ -553,6 +578,7 @@
             "display_name": "Wooden Plank kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:plank",
@@ -575,6 +601,7 @@
             "display_name": "Shovel kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shovel",
@@ -597,6 +624,7 @@
             "display_name": "Golf Club kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:golf",
@@ -619,6 +647,7 @@
             "display_name": "Machete kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:machete",
@@ -641,6 +670,7 @@
             "display_name": "Frying Pan kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fryingpan",
@@ -663,6 +693,7 @@
             "display_name": "Wrench kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spanner",
@@ -685,6 +716,7 @@
             "display_name": "Axe kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:axe",
@@ -707,6 +739,7 @@
             "display_name": "Tire Iron kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tireiron",
@@ -729,6 +762,7 @@
             "display_name": "Hammer kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hammer",
@@ -751,6 +785,7 @@
             "display_name": "Pot kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pot",
@@ -773,6 +808,7 @@
             "display_name": "Physics kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:physics",
@@ -795,6 +831,7 @@
             "display_name": "Torque kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:torque",
@@ -817,6 +854,7 @@
             "display_name": "Winchester Double Barreled Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:winchester",
@@ -839,6 +877,7 @@
             "display_name": "Bat (Aluminum) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bat_aluminum",
@@ -861,6 +900,7 @@
             "display_name": "Bat (Wood) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bat_wood",
@@ -883,6 +923,7 @@
             "display_name": "M4 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4",
@@ -905,6 +946,7 @@
             "display_name": "Pipe kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pipe",
@@ -927,6 +969,7 @@
             "display_name": "IED kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:slam",
