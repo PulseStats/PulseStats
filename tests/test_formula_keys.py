@@ -66,6 +66,34 @@ class KillFormulaTests(unittest.TestCase):
                 self.assertEqual(Evaluator.evaluate("config.skill.player_death.victim", ctx), 0)
 
 
+class KillBasePointsTests(unittest.TestCase):
+    def test_the_base_points_and_the_most_a_kill_gives_are_formulas_the_kill_reads(self):
+        for name in ("css_default.json", "source_default.json", "tf2.json"):
+            bundle = load_pack(ROOT / "games" / name)
+            config = bundle["server_config"]
+            self.assertEqual(config["skill.kill_base_points"], 5, name)
+            self.assertEqual(bundle["formulas"]["skill.kill_base_points"]["display_name"], "Base points for a kill")
+            self.assertEqual(bundle["formulas"]["SkillMaxChange"]["display_name"], "Most points one kill can give")
+            for cap in (0, 1.0):
+                ctx = {
+                    "attacker": {"target_name": "a", "stats": {"skill": 1000}},
+                    "victim": {"target_name": "v", "stats": {"skill": 1000}},
+                    "weapon": {"infos": {"multiplier": 1.0}},
+                    "config": unflatten_dict({**config, "SkillRatioCap": cap, "SkillMaxChange": 100,
+                                              "skill.kill_base_points": 8}),
+                    "variables": {},
+                }
+                self.assertEqual(Evaluator.evaluate("config.skill.player_death.attacker", ctx), 8, (name, cap))
+                ctx["config"]["SkillMaxChange"] = 6
+                self.assertEqual(Evaluator.evaluate("config.skill.player_death.attacker", ctx), 6 if cap == 0 else 8)
+
+    def test_the_zombie_packs_do_not_carry_the_kill_formulas_they_do_not_read(self):
+        for name in ("css_zombie.json", "css_ze.json"):
+            config = load_pack(ROOT / "games" / name)["server_config"]
+            for key in ("skill.kill_base_points", "skill.player_death.attacker", "skill.player_death.victim"):
+                self.assertNotIn(key, config, (name, key))
+
+
 class FormulaConfigTests(unittest.TestCase):
     def test_what_a_formula_is(self):
         self.assertEqual(clean_formula({"display_name": " Kill ", "category": "Player"}),

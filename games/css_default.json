@@ -5218,10 +5218,11 @@
         "skill.bomb_defused": 5,
         "skill.escaped_as_vip": 10,
         "skill.assassinated_the_vip": 6,
+        "skill.kill_base_points": 5,
         "skill.player_death.attacker": [
             {"if": "attacker.target_name == victim.target_name", "then": 0, "label": "Killed themselves"},
-            {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange)", "label": "No ratio cap (SkillRatioCap is 0)"},
-            {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)"}
+            {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * config.skill.kill_base_points * weapon.infos.multiplier), config.SkillMaxChange)", "label": "No ratio cap (SkillRatioCap is 0)"},
+            {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * config.skill.kill_base_points * weapon.infos.multiplier)"}
         ],
         "skill.player_death.victim": [
             {"if": "'attacker_skill_change' not in variables", "then": 0, "label": "No points were given for the kill"},
@@ -5237,6 +5238,7 @@
         "MainPlayerStat": "The stat the game's servers rank players by when nobody names one (the leaderboard, the rank of a connect, !top).",
         "SkillMinChange": "The smallest skill change of a kill. Kept for packs of your own: the shipped rules do not read it.",
         "SkillMaxChange": "The most skill one kill can give, when SkillRatioCap is 0.",
+        "skill.kill_base_points": "The points a kill gives between two players of the same skill, before the weapon's multiplier: a kill of a better player gives more, of a weaker one less.",
         "SkillRatioCap": "0: a kill gives 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange. Above 0: that ratio is held between 0.7 and 1.4 instead.",
         "SkillMode": "What the victim loses of what the attacker gains: 0 all of it, 1 three quarters, 2 half, 3 a quarter, 4 nothing.",
         "TeamKillPenalty": "The skill a player loses for killing a teammate (a team_kill). The teammate loses nothing.",
@@ -5283,7 +5285,7 @@
         "skill.bomb_defused": "The skill every online player of the team gets on \"Bomb defused\" (bomb_defused). Negative takes points away.",
         "skill.escaped_as_vip": "The skill every online player of the team gets on \"Escaped As Vip\" (escaped_as_vip). Negative takes points away.",
         "skill.assassinated_the_vip": "The skill every online player of the team gets on \"Assassinated The Vip\" (assassinated_the_vip). Negative takes points away.",
-        "skill.player_death.attacker": "The skill a kill gives the attacker: 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange (SkillRatioCap above 0: the ratio held between 0.7 and 1.4 instead). 0 for a kill of yourself.",
+        "skill.player_death.attacker": "The skill a kill gives the attacker: the base points for a kill x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange (SkillRatioCap above 0: the ratio held between 0.7 and 1.4 instead). 0 for a kill of yourself.",
         "skill.player_death.victim": "The skill the victim of a kill loses: what the attacker got, times the share SkillMode says (0 all, 1 three quarters, 2 half, 3 a quarter, 4 nothing), at most SkillMaxChange."
     },
     "formulas": {
@@ -5328,6 +5330,8 @@
         "skill.bomb_defused": {"display_name": "Each player of the team: Bomb defused", "category": "Round"},
         "skill.escaped_as_vip": {"display_name": "Each player of the team: Escaped As Vip", "category": "Round"},
         "skill.assassinated_the_vip": {"display_name": "Each player of the team: Assassinated The Vip", "category": "Round"},
+        "skill.kill_base_points": {"display_name": "Base points for a kill", "category": "Player"},
+        "SkillMaxChange": {"display_name": "Most points one kill can give", "category": "Player"},
         "skill.player_death.attacker": {"display_name": "Points for a kill", "category": "Player"},
         "skill.player_death.victim": {"display_name": "Points lost on death", "category": "Player"}
     },
