@@ -645,6 +645,8 @@
         },
         {
             "event_name": "map_start",
+            "_comment_ignore_min_players": "ignore_min_players (#254): a map is played whoever is on the server - the period it opens counts every player who joins, so its own 'played' must count it too, or a map started while everybody was still reconnecting reads as played less often than its players played it",
+            "ignore_min_players": true,
             "event_displayname": "Map started",
             "description": "Opens the 'map' period. The map role is the map name, e.g. {\"map\": \"de_dust2\"}",
             "roles": {
@@ -660,6 +662,8 @@
         },
         {
             "event_name": "map_end",
+            "_comment_ignore_min_players": "ignore_min_players (#254): a map is played whoever is on the server - the period it opens counts every player who joins, so its own 'played' must count it too, or a map started while everybody was still reconnecting reads as played less often than its players played it",
+            "ignore_min_players": true,
             "event_displayname": "Map ended",
             "description": "Closes the 'map' period and gives its awards",
             "roles": {
@@ -2779,6 +2783,18 @@
             "pulsestats_source.sp"
         ],
         "scenarios": [
+                {
+                    "name": "a map started below MinPlayers is still played: its 'played' counts every period its players are counted in",
+                    "config": {"MinPlayers": 5},
+                    "players": {"A": "Alice"},
+                    "steps": [
+                        {"event": "map_start", "data": {"map": "dm_lockdown"}},
+                        {"event": "map_end", "data": {"map": "dm_lockdown"}}
+                    ],
+                    "expect": [
+                        {"entity_type": "map", "target_name": "dm_lockdown", "stat": "played", "equals": 1}
+                    ]
+                },
             {
                 "name": "a round shorter than MinRoundSeconds counts nothing and says so",
                 "_comment": "round_end's duration (seconds, from the plugin's round_start) under MinRoundSeconds (120): no rule of it runs, and the listener tells everybody. One long enough, or with no duration, counts",
