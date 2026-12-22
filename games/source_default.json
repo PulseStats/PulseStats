@@ -537,7 +537,7 @@
                     "description": "While MinPlayers holds (stats paused), tell everybody at every round start how many players it takes. Who counts: MinPlayersActive, MinPlayersBot.",
                     "enabled": "not server.counting.counted and not server.counting.paused",
                     "notification": {
-                        "broadcast": {"key": "notify.listener.round_start.r0.broadcast"}
+                        "broadcast": {"key": "notify.round_start.broadcast"}
                     }
                 }
             ]
@@ -550,14 +550,14 @@
                     "description": "Tell everybody the ranking stopped: nothing played from now on counts.",
                     "enabled": "event.paused",
                     "notification": {
-                        "broadcast": {"key": "notify.listener.ranking_pause.r0.broadcast"}
+                        "broadcast": {"key": "notify.ranking_paused.broadcast"}
                     }
                 },
                 {
                     "description": "Tell everybody the ranking counts again.",
                     "enabled": "not event.paused",
                     "notification": {
-                        "broadcast": {"key": "notify.listener.ranking_pause.r1.broadcast"}
+                        "broadcast": {"key": "notify.ranking_resumed.broadcast"}
                     }
                 }
             ]
@@ -570,7 +570,7 @@
                     "description": "Somebody who joins during an event's ranking pause (#753) is told nothing they play counts.",
                     "enabled": "server.counting.paused and not player.is_bot",
                     "notification": {
-                        "player": {"key": "notify.listener.player_connect.r0.player"}
+                        "player": {"key": "notify.player_connect.player"}
                     }
                 }
             ]
@@ -599,7 +599,7 @@
                     "description": "A round shorter than MinRoundSeconds counts nothing (every round_end rule checks event.duration): say so, once, to everybody.",
                     "enabled": "event.duration > 0 and event.duration < config.MinRoundSeconds",
                     "notification": {
-                        "broadcast": {"key": "notify.listener.round_end.r0.broadcast"}
+                        "broadcast": {"key": "notify.round_end.broadcast"}
                     }
                 }
             ]
@@ -966,7 +966,7 @@
                                 "value": "config.skill.player_death.attacker"
                             },
                             "notification": {
-                                "attacker": {"key": "notify.skill.player_death.r0.attacker"}
+                                "attacker": {"key": "notify.skill.player_death.attacker"}
                             }
                         },
                         {
@@ -978,7 +978,7 @@
                             "notification": {
                                 "victim": {
                                     "enabled": "attacker",
-                                    "key": "notify.skill.player_death.r1.victim"
+                                    "key": "notify.skill.player_death.victim"
                                 }
                             }
                         }
@@ -2554,16 +2554,16 @@
             }
         ],
         "notify.info.badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_badge_new.infos.name or variables.this_badge_new.target_name}{default} badge!",
-        "notify.listener.round_start.r0.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks.",
-        "notify.listener.ranking_pause.r0.broadcast": "{config.ChatTag} {red}Ranking paused for an event{default}: nothing played from now on counts for points, ranks or awards.",
-        "notify.listener.ranking_pause.r1.broadcast": "{config.ChatTag} {green}Ranking resumed{default}: points and ranks count again.",
-        "notify.listener.player_connect.r0.player": "{config.ChatTag} {red}The ranking is paused for an event{default}: nothing you play counts for points or ranks until it resumes.",
-        "notify.listener.round_end.r0.broadcast": "{config.ChatTag} This round lasted {olive}{event.duration}s{default}: shorter than {olive}{config.MinRoundSeconds}s{default}, it does not count.",
+        "notify.round_start.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks.",
+        "notify.ranking_paused.broadcast": "{config.ChatTag} {red}Ranking paused for an event{default}: nothing played from now on counts for points, ranks or awards.",
+        "notify.ranking_resumed.broadcast": "{config.ChatTag} {green}Ranking resumed{default}: points and ranks count again.",
+        "notify.player_connect.player": "{config.ChatTag} {red}The ranking is paused for an event{default}: nothing you play counts for points or ranks until it resumes.",
+        "notify.round_end.broadcast": "{config.ChatTag} This round lasted {olive}{event.duration}s{default}: shorter than {olive}{config.MinRoundSeconds}s{default}, it does not count.",
         "notify.kills.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!",
         "notify.skill.team_kill.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing your teammate {lightgreen}{victim.current_name}{default} ({format_num(attacker.stats.skill)}).",
         "notify.skill.team_kill.victim": "{config.ChatTag} Your teammate {lightgreen}{attacker.current_name}{default} killed you and lost {red}{variables.attacker_skill_delta} point(s){default} for it.",
-        "notify.skill.player_death.r0.attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)}).",
-        "notify.skill.player_death.r1.victim": "{config.ChatTag} You lost {red}{variables.victim_skill_delta} point(s){default} ({format_num(victim.stats.skill)}): {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing you.",
+        "notify.skill.player_death.attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)}).",
+        "notify.skill.player_death.victim": "{config.ChatTag} You lost {red}{variables.victim_skill_delta} point(s){default} ({format_num(victim.stats.skill)}): {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing you.",
         "notify.skill.headshot.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a headshot ({format_num(attacker.stats.skill)}).",
         "notify.skill.kill_streak_2.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 2-kill streak ({format_num(attacker.stats.skill)}).",
         "notify.skill.kill_streak_3.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 3-kill streak ({format_num(attacker.stats.skill)}).",
@@ -3265,16 +3265,16 @@
     },
     "notifications": {
         "notify.info.badge.broadcast": {"display_name": "Badge → everyone", "category": "Badge"},
-        "notify.listener.round_start.r0.broadcast": {"display_name": "Round start (listener) → everyone", "category": "Events"},
-        "notify.listener.ranking_pause.r0.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
-        "notify.listener.ranking_pause.r1.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
-        "notify.listener.player_connect.r0.player": {"display_name": "Player connect (listener) → the player", "category": "Events"},
-        "notify.listener.round_end.r0.broadcast": {"display_name": "Round end (listener) → everyone", "category": "Events"},
+        "notify.round_start.broadcast": {"display_name": "Round start (listener) → everyone", "category": "Events"},
+        "notify.ranking_paused.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
+        "notify.ranking_resumed.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
+        "notify.player_connect.player": {"display_name": "Player connect (listener) → the player", "category": "Events"},
+        "notify.round_end.broadcast": {"display_name": "Round end (listener) → everyone", "category": "Events"},
         "notify.kills.broadcast": {"display_name": "Kills → everyone", "category": "Kills"},
         "notify.skill.team_kill.attacker": {"display_name": "Skill: Team kill → the attacker", "category": "Skill"},
         "notify.skill.team_kill.victim": {"display_name": "Skill: Team kill → the victim", "category": "Skill"},
-        "notify.skill.player_death.r0.attacker": {"display_name": "Skill: Player death → the attacker", "category": "Skill"},
-        "notify.skill.player_death.r1.victim": {"display_name": "Skill: Player death → the victim", "category": "Skill"},
+        "notify.skill.player_death.attacker": {"display_name": "Skill: Player death → the attacker", "category": "Skill"},
+        "notify.skill.player_death.victim": {"display_name": "Skill: Player death → the victim", "category": "Skill"},
         "notify.skill.headshot.attacker": {"display_name": "Skill: Headshot → the attacker", "category": "Skill"},
         "notify.skill.kill_streak_2.attacker": {"display_name": "Skill: Kill Streak 2 → the attacker", "category": "Skill"},
         "notify.skill.kill_streak_3.attacker": {"display_name": "Skill: Kill Streak 3 → the attacker", "category": "Skill"},

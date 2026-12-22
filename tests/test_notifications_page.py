@@ -6,7 +6,7 @@ from tests.test_integration import A, B, death
 from tests.test_web_api import WebBase
 
 BASE = "/api/servers/test1/notifications"
-KILL = "notify.skill.player_death.r0.attacker"       # the first rule of the kill's list
+KILL = "notify.skill.player_death.attacker"
 
 
 class NotificationsPageTests(WebBase):
