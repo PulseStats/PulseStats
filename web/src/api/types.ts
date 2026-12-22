@@ -504,7 +504,18 @@ export interface EntityDetail {
    * so the share card's picker starts from these instead of guessing: picking a fifth stat then really is
    * "the four defaults plus one" and the picture does not change under the reader's hands.
    */
-  signature?: { stats: string[]; max_stats: number };
+  signature?: {
+    stats: string[];
+    max_stats: number;
+    /** What the card draws when its link does not say: a manager's choice (the player type's data.signature). */
+    defaults?: { theme: string; bars: boolean; activity: boolean; activity_days: number };
+    /** The website's themes the card can be drawn in. */
+    themes?: { value: string; label: string }[];
+    /** The ranking's own columns a card can show besides the stats ("@activity"...). */
+    builtins?: { key: string; label: string }[];
+    /** The columns that have a bar in the Players ranking (data.ranking_bars). */
+    bars?: string[];
+  };
   server?: { id: number; short_name: string; name: string };
 }
 

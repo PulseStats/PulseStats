@@ -345,3 +345,57 @@ class SignatureApiTests(WebBase):
         self.assertEqual(response.status, 200, response.text)
         parsed(response.text)
         self.assertNotIn("<script>", response.text)
+
+
+class SignatureDefaultsTests(SignatureApiTests):
+    """The website's themes, the ranking's own columns and bars, and what a manager makes every card draw."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.admin = await self.as_admin()
+
+    async def test_every_website_theme_is_a_palette(self):
+        for theme in sig.THEMES:
+            with self.subTest(theme=theme):
+                response = await self.fetch(theme=theme)
+                self.assertEqual(response.status, 200, response.text)
+                self.assertIn(sig.THEMES[theme]["accent"], response.text)
+                parsed(response.text)
+
+    async def test_the_rankings_own_columns_can_be_drawn(self):
+        response = await self.fetch(stats="kills,@activity,@playtime")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIn("ACTIVITY", response.text)
+        self.assertIn("PLAYTIME", response.text)
+        self.assertIn("100%", response.text)                       # online: as active as can be
+
+    async def test_a_column_draws_the_bar_the_players_ranking_draws_for_it(self):
+        patched = await self.admin.patch("/api/servers/test1/entity-types/player",
+                                         {"ranking_bars": {"kills": {"mode": "ratio", "max": 4}}})
+        self.assertEqual(patched.status, 200, patched.text)
+        without = await self.fetch(stats="kills")
+        self.assertNotIn('url(#ps-bar)"/>', without.text.split("</defs>", 1)[1])
+        drawn = await self.fetch(stats="kills", bars="1")
+        self.assertIn('fill="url(#ps-bar)"', drawn.text.split("</defs>", 1)[1])   # 2 kills of 4: half a bar
+
+    async def test_a_manager_sets_what_a_card_draws_when_its_link_does_not_say(self):
+        viewer = await self.as_role("Viewer")
+        refused = await viewer.put("/api/servers/test1/players/signature-defaults", {"theme": "pulse"})
+        self.assertIn(refused.status, (401, 403))
+        self.assertEqual((await self.admin.put("/api/servers/test1/players/signature-defaults",
+                                               {"theme": "rainbow"})).status, 400)
+        self.assertEqual((await self.admin.put("/api/servers/test1/players/signature-defaults",
+                                               {"stats": ["nope"]})).status, 400)
+        saved = await self.admin.put("/api/servers/test1/players/signature-defaults",
+                                     {"theme": "pulse", "stats": ["@activity", "kills"], "activity": True})
+        self.assertEqual(saved.status, 200, saved.text)
+        card = await self.fetch()
+        self.assertIn(sig.THEMES["pulse"]["bg"], card.text)
+        self.assertIn("ACTIVITY", card.text)
+        self.assertIn("LAST 14 DAYS", card.text)
+        # a link that chose keeps its own choice
+        self.assertIn(sig.THEMES["light"]["bg"], (await self.fetch(theme="light")).text)
+        profile = (await self.admin.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["signature"]["stats"], ["@activity", "kills"])
+        self.assertEqual(profile["signature"]["defaults"]["theme"], "pulse")
+        self.assertIn("pulse", [theme["value"] for theme in profile["signature"]["themes"]])

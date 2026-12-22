@@ -10,9 +10,16 @@ Markdown to paste it.
 
 | Parameter | |
 |---|---|
-| `?theme=dark\|light` | Which palette to draw it in, so it suits wherever it is embedded. |
-| `?stats=kills,deaths` | Which stats it shows and **in which order** — up to **sixteen**. The profile's card is a picker for it, and the number on a chosen stat is its place. Empty means the columns a listing of players leads with, this server's ranked stat first. |
-| `?activity=1`, `?activity_days=14` | A bar per day under the stats: how long they played each day, scaled to **their own** busiest day, over 7 to 31 days. "Do they still play here" is what a signature on a clan page is really asked, and no column of totals answers it — a player with 400 hours who stopped in March looks exactly like one who is there every night. A session counts on the day it started, and the sitting somebody is in right now is not in it (its seconds are written when they disconnect). |
+| `?theme=pulse` | Which of the website's themes to draw it in: `pulse`, `aurora`, `dark`, `light`, `nebula`, `sandstone`, `armory`, `horizon`. Left out, the server's default. |
+| `?stats=kills,@activity` | Which columns it shows and **in which order** — up to **sixteen**: stat keys, and the Players ranking's own `@activity`, `@playtime`, `@active_playtime`. The profile's card is a picker for it, and the number on a chosen column is its place. Empty means the server's default, else the columns a listing of players leads with, this server's ranked stat first. |
+| `?bars=1` | Under each column that has one, the bar the Players ranking draws for it (a type's *Columns* bars, `data.ranking_bars`): yellow under its "high", red under its "low". Left out, the server's default. |
+| `?activity=1`, `?activity_days=14` (left out, the server's default) | A bar per day under the stats: how long they played each day, scaled to **their own** busiest day, over 7 to 31 days. "Do they still play here" is what a signature on a clan page is really asked, and no column of totals answers it — a player with 400 hours who stopped in March looks exactly like one who is there every night. A session counts on the day it started, and the sitting somebody is in right now is not in it (its seconds are written when they disconnect). |
+
+**The server's default** is what a card draws for anything its link does not say: a manager (`definitions.manage`)
+picks a theme, columns, bars and the chart on any profile's share card and presses *Make this the server's default*
+(`PUT /api/servers/{ref}/players/signature-defaults`, kept as the player type's `data.signature`). The share card
+only puts into the link what the reader changed, so a card pasted without a choice of its own follows the default
+when it changes. With nothing set, a card is drawn as it always was: dark, the server's columns, no bars, no chart.
 
 **The card is as tall as what it carries.** Four stats is one row and the 150 units every signature was drawn
 at, so an older snippet keeps drawing the same picture; the fifth stat starts a second row of four

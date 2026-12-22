@@ -667,6 +667,8 @@ export default function PlayerPage() {
               stats={data.stats ?? []}
               defaults={data.signature?.stats ?? []}
               maxStats={data.signature?.max_stats}
+              settings={data.signature}
+              onDefaultsSaved={reload}
             />
 
             <div className="grid wide">

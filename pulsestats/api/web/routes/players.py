@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import Field
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import signature as sig
@@ -50,7 +51,7 @@ from pulsestats.core.Repository import RankingRules
 from pulsestats.entity import breakdown
 from pulsestats.period.PeriodManager import is_part
 from pulsestats.utils.common import parse_steam_id, search_steam64, steam_ids, utcnow
-from pulsestats.api.web.schemas import PlayerPrivacyBody
+from pulsestats.api.web.schemas import Body, PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
 # the players of every server at once: the global search (search_everywhere)
@@ -1234,10 +1235,17 @@ async def get_player(
     # which leads with the stat THIS SERVER ranks by (`Server.main_stat`) - something no browser can work out
     # from a stats array. Guessing them was the bug this replaces: picking a fifth stat would silently have
     # redrawn the other four as well.
+    defaults = signature_defaults(player_type)
     payload["signature"] = {
-        "stats": [definition.stat_key
-                  for definition in _signature_stats(player_type, server, None, include_hidden)],
+        "stats": [f"@{column}" if isinstance(column, str) else column.stat_key
+                  for column in _signature_stats(player_type, server, None, include_hidden, defaults["stats"])],
         "max_stats": sig.MAX_STATS,
+        # what the card draws when its link does not say: the manager's choice (data.signature)
+        "defaults": {key: defaults[key] for key in ("theme", "bars", "activity", "activity_days")},
+        "themes": [{"value": key, "label": sig.THEME_LABELS.get(key, key)} for key in sig.THEMES],
+        # the ranking's own columns a card can show besides the stats, and the columns that have a bar
+        "builtins": [{"key": f"@{key}", "label": label} for key, label in SIGNATURE_BUILTINS.items()],
+        "bars": sorted(player_type.ranking_bars),
     }
     # the tiles the profile leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(player_type, "player", include_hidden)
@@ -1338,44 +1346,73 @@ async def _given(value: Any) -> Any:
     """An awaitable of `value`: the place, in a gather, of a read that is not made."""
     return value
 
-def _signature_stats(player_type: Any, server: Any, requested: str | None, include_hidden: bool) -> list[Any]:
-    """
-    Which stats a signature draws: the ones asked for, or the ones a listing of players leads with.
+# what a signature can show besides the stats: the Players ranking's own columns (@activity...), named as it names them
+SIGNATURE_BUILTINS = {"activity": "Activity", "playtime": "Playtime", "active_playtime": "Active playtime"}
 
-    `?stats=kills,deaths` is somebody choosing what their own card says (#238). The order is theirs too - it is
+
+def signature_defaults(player_type: Any) -> dict[str, Any]:
+    """
+    What a signature draws when its link does not say (the player type's data.signature, set by a manager on a
+    profile's share card): its theme, its columns, whether their bars and the last days are drawn. A key nobody set
+    is the card as it always was: dark, the server's own columns, no bars, no chart.
+    """
+    raw = player_type.data.get("signature") if isinstance(player_type.data.get("signature"), dict) else {}
+    theme = raw.get("theme") if raw.get("theme") in sig.THEMES else sig.DEFAULT_THEME
+    stats = [key for key in raw.get("stats") or [] if isinstance(key, str)][:sig.MAX_STATS]
+    days = raw.get("activity_days")
+    return {"theme": theme, "stats": stats, "bars": bool(raw.get("bars")), "activity": bool(raw.get("activity")),
+            "activity_days": days if isinstance(days, int) and 7 <= days <= 31 else 14}
+
+
+def _signature_stats(player_type: Any, server: Any, requested: str | None, include_hidden: bool,
+                     defaults: list[str] | None = None) -> list[Any]:
+    """
+    Which columns a signature draws: the ones asked for, else the manager's (data.signature.stats), else the
+    ones a listing of players leads with. A column is a stat definition, or the name of one of the ranking's own
+    columns ("activity", see SIGNATURE_BUILTINS) asked for as @activity.
+
+    ?stats=kills,deaths is somebody choosing what their own card says (#238). The order is theirs too - it is
     the order they typed - because "put my K/D first" is most of the reason to choose at all. Up to
-    `sig.MAX_STATS` of them: the card wraps into rows of four and grows (#245), so the limit is where a
-    picture pasted in a forum post stops being readable rather than where one row ends.
+    sig.MAX_STATS of them: the card wraps into rows of four and grows (#245).
 
     Unknown keys are **dropped, not refused**, and a request whose keys all vanish falls back to the defaults.
-    That is deliberate for an endpoint whose whole job is to be an `<img>` in somebody else's page: a pack that
+    That is deliberate for an endpoint whose whole job is to be an <img> in somebody else's page: a pack that
     renames a stat would otherwise turn every signature pasted before the rename into a broken-image icon in a
     forum nobody can edit. A hidden stat is dropped the same way rather than named in an error, since the
     viewer here is usually nobody at all and a 400 would confirm the key exists.
     """
     available = {definition.stat_key: definition for definition in player_type.stats.values()
                  if include_hidden or not definition.is_hidden}
-    chosen: list[Any] = []
-    for key in (requested or "").split(","):
-        definition = available.get(key.strip())
-        if definition is not None and definition not in chosen:
-            chosen.append(definition)
-        if len(chosen) >= sig.MAX_STATS:
-            break
-    # `server` matters to the fallback: it is what puts the stat this server RANKS by first (Server.main_stat)
-    return chosen or ser.main_stat_definitions(player_type, server, include_hidden, limit=sig.MAX_STATS)
+
+    def pick(keys: list[str]) -> list[Any]:
+        chosen: list[Any] = []
+        for key in keys:
+            key = key.strip()
+            column = (key[1:] if key[1:] in SIGNATURE_BUILTINS else None) if key.startswith("@") else available.get(key)
+            if column is not None and column not in chosen:
+                chosen.append(column)
+            if len(chosen) >= sig.MAX_STATS:
+                break
+        return chosen
+
+    # server matters to the last fallback: it is what puts the stat this server RANKS by first (Server.main_stat)
+    return (pick((requested or "").split(",")) or pick(defaults or [])
+            or ser.main_stat_definitions(player_type, server, include_hidden, limit=sig.MAX_STATS))
 
 
 @router.get("/{server_ref}/players/{target_name}/signature.svg")
 async def player_signature(
     target_name: str,
-    theme: str = Query(sig.DEFAULT_THEME, pattern="^(dark|light)$",
-                       description="Which palette to draw it in; it has to match wherever it is embedded"),
+    theme: str | None = Query(None, pattern="^(" + "|".join(sig.THEMES) + ")$",
+                              description="Which of the website's themes to draw it in; none = the server's default"),
     stats: str | None = Query(None, max_length=1024,
-                              description=f"Up to {sig.MAX_STATS} stat keys, comma separated, in the order to "
-                                          f"draw them. Unknown keys are ignored; empty = the server's own"),
-    activity: bool = Query(False, description="Draw a bar per day of `activity_days` under the stats"),
-    activity_days: int = Query(14, ge=7, le=31, description="How many days that chart covers"),
+                              description=f"Up to {sig.MAX_STATS} columns, comma separated, in the order to draw "
+                                          f"them: stat keys, or @activity, @playtime, @active_playtime. Unknown "
+                                          f"keys are ignored; empty = the server's default"),
+    activity: bool | None = Query(None, description="Draw a bar per day of activity_days under the stats"),
+    activity_days: int | None = Query(None, ge=7, le=31, description="How many days that chart covers"),
+    show_bars: bool | None = Query(None, alias="bars",
+                                   description="Draw each column's bar, the one the Players ranking draws for it"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -1423,15 +1460,21 @@ async def player_signature(
     if profile and profile["hide_profile"] and not _sensitive(viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
 
+    # what the link does not say is the server's default (a manager's choice on a profile's share card)
+    defaults = signature_defaults(player_type)
+    theme = theme or defaults["theme"]
+    activity = defaults["activity"] if activity is None else activity
+    activity_days = activity_days or defaults["activity_days"]
+    want_bars = defaults["bars"] if show_bars is None else show_bars
+
     # hidden stats stay hidden: the viewer here is usually nobody at all, so this is the public set
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     entity, stat_rows, info_rows = await _player_entity(context, repository, player_type, row, profile)
     payload = (ser.entity(entity, include_hidden, entity_manager=server.entity_manager) if stat_rows is None
                else ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager))
     by_key = {stat["stat_key"]: stat for stat in payload["stats"]}
-    # what they chose, or the columns a listing of players leads with, so an unchosen signature and the site agree
-    definitions = _signature_stats(player_type, server, stats, include_hidden)
-    columns = [by_key[definition.stat_key] for definition in definitions if definition.stat_key in by_key]
+    # what they chose, else the manager's, else the columns a listing of players leads with
+    chosen_columns = _signature_stats(player_type, server, stats, include_hidden, defaults["stats"])
 
     # the rank, unless they hid it. A hidden rank draws nothing rather than "unranked": the flag means the
     # position is not public, not that they have none.
@@ -1455,6 +1498,40 @@ async def player_signature(
         live = server.player_manager.sessions.get(target_name)
         if live is not None:
             seconds = int(seconds or 0) + int(live.totals(time.monotonic()).get("total") or 0)
+
+    # the columns as the card draws them: a stat's value, or one of the ranking's own (activity, playtime)
+    active_seconds = playtime.get("active") if isinstance(playtime, dict) else None
+    if online:
+        live = server.player_manager.sessions.get(target_name)
+        if live is not None:
+            active_seconds = int(active_seconds or 0) + int(live.totals(time.monotonic()).get("active") or 0)
+    _window, grace_days, decay_per_day = await website.activity(context, repository)
+    activity_value = activity_percent((profile or {}).get("last_seen"),
+                                      online and not server.player_manager.is_guessed(target_name),
+                                      utcnow(), grace_days, decay_per_day)
+    columns: list[dict[str, Any]] = []
+    for column in chosen_columns:
+        if isinstance(column, str):
+            figure = {"activity": f"{activity_value}%", "playtime": sig.format_duration(seconds),
+                      "active_playtime": sig.format_duration(active_seconds)}[column]
+            columns.append({"key": f"@{column}", "kind": "builtin", "column": column,
+                            "display_name": SIGNATURE_BUILTINS[column], "figure": figure})
+        elif column.stat_key in by_key:
+            columns.append({**by_key[column.stat_key], "key": column.stat_key, "kind": "stat"})
+    if want_bars and columns:
+        # each column's bar is the one the Players ranking draws for it (data.ranking_bars, api/web/bars.py)
+        item: dict[str, Any] = {"stats": payload["stats"], "infos": payload.get("infos") or [],
+                                "playtime": seconds, "active_playtime": active_seconds,
+                                "activity": activity_value, "rank": rank}
+        specs = await bars.attach_bars(
+            context, repository, server, player_type,
+            [{"kind": cell["kind"], "key": cell.get("column") or cell["key"]} for cell in columns],
+            [{"id": int(row["id"]), "target_name": target_name}], [item])
+        for cell in columns:
+            key = cell["key"]
+            percent = (item.get("bars") or {}).get(key)
+            if key in specs and percent is not None:
+                cell.update(bar=percent, bar_high=specs[key].get("high"), bar_low=specs[key].get("low"))
 
     avatar = await context.run(context.avatars.data_uri, payload.get("image"))
     # their last days, only when the card asks for them: it is a query of its own, and a signature in a busy
@@ -1484,6 +1561,44 @@ async def player_signature(
             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
         },
     )
+
+
+class SignatureDefaultsBody(Body):
+    theme: str = Field(sig.DEFAULT_THEME, description="One of the website's themes")
+    stats: list[str] = Field(default_factory=list, max_length=sig.MAX_STATS,
+                             description="Columns: stat keys or @activity, @playtime, @active_playtime; [] = the server's own")
+    bars: bool = False
+    activity: bool = False
+    activity_days: int = Field(14, ge=7, le=31)
+
+
+@router.put("/{server_ref}/players/signature-defaults")
+async def set_signature_defaults(
+    body: SignatureDefaultsBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+) -> dict:
+    """
+    What every player's signature draws when its link does not say (the player type's `data.signature`): the
+    theme, the columns, their bars and the chart of the last days. A pasted card that names none of them follows
+    this, so changing it changes every such card; one that named its own keeps them.
+    """
+    if body.theme not in sig.THEMES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown theme '{body.theme}': {', '.join(sig.THEMES)}")
+    player_type = server.entity_manager.player_entity_type
+    known = set(player_type.stats) | {f"@{key}" for key in SIGNATURE_BUILTINS}
+    unknown = [key for key in body.stats if key not in known]
+    if unknown:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a column of a signature: {', '.join(unknown)}")
+    choice = {"theme": body.theme, "stats": list(dict.fromkeys(body.stats)), "bars": body.bars,
+              "activity": body.activity, "activity_days": body.activity_days}
+    data = {**player_type.data, "signature": choice}
+    await server.entity_manager.register_entity_type(player_type.code, player_type.display_name, data)
+    await context.audit(viewer, "player.signature_defaults", f"server:{server.short_name}", choice,
+                        client_ip(request))
+    return {"success": True, "defaults": signature_defaults(server.entity_manager.player_entity_type)}
 
 
 @router.get("/{server_ref}/players/{target_name}/favourites/{group}")

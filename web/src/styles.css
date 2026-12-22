@@ -9193,3 +9193,19 @@ input.toggle:focus-visible {
   flex: 1;
   margin: 0;
 }
+
+/* the share card's picker: a column that has a bar in the Players ranking says so with a little bar of its own */
+.signature-stat-bar {
+  background: linear-gradient(90deg, var(--accent), transparent);
+  border-radius: 2px;
+  display: inline-block;
+  height: 4px;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+  width: 14px;
+}
+.signature-defaults {
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+}

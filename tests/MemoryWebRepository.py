@@ -896,6 +896,20 @@ class MemoryWebRepository:
                 out[holder] = out.get(holder, 0) + int((session.get("session_seconds") or {}).get("active") or 0)
         return out
 
+    def player_activity(self, player_id: int, days: int = 14) -> list[dict[str, Any]]:
+        """One player's seconds per day, oldest first, the quiet days included (WebRepository.player_activity)."""
+        days = max(1, int(days))
+        today = utcnow().date()
+        buckets = {today - timedelta(days=offset): 0 for offset in range(days)}
+        for session in self.repository.sessions.values():
+            started = session.get("connected_at")
+            if int(session["player_id"]) != int(player_id) or started is None or not session.get("session_seconds"):
+                continue
+            day = started.date() if hasattr(started, "date") else None
+            if day in buckets:
+                buckets[day] += int((session.get("session_seconds") or {}).get("total") or 0)
+        return [{"day": day.isoformat(), "seconds": seconds} for day, seconds in sorted(buckets.items())]
+
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         since = utcnow() - timedelta(days=int(days))
         wanted = {int(one) for one in player_ids}
