@@ -54,6 +54,9 @@ import {
   CountryFlag,
   Empty,
   ErrorBox,
+  Field,
+  Modal,
+  errorText,
   LiveDuration,
   isBrowsableType,
   OnlineDot,
@@ -165,29 +168,31 @@ export default function ServerPage() {
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
 
+  // deleting a server is two warnings: what goes with it, then its short name typed to confirm (DeleteServerDialog)
+  const [deleting, setDeleting] = useState<ServerDetail | null>(null);
+
   async function remove(detail: ServerDetail) {
+    const totals = detail.totals ?? {};
     const confirmed = await confirm({
       title: `Delete ${detail.name}?`,
       body: (
         <>
           <p>
-            The database refuses it while the server still owns entities, stats or events — which is the point:
-            deleting a server must not silently wipe its history.
+            <strong>Everything this server has counted is deleted with it</strong>: its players and their stats, its
+            events, periods, awards and rankings, its entity types, stats, rules and settings.
           </p>
-          <p className="muted">To stop it from counting instead, edit it and turn it off.</p>
+          <ul>
+            <li>{formatValue(totals.players ?? 0)} players</li>
+            <li>{formatValue(totals.events ?? 0)} events</li>
+            <li>{formatValue(totals.sessions ?? 0)} sessions</li>
+          </ul>
+          <p className="muted">To only stop it from counting and keep its history, edit it and turn it off instead.</p>
         </>
       ),
-      confirmLabel: "Delete the server",
+      confirmLabel: "Continue",
       danger: true,
     });
-    if (!confirmed) return;
-    try {
-      await api.delete(`/api/servers/${encodeURIComponent(detail.short_name)}`);
-      toast.success(`${detail.name} deleted`);
-      navigate("/games");
-    } catch (caught) {
-      toast.failure(`Could not delete ${detail.name}`, caught);
-    }
+    if (confirmed) setDeleting(detail);
   }
 
   if (server.loading && !server.data) return <Spinner />;
@@ -732,6 +737,16 @@ export default function ServerPage() {
       <PageSections page="server" numbersHeading="All-time numbers" render={(id) => sections[id]} />
 
       {confirmDialog}
+      {deleting && (
+        <DeleteServerDialog
+          server={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            toast.success(`${deleting.name} deleted`, "With all its data.");
+            navigate("/games");
+          }}
+        />
+      )}
       {editing && (
         <ServerDialog
           existing={detail}
@@ -1090,4 +1105,84 @@ function ScoreboardBadges({ columns, player }: { columns: ScoreboardColumn[]; pl
 function secondsSince(moment: string): number {
   const started = Date.parse(moment);
   return Number.isNaN(started) ? 0 : Math.max(0, Math.floor((Date.now() - started) / 1000));
+}
+
+/**
+ * The second warning before a server is deleted: it cannot be undone, and the button only works once the server's
+ * short name is typed (the API wants it too, as `confirm`).
+ */
+function DeleteServerDialog({
+  server,
+  onClose,
+  onDeleted,
+}: {
+  server: ServerDetail;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const matches = typed.trim() === server.short_name;
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!matches) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/api/servers/${encodeURIComponent(server.short_name)}`, { confirm: server.short_name });
+      onDeleted();
+    } catch (caught) {
+      setError(errorText(caught));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={busy ? () => undefined : onClose}
+      title={`This cannot be undone`}
+      footer={
+        <>
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" form="delete-server-form" className="button danger" disabled={!matches || busy}>
+            {busy ? "Deleting…" : `Delete ${server.name} forever`}
+          </button>
+        </>
+      }
+    >
+      <form id="delete-server-form" onSubmit={submit}>
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <p>
+          <strong>{server.name}</strong> and all its data are deleted for good. There is no backup in the panel: only
+          a database backup brings it back.
+        </p>
+        <Field
+          label={
+            <>
+              Type <code>{server.short_name}</code> to confirm
+            </>
+          }
+          htmlFor="delete-server-name"
+        >
+          <input
+            id="delete-server-name"
+            className="input mono"
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </Field>
+      </form>
+    </Modal>
+  );
 }

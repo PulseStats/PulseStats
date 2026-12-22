@@ -16,6 +16,8 @@ Two things are worth knowing:
 """
 from __future__ import annotations
 
+import logging
+
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -38,6 +40,8 @@ from pulsestats.api.web.schemas import (
 from pulsestats.api.web.security import new_server_token
 from pulsestats.Constants import PROTOCOL_VERSION
 from pulsestats.core.Config import Config
+
+_logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -421,27 +425,36 @@ async def update_server(
 async def delete_server(
     server_ref: str,
     request: Request,
+    confirm: str = "",
     context: WebContext = Depends(get_context),
     viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
-    Remove a server. The database refuses it (ON DELETE RESTRICT) while the server still owns entities, stats or
-    events — that is the point: deleting a server must not silently wipe its history. Disable it instead
-    (`disabled: true`) when you only want it to stop counting.
+    Delete a server and ALL its data: players, stats, events, periods, awards, its definitions and settings. It
+    cannot be undone, so `confirm` must be the server's short name (the panel has it typed after two warnings).
+    Disable it instead (`disabled: true`) to only stop it from counting.
+
+    The server is taken out of the daemon first, so nothing writes to it while its rows go. A failure part way is a
+    500 naming what is left: the server stays out of the daemon until it is restarted, and deleting again finishes.
     """
     server = context.find_server(server_ref)
     if server is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
+    if confirm != server.short_name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"Deleting '{server.short_name}' wipes all its data: send confirm={server.short_name}")
     if server.is_online:
-        raise HTTPException(status.HTTP_409_CONFLICT, "That server is connected right now")
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "That server is connected right now: stop it (or disable it here) first")
+    context.handler.server_manager.remove_server(server)
     try:
         await context.run(repository.delete_server, server.id)
     except Exception as error:
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"'{server.short_name}' still owns data, so the database refuses to delete it "
-                            f"({type(error).__name__}). Disable it instead.") from None
-    context.handler.server_manager.remove_server(server)
+        _logger.exception("Deleting server %s failed part way", server.short_name)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            f"'{server.short_name}' was only partly deleted ({type(error).__name__}: {error}). "
+                            "Delete it again to finish.") from None
     await context.audit(viewer, "server.delete", f"server:{server.short_name}", ip=client_ip(request))
     return {"success": True}
 
