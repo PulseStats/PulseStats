@@ -2943,7 +2943,36 @@ class WebRepository:
     def set_server_token(self, server_id: int, token_hash: str) -> None:
         self.db.update_table("pulsestats_servers", {"token_hash": token_hash}, "id = %s", (server_id,))
 
+    # A server's own rows, in the order the foreign keys let them go: most of them are ON DELETE RESTRICT on the
+    # server (and the definitions on its entity types), so a server that ever counted anything could not be deleted.
+    # What hangs off these (a player's row, stat and info values, an event's participants, a period's stats and
+    # awards, breakdowns...) goes with them by ON DELETE CASCADE; the server's config, schedules, countdowns, config
+    # groups, webhooks and stat changes go with the server row itself.
+    _SERVER_DATA_ORDER = (
+        "pulsestats_events",                 # restricts event types; its participants cascade
+        "pulsestats_periods",                # its stats, infos, players and awards cascade
+        "pulsestats_award_definitions",
+        "pulsestats_period_types",
+        "pulsestats_player_sessions",
+        "pulsestats_stat_changes",
+        "pulsestats_event_types",            # their roles cascade
+        "pulsestats_stat_definitions",       # values, changes, period and breakdown stats cascade
+        "pulsestats_info_definitions",
+        "pulsestats_entities",               # players, values, breakdowns cascade
+        "pulsestats_entity_types",
+    )
+    _DELETE_CHUNK = 5000
+
     def delete_server(self, server_id: int) -> int:
+        """
+        Delete a server and everything it owns: its entities, players, stats, events, periods, awards, definitions
+        and settings. Big tables go in chunks, so one delete never holds a lock for minutes. Not one transaction: a
+        failure part way leaves the rest of the data, and running it again finishes the job.
+        """
+        for table in self._SERVER_DATA_ORDER:
+            while self.db.execute(f"DELETE FROM {table} WHERE server_id = %s LIMIT {self._DELETE_CHUNK}",
+                                  (server_id,)) >= self._DELETE_CHUNK:
+                pass
         return self.db.execute("DELETE FROM pulsestats_servers WHERE id = %s", (server_id,))
 
     def server_row(self, server_id: int) -> dict[str, Any] | None:
