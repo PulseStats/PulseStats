@@ -21,7 +21,7 @@
  * page. The default now sits under the value, and only when it differs from it.
  */
 import { useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { ConfigRow, ServerSummary } from "../api/types";
@@ -139,16 +139,21 @@ export default function ConfigPage() {
     }
   }
 
+  // a formula is listed and edited on the Formulas page, under its name: listing it here too, under its key, made
+  // two pages with the same values
+  const values = useMemo(() => (config.data?.items ?? []).filter((row) => !row.formula_name), [config.data]);
+  const formulaCount = (config.data?.items.length ?? 0) - values.length;
+
   const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    return (config.data?.items ?? []).filter(
+    return values.filter(
       (row) =>
         (!needle ||
           row.key.toLowerCase().includes(needle) ||
           (row.description ?? "").toLowerCase().includes(needle)) &&
         (!source || (source === "override" ? hasOverride(row) : row.source === source)),
     );
-  }, [config.data, filter, source]);
+  }, [values, filter, source]);
 
   return (
     <>
@@ -197,7 +202,7 @@ export default function ConfigPage() {
         value={tab}
         onChange={(next) => setUrl({ tab: next })}
         options={[
-          { value: "values", label: "Values", count: config.data?.items.length },
+          { value: "values", label: "Values", count: values.length },
           { value: "groups", label: "Groups (seasonal values)" },
         ]}
       />
@@ -227,7 +232,7 @@ export default function ConfigPage() {
             </AdvancedSearch>
             <span className="spacer" />
             <span className="muted">
-              {rows.length} of {config.data?.items.length ?? 0}
+              {rows.length} of {values.length}
             </span>
             <Can permission="servers.manage">
               <button type="button" className="button ghost small" onClick={rotateToken}>
@@ -236,6 +241,12 @@ export default function ConfigPage() {
             </Can>
           </div>
 
+          {formulaCount > 0 && (
+            <div className="notice">
+              {formulaCount} scoring value{formulaCount === 1 ? " is" : "s are"} not listed here: they are on the{" "}
+              <Link to={`/servers/${serverRef}/formulas`}>Formulas page →</Link>
+            </div>
+          )}
           {invalid && <div className="notice warn">Fix the values marked invalid before saving.</div>}
           {confirmDialog}
           {token && (

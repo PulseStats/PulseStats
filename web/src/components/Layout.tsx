@@ -24,6 +24,7 @@ import { SignInButton, SignInProvider } from "../auth/SignIn";
 import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { useUiMode } from "../hooks/useUiMode";
 import { DEFAULT_ICON, useSite } from "../site/SiteContext";
 import { findTheme, SIDEBAR_KEY } from "../site/themes";
 import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
@@ -284,9 +285,12 @@ export default function Layout() {
           adminItems={allowed(adminItems)}
           search={findPlayers}
           themePicker={
-            site.theme_forced ? null : (
-              <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
-            )
+            <>
+              {can("servers.manage") && <UiModeSwitch />}
+              {!site.theme_forced && (
+                <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
+              )}
+            </>
           }
           account={{
             signedIn,
@@ -449,6 +453,7 @@ export default function Layout() {
             <IconSidebar />
             <span className="nav-label">Icons only</span>
           </button>
+          {can("servers.manage") && <UiModeSwitch />}
           {/* a forced theme is the operator's decision for everybody: nothing to pick */}
           {!site.theme_forced && (
             <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
@@ -614,5 +619,29 @@ function NavChildItem({ child, rail = false }: { child: NavChild; rail?: boolean
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Normal / Advanced (developer) mode, for whoever manages a server: Normal shows names and numbers, Advanced the keys,
+ * expressions and if / elif / else conditions (useUiMode). Remembered by the browser; Normal until switched.
+ */
+function UiModeSwitch() {
+  const [mode, setMode] = useUiMode();
+  const advanced = mode === "advanced";
+  return (
+    <button
+      type="button"
+      className="nav-item sidebar-mode"
+      role="switch"
+      aria-checked={advanced}
+      data-tip={advanced ? "Advanced mode: keys, expressions and conditions" : "Normal mode: names and numbers"}
+      title={advanced ? "Switch to Normal mode" : "Switch to Advanced (developer) mode"}
+      onClick={() => setMode(advanced ? "normal" : "advanced")}
+    >
+      <IconCode />
+      <span className="nav-label">{advanced ? "Advanced mode" : "Normal mode"}</span>
+      <span className={`mode-pill${advanced ? " on" : ""}`} aria-hidden="true" />
+    </button>
   );
 }

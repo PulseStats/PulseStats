@@ -12,11 +12,10 @@ every write is a config override of this server, applied to the running server a
   never deleted, its pack's rules read it;
 * a formula of this server's own is **added**, edited (its value, name, category and description) and **deleted**,
   unless a rule or another formula still reads it;
-* **preview** works a value out on a sample event before it is saved; **copy** sends one formula to other servers.
+* **copy** sends one formula to other servers.
 """
 from __future__ import annotations
 
-import copy as copy_module
 import json
 import re
 from typing import Any
@@ -31,7 +30,9 @@ from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes.servers import _check_kind, _is_formula
 from pulsestats.api.web.schemas import Body
 from pulsestats.event.Event import RESERVED_NAMES
-from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator, config_formula_names
+from pulsestats.resolvers.Evaluator import (
+    EvaluationError, Evaluator, check_config_branches, config_formula_names, config_value_names,
+)
 from pulsestats.server.ServerConfig import FORMULA_FIELDS, ServerConfig, clean_formula
 
 router = APIRouter(prefix="/api/servers", tags=["formulas"])
@@ -40,19 +41,6 @@ router = APIRouter(prefix="/api/servers", tags=["formulas"])
 _CONFIG_READ = re.compile(r"\bconfig\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)")
 _DESCRIPTION_MAX = 255
 
-# what a preview reads when the page sends no sample of its own: a kill between two 1000-point players
-SAMPLE: dict[str, Any] = {
-    "attacker": {"target_name": "attacker", "current_name": "Alice", "is_bot": False,
-                 "stats": {"skill": 1000, "kills": 10, "deaths": 10}, "infos": {}},
-    "victim": {"target_name": "victim", "current_name": "Bob", "is_bot": False,
-               "stats": {"skill": 1000, "kills": 10, "deaths": 10}, "infos": {}},
-    "player": {"target_name": "player", "current_name": "Alice", "is_bot": False,
-               "stats": {"skill": 1000}, "infos": {}},
-    "weapon": {"target_name": "ak47", "infos": {"multiplier": 1.0}},
-    "event": {"headshot": False},
-    "server": {"players": 10},
-    "variables": {},
-}
 
 
 class FormulaCreateBody(Body):
@@ -60,20 +48,15 @@ class FormulaCreateBody(Body):
     display_name: str = Field(min_length=1, max_length=FORMULA_FIELDS["display_name"])
     category: str | None = Field(None, max_length=FORMULA_FIELDS["category"])
     description: str | None = Field(None, max_length=_DESCRIPTION_MAX)
-    value: str | int | float | bool
+    value: str | int | float | bool | list[dict[str, Any]]
 
 
 class FormulaUpdateBody(Body):
-    value: str | int | float | bool | None = None
+    value: str | int | float | bool | list[dict[str, Any]] | None = None
     display_name: str | None = Field(None, max_length=FORMULA_FIELDS["display_name"])
     category: str | None = Field(None, max_length=FORMULA_FIELDS["category"])
     description: str | None = Field(None, max_length=_DESCRIPTION_MAX)
 
-
-class FormulaPreviewBody(Body):
-    value: str | int | float | bool
-    key: str | None = Field(None, max_length=128, description="The formula being edited: config.<key> reads value")
-    sample: dict[str, Any] | None = Field(None, description="The context to work it out in (SAMPLE when None)")
 
 
 class FormulaCopyBody(Body):
@@ -114,8 +97,8 @@ def readers(server: Any) -> dict[str, list[dict[str, Any]]]:
         if event.listeners:
             scan(_text(event.listeners), {"kind": "listener", "event": event.event_name})
     for key, value in server.config.merged().items():
-        if isinstance(value, str):
-            scan(value, {"kind": "formula", "key": key})
+        if isinstance(value, (str, list)):
+            scan(value if isinstance(value, str) else _text(value), {"kind": "formula", "key": key})
     return found
 
 
@@ -130,6 +113,8 @@ def _item(server: Any, key: str, own: dict[str, Any], used: dict[str, list[dict[
         "description": server.config.description_of(key),
         "value": value,
         "is_expression": _is_formula(value),
+        # if / elif / else branches: [{"if": ..., "then": ...}, {"elif": ...}, {"else": ...}]
+        "is_branches": isinstance(value, list) and config_value_names(value) is not None,
         "own": own.get(key),
         "pack": server.config.game_value(key) if is_pack else None,
         "is_pack": is_pack,
@@ -160,7 +145,7 @@ async def list_formulas(
     items = [_item(server, key, own, used) for key in server.config.formula_keys()]
     items.sort(key=lambda item: (item["category"].lower(), item["display_name"].lower(), item["key"]))
     categories = sorted({item["category"] for item in items if item["category"]}, key=str.lower)
-    return {"items": items, "categories": categories, "sample": SAMPLE}
+    return {"items": items, "categories": categories}
 
 
 # ---- checking a value --------------------------------------------------------------------------------
@@ -172,8 +157,18 @@ def _known_names(server: Any) -> set[str]:
 
 
 def _check_value(server: Any, key: str, value: Any) -> None:
-    """A number, a boolean, or an expression every name of which some rule has (a typo is refused here)."""
+    """
+    A number, a boolean, an expression, or if / elif / else branches of them; every name it reads is one some rule
+    has (a typo is refused here).
+    """
     if isinstance(value, bool) or isinstance(value, (int, float)):
+        return
+    if isinstance(value, list):
+        try:
+            check_config_branches(value)
+        except ValueError as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}': {e}") from None
+        _check_names(server, key, config_value_names(value) or frozenset())
         return
     if not isinstance(value, str) or not value.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' is a number, true / false or an expression")
@@ -186,6 +181,10 @@ def _check_value(server: Any, key: str, value: Any) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{key}': {value!r} is not an expression (a word alone is text): write a number, "
                             "true / false, or something to work out such as 2 if event.headshot else 1")
+    _check_names(server, key, names)
+
+
+def _check_names(server: Any, key: str, names: frozenset[str]) -> None:
     unknown = sorted(names - _known_names(server))
     if unknown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -205,38 +204,6 @@ def _meta(display_name: str | None, category: str | None) -> dict[str, str]:
     return meta
 
 
-@router.post("/{server_ref}/formulas/preview")
-async def preview_formula(
-    body: FormulaPreviewBody,
-    server: Any = Depends(get_server),
-    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
-) -> dict:
-    """
-    What a value works out to on a sample event, before it is saved: `{"value": 7}` or `{"error": "..."}`. The
-    sample is the page's (SAMPLE by default) with this server's config, the value standing in for its own key, so a
-    formula that reads another one is worked out as the rule would.
-    """
-    sample = copy_module.deepcopy(body.sample if body.sample is not None else SAMPLE)
-    for reserved in ("config", *Evaluator.NAMESPACE_FUNCTIONS):
-        sample.pop(reserved, None)
-    config = copy_module.deepcopy(server.config.to_context())
-    if body.key:
-        if not ServerConfig.valid_key(body.key):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid config key {body.key!r}")
-        section = config
-        *parents, last = body.key.split(".")
-        for part in parents:
-            if not isinstance(section.get(part), dict):
-                section[part] = {}
-            section = section[part]
-        section[last] = body.value
-    context = {**sample, "config": config}
-    if not isinstance(body.value, str):
-        return {"value": body.value}
-    try:
-        return {"value": Evaluator.evaluate(body.value, context)}
-    except Exception as e:                         # noqa: BLE001 - whatever it is, it is the answer
-        return {"error": str(e) or type(e).__name__}
 
 
 # ---- writing -------------------------------------------------------------------------------------------

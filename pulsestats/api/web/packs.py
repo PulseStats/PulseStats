@@ -43,6 +43,7 @@ from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
 from pulsestats.entity.EntityType import PACK_DEFAULTS
 from pulsestats.entity.links import parse_links
+from pulsestats.resolvers.Evaluator import check_config_branches
 from pulsestats.server.ServerConfig import clean_formula
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
@@ -626,8 +627,11 @@ async def _apply_game_config_default(context: Any, repository: Any, server: Any,
     """
     if not isinstance(key, str) or not server.config.valid_key(key):
         raise ValueError("the key must be dotted identifiers")
-    if not isinstance(value, (str, int, float, bool)):
-        raise ValueError("the value must be a string, a number or a boolean")
+    if isinstance(value, list):
+        # a formula written as if / elif / else branches, the shape of a rule's `increment`
+        check_config_branches(value)
+    elif not isinstance(value, (str, int, float, bool)):
+        raise ValueError("the value must be a string, a number, a boolean or if / elif / else branches")
     if description is not None and (not isinstance(description, str) or len(description) > 255):
         raise ValueError("its description must be a string of at most 255 characters")
     if game is None:

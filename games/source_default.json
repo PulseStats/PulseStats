@@ -2388,8 +2388,19 @@
         "skill.award_given": 10,
         "team_points.round_win": 2,
         "skill.round_win": 2,
-        "skill.player_death.attacker": "0 if attacker.target_name == victim.target_name else min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange) if config.SkillRatioCap <= 0 else int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)",
-        "skill.player_death.victim": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * (0.75 if config.SkillMode == 1 else 0.5 if config.SkillMode == 2 else 0.25 if config.SkillMode == 3 else 0 if config.SkillMode == 4 else 1)))) if 'attacker_skill_change' in variables else 0"
+        "skill.player_death.attacker": [
+            {"if": "attacker.target_name == victim.target_name", "then": 0, "label": "Killed themselves"},
+            {"elif": "config.SkillRatioCap <= 0", "then": "min(int(victim.stats.skill / max(attacker.stats.skill, 1) * 5 * weapon.infos.multiplier), config.SkillMaxChange)", "label": "No ratio cap (SkillRatioCap is 0)"},
+            {"else": "int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * 5 * weapon.infos.multiplier)"}
+        ],
+        "skill.player_death.victim": [
+            {"if": "'attacker_skill_change' not in variables", "then": 0, "label": "No points were given for the kill"},
+            {"elif": "config.SkillMode == 1", "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.75)))", "label": "SkillMode 1: three quarters"},
+            {"elif": "config.SkillMode == 2", "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.5)))", "label": "SkillMode 2: half"},
+            {"elif": "config.SkillMode == 3", "then": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change * 0.25)))", "label": "SkillMode 3: a quarter"},
+            {"elif": "config.SkillMode == 4", "then": 0, "label": "SkillMode 4: nothing"},
+            {"else": "max(0, min(config.SkillMaxChange, int(variables.attacker_skill_change)))"}
+        ]
     },
     "server_config_descriptions": {
         "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
