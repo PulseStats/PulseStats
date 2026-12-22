@@ -31,6 +31,7 @@ import FormulaValueEditor, {
   type FormulaValue,
 } from "../components/FormulaValueEditor";
 import { IconCopy, IconEdit, IconPlus, IconTrash } from "../components/icons";
+import { MessageField, MessagePreview, SimpleMessageEditor } from "../components/MessageEditor";
 import {
   AdvancedSearch,
   Badge,
@@ -65,36 +66,47 @@ function readerLabel(reader: FormulaReader): string {
   return reader.event ? `${what} on ${reader.event}` : what;
 }
 
-/** The value for a manager: the number, the numbers of its cases, or that it is worked out. */
-function PlainValue({ value }: { value: unknown }) {
-  if (typeof value === "number" || typeof value === "boolean") return <strong className="formula-number">{valueText(value)}</strong>;
-  if (isBranches(value)) {
-    return (
-      <ul className="plain-list formula-case-list">
-        {value.map((item, index) => {
-          const then = "else" in item ? item.else : item.then;
-          const name = item.label || ("else" in item ? (index === 0 ? "Always" : "Otherwise") : `Case ${index + 1}`);
-          return (
-            <li key={index}>
-              <span className="muted">{name}:</span>{" "}
-              {typeof then === "number" ? <strong>{then}</strong> : <span className="muted">worked out</span>}
-            </li>
-          );
-        })}
-      </ul>
-    );
-  }
-  return <span className="muted">worked out on each event</span>;
-}
-
 /** The value for a developer: the expression, or the branches as the pack's JSON. */
 function CodeValue({ value }: { value: unknown }) {
   return <pre className="formula-lines">{isBranches(value) ? branchesJson(value) : valueText(value)}</pre>;
 }
 
+type Kind = "formula" | "notification";
+
+/** The words of one kind of page: the Formulas page, the Notifications page. */
+function wordsOf(kind: Kind) {
+  return kind === "notification"
+    ? { base: "/notifications", noun: "notification", title: "Notifications", keyPrefix: "notify.custom.",
+        keyHint: "notify.mine.welcome" }
+    : { base: "/formulas", noun: "formula", title: "Formulas", keyPrefix: "custom.", keyHint: "points.boss_kill" };
+}
+
+/**
+ * What a table shows of a value, instead of the value written out: the number, the message as the chat shows it,
+ * "Conditions · 3 cases" for if / elif / else branches, "Expression" for a formula worked out on each event.
+ */
+function ValueSummary({ value, kind }: { value: unknown; kind: Kind }) {
+  if (typeof value === "number" || typeof value === "boolean") return <strong className="formula-number">{valueText(value)}</strong>;
+  if (isBranches(value)) {
+    return (
+      <Badge tone="info">
+        Conditions · {value.length} {value.length === 1 ? "case" : "cases"}
+      </Badge>
+    );
+  }
+  if (kind === "notification") return <MessagePreview text={valueText(value)} compact />;
+  return <Badge>Expression</Badge>;
+}
+
 export default function FormulasPage() {
+  return <ConfigKeysPage kind="formula" />;
+}
+
+/** The Formulas page and the Notifications page: the same page over the two kinds of named config keys. */
+export function ConfigKeysPage({ kind }: { kind: Kind }) {
+  const words = wordsOf(kind);
   const { serverRef = "" } = useParams();
-  const listing = useApi<FormulaListing>(serverPath(serverRef, "/formulas"));
+  const listing = useApi<FormulaListing>(serverPath(serverRef, words.base));
   const server = useApi<ServerSummary>(serverPath(serverRef));
   const [mode] = useUiMode();
   const advanced = mode === "advanced";
@@ -142,7 +154,7 @@ export default function FormulasPage() {
     });
     if (!ok) return;
     try {
-      await api.post(serverPath(serverRef, `/formulas/${encodeURIComponent(item.key)}/reset`));
+      await api.post(serverPath(serverRef, `${words.base}/${encodeURIComponent(item.key)}/reset`));
       toast.success(`${item.display_name} reset`, "Back to its default value.");
       listing.reload();
     } catch (caught) {
@@ -164,7 +176,7 @@ export default function FormulasPage() {
     });
     if (!ok) return;
     try {
-      await api.delete(serverPath(serverRef, `/formulas/${encodeURIComponent(item.key)}`));
+      await api.delete(serverPath(serverRef, `${words.base}/${encodeURIComponent(item.key)}`));
       toast.success(`${item.display_name} deleted`);
       listing.reload();
     } catch (caught) {
@@ -189,10 +201,19 @@ export default function FormulasPage() {
     <>
       <header className="page-head">
         <div>
-          <h1>Formulas</h1>
+          <h1>{words.title}</h1>
           <p>
             {server.data?.name ?? serverRef} ·{" "}
-            {advanced ? (
+            {kind === "notification" ? (
+              advanced ? (
+                <>
+                  the messages the rules send, named by their notification (<code>{"{"}"key": "notify..."{"}"}</code>):
+                  a text, or if / elif / else branches of texts
+                </>
+              ) : (
+                "the chat messages this server sends. Change the words and colours, it applies at once."
+              )
+            ) : advanced ? (
               <>
                 what the rules score with, read as <code>config.*</code>: a number, if / elif / else branches or an
                 expression worked out on each event
@@ -206,7 +227,7 @@ export default function FormulasPage() {
         <div className="row">
           <Can permission="servers.manage">
             <button type="button" className="button" onClick={() => setEditing("new")}>
-              <IconPlus /> Add a formula
+              <IconPlus /> Add a {words.noun}
             </button>
           </Can>
         </div>
@@ -216,13 +237,13 @@ export default function FormulasPage() {
         <SearchInput
           value={url.q}
           onChange={(q) => setUrl({ q })}
-          placeholder={advanced ? "Search a formula, its key or what it does" : "Search: kill, bomb, round..."}
+          placeholder={advanced ? `Search a ${words.noun}, its key or what it does` : "Search: kill, bomb, round..."}
         />
         {advanced && (
           <AdvancedSearch activeCount={show ? 1 : 0} onClear={() => setUrl({ show: "" })}>
             <Field label="Show" hint="Modified: a pack formula this server changed. Unused: nothing reads it.">
               <select className="input" value={show} onChange={(event) => setUrl({ show: event.target.value })}>
-                <option value="">Every formula</option>
+                <option value="">Every {words.noun}</option>
                 <option value="modified">Modified from the pack</option>
                 <option value="own">This server's own</option>
                 <option value="unused">Read by nothing</option>
@@ -265,14 +286,15 @@ export default function FormulasPage() {
         <Card>
           <p className="muted">
             {items.length === 0
-              ? "This server has no formulas yet: load a game pack, or add one."
-              : "No formula matches the search."}
+              ? `This server has no ${words.noun}s yet: load a game pack, or add one.`
+              : `No ${words.noun} matches the search.`}
           </p>
         </Card>
       ) : (
         grouped.map(({ category, rows }) => (
           <Card key={category} title={category} bodyClassName="flush">
-            <Table head={advanced ? ["Formula", "Value", "Read by", ""] : ["Formula", "Value", ""]}>
+            <Table head={advanced ? [kind === "notification" ? "Notification" : "Formula", kind === "notification" ? "Message" : "Value", "Read by", ""]
+              : [kind === "notification" ? "Notification" : "Formula", kind === "notification" ? "Message" : "Value", ""]}>
               {rows.map((item) => (
                 <tr key={item.key}>
                   <td className="cell-wide">
@@ -288,15 +310,15 @@ export default function FormulasPage() {
                     {item.description && <div className="muted wrap">{item.description}</div>}
                   </td>
                   <td className="cell-value">
-                    {advanced ? <CodeValue value={item.value} /> : <PlainValue value={item.value} />}
+                    <ValueSummary value={item.value} kind={kind} />
                     {advanced && item.modified && (
                       <div className="muted wrap">
-                        pack: <CodeValue value={item.pack} />
+                        pack: <ValueSummary value={item.pack} kind={kind} />
                       </div>
                     )}
                     {item.group && (
                       <div className="muted wrap">
-                        then back to {advanced ? <CodeValue value={item.base} /> : <PlainValue value={item.base} />}
+                        then back to <ValueSummary value={item.base} kind={kind} />
                       </div>
                     )}
                   </td>
@@ -323,7 +345,7 @@ export default function FormulasPage() {
                   <td>
                     <Can permission="servers.manage">
                       <div className="row nowrap end">
-                        {(advanced || simplyEditable(item.value)) && (
+                        {(advanced || kind === "notification" || simplyEditable(item.value)) && (
                           <button type="button" className="button ghost small" onClick={() => setEditing(item)}>
                             <IconEdit /> {advanced ? "Edit" : "Change"}
                           </button>
@@ -367,7 +389,7 @@ export default function FormulasPage() {
       )}
       </div>
 
-      {!advanced && items.some((item) => !simplyEditable(item.value)) && (
+      {!advanced && kind === "formula" && items.some((item) => !simplyEditable(item.value)) && (
         <p className="muted">
           A value "worked out" is calculated on each event from the players and the game. To change how, switch to
           Advanced mode (at the bottom of the menu).
@@ -376,6 +398,7 @@ export default function FormulasPage() {
 
       {editing && (
         <FormulaDialog
+          kind={kind}
           serverRef={serverRef}
           item={editing === "new" ? null : editing}
           simple={!advanced}
@@ -391,6 +414,7 @@ export default function FormulasPage() {
 
       {copying && server.data && (
         <CopyFormulaDialog
+          kind={kind}
           serverRef={serverRef}
           gameId={server.data.game_id}
           item={copying}
@@ -473,6 +497,7 @@ function CategoryPicker({
  * formula of the server's own. The API refuses a value that does not parse or reads a name no event has, and says why.
  */
 function FormulaDialog({
+  kind,
   serverRef,
   item,
   simple,
@@ -481,6 +506,7 @@ function FormulaDialog({
   onClose,
   onSaved,
 }: {
+  kind: Kind;
   serverRef: string;
   item: FormulaItem | null;
   simple: boolean;
@@ -490,13 +516,16 @@ function FormulaDialog({
   onSaved: () => void;
 }) {
   const adding = item === null;
+  const words = wordsOf(kind);
+  const message = kind === "notification";
   const pack = Boolean(item?.is_pack);
   const [key, setKey] = useState("");
   const [displayName, setDisplayName] = useState(item?.display_name ?? "");
   const [category, setCategory] = useState(item?.category ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
   const [value, setValue] = useState<FormulaValue | "">(item ? (item.value as FormulaValue) : "");
-  const [problem, setProblem] = useState<string | null>(() => (item ? valueProblem(item.value) : "Write a value."));
+  const [problem, setProblem] = useState<string | null>(() =>
+    item ? (message ? null : valueProblem(item.value)) : message ? null : "Write a value.");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -504,7 +533,7 @@ function FormulaDialog({
   // Normal mode names no key: it is made from the name (custom.boss_kill_points), the first one not taken
   const autoKey = (() => {
     const slug = displayName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
-    const base = `custom.${/^[a-z_]/.test(slug) ? slug : `f_${slug}`}`;
+    const base = `${words.keyPrefix}${/^[a-z_]/.test(slug) ? slug : `f_${slug}`}`;
     if (!slug) return "";
     let candidate = base;
     for (let index = 2; existingKeys.has(candidate); index++) candidate = `${base}_${index}`;
@@ -524,7 +553,7 @@ function FormulaDialog({
     setError(null);
     try {
       if (adding) {
-        await api.post(serverPath(serverRef, "/formulas"), {
+        await api.post(serverPath(serverRef, words.base), {
           key: formulaKey,
           display_name: displayName.trim(),
           category: category.trim() || null,
@@ -544,7 +573,7 @@ function FormulaDialog({
           onClose();
           return;
         }
-        await api.patch(serverPath(serverRef, `/formulas/${encodeURIComponent(item!.key)}`), body);
+        await api.patch(serverPath(serverRef, `${words.base}/${encodeURIComponent(item!.key)}`), body);
         toast.success(`${displayName.trim() || item!.display_name} saved`, "Applied to the running server.");
       }
       onSaved();
@@ -560,7 +589,7 @@ function FormulaDialog({
       open
       side
       onClose={onClose}
-      title={adding ? "Add a formula" : simple ? item!.display_name : `Edit ${item!.display_name}`}
+      title={adding ? `Add a ${words.noun}` : simple ? item!.display_name : `Edit ${item!.display_name}`}
       footer={
         <>
           <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
@@ -572,7 +601,7 @@ function FormulaDialog({
             className="button"
             disabled={busy || Boolean(problem) || !displayName.trim() || Boolean(keyError) || (adding && !formulaKey)}
           >
-            {busy ? "Saving…" : adding ? "Add the formula" : "Save"}
+            {busy ? "Saving…" : adding ? `Add the ${words.noun}` : "Save"}
           </button>
         </>
       }
@@ -606,6 +635,18 @@ function FormulaDialog({
                 onChange={(event) => setDescription(event.target.value)}
               />
             </Field>
+            {message ? (
+              <MessageField
+                id="formula-simple-message"
+                label="Message"
+                value={typeof value === "string" ? value : ""}
+                source=""
+                onChange={(text) => {
+                  setValue(text);
+                  setProblem(null);
+                }}
+              />
+            ) : (
             <Field label="Value" htmlFor="formula-simple-value" hint="A number. Negative takes points away.">
               <input
                 id="formula-simple-value"
@@ -621,6 +662,7 @@ function FormulaDialog({
                 }}
               />
             </Field>
+            )}
             {formulaKey && (
               <p className="field-hint">
                 A developer reads it in a rule as <code>config.{formulaKey}</code> (Advanced mode shows it).
@@ -630,13 +672,24 @@ function FormulaDialog({
         ) : simple ? (
           <>
             {item?.description && <p className="muted">{item.description}</p>}
-            <SimpleValueEditor
-              value={item!.value as FormulaValue}
-              onChange={(next, missing) => {
-                setValue(next);
-                setProblem(missing);
-              }}
-            />
+            {message ? (
+              <SimpleMessageEditor
+                value={item!.value as FormulaValue}
+                packValue={item!.is_pack ? item!.pack : item!.value}
+                onChange={(next, missing) => {
+                  setValue(next);
+                  setProblem(missing);
+                }}
+              />
+            ) : (
+              <SimpleValueEditor
+                value={item!.value as FormulaValue}
+                onChange={(next, missing) => {
+                  setValue(next);
+                  setProblem(missing);
+                }}
+              />
+            )}
           </>
         ) : (
           <>
@@ -645,14 +698,20 @@ function FormulaDialog({
                 label="Key"
                 htmlFor="formula-key"
                 error={keyError}
-                hint={<>A rule reads it as <code>config.{formulaKey || "points.boss_kill"}</code>.</>}
+                hint={
+                  message ? (
+                    <>A rule's notification names it: <code>{"{"}"key": "{formulaKey || words.keyHint}"{"}"}</code>.</>
+                  ) : (
+                    <>A rule reads it as <code>config.{formulaKey || words.keyHint}</code>.</>
+                  )
+                }
               >
                 <input
                   id="formula-key"
                   className="input mono"
                   required
                   maxLength={128}
-                  placeholder="points.boss_kill"
+                  placeholder={words.keyHint}
                   value={key}
                   onChange={(event) => setKey(event.target.value)}
                 />
@@ -699,6 +758,7 @@ function FormulaDialog({
             {pack && item?.description && <p className="muted">{item.description}</p>}
             <FormulaValueEditor
               value={value}
+              text={message}
               packValue={item?.is_pack ? item.pack : undefined}
               onChange={(next, missing) => {
                 setValue(next);
@@ -715,11 +775,13 @@ function FormulaDialog({
 
 /** This server's value of one formula onto other servers of the same game, as their own. */
 function CopyFormulaDialog({
+  kind,
   serverRef,
   gameId,
   item,
   onClose,
 }: {
+  kind: Kind;
   serverRef: string;
   gameId: number;
   item: FormulaItem;
@@ -741,7 +803,7 @@ function CopyFormulaDialog({
     setError(null);
     try {
       const answer = await api.post<{ copied: string[]; kept: string[] }>(
-        serverPath(serverRef, `/formulas/${encodeURIComponent(item.key)}/copy`),
+        serverPath(serverRef, `${wordsOf(kind).base}/${encodeURIComponent(item.key)}/copy`),
         { servers: chosen, overwrite },
       );
       toast.success(

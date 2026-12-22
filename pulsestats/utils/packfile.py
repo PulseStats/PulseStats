@@ -24,8 +24,8 @@ How a child is laid over its parent (the parent being resolved first, so a chain
     parent's item by its key alone (`{"event_name": "round_end"}`) changes nothing in it but places it.
   * `remove` DELETES parent items: per section, a list of keys - a string for the one-field keys, an object
     for the others. For `server_config`, a list of config keys.
-  * `server_config`, `server_config_descriptions` and `formulas` are merged key by key; removing a `server_config`
-    key removes its description and its formula too.
+  * `server_config`, `server_config_descriptions`, `formulas` and `notifications` are merged key by key; removing a
+    `server_config` key removes its description, its formula and its notification too.
   * `_comment` and `tests` are the pack's own and are never inherited.
   * `extends` names a file in the same folder (or, for the panel's packs, in the first of its folders that has it).
 
@@ -97,7 +97,8 @@ def merge(parent: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
 
     out: dict[str, Any] = {key: copy.deepcopy(value) for key, value in parent.items() if key not in OWN_KEYS}
     for key, value in child.items():
-        if key in (EXTENDS, REMOVE) or key in KEYS or key in ("server_config", "server_config_descriptions", "formulas"):
+        if key in (EXTENDS, REMOVE) or key in KEYS or key in ("server_config", "server_config_descriptions", "formulas",
+                                                                "notifications"):
             continue
         out[key] = copy.deepcopy(value)     # _comment, tests, anything else: the child's own
 
@@ -138,12 +139,13 @@ def merge(parent: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
             descriptions.pop(key, None)
         descriptions.update(child.get("server_config_descriptions") or {})
         out["server_config_descriptions"] = descriptions
-    if "formulas" in parent or "formulas" in child:
-        formulas = dict(parent.get("formulas") or {})
-        for key in removals.get("server_config") or []:
-            formulas.pop(key, None)
-        formulas.update(child.get("formulas") or {})
-        out["formulas"] = formulas
+    for section in ("formulas", "notifications"):
+        if section in parent or section in child:
+            merged = dict(parent.get(section) or {})
+            for key in removals.get("server_config") or []:
+                merged.pop(key, None)
+            merged.update(child.get(section) or {})
+            out[section] = merged
     return out
 
 

@@ -825,7 +825,35 @@
             "SkillMode",
             "skill.kill_base_points",
             "skill.player_death.attacker",
-            "skill.player_death.victim"
+            "skill.player_death.victim",
+            "notify.kills.broadcast",
+            "notify.skill.award_given.player",
+            "notify.skill.became_vip.attacker",
+            "notify.skill.defused_the_bomb.attacker",
+            "notify.skill.domination.attacker",
+            "notify.skill.dropped_the_bomb.attacker",
+            "notify.skill.got_the_bomb.attacker",
+            "notify.skill.headshot.attacker",
+            "notify.skill.kill_streak_10.attacker",
+            "notify.skill.kill_streak_11.attacker",
+            "notify.skill.kill_streak_12.attacker",
+            "notify.skill.kill_streak_2.attacker",
+            "notify.skill.kill_streak_3.attacker",
+            "notify.skill.kill_streak_4.attacker",
+            "notify.skill.kill_streak_5.attacker",
+            "notify.skill.kill_streak_6.attacker",
+            "notify.skill.kill_streak_7.attacker",
+            "notify.skill.kill_streak_8.attacker",
+            "notify.skill.kill_streak_9.attacker",
+            "notify.skill.killed_a_hostage.attacker",
+            "notify.skill.planted_the_bomb.attacker",
+            "notify.skill.player_death.r0.attacker",
+            "notify.skill.player_death.r1.victim",
+            "notify.skill.rescued_a_hostage.attacker",
+            "notify.skill.revenge.attacker",
+            "notify.skill.spawned_with_the_bomb.attacker",
+            "notify.team.team_points.cts_win.broadcast",
+            "notify.team.team_points.terrorists_win.broadcast"
         ]
     },
     "entity_types": [
@@ -1101,8 +1129,8 @@
                                 "value": "config.css_zombie.infect_skill_points"
                             },
                             "notification": {
-                                "attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
-                                "victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
+                                "attacker": {"key": "notify.skill.player_infect.r0.attacker"},
+                                "victim": {"key": "notify.skill.player_infect.r0.victim"}
                             }
                         },
                         {
@@ -1112,7 +1140,7 @@
                                 "value": "config.css_zombie.super_infect_skill_points"
                             },
                             "notification": {
-                                "super": "{config.ChatTag} {olive}{attacker.current_name}{default} carried your infection to {lightgreen}{victim.current_name if victim else 'a human'}{default}: you got {yellow}{variables.super_skill_change} point(s){default} {grey}({format_num(super.stats.skill)}){default}"
+                                "super": {"key": "notify.skill.player_infect.r1.super"}
                             }
                         }
                     ],
@@ -1136,7 +1164,7 @@
                         },
                         "notification": {
                             "attacker": {
-                                "message": "{config.ChatTag} Your defending damage earned you {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}",
+                                "key": "notify.skill.player_hurt.attacker",
                                 "enabled": "variables.attacker_skill_change > 0"
                             }
                         }
@@ -1148,8 +1176,8 @@
                             "value": "config.css_zombie.zombie_kill_skill_points"
                         },
                         "notification": {
-                            "attacker": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
-                            "victim": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
+                            "attacker": {"key": "notify.skill.player_death.attacker"},
+                            "victim": {"key": "notify.skill.player_death.victim"}
                         }
                     },
                     "planted_the_bomb": null,
@@ -1190,7 +1218,7 @@
                             ]
                         },
                         "notification": {
-                            "player": "{config.ChatTag} You were {lightgreen}#{event.rank}{default} of the round's defenders: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                            "player": {"key": "notify.skill.round_top_defender.player"}
                         }
                     },
                     "round_top_infector": {
@@ -1208,7 +1236,7 @@
                             ]
                         },
                         "notification": {
-                            "player": "{config.ChatTag} You were {olive}#{event.rank}{default} of the round's infectors: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                            "player": {"key": "notify.skill.round_top_infector.player"}
                         }
                     }
                 }
@@ -1244,7 +1272,7 @@
                 "initial": 0,
                 "notification": {
                     "enabled": "config.MilestoneAnnounce and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections) and not this.is_bot",
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections))}{default} infections!"
+                    "broadcast": {"key": "notify.infections.broadcast"}
                 },
                 "events": {
                     "player_infect": {
@@ -1342,7 +1370,7 @@
                 "initial": 0,
                 "notification": {
                     "enabled": "config.MilestoneAnnounce and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills) and not this.is_bot",
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills))}{default} zombie kills!"
+                    "broadcast": {"key": "notify.zombie_kills.broadcast"}
                 },
                 "events": {
                     "player_death": {
@@ -1360,7 +1388,7 @@
                 "events": {
                     "player_connect": {
                         "notification": {
-                            "broadcast": "{config.ChatTag} {green}{player.current_name} {default}({format_num(player.stats.skill)}) connected from {green}{player.infos.country.target_name}",
+                            "broadcast": {"key": "notify.connections.player_connect.broadcast"},
                             "enabled": "config.ConnectAnnounce and not player.is_bot"
                         }
                     }
@@ -2938,7 +2966,18 @@
         "css_zombie.top_defender_podium_points": 3,
         "css_zombie.top_infector_skill_points": 10,
         "css_zombie.top_infector_podium_points": 3,
-        "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000"
+        "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000",
+        "notify.skill.player_infect.r0.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+        "notify.skill.player_infect.r0.victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+        "notify.skill.player_infect.r1.super": "{config.ChatTag} {olive}{attacker.current_name}{default} carried your infection to {lightgreen}{victim.current_name if victim else 'a human'}{default}: you got {yellow}{variables.super_skill_change} point(s){default} {grey}({format_num(super.stats.skill)}){default}",
+        "notify.skill.player_hurt.attacker": "{config.ChatTag} Your defending damage earned you {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}",
+        "notify.skill.player_death.attacker": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+        "notify.skill.player_death.victim": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+        "notify.skill.round_top_defender.player": "{config.ChatTag} You were {lightgreen}#{event.rank}{default} of the round's defenders: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}",
+        "notify.skill.round_top_infector.player": "{config.ChatTag} You were {olive}#{event.rank}{default} of the round's infectors: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}",
+        "notify.infections.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections))}{default} infections!",
+        "notify.zombie_kills.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills))}{default} zombie kills!",
+        "notify.connections.player_connect.broadcast": "{config.ChatTag} {green}{player.current_name} {default}({format_num(player.stats.skill)}) connected from {green}{player.infos.country.target_name}"
     },
     "server_config_descriptions": {
         "css_zombie.infect_skill_points": "Skill a zombie gets for infecting a human.",
@@ -3418,5 +3457,18 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.skill.player_infect.r0.attacker": {"display_name": "Skill: Zombie infected a human → the attacker", "category": "Skill"},
+        "notify.skill.player_infect.r0.victim": {"display_name": "Skill: Zombie infected a human → the victim", "category": "Skill"},
+        "notify.skill.player_infect.r1.super": {"display_name": "Skill: Zombie infected a human → the super", "category": "Skill"},
+        "notify.skill.player_hurt.attacker": {"display_name": "Skill: Human damaged a zombie → the attacker", "category": "Skill"},
+        "notify.skill.player_death.attacker": {"display_name": "Skill: Player death → the attacker", "category": "Skill"},
+        "notify.skill.player_death.victim": {"display_name": "Skill: Player death → the victim", "category": "Skill"},
+        "notify.skill.round_top_defender.player": {"display_name": "Skill: Top defender of the round → the player", "category": "Skill"},
+        "notify.skill.round_top_infector.player": {"display_name": "Skill: Top infector of the round → the player", "category": "Skill"},
+        "notify.infections.broadcast": {"display_name": "Infections → everyone", "category": "Infections"},
+        "notify.zombie_kills.broadcast": {"display_name": "Zombie kills → everyone", "category": "Zombie kills"},
+        "notify.connections.player_connect.broadcast": {"display_name": "Connections: Player connect → everyone", "category": "Connections"}
     }
 }

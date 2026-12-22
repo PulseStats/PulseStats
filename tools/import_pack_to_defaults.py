@@ -145,6 +145,29 @@ def config_refs(expression) -> list[str]:
     return refs
 
 
+
+def notification_keys(bundle: dict) -> list[tuple[str, str]]:
+    """(where, key) for every message a rule of the pack names by key: {"key": "notify..."} in a notification."""
+    found: list[tuple[str, str]] = []
+
+    def walk(value, where):
+        if isinstance(value, dict):
+            for name, item in value.items():
+                if name == "notification" and isinstance(item, dict):
+                    for recipient, message in item.items():
+                        if isinstance(message, dict) and isinstance(message.get("key"), str):
+                            found.append((f"{where}.notification.{recipient}", message["key"]))
+                walk(item, f"{where}.{name}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, f"{where}[{index}]")
+
+    for section, key in (("stats", "stat_key"), ("infos", "info_key"), ("events", "event_name")):
+        for item in bundle.get(section) or []:
+            if isinstance(item, dict):
+                walk(item, f"{section}[{item.get(key)}]")
+    return found
+
 def validate_pack(bundle: dict) -> list[str]:
     errors: list[str] = []
 
@@ -716,18 +739,24 @@ def validate_pack(bundle: dict) -> list[str]:
             elif not isinstance(text, str) or not 0 < len(text) <= 255:
                 errors.append(f"server_config_descriptions[{key}]: must be a text of 1 to 255 characters")
     from pulsestats.server.ServerConfig import clean_formula
-    formulas = bundle.get("formulas") or {}
-    if not isinstance(formulas, dict):
-        errors.append("formulas must be an object {'section.key': {'display_name': ..., 'category': ...}}")
-    else:
+    for section in ("formulas", "notifications"):
+        formulas = bundle.get(section) or {}
+        if not isinstance(formulas, dict):
+            errors.append(f"{section} must be an object {{'section.key': {{'display_name': ..., 'category': ...}}}}")
+            continue
         for key, meta in formulas.items():
             if not isinstance(config, dict) or key not in config:
-                errors.append(f"formulas[{key}]: not a key of server_config")
+                errors.append(f"{section}[{key}]: not a key of server_config")
                 continue
             try:
                 clean_formula(meta)
             except ValueError as e:
-                errors.append(f"formulas[{key}]: {e}")
+                errors.append(f"{section}[{key}]: {e}")
+    # every message a rule names ({"key": "notify..."}) is a notification of the pack
+    notifications = bundle.get("notifications") if isinstance(bundle.get("notifications"), dict) else {}
+    for where, key in notification_keys(bundle):
+        if key not in notifications or not isinstance(config, dict) or key not in config:
+            errors.append(f"{where}: names the notification '{key}', which the pack's notifications do not have")
 
     errors.extend(validate_tests(bundle, set(types)))
     return errors
@@ -884,7 +913,8 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
     for a in bundle.get("awards") or []:
         store.upsert_award(game_id, type_ids[a["entity_type"]], award_columns(a))
     descriptions = bundle.get("server_config_descriptions") or {}
-    formulas = bundle.get("formulas") or {}
+    from pulsestats.server.ServerConfig import pack_meta
+    formulas = pack_meta(bundle)
     for key, value in (bundle.get("server_config") or {}).items():
         store.upsert_server_config(game_id, key, value, descriptions.get(key), formulas.get(key))
 

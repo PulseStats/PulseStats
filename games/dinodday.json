@@ -134,21 +134,21 @@
                         "role": "attacker",
                         "increment": "config.skill.kill_assist",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.kill_assist.attacker"}
                         }
                     },
                     "point_captured": {
                         "role": "attacker",
                         "increment": "config.skill.point_captured",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a point ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.point_captured.attacker"}
                         }
                     },
                     "killed_goat": {
                         "role": "attacker",
                         "increment": "config.skill.killed_goat",
                         "notification": {
-                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for murdering a defenseless goat ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_goat.attacker"}
                         }
                     },
                     "headshot": {
@@ -3559,7 +3559,10 @@
         "skill.point_captured": 3,
         "skill.killed_goat": -10,
         "skill.headshot": 3,
-        "team_points.team_point_captured": 3
+        "team_points.team_point_captured": 3,
+        "notify.skill.kill_assist.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)}).",
+        "notify.skill.point_captured.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a point ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_goat.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for murdering a defenseless goat ({format_num(attacker.stats.skill)})."
     },
     "server_config_descriptions": {
         "skill.kill_assist": "The skill a player gets on \"Kill assist\" (kill_assist). Negative takes points away.",
@@ -4286,5 +4289,10 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.skill.kill_assist.attacker": {"display_name": "Skill: Kill assist → the attacker", "category": "Skill"},
+        "notify.skill.point_captured.attacker": {"display_name": "Skill: Captured a point → the attacker", "category": "Skill"},
+        "notify.skill.killed_goat.attacker": {"display_name": "Skill: Murdered a goat → the attacker", "category": "Skill"}
     }
 }

@@ -25,49 +25,49 @@
                         "role": "attacker",
                         "increment": "config.skill.killed_spitter",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Spitter ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_spitter.attacker"}
                         }
                     },
                     "killed_jockey": {
                         "role": "attacker",
                         "increment": "config.skill.killed_jockey",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Jockey ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_jockey.attacker"}
                         }
                     },
                     "killed_charger": {
                         "role": "attacker",
                         "increment": "config.skill.killed_charger",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Charger ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_charger.attacker"}
                         }
                     },
                     "defibrillated_teammate": {
                         "role": "attacker",
                         "increment": "config.skill.defibrillated_teammate",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a teammate back with a defibrillator ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.defibrillated_teammate.attacker"}
                         }
                     },
                     "jockey_ride": {
                         "role": "attacker",
                         "increment": "config.skill.jockey_ride",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for riding a survivor ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.jockey_ride.attacker"}
                         }
                     },
                     "charger_pummel": {
                         "role": "attacker",
                         "increment": "config.skill.charger_pummel",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pummeling a survivor ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.charger_pummel.attacker"}
                         }
                     },
                     "bilebomb_tank": {
                         "role": "attacker",
                         "increment": "config.skill.bilebomb_tank",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for covering a Tank in bile ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.bilebomb_tank.attacker"}
                         }
                     },
                     "friendly_fire": {
@@ -1231,7 +1231,14 @@
         "skill.jockey_ride": 5,
         "skill.charger_pummel": 5,
         "skill.bilebomb_tank": 5,
-        "skill.friendly_fire": -3
+        "skill.friendly_fire": -3,
+        "notify.skill.killed_spitter.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Spitter ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_jockey.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Jockey ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_charger.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Charger ({format_num(attacker.stats.skill)}).",
+        "notify.skill.defibrillated_teammate.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a teammate back with a defibrillator ({format_num(attacker.stats.skill)}).",
+        "notify.skill.jockey_ride.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for riding a survivor ({format_num(attacker.stats.skill)}).",
+        "notify.skill.charger_pummel.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pummeling a survivor ({format_num(attacker.stats.skill)}).",
+        "notify.skill.bilebomb_tank.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for covering a Tank in bile ({format_num(attacker.stats.skill)})."
     },
     "server_config_descriptions": {
         "skill.killed_spitter": "The skill a player gets on \"Killed a Spitter\" (killed_spitter). Negative takes points away.",
@@ -1862,5 +1869,14 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.skill.killed_spitter.attacker": {"display_name": "Skill: Killed a Spitter → the attacker", "category": "Skill"},
+        "notify.skill.killed_jockey.attacker": {"display_name": "Skill: Killed a Jockey → the attacker", "category": "Skill"},
+        "notify.skill.killed_charger.attacker": {"display_name": "Skill: Killed a Charger → the attacker", "category": "Skill"},
+        "notify.skill.defibrillated_teammate.attacker": {"display_name": "Skill: Defibrillated a teammate → the attacker", "category": "Skill"},
+        "notify.skill.jockey_ride.attacker": {"display_name": "Skill: Rode a survivor → the attacker", "category": "Skill"},
+        "notify.skill.charger_pummel.attacker": {"display_name": "Skill: Pummeled a survivor → the attacker", "category": "Skill"},
+        "notify.skill.bilebomb_tank.attacker": {"display_name": "Skill: Bile-bombed a Tank → the attacker", "category": "Skill"}
     }
 }

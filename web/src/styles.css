@@ -9209,3 +9209,70 @@ input.toggle:focus-visible {
   gap: 0.75rem;
   margin: 0.5rem 0 0.75rem;
 }
+
+/* ---- a notification's message (MessageEditor.tsx): the chat line as CS:S draws it, its fill-ins as chips ---- */
+.message-preview {
+  font-family: var(--font-sans, inherit);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.message-preview.compact {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.message-preview-box,
+td .message-preview {
+  background: #14171c;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: block;
+  padding: 0.35rem 0.55rem;
+}
+.message-preview-box {
+  margin-top: 0.4rem;
+}
+.message-chip {
+  background: rgb(255 255 255 / 9%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  font-size: 0.85em;
+  padding: 0 0.4em;
+  white-space: nowrap;
+}
+.message-inserts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+}
+.message-inserts .button-chip {
+  background: var(--bg-subtle, transparent);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0.05rem 0.5rem;
+}
+.message-inserts .button-chip:hover {
+  border-color: var(--accent);
+}
+.message-colour {
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+  height: 1.1rem;
+  padding: 0;
+  width: 1.1rem;
+}
+.message-field {
+  display: grid;
+  gap: 0.2rem;
+  margin-bottom: 0.9rem;
+}
+.message-cases {
+  display: grid;
+  gap: 0.25rem;
+}

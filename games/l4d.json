@@ -326,98 +326,98 @@
                         "role": "attacker",
                         "increment": "config.skill.killed_smoker",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Smoker ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_smoker.attacker"}
                         }
                     },
                     "killed_boomer": {
                         "role": "attacker",
                         "increment": "config.skill.killed_boomer",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Boomer ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_boomer.attacker"}
                         }
                     },
                     "killed_hunter": {
                         "role": "attacker",
                         "increment": "config.skill.killed_hunter",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Hunter ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_hunter.attacker"}
                         }
                     },
                     "killed_tank": {
                         "role": "attacker",
                         "increment": "config.skill.killed_tank",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Tank ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_tank.attacker"}
                         }
                     },
                     "killed_witch": {
                         "role": "attacker",
                         "increment": "config.skill.killed_witch",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Witch ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.killed_witch.attacker"}
                         }
                     },
                     "startled_witch": {
                         "role": "attacker",
                         "increment": "config.skill.startled_witch",
                         "notification": {
-                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for startling a Witch ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.startled_witch.attacker"}
                         }
                     },
                     "healed_teammate": {
                         "role": "attacker",
                         "increment": "config.skill.healed_teammate",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for healing a teammate ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.healed_teammate.attacker"}
                         }
                     },
                     "revived_teammate": {
                         "role": "attacker",
                         "increment": "config.skill.revived_teammate",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for reviving a teammate ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.revived_teammate.attacker"}
                         }
                     },
                     "rescued_survivor": {
                         "role": "attacker",
                         "increment": "config.skill.rescued_survivor",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a survivor from a closet ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.rescued_survivor.attacker"}
                         }
                     },
                     "hunter_pounce": {
                         "role": "attacker",
                         "increment": "config.skill.hunter_pounce",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pouncing on a survivor ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.hunter_pounce.attacker"}
                         }
                     },
                     "smoker_grab": {
                         "role": "attacker",
                         "increment": "config.skill.smoker_grab",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for grabbing a survivor with your tongue ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.smoker_grab.attacker"}
                         }
                     },
                     "boomer_vomit": {
                         "role": "attacker",
                         "increment": "config.skill.boomer_vomit",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for vomiting on a survivor ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.boomer_vomit.attacker"}
                         }
                     },
                     "incapacitated_survivor": {
                         "role": "attacker",
                         "increment": "config.skill.incapacitated_survivor",
                         "notification": {
-                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a survivor down ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.incapacitated_survivor.attacker"}
                         }
                     },
                     "friendly_fire": {
                         "role": "attacker",
                         "increment": "config.skill.friendly_fire",
                         "notification": {
-                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for shooting a teammate ({format_num(attacker.stats.skill)})."
+                            "attacker": {"key": "notify.skill.friendly_fire.attacker"}
                         }
                     }
                 }
@@ -1687,7 +1687,21 @@
         "skill.smoker_grab": 6,
         "skill.boomer_vomit": 6,
         "skill.incapacitated_survivor": 25,
-        "skill.friendly_fire": -10
+        "skill.friendly_fire": -10,
+        "notify.skill.killed_smoker.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Smoker ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_boomer.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Boomer ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_hunter.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Hunter ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_tank.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Tank ({format_num(attacker.stats.skill)}).",
+        "notify.skill.killed_witch.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Witch ({format_num(attacker.stats.skill)}).",
+        "notify.skill.startled_witch.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for startling a Witch ({format_num(attacker.stats.skill)}).",
+        "notify.skill.healed_teammate.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for healing a teammate ({format_num(attacker.stats.skill)}).",
+        "notify.skill.revived_teammate.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for reviving a teammate ({format_num(attacker.stats.skill)}).",
+        "notify.skill.rescued_survivor.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a survivor from a closet ({format_num(attacker.stats.skill)}).",
+        "notify.skill.hunter_pounce.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pouncing on a survivor ({format_num(attacker.stats.skill)}).",
+        "notify.skill.smoker_grab.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for grabbing a survivor with your tongue ({format_num(attacker.stats.skill)}).",
+        "notify.skill.boomer_vomit.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for vomiting on a survivor ({format_num(attacker.stats.skill)}).",
+        "notify.skill.incapacitated_survivor.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a survivor down ({format_num(attacker.stats.skill)}).",
+        "notify.skill.friendly_fire.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for shooting a teammate ({format_num(attacker.stats.skill)})."
     },
     "server_config_descriptions": {
         "skill.killed_smoker": "The skill a player gets on \"Killed a Smoker\" (killed_smoker). Negative takes points away.",
@@ -2165,5 +2179,21 @@
                 ]
             }
         ]
+    },
+    "notifications": {
+        "notify.skill.killed_smoker.attacker": {"display_name": "Skill: Killed a Smoker → the attacker", "category": "Skill"},
+        "notify.skill.killed_boomer.attacker": {"display_name": "Skill: Killed a Boomer → the attacker", "category": "Skill"},
+        "notify.skill.killed_hunter.attacker": {"display_name": "Skill: Killed a Hunter → the attacker", "category": "Skill"},
+        "notify.skill.killed_tank.attacker": {"display_name": "Skill: Killed a Tank → the attacker", "category": "Skill"},
+        "notify.skill.killed_witch.attacker": {"display_name": "Skill: Killed a Witch → the attacker", "category": "Skill"},
+        "notify.skill.startled_witch.attacker": {"display_name": "Skill: Startled a Witch → the attacker", "category": "Skill"},
+        "notify.skill.healed_teammate.attacker": {"display_name": "Skill: Healed a teammate → the attacker", "category": "Skill"},
+        "notify.skill.revived_teammate.attacker": {"display_name": "Skill: Revived a teammate → the attacker", "category": "Skill"},
+        "notify.skill.rescued_survivor.attacker": {"display_name": "Skill: Rescued a survivor → the attacker", "category": "Skill"},
+        "notify.skill.hunter_pounce.attacker": {"display_name": "Skill: Pounced on a survivor → the attacker", "category": "Skill"},
+        "notify.skill.smoker_grab.attacker": {"display_name": "Skill: Grabbed a survivor → the attacker", "category": "Skill"},
+        "notify.skill.boomer_vomit.attacker": {"display_name": "Skill: Vomited on a survivor → the attacker", "category": "Skill"},
+        "notify.skill.incapacitated_survivor.attacker": {"display_name": "Skill: Incapacitated a survivor → the attacker", "category": "Skill"},
+        "notify.skill.friendly_fire.attacker": {"display_name": "Skill: Friendly fire → the attacker", "category": "Skill"}
     }
 }

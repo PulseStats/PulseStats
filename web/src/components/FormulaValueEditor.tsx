@@ -15,6 +15,7 @@
 import { useRef, useState } from "react";
 
 import { IconPlus, IconTrash } from "./icons";
+import { MessageField } from "./MessageEditor";
 import { Field, Tabs, formatValue } from "./ui";
 
 export type ValueMode = "number" | "branches" | "expression";
@@ -180,15 +181,15 @@ export function rowsOf(value: unknown): Rows | null {
   return null;
 }
 
-/** The rows as the branches the API takes. */
-export function branchesOf(rows: Rows): BranchItem[] {
+/** The rows as the branches the API takes; `text`: a notification's, whose values are messages kept as written. */
+export function branchesOf(rows: Rows, text = false): BranchItem[] {
   const branches: BranchItem[] = rows.rows.map((row, index) => {
     const item: BranchItem = index === 0 ? { if: row.when.trim() } : { elif: row.when.trim() };
-    item.then = typedValue(row.then);
+    item.then = text ? row.then : typedValue(row.then);
     if (row.label.trim()) item.label = row.label.trim();
     return item;
   });
-  const otherwise: BranchItem = { else: typedValue(rows.otherwise) };
+  const otherwise: BranchItem = { else: text ? rows.otherwise : typedValue(rows.otherwise) };
   if (rows.otherwiseLabel.trim()) otherwise.label = rows.otherwiseLabel.trim();
   return [...branches, otherwise];
 }
@@ -236,21 +237,29 @@ export default function FormulaValueEditor({
   value,
   onChange,
   packValue,
+  text = false,
 }: {
   value: FormulaValue | "";
   /** The value, and what is missing before it can be saved (null: nothing). */
   onChange: (value: FormulaValue | "", problem: string | null) => void;
   /** The pack's value of a pack formula, shown under the editor. */
   packValue?: unknown;
+  /** A notification's: its values are chat messages (the first tab is "Text", nothing is read as a number). */
+  text?: boolean;
 }) {
-  const [mode, setMode] = useState<ValueMode>(() => modeOf(value));
-  const [rows, setRows] = useState<Rows>(() => rowsOf(value) ?? EMPTY_ROWS);
+  const [mode, setMode] = useState<ValueMode>(() => (text ? (isBranches(value) ? "branches" : "number") : modeOf(value)));
+  const [rows, setRows] = useState<Rows>(() => (text ? (isBranches(value) ? rowsOf(value) : null) : rowsOf(value)) ?? EMPTY_ROWS);
   const [raw, setRaw] = useState(() => (isBranches(value) ? "" : valueText(value)));
+  const textValues = text;
   // which way the picked tab's panel slides in: from the right for a tab further along, from the left for one before
   const direction = useRef<"forward" | "back">("forward");
 
   function emitRaw(text: string, nextMode: ValueMode) {
     setRaw(text);
+    if (textValues && nextMode === "number") {
+      onChange(text, text.length > 1024 ? "A message is at most 1024 characters." : null);
+      return;
+    }
     if (nextMode === "number") {
       onChange(NUMBER.test(text.trim()) ? Number(text.trim()) : text, NUMBER.test(text.trim()) ? null : "A number, such as 10 or -2.5.");
     } else if (text.trim().startsWith("[")) {
@@ -274,8 +283,9 @@ export default function FormulaValueEditor({
 
   function update(next: Rows) {
     setRows(next);
-    const branches = branchesOf(next);
-    onChange(branches, valueProblem(branches));
+    const branches = branchesOf(next, textValues);
+    onChange(branches, textValues ? (next.rows.some((row) => !row.when.trim()) ? "Every case needs a condition." : null)
+      : valueProblem(branches));
   }
 
   function switchTo(next: ValueMode) {
@@ -291,9 +301,9 @@ export default function FormulaValueEditor({
     let text = raw;
     if (mode === "branches") {
       // the branches as the pack writes them, one key per line - not squeezed into one `a if b else c` line
-      text = next === "expression" ? branchesJson(branchesOf(rows)) : "";
+      text = next === "expression" ? branchesJson(branchesOf(rows, textValues)) : textValues ? rows.otherwise : "";
     }
-    if (next === "number" && !NUMBER.test(text.trim())) text = "";
+    if (next === "number" && !textValues && !NUMBER.test(text.trim())) text = "";
     setMode(next);
     emitRaw(text, next);
   }
@@ -317,14 +327,17 @@ export default function FormulaValueEditor({
         value={mode}
         onChange={switchTo}
         options={[
-          { value: "number", label: "Number" },
+          { value: "number", label: textValues ? "Text" : "Number" },
           { value: "branches", label: "If / elif / else" },
-          { value: "expression", label: "Expression" },
+          { value: "expression", label: textValues ? "JSON" : "Expression" },
         ]}
       />
 
       <div key={mode} className="tab-panel-in" data-direction={direction.current}>
-      {mode === "number" && (
+      {mode === "number" && textValues && (
+        <MessageField id="formula-text" label="Message" value={raw} source={valueText(packValue) || raw} onChange={(next) => emitRaw(next, "number")} />
+      )}
+      {mode === "number" && !textValues && (
         <Field label="Value" htmlFor="formula-number" hint="Negative takes points away.">
           <input
             id="formula-number"
