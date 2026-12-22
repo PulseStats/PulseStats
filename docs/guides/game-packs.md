@@ -67,17 +67,17 @@ A rule's chat message is a **notification** of the pack: a named config key a ma
 its text in `server_config` and its name in `notifications` (merged key by key, like `formulas`):
 
 ```json
-"notification": {"attacker": {"key": "notify.skill.player_death.r0.attacker"},
-                 "victim": {"key": "notify.skill.player_death.r1.victim", "enabled": "attacker"}},
+"notification": {"attacker": {"key": "notify.skill.player_death.attacker"},
+                 "victim": {"key": "notify.skill.player_death.victim", "enabled": "attacker"}},
 ...
-"server_config": {"notify.skill.player_death.r0.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} got ..."},
-"notifications": {"notify.skill.player_death.r0.attacker": {"display_name": "Skill: Player died → the attacker", "category": "Skill"}}
+"server_config": {"notify.skill.player_death.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} got ..."},
+"notifications": {"notify.skill.player_death.attacker": {"display_name": "Skill: Player died → the attacker", "category": "Skill"}}
 ```
 
 The value is a template, or **if / elif / else branches** of templates (a condition and a message each, `label`
 naming the case on the page); the first true case is sent, none sends nothing. `enabled` stays the rule's. A rule
 may still carry its text itself (`"attacker": "..."`): it is simply not on the page. Every shipped pack names its
-notifications this way (`notify.<stat>.<event>[.r<rule>].<recipient>`); the messages built inside an expression
+notifications this way (`notify.<stat>.<event>.<recipient>`, and `notify.<event>.<recipient>` for an event's own listeners); the messages built inside an expression
 (`player_manager.send_notification(...)`) are not notifications.
 
 On the website (`servers.manage`), Normal mode changes a message's words and colours - a field per message, the
