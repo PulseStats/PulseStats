@@ -202,15 +202,14 @@ export default function FormulasPage() {
             )}
           </p>
         </div>
-        {advanced && (
-          <div className="row">
-            <Can permission="servers.manage">
-              <button type="button" className="button" onClick={() => setEditing("new")}>
-                <IconPlus /> Add a formula
-              </button>
-            </Can>
-          </div>
-        )}
+        {/* in both modes: Normal adds a number with a name, Advanced writes its key and its rule too */}
+        <div className="row">
+          <Can permission="servers.manage">
+            <button type="button" className="button" onClick={() => setEditing("new")}>
+              <IconPlus /> Add a formula
+            </button>
+          </Can>
+        </div>
       </header>
 
       <div className="toolbar">
@@ -266,7 +265,7 @@ export default function FormulasPage() {
         <Card>
           <p className="muted">
             {items.length === 0
-              ? "This server has no formulas yet: load a game pack" + (advanced ? ", or add one." : ".")
+              ? "This server has no formulas yet: load a game pack, or add one."
               : "No formula matches the search."}
           </p>
         </Card>
@@ -436,7 +435,16 @@ function FormulaDialog({
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
-  const formulaKey = adding ? key.trim() : item!.key;
+  // Normal mode names no key: it is made from the name (custom.boss_kill_points), the first one not taken
+  const autoKey = (() => {
+    const slug = displayName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+    const base = `custom.${/^[a-z_]/.test(slug) ? slug : `f_${slug}`}`;
+    if (!slug) return "";
+    let candidate = base;
+    for (let index = 2; existingKeys.has(candidate); index++) candidate = `${base}_${index}`;
+    return candidate;
+  })();
+  const formulaKey = adding ? (simple ? autoKey : key.trim()) : item!.key;
   const keyError =
     adding && key && !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(key.trim())
       ? "Dotted identifiers: letters, digits and underscores, separated by dots (points.boss_kill)."
@@ -496,7 +504,7 @@ function FormulaDialog({
             type="submit"
             form="formula-form"
             className="button"
-            disabled={busy || Boolean(problem) || !displayName.trim() || Boolean(keyError) || (adding && !key.trim())}
+            disabled={busy || Boolean(problem) || !displayName.trim() || Boolean(keyError) || (adding && !formulaKey)}
           >
             {busy ? "Saving…" : adding ? "Add the formula" : "Save"}
           </button>
@@ -509,7 +517,65 @@ function FormulaDialog({
             {error}
           </div>
         )}
-        {simple ? (
+        {simple && adding ? (
+          <>
+            <Field label="Name" htmlFor="formula-simple-name" hint="What it is called on this page: Points for a boss kill.">
+              <input
+                id="formula-simple-name"
+                className="input"
+                required
+                maxLength={128}
+                placeholder="Points for a boss kill"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </Field>
+            <Field label="Category" htmlFor="formula-simple-category" hint="Player, Team, Round, Boss... or a new one.">
+              <input
+                id="formula-simple-category"
+                className="input"
+                maxLength={64}
+                list="formula-categories"
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+              />
+              <datalist id="formula-categories">
+                {categories.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label="Description" htmlFor="formula-simple-description" hint="Optional: what it gives and when.">
+              <input
+                id="formula-simple-description"
+                className="input"
+                maxLength={255}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+            <Field label="Value" htmlFor="formula-simple-value" hint="A number. Negative takes points away.">
+              <input
+                id="formula-simple-value"
+                className="input"
+                inputMode="decimal"
+                required
+                value={typeof value === "number" ? String(value) : (value as string)}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  const ok = /^-?\d+(\.\d+)?$/.test(text.trim());
+                  setValue(ok ? Number(text.trim()) : text);
+                  setProblem(ok ? null : "A number, such as 10 or -2.5.");
+                }}
+              />
+            </Field>
+            {formulaKey && (
+              <p className="field-hint">
+                A developer reads it in a rule as <code>config.{formulaKey}</code> (Advanced mode shows it).
+              </p>
+            )}
+          </>
+        ) : simple ? (
           <>
             {item?.description && <p className="muted">{item.description}</p>}
             <SimpleValueEditor
