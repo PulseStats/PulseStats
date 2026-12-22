@@ -13,7 +13,7 @@
  *
  * Every change is an override of this server, applied at once; a pack formula is reset, never deleted.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
@@ -184,15 +184,6 @@ export function ConfigKeysPage({ kind }: { kind: Kind }) {
     }
   }
 
-  // the category tabs slide their list in from the side of the tab that was picked: right for one further along,
-  // left for one before it
-  const tabAt = ["", ...categories].indexOf(url.category);
-  const previousTab = useRef(tabAt);
-  const direction = tabAt < previousTab.current ? "back" : "forward";
-  useEffect(() => {
-    previousTab.current = tabAt;
-  }, [tabAt]);
-
   const grouped = categories
     .map((category) => ({ category, rows: shown.filter((item) => categoryOf(item) === category) }))
     .filter((group) => group.rows.length > 0);
@@ -277,7 +268,7 @@ export function ConfigKeysPage({ kind }: { kind: Kind }) {
 
       {confirmDialog}
 
-      <div key={url.category} className="tab-panel-in" data-direction={direction}>
+      <div key={url.category}>
       {listing.error ? (
         <ErrorBox error={listing.error} onRetry={listing.reload} />
       ) : listing.loading && !listing.data ? (

@@ -12,7 +12,7 @@
  * - **SimpleValueEditor** (Normal mode) only changes numbers: a number, or the numbers of the branches, each named by
  *   its label (or its condition). What is worked out by an expression is shown, not edited.
  */
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { IconPlus, IconTrash } from "./icons";
 import { MessageField } from "./MessageEditor";
@@ -251,8 +251,6 @@ export default function FormulaValueEditor({
   const [rows, setRows] = useState<Rows>(() => (text ? (isBranches(value) ? rowsOf(value) : null) : rowsOf(value)) ?? EMPTY_ROWS);
   const [raw, setRaw] = useState(() => (isBranches(value) ? "" : valueText(value)));
   const textValues = text;
-  // which way the picked tab's panel slides in: from the right for a tab further along, from the left for one before
-  const direction = useRef<"forward" | "back">("forward");
 
   function emitRaw(text: string, nextMode: ValueMode) {
     setRaw(text);
@@ -289,8 +287,6 @@ export default function FormulaValueEditor({
   }
 
   function switchTo(next: ValueMode) {
-    const order: ValueMode[] = ["number", "branches", "expression"];
-    direction.current = order.indexOf(next) < order.indexOf(mode) ? "back" : "forward";
     if (next === "branches") {
       // what was there becomes the else of a first case, unless it already is branches
       const start = rowsOf(isBranches(value) ? value : raw) ?? { ...EMPTY_ROWS, otherwise: raw.trim() };
@@ -333,7 +329,7 @@ export default function FormulaValueEditor({
         ]}
       />
 
-      <div key={mode} className="tab-panel-in" data-direction={direction.current}>
+      <div key={mode}>
       {mode === "number" && textValues && (
         <MessageField id="formula-text" label="Message" value={raw} source={valueText(packValue) || raw} onChange={(next) => emitRaw(next, "number")} />
       )}
