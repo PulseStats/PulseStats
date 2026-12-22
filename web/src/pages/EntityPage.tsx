@@ -111,7 +111,7 @@ function combinedHint(stat: CombinedStat): string {
 }
 
 /** One section of the stats tab: the stats of one category (`section`) of the type. */
-type StatGroup = {
+export type StatGroup = {
   /** The group key, or "" for the stats that have no category. */
   key: string;
   label: string;
@@ -129,7 +129,7 @@ type StatGroup = {
  * the main stat left out (it heads the tab). A group's `total` is the plain sum of its values when they are all
  * numbers of one type, none derived - a sum of ratios is not a ratio, and seconds plus kills reads as neither.
  */
-function groupBySection(
+export function groupBySection(
   stats: EntityDetail["stats"],
   sections: EntityDetail["sections"],
   mainStat: string | null | undefined,

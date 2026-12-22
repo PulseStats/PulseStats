@@ -9286,3 +9286,8 @@ td .message-preview {
   font-weight: 500;
   margin-left: 0.35rem;
 }
+
+/* a player's Stats tab: one table per category, with the same columns in each */
+.player-stat-table table { table-layout: fixed; width: 100%; }
+.player-stat-table th:nth-child(2), .player-stat-table td:nth-child(2) { width: 10rem; }
+.player-stat-table th:nth-child(3), .player-stat-table td:nth-child(3) { width: 9rem; }
