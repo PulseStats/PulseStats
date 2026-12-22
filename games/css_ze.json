@@ -1299,7 +1299,10 @@
                             "variable": "attacker_skill_change",
                             "value": [
                                 {
-                                    "if": "variables.milestones_after > variables.milestones_before",
+                                    "if": "event.weapon == 'knife'",
+                                    "then": 0                                },
+                                {
+                                    "elif": "variables.milestones_after > variables.milestones_before",
                                     "then": "(variables.milestones_after - variables.milestones_before) * config.css_zescape.human_damage_points"
                                 },
                                 {
@@ -1493,14 +1496,22 @@
             "stat_key": "damage_total",
             "display_name": "Defending damage",
             "is_leaderboard": true,
-            "description": "Total damage this human dealt to zombies, the Mother Zombie and AFK zombies included",
+            "description": "Total damage this human dealt to zombies, the Mother Zombie and AFK zombies included, knife damage left out: it earns no defense points",
             "value_config": {
                 "type": "int",
                 "initial": 0,
                 "events": {
                     "player_hurt": {
                         "role": "attacker",
-                        "increment": "event.damage"
+                        "increment": [
+                            {
+                                "if": "event.weapon != 'knife'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
                     }
                 }
             }
@@ -2737,14 +2748,22 @@
             "entity_type": "server",
             "stat_key": "damage_total",
             "display_name": "Total defending damage",
-            "description": "Every player's player_hurt damage, added up for the server",
+            "description": "Every player's defending damage (player_hurt, knife left out), added up for the server",
             "value_config": {
                 "type": "int",
                 "initial": 0,
                 "events": {
                     "player_hurt": {
                         "role": "srv",
-                        "increment": "event.damage"
+                        "increment": [
+                            {
+                                "if": "event.weapon != 'knife'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
                     }
                 }
             }
@@ -3729,6 +3748,76 @@
                     {"entity_type": "player", "target_name": "$A", "stat": "skill", "greater_than": 1000},
                     {"entity_type": "player", "target_name": "$B", "stat": "deaths", "equals": 1},
                     {"notified": "for killing Bob", "equals": 2, "_comment": "told to Alice and to Bob"}
+                ]
+            },
+            {
+                "name": "knife damage on a zombie is not defending damage: no defense points, not in damage_total",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "zombies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_hurt",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "knife",
+                            "hitgroup": "1",
+                            "damage": 5000,
+                            "hits": 10
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "damage_total",
+                        "equals": 0
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "equals": 1000,
+                        "_comment": "5000 knife damage would be several css_zescape.human_damage_required milestones"
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "knife",
+                        "stat": "damage",
+                        "equals": 5000,
+                        "_comment": "the knife's own damage still counts"
+                    }
                 ]
             },
             {
