@@ -288,7 +288,7 @@ def _disc(name: str, hue: int, avatar: str | None, palette: Mapping[str, str]) -
     """
     if not (avatar or "").startswith("data:"):
         return [
-            f'<circle cx="42" cy="44" r="23" fill="none" stroke="url(#ps-ring)" stroke-width="2"/>',
+            '<circle cx="42" cy="44" r="23" fill="none" stroke="url(#ps-ring)" stroke-width="2"/>',
             f'<circle cx="42" cy="44" r="21" fill="hsl({hue} 45% 28%)"/>',
             f'<text x="42" y="44" font-family="{FONT}" font-size="17" font-weight="700" fill="#ffffff" '
             f'text-anchor="middle" dominant-baseline="central">{_text(initials(name))}</text>',
@@ -297,7 +297,7 @@ def _disc(name: str, hue: int, avatar: str | None, palette: Mapping[str, str]) -
         '<defs><clipPath id="ps-avatar"><circle cx="42" cy="44" r="22"/></clipPath></defs>',
         f'<image x="20" y="22" width="44" height="44" clip-path="url(#ps-avatar)" '
         f'preserveAspectRatio="xMidYMid slice" href="{_text(avatar)}"/>',
-        f'<circle cx="42" cy="44" r="23" fill="none" stroke="url(#ps-ring)" stroke-width="2"/>',
+        '<circle cx="42" cy="44" r="23" fill="none" stroke="url(#ps-ring)" stroke-width="2"/>',
     ]
 
 
@@ -364,7 +364,7 @@ def render(
         '</linearGradient>'
         f'<clipPath id="ps-card"><rect width="{WIDTH}" height="{height}" rx="14"/></clipPath>'
         '</defs>',
-        f'<g clip-path="url(#ps-card)">',
+        '<g clip-path="url(#ps-card)">',
         f'<rect width="{WIDTH}" height="{height}" fill="url(#ps-bg)"/>',
         f'<rect width="{WIDTH}" height="{height}" fill="url(#ps-light)"/>',
         f'<rect width="4" height="{height}" fill="url(#ps-ring)"/>',
