@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,13 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "marines_wins", "insurgents_wins", "kills", "headshots"],
                 "image": "/api/images/games/insmod/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}},
+        {"code": "team", "data": {"sections": {"objectives": {"name": "Objectives", "order": 50}}}}
     ],
     "infos": [],
     "events": [
@@ -68,6 +72,7 @@
             "display_name": "Time as a Marine",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on U.S. Marines",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -94,6 +99,7 @@
             "display_name": "Time as an Insurgent",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Iraqi Insurgents",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -120,6 +126,7 @@
             "display_name": "U.S. Marines wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -147,6 +154,7 @@
             "display_name": "U.S. Marines wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -173,6 +181,7 @@
             "display_name": "Iraqi Insurgents wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -200,6 +209,7 @@
             "display_name": "Iraqi Insurgents wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -226,6 +236,7 @@
             "display_name": "Soviet Makarov Combat Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:makarov",
@@ -247,6 +258,7 @@
             "stat_key": "headshots_makarov",
             "display_name": "Soviet Makarov Combat Pistol headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:makarov",
@@ -269,6 +281,7 @@
             "display_name": "9mm Beretta Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m9",
@@ -290,6 +303,7 @@
             "stat_key": "headshots_m9",
             "display_name": "9mm Beretta Pistol headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m9",
@@ -312,6 +326,7 @@
             "display_name": "Simonov SKS carbine kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sks",
@@ -333,6 +348,7 @@
             "stat_key": "headshots_sks",
             "display_name": "Simonov SKS carbine headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sks",
@@ -355,6 +371,7 @@
             "display_name": "M1014 Service Combat Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m1014",
@@ -376,6 +393,7 @@
             "stat_key": "headshots_m1014",
             "display_name": "M1014 Service Combat Shotgun headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m1014",
@@ -398,6 +416,7 @@
             "display_name": "TOZ Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:toz",
@@ -419,6 +438,7 @@
             "stat_key": "headshots_toz",
             "display_name": "TOZ Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:toz",
@@ -441,6 +461,7 @@
             "display_name": "Dragunov Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:svd",
@@ -462,6 +483,7 @@
             "stat_key": "headshots_svd",
             "display_name": "Dragunov Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:svd",
@@ -484,6 +506,7 @@
             "display_name": "RPK Ruchnoy Pulemyot Kalashnikova kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rpk",
@@ -505,6 +528,7 @@
             "stat_key": "headshots_rpk",
             "display_name": "RPK Ruchnoy Pulemyot Kalashnikova headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rpk",
@@ -527,6 +551,7 @@
             "display_name": "M249 SAW (Squad Automatic Weapon) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m249",
@@ -548,6 +573,7 @@
             "stat_key": "headshots_m249",
             "display_name": "M249 SAW (Squad Automatic Weapon) headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m249",
@@ -570,6 +596,7 @@
             "display_name": "M16 carbine M203 Grenade Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m16m203",
@@ -591,6 +618,7 @@
             "stat_key": "headshots_m16m203",
             "display_name": "M16 carbine M203 Grenade Launcher headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m16m203",
@@ -613,6 +641,7 @@
             "display_name": "Enfield L42A1 Military Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:l42a1",
@@ -634,6 +663,7 @@
             "stat_key": "headshots_l42a1",
             "display_name": "Enfield L42A1 Military Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:l42a1",
@@ -656,6 +686,7 @@
             "display_name": "M4 Medium Range Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4med",
@@ -677,6 +708,7 @@
             "stat_key": "headshots_m4med",
             "display_name": "M4 Medium Range Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4med",
@@ -699,6 +731,7 @@
             "display_name": "M4 Carbine Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4",
@@ -720,6 +753,7 @@
             "stat_key": "headshots_m4",
             "display_name": "M4 Carbine Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4",
@@ -742,6 +776,7 @@
             "display_name": "M16A4 Infantry Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m16a4",
@@ -763,6 +798,7 @@
             "stat_key": "headshots_m16a4",
             "display_name": "M16A4 Infantry Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m16a4",
@@ -785,6 +821,7 @@
             "display_name": "Colt M14 Carbine kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m14",
@@ -806,6 +843,7 @@
             "stat_key": "headshots_m14",
             "display_name": "Colt M14 Carbine headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m14",
@@ -828,6 +866,7 @@
             "display_name": "FN FAL Automatic Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fnfal",
@@ -849,6 +888,7 @@
             "stat_key": "headshots_fnfal",
             "display_name": "FN FAL Automatic Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fnfal",
@@ -871,6 +911,7 @@
             "display_name": "AKS-74U Awtomat Kalaschnikowa Ukorochennyj kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:aks74u",
@@ -892,6 +933,7 @@
             "stat_key": "headshots_aks74u",
             "display_name": "AKS-74U Awtomat Kalaschnikowa Ukorochennyj headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:aks74u",
@@ -914,6 +956,7 @@
             "display_name": "AK-47 Awtomat Kalaschnikowa kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -935,6 +978,7 @@
             "stat_key": "headshots_ak47",
             "display_name": "AK-47 Awtomat Kalaschnikowa headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -956,6 +1000,7 @@
             "stat_key": "action_objective_captured",
             "display_name": "Objective captured",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {

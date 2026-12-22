@@ -2,7 +2,8 @@
  * PulseStats (Commands)
  *
  * Player commands, for every game. Needs pulsestats_core.
- *   sm_stats [player]                  a player's stats (yours by default), in a menu
+ *   sm_stats [player] [category]       a player's stats (yours by default): their main stat, then a menu of the
+ *                                      categories their stats are in (Combat, Weapons...); a category names one
  *   sm_rank [player]                   where they stand in the server's own ranking, and how big it is
  *   sm_badge [player]                  the badge they wear, and what the next one up the ladder takes
  *   sm_top [stat]                      the best players, by the server's main stat by default, in a menu
@@ -84,6 +85,8 @@ float g_fNextMenuStep[MAXPLAYERS + 1];
 #define PS_MENU_AWARDS "#awards"
 #define PS_MENU_PERIOD "#period"
 #define PS_MENU_SESSION "#session"
+// a category (section) of an entity's stats: "#section\t<type>\t<target>\t<section key>" (an empty key: the list)
+#define PS_MENU_SECTION "#section"
 
 public void OnPluginStart()
 {
@@ -138,15 +141,35 @@ public void OnClientDisconnect(int client)
 public Action Command_Stats(int client, int args)
 {
 	int target = client;
+	// "!stats weapons", "!stats Bob", "!stats Bob weapons": a player, a category of the stats (sections), or both.
+	// What matches a player online is a player; anything else is a category of the stats being read.
+	char section[64];
 	if (args > 0)
 	{
 		char pattern[MAX_NAME_LENGTH];
 		GetCmdArgString(pattern, sizeof(pattern));
 		StripQuotes(pattern);
 		TrimString(pattern);
-		target = FindTarget(client, pattern, true, false);
-		if (target == -1)
-			return Plugin_Handled;          // FindTarget told why
+		int found = MatchPlayer(client, pattern);
+		if (found > 0)
+			target = found;
+		else if (args > 1)
+		{
+			char first[MAX_NAME_LENGTH];
+			GetCmdArg(1, first, sizeof(first));
+			found = MatchPlayer(client, first);
+			if (found > 0)
+			{
+				target = found;
+				int rest = StrContains(pattern, first) + strlen(first);
+				strcopy(section, sizeof(section), pattern[rest]);
+				TrimString(section);
+			}
+			else
+				strcopy(section, sizeof(section), pattern);
+		}
+		else
+			strcopy(section, sizeof(section), pattern);
 	}
 	if (target == 0)
 	{
@@ -161,8 +184,19 @@ public Action Command_Stats(int client, int args)
 	}
 	char name[MAX_NAME_LENGTH];
 	GetClientName(target, name, sizeof(name));
-	RequestEntity(client, "player", id, name);
+	RequestEntity(client, "player", id, name, true, section);
 	return Plugin_Handled;
+}
+
+/** The one player online `pattern` names (not a bot), 0 when none or several do - without saying so. */
+int MatchPlayer(int client, const char[] pattern)
+{
+	int targets[2];
+	char targetName[MAX_NAME_LENGTH];
+	bool multilingual;
+	int count = ProcessTargetString(pattern, client, targets, sizeof(targets),
+		COMMAND_FILTER_NO_BOTS | COMMAND_FILTER_NO_IMMUNITY, targetName, sizeof(targetName), multilingual);
+	return count == 1 ? targets[0] : 0;
 }
 
 /**
@@ -370,7 +404,8 @@ public Action Command_PlayerSettings(int client, int args)
 // Requests
 // ==================================================================================================
 /** get entity: {"type": "entity", "entity_type": type, "target_name": target}. `title` names its menu. */
-void RequestEntity(int client, const char[] type, const char[] target, const char[] title, bool enforceCooldown = true)
+void RequestEntity(int client, const char[] type, const char[] target, const char[] title, bool enforceCooldown = true,
+	const char[] section = "")
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
@@ -382,6 +417,7 @@ void RequestEntity(int client, const char[] type, const char[] target, const cha
 	AddViewer(get, client);
 	DataPack pack = NewReply(client);
 	pack.WriteString(title);
+	pack.WriteString(section);                // the category to open (sections), "" for the list of them
 	Send(client, get, OnEntity, pack);
 }
 
@@ -635,6 +671,8 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 	int client = ReadReplyTarget(pack, source);
 	char title[MAX_NAME_LENGTH * 2];
 	pack.ReadString(title, sizeof(title));
+	char section[64];
+	pack.ReadString(section, sizeof(section));
 	delete pack;
 	if (client == -1)
 		return;                                  // the player left
@@ -669,13 +707,20 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 			char entityTarget[64];
 			if (!result.GetString("target_name", entityTarget, sizeof(entityTarget)))
 				entityTarget[0] = '\0';
-			ShowEntityMenu(client, title, entityType, entityTarget,
-				result.GetObject("stats"), names != null ? names.GetObject("stats") : null,
-				view_as<PulseStatsJsonArray>(result.GetObject("stat_order")),
-				view_as<PulseStatsJsonArray>(result.GetObject("leaderboard_stats")),
-				showInfos ? result.GetObject("infos") : null,
-				showInfos && names != null ? names.GetObject("infos") : null,
-				StrEqual(entityType, "player"));
+			// the categories of its stats (the daemon's entity/sections.py), when this daemon sends them
+			PulseStatsJson rawSections = result.GetObject("sections");
+			PulseStatsJsonArray sections = rawSections != null && rawSections.IsArray
+				? view_as<PulseStatsJsonArray>(rawSections) : null;
+			if (sections != null)
+				ShowSectionedMenu(client, title, entityType, entityTarget, result, sections, section, showInfos);
+			else
+				ShowEntityMenu(client, title, entityType, entityTarget,
+					result.GetObject("stats"), names != null ? names.GetObject("stats") : null,
+					view_as<PulseStatsJsonArray>(result.GetObject("stat_order")),
+					view_as<PulseStatsJsonArray>(result.GetObject("leaderboard_stats")),
+					showInfos ? result.GetObject("infos") : null,
+					showInfos && names != null ? names.GetObject("infos") : null,
+					StrEqual(entityType, "player"));
 		}
 		else
 		{
@@ -1839,6 +1884,192 @@ void ShowEntityMenu(int client, const char[] title, const char[] type, const cha
 	DisplayPulseMenu(client, menu);
 }
 
+/**
+ * An entity's stats by category (`sections`): its main stat first, in no category, then
+ *   - with `section` empty and more than one category: the categories, each a choice that opens it;
+ *   - else the one category asked for (`!stats weapons`, or picked from the list), or the only one there is.
+ * A category is matched by its key or its name, or the start of either ("weap"), whatever the case.
+ */
+void ShowSectionedMenu(int client, const char[] title, const char[] type, const char[] target, PulseStatsJson result,
+	PulseStatsJsonArray sections, const char[] section, bool showInfos)
+{
+	PulseStatsJson stats = result.GetObject("stats");
+	PulseStatsJson names = result.GetObject("display_names");
+	PulseStatsJson statNames = names != null ? names.GetObject("stats") : null;
+	PulseStatsJson infos = showInfos ? result.GetObject("infos") : null;
+	PulseStatsJson infoNames = showInfos && names != null ? names.GetObject("infos") : null;
+	PulseStatsJsonArray leaderboardStats = view_as<PulseStatsJsonArray>(result.GetObject("leaderboard_stats"));
+	bool isPlayer = StrEqual(type, "player");
+
+	int picked = -1;
+	if (section[0] != '\0')
+	{
+		picked = FindSection(sections, section);
+		if (picked == -1)
+			Reply(client, "No category \"%s\" - pick one from the list.", section);
+	}
+	else if (CountShownSections(sections, showInfos) == 1)
+		picked = FirstShownSection(sections, showInfos);
+
+	char item[192];
+	char sectionName[64];
+	char sectionKey[64];
+	Menu menu = new Menu(MenuHandler_Stats);
+	if (picked != -1)
+	{
+		PulseStatsJson chosen = sections.GetObject(picked);
+		chosen.GetString("name", sectionName, sizeof(sectionName));
+		chosen.GetString("key", sectionKey, sizeof(sectionKey));
+		MenuTitle(menu, title, sectionName);
+	}
+	else
+		MenuTitle(menu, title, "Pick a category »");
+
+	// the main stat (a player's skill) heads it, in no category
+	PulseStatsJson main = result.GetObject("main_stat");
+	char mainKey[64];
+	// on the list of categories, or when there is only one (no list to show it on)
+	bool listed = picked == -1 || CountShownSections(sections, showInfos) <= 1;
+	if (listed && main != null && main.GetString("key", mainKey, sizeof(mainKey)) && stats != null
+		&& stats.GetType(mainKey) != PulseStatsJson_Invalid)
+	{
+		PulseStatsJsonArray one = new PulseStatsJsonArray();
+		one.PushString(mainKey);
+		AddStatsToMenu(menu, type, stats, statNames, one, leaderboardStats);
+		one.Close();
+	}
+
+	if (picked == -1)
+	{
+		MenuSection(menu, "Categories");
+		for (int i = 0; i < sections.Length; i++)
+		{
+			PulseStatsJson row = sections.GetObject(i);
+			int count = SectionCount(row, showInfos);
+			if (row == null || count == 0)
+				continue;
+			row.GetString("key", sectionKey, sizeof(sectionKey));
+			row.GetString("name", sectionName, sizeof(sectionName));
+			FormatEx(item, sizeof(item), "%s\t%s\t%s\t%s", PS_MENU_SECTION, type, target, sectionKey);
+			char label[PS_MENU_ITEM_LENGTH];
+			FormatEx(label, sizeof(label), "%s (%d)  »", sectionName, count);
+			menu.AddItem(item, label);
+		}
+	}
+	else
+	{
+		PulseStatsJson chosen = sections.GetObject(picked);
+		if (CountShownSections(sections, showInfos) > 1)
+		{
+			FormatEx(item, sizeof(item), "%s\t%s\t%s\t", PS_MENU_SECTION, type, target);
+			menu.AddItem(item, "« All categories");
+		}
+		PulseStatsJsonArray keys = view_as<PulseStatsJsonArray>(chosen.GetObject("stats"));
+		int shown = 0;
+		if (keys != null && keys.Length > 0)
+			shown += AddStatsToMenu(menu, type, stats, statNames, keys, leaderboardStats);
+		PulseStatsJsonArray infoKeys = view_as<PulseStatsJsonArray>(chosen.GetObject("infos"));
+		if (infos != null && infoKeys != null && infoKeys.Length > 0)
+		{
+			MenuSection(menu, "Info (admin)");
+			shown += AddKeyedValuesToMenu(menu, infos, infoNames, infoKeys);
+		}
+		if (shown == 0)
+			MenuLine(menu, "Nothing in this category yet.");
+	}
+
+	if (isPlayer && target[0] != '\0' && picked == -1)
+	{
+		MenuSection(menu, "More");
+		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target);
+		menu.AddItem(item, "Awards won  »");
+		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_SESSION, target);
+		menu.AddItem(item, "This visit  »");
+		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target);
+		menu.AddItem(item, "This period & its awards  »");
+	}
+	DisplayPulseMenu(client, menu);
+}
+
+/** How many of a category's stats (and infos, for an admin) a menu shows. */
+int SectionCount(PulseStatsJson row, bool showInfos)
+{
+	if (row == null)
+		return 0;
+	PulseStatsJson keys = row.GetObject("stats");
+	int count = keys != null ? keys.Length : 0;
+	if (showInfos)
+	{
+		PulseStatsJson infoKeys = row.GetObject("infos");
+		count += infoKeys != null ? infoKeys.Length : 0;
+	}
+	return count;
+}
+
+int CountShownSections(PulseStatsJsonArray sections, bool showInfos)
+{
+	int count = 0;
+	for (int i = 0; i < sections.Length; i++)
+	{
+		if (SectionCount(sections.GetObject(i), showInfos) > 0)
+			count++;
+	}
+	return count;
+}
+
+int FirstShownSection(PulseStatsJsonArray sections, bool showInfos)
+{
+	for (int i = 0; i < sections.Length; i++)
+	{
+		if (SectionCount(sections.GetObject(i), showInfos) > 0)
+			return i;
+	}
+	return -1;
+}
+
+/** The category `wanted` names: its key or its name, whole first, then the start of either. -1 when none. */
+int FindSection(PulseStatsJsonArray sections, const char[] wanted)
+{
+	char key[64];
+	char name[64];
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (int i = 0; i < sections.Length; i++)
+		{
+			PulseStatsJson row = sections.GetObject(i);
+			if (row == null || !row.GetString("key", key, sizeof(key)) || !row.GetString("name", name, sizeof(name)))
+				continue;
+			if (pass == 0 && (StrEqual(key, wanted, false) || StrEqual(name, wanted, false)))
+				return i;
+			if (pass == 1 && (StrContains(key, wanted, false) == 0 || StrContains(name, wanted, false) == 0))
+				return i;
+		}
+	}
+	return -1;
+}
+
+/** "Label: value" lines for the keys listed in `keys`, in that order. */
+int AddKeyedValuesToMenu(Menu menu, PulseStatsJson values, PulseStatsJson labels, PulseStatsJsonArray keys)
+{
+	char key[64];
+	char label[128];
+	char value[256];
+	char line[PS_MENU_ITEM_LENGTH];
+	int shown = 0;
+	for (int i = 0; i < keys.Length; i++)
+	{
+		if (!keys.GetString(i, key, sizeof(key)) || values.GetType(key) == PulseStatsJson_Invalid)
+			continue;
+		if (labels == null || !labels.GetString(key, label, sizeof(label)))
+			strcopy(label, sizeof(label), key);
+		FormatValue(values, key, value, sizeof(value));
+		FormatEx(line, sizeof(line), "%s:  %s", label, value);
+		MenuLine(menu, line);
+		shown++;
+	}
+	return shown;
+}
+
 int AddStatsToMenu(Menu menu, const char[] type, PulseStatsJson stats,
 	PulseStatsJson names, PulseStatsJsonArray order, PulseStatsJsonArray leaderboardStats)
 {
@@ -2102,6 +2333,15 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 	menu.GetItem(item, info, sizeof(info), style, label, sizeof(label));
 	if (style == ITEMDRAW_DISABLED)
 		return 0;
+	// a category of the stats: the same entity again, that category open (or the list of them, for an empty key)
+	if (StrContains(info, PS_MENU_SECTION) == 0)
+	{
+		char sectionParts[4][96];
+		if (ExplodeString(info, "\t", sectionParts, sizeof(sectionParts), sizeof(sectionParts[])) < 3)
+			return 0;
+		RequestEntity(client, sectionParts[1], sectionParts[2], sectionParts[2], false, sectionParts[3]);
+		return 0;
+	}
 	char parts[2][96];
 	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) != 2)
 		return 0;

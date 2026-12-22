@@ -51,6 +51,7 @@ from pulsestats.api.web.schemas import (
 )
 from pulsestats.api.web.security import new_server_token
 from pulsestats.api.web.serializers import config_group_row, countdown_row, countdown_target, schedule_row
+from pulsestats.entity.sections import unsectioned
 from pulsestats.resolvers.Evaluator import config_value_names
 from pulsestats.server.ConfigGroups import CONFIG_GROUP_CHECK_SECONDS, check_group
 from pulsestats.server.ServerConfig import ServerConfig
@@ -390,7 +391,11 @@ async def apply_pack(
 
     await context.audit(viewer, "server.apply_pack", f"server:{server.short_name}",
                         {"pack": body.pack, "counts": counts, "errors": len(errors)}, client_ip(request))
-    return {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors,
+    # a stat or info with no category of its type is shown in General: said, not refused (entity/sections.py)
+    loose = unsectioned(server.entity_manager.entity_types.values(), server.main_stat)
+    warnings = [f"{len(loose)} stat(s) / info(s) have no category of their type and are shown in General: "
+                f"{', '.join(loose[:12])}{' ...' if len(loose) > 12 else ''}"] if loose else []
+    return {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors, "warnings": warnings,
             "note": "the pack's server_config is stored as the defaults of the game (every server of it reads "
                     "them); a server's own overrides still win"}
 

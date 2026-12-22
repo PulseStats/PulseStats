@@ -81,6 +81,7 @@
             "stat_key": "action_killed_spitter",
             "display_name": "Killed a Spitter",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -96,6 +97,7 @@
             "stat_key": "action_killed_jockey",
             "display_name": "Killed a Jockey",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -111,6 +113,7 @@
             "stat_key": "action_killed_charger",
             "display_name": "Killed a Charger",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -126,6 +129,7 @@
             "stat_key": "action_defibrillated_teammate",
             "display_name": "Defibrillated a teammate",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -141,6 +145,7 @@
             "stat_key": "action_used_adrenaline",
             "display_name": "Used adrenaline",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -156,6 +161,7 @@
             "stat_key": "action_jockey_ride",
             "display_name": "Rode a survivor",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -171,6 +177,7 @@
             "stat_key": "action_charger_pummel",
             "display_name": "Pummeled a survivor",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -186,6 +193,7 @@
             "stat_key": "action_bilebomb_tank",
             "display_name": "Bile-bombed a Tank",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -202,6 +210,7 @@
             "display_name": "AK-47 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rifle_ak47",
@@ -224,6 +233,7 @@
             "display_name": "Combat Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rifle_desert",
@@ -246,6 +256,7 @@
             "display_name": "Sig Sauer SG-552 Commando kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rifle_sg552",
@@ -268,6 +279,7 @@
             "display_name": "M60 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rifle_m60",
@@ -290,6 +302,7 @@
             "display_name": "Chrome Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun_chrome",
@@ -312,6 +325,7 @@
             "display_name": "Combat Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:shotgun_spas",
@@ -334,6 +348,7 @@
             "display_name": "Uzi (silenced) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smg_silenced",
@@ -356,6 +371,7 @@
             "display_name": "H&K MP5-Navy kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smg_mp5",
@@ -378,6 +394,7 @@
             "display_name": "Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniper_military",
@@ -400,6 +417,7 @@
             "display_name": "Arctic Warfare Magnum (Police) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniper_awp",
@@ -422,6 +440,7 @@
             "display_name": "Steyr Scout kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sniper_scout",
@@ -444,6 +463,7 @@
             "display_name": "Magnum kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol_magnum",
@@ -466,6 +486,7 @@
             "display_name": "Grenade Launcher kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_launcher_projectile",
@@ -488,6 +509,7 @@
             "display_name": "Chainsaw kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:chainsaw",
@@ -510,6 +532,7 @@
             "display_name": "Katana kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:katana",
@@ -532,6 +555,7 @@
             "display_name": "Fireaxe kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fireaxe",
@@ -554,6 +578,7 @@
             "display_name": "Machete kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:machete",
@@ -576,6 +601,7 @@
             "display_name": "Baseball Bat kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:baseball_bat",
@@ -598,6 +624,7 @@
             "display_name": "Crowbar kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:crowbar",
@@ -620,6 +647,7 @@
             "display_name": "Cricket Bat kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:cricket_bat",
@@ -642,6 +670,7 @@
             "display_name": "Electric Guitar kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:electric_guitar",
@@ -664,6 +693,7 @@
             "display_name": "Frying Pan kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:frying_pan",
@@ -686,6 +716,7 @@
             "display_name": "Tonfa kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tonfa",
@@ -708,6 +739,7 @@
             "display_name": "Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -730,6 +762,7 @@
             "display_name": "Golf Club kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:golfclub",
@@ -797,6 +830,7 @@
             "display_name": "Lives as a Spitter",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -818,6 +852,7 @@
             "display_name": "Lives as a Jockey",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -839,6 +874,7 @@
             "display_name": "Lives as a Charger",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {

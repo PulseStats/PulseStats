@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}, "classes": {"name": "Classes", "order": 45}, "objectives": {"name": "Objectives", "order": 50}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,12 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "survivor_wins", "infected_wins", "common_kills", "kills", "headshots"],
                 "image": "/api/images/games/l4d/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [
         {
@@ -42,6 +45,7 @@
             "display_name": "Current class",
             "description": "Survivor, or the special infected the player is",
             "value_config": {
+                "section": "general",
                 "type": "string",
                 "initial": "",
                 "events": {
@@ -425,6 +429,7 @@
             "display_name": "Time as a survivor",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Survivors",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -451,6 +456,7 @@
             "display_name": "Time as infected",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Infected",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -477,6 +483,7 @@
             "display_name": "Survivors wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -504,6 +511,7 @@
             "display_name": "Survivors wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -530,6 +538,7 @@
             "display_name": "Infected wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -557,6 +566,7 @@
             "display_name": "Infected wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -583,6 +593,7 @@
             "display_name": "M16 Assault Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rifle",
@@ -604,6 +615,7 @@
             "stat_key": "headshots_rifle",
             "display_name": "M16 Assault Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:rifle",
@@ -626,6 +638,7 @@
             "display_name": "Auto Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:autoshotgun",
@@ -647,6 +660,7 @@
             "stat_key": "headshots_autoshotgun",
             "display_name": "Auto Shotgun headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:autoshotgun",
@@ -669,6 +683,7 @@
             "display_name": "Pump Shotgun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pumpshotgun",
@@ -690,6 +705,7 @@
             "stat_key": "headshots_pumpshotgun",
             "display_name": "Pump Shotgun headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pumpshotgun",
@@ -712,6 +728,7 @@
             "display_name": "Uzi kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smg",
@@ -733,6 +750,7 @@
             "stat_key": "headshots_smg",
             "display_name": "Uzi headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:smg",
@@ -755,6 +773,7 @@
             "display_name": "Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -776,6 +795,7 @@
             "stat_key": "headshots_pistol",
             "display_name": "Pistol headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -798,6 +818,7 @@
             "display_name": "Dual Pistols kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dual_pistols",
@@ -819,6 +840,7 @@
             "stat_key": "headshots_dual_pistols",
             "display_name": "Dual Pistols headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:dual_pistols",
@@ -841,6 +863,7 @@
             "display_name": "Hunting Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hunting_rifle",
@@ -862,6 +885,7 @@
             "stat_key": "headshots_hunting_rifle",
             "display_name": "Hunting Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hunting_rifle",
@@ -884,6 +908,7 @@
             "display_name": "Pipe Bomb kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pipe_bomb",
@@ -906,6 +931,7 @@
             "display_name": "Mounted Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:prop_minigun",
@@ -928,6 +954,7 @@
             "display_name": "Molotov/Gas Can Fire kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:inferno",
@@ -949,6 +976,7 @@
             "stat_key": "action_killed_smoker",
             "display_name": "Killed a Smoker",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -964,6 +992,7 @@
             "stat_key": "action_killed_boomer",
             "display_name": "Killed a Boomer",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -979,6 +1008,7 @@
             "stat_key": "action_killed_hunter",
             "display_name": "Killed a Hunter",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -994,6 +1024,7 @@
             "stat_key": "action_killed_tank",
             "display_name": "Killed a Tank",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1009,6 +1040,7 @@
             "stat_key": "action_killed_witch",
             "display_name": "Killed a Witch",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1024,6 +1056,7 @@
             "stat_key": "action_crowned_witch",
             "display_name": "Crowned a Witch",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1039,6 +1072,7 @@
             "stat_key": "action_startled_witch",
             "display_name": "Startled a Witch",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1054,6 +1088,7 @@
             "stat_key": "action_healed_teammate",
             "display_name": "Healed a teammate",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1069,6 +1104,7 @@
             "stat_key": "action_revived_teammate",
             "display_name": "Revived a teammate",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1084,6 +1120,7 @@
             "stat_key": "action_rescued_survivor",
             "display_name": "Rescued a survivor",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1099,6 +1136,7 @@
             "stat_key": "action_hunter_pounce",
             "display_name": "Pounced on a survivor",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1114,6 +1152,7 @@
             "stat_key": "action_smoker_grab",
             "display_name": "Grabbed a survivor",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1129,6 +1168,7 @@
             "stat_key": "action_boomer_vomit",
             "display_name": "Vomited on a survivor",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1144,6 +1184,7 @@
             "stat_key": "action_incapacitated_survivor",
             "display_name": "Incapacitated a survivor",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1159,6 +1200,7 @@
             "stat_key": "action_friendly_fire",
             "display_name": "Friendly fire",
             "value_config": {
+                "section": "actions",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1176,6 +1218,7 @@
             "is_leaderboard": true,
             "description": "The horde: added up per player by the plugin and sent with the hits (infected_kills).",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1191,6 +1234,7 @@
             "stat_key": "common_headshots",
             "display_name": "Common infected headshots",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1207,6 +1251,7 @@
             "is_leaderboard": true,
             "display_name": "Common infected killed",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1222,6 +1267,7 @@
             "stat_key": "common_kills",
             "display_name": "Common infected killed",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1239,6 +1285,7 @@
             "is_leaderboard": true,
             "description": "Smokers, Boomers, Hunters, Tanks, Witches (and Spitters, Jockeys and Chargers in Left 4 Dead 2), bots included: the kills of the co-op campaign.",
             "value_config": {
+                "section": "combat",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1271,6 +1318,7 @@
             "display_name": "Lives as a Smoker",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1292,6 +1340,7 @@
             "display_name": "Lives as a Boomer",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1313,6 +1362,7 @@
             "display_name": "Lives as a Hunter",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1334,6 +1384,7 @@
             "display_name": "Lives as a Tank",
             "description": "How many times the player spawned as this special infected",
             "value_config": {
+                "section": "classes",
                 "type": "int",
                 "initial": 0,
                 "events": {

@@ -1464,6 +1464,11 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('PushClientTeam(client, event.GetInt("team"), oldteam)', plugin.code["Event_PlayerTeam"][1])
 
 
+# the escape pack's defending damage leaves knife damage out, and gives no points for it (#804): its player_hurt
+# rules of these differ from the zombie pack's on that, and only on that
+KNIFE_FREE = {("player", "damage_total"), ("server", "damage_total"), ("player", "skill")}
+
+
 class ZombieEscapeTests(unittest.TestCase):
     """
     #225: the zombie half and the Zombie Escape half.
@@ -1609,10 +1614,14 @@ class ZombieEscapeTests(unittest.TestCase):
                         # the zombie pack's rankings first, unchanged; the escape pack may add its own after them
                         ours, extra = (mine.get("data") or {}).get("links") or [], (other.get("data") or {}).get("links") or []
                         self.assertEqual(normalized(extra[:len(ours)]), normalized(ours))
+                        # ...and its categories (sections) are the zombie pack's and the escape half's own (bosses)
+                        ours_sections = (mine.get("data") or {}).get("sections") or {}
+                        their_sections = (other.get("data") or {}).get("sections") or {}
+                        self.assertEqual({k: their_sections.get(k) for k in ours_sections}, ours_sections)
                         for one in (mine, other):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
                                            if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
-                                                        "links", "_comment_links")}
+                                                        "links", "_comment_links", "sections")}
                     self.assertEqual(normalized(mine), normalized(other))
 
         theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
@@ -1632,6 +1641,10 @@ class ZombieEscapeTests(unittest.TestCase):
                 # the shared half's rule for a shared event is the same rule; the escape half may add events
                 for event_name, rule in events[0].items():
                     self.assertIn(event_name, events[1])
+                    if event_name == "player_hurt" and name in KNIFE_FREE:
+                        # the escape pack gives no defense points for knife damage (#804): its rule says so
+                        self.assertIn("'knife'", json.dumps(events[1][event_name]))
+                        continue
                     self.assertEqual(normalized(rule), normalized(events[1][event_name]))
 
         for key in zombie["server_config"]:

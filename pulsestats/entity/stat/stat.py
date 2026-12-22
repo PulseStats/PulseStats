@@ -13,6 +13,7 @@ from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
+from pulsestats.entity.sections import parse_section_key
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.utils.common import is_identifier, parse_scoreboard, valid_target_name
 
@@ -217,6 +218,8 @@ class EntityStatDefinition:
                 # nothing changes a derived stat: it is worked out when read, so there is no moment to send it
                 raise ValueError("A derived stat ('formula') cannot have a 'notification': it never changes, it is computed")
 
+        # the section (category) it is shown in on the website and in game (entity/sections.py)
+        parse_section_key(value_config.get("section"), f"stat '{self.stat_key}'")
         category = StatCategory.parse(value_config.get("category"), self.stat_key)
         if category is not None and not stat_type.is_numeric:
             # the favourite is the biggest total in the group: a string or a bool has no biggest

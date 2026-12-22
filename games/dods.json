@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,13 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "allies_wins", "axis_wins", "kills", "headshots"],
                 "image": "/api/images/games/dods/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}},
+        {"code": "team", "data": {"sections": {"objectives": {"name": "Objectives", "order": 50}}}}
     ],
     "infos": [],
     "events": [
@@ -199,6 +203,7 @@
             "display_name": "Time as the Allies",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Allies",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -225,6 +230,7 @@
             "display_name": "Time as the Axis",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Axis",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -251,6 +257,7 @@
             "display_name": "Allies wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -278,6 +285,7 @@
             "display_name": "Allies wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -304,6 +312,7 @@
             "display_name": "Axis wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -331,6 +340,7 @@
             "display_name": "Axis wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -357,6 +367,7 @@
             "display_name": "M1 Garand Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:garand",
@@ -378,6 +389,7 @@
             "stat_key": "headshots_garand",
             "display_name": "M1 Garand Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:garand",
@@ -400,6 +412,7 @@
             "display_name": "Thompson Submachine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:thompson",
@@ -422,6 +435,7 @@
             "display_name": "BAR Browning Automatic Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bar",
@@ -444,6 +458,7 @@
             "display_name": "Springfield Rifle with Scope kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spring",
@@ -465,6 +480,7 @@
             "stat_key": "headshots_spring",
             "display_name": "Springfield Rifle with Scope headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spring",
@@ -487,6 +503,7 @@
             "display_name": ".30 Caliber Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:30cal",
@@ -509,6 +526,7 @@
             "display_name": "Bazooka kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bazooka",
@@ -531,6 +549,7 @@
             "display_name": "M1 Carbine kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m1carbine",
@@ -552,6 +571,7 @@
             "stat_key": "headshots_m1carbine",
             "display_name": "M1 Carbine headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m1carbine",
@@ -574,6 +594,7 @@
             "display_name": "Colt .45 model 1911 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:colt",
@@ -595,6 +616,7 @@
             "stat_key": "headshots_colt",
             "display_name": "Colt .45 model 1911 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:colt",
@@ -617,6 +639,7 @@
             "display_name": "U.S. Issue Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:amerknife",
@@ -639,6 +662,7 @@
             "display_name": "U.S. Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:frag_us",
@@ -661,6 +685,7 @@
             "display_name": "US Rifle Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:riflegren_us",
@@ -683,6 +708,7 @@
             "display_name": "Mauser Kar 98k kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98",
@@ -704,6 +730,7 @@
             "stat_key": "headshots_k98",
             "display_name": "Mauser Kar 98k headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98",
@@ -726,6 +753,7 @@
             "display_name": "MP40 Machine Pistol kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp40",
@@ -748,6 +776,7 @@
             "display_name": "MP44 Assault Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp44",
@@ -770,6 +799,7 @@
             "display_name": "Mauser Karbiner k98 Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98_scoped",
@@ -791,6 +821,7 @@
             "stat_key": "headshots_k98_scoped",
             "display_name": "Mauser Karbiner k98 Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:k98_scoped",
@@ -813,6 +844,7 @@
             "display_name": "MG42 Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mg42",
@@ -835,6 +867,7 @@
             "display_name": "Panzerschreck kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pschreck",
@@ -857,6 +890,7 @@
             "display_name": "Pistol 38 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p38",
@@ -878,6 +912,7 @@
             "stat_key": "headshots_p38",
             "display_name": "Pistol 38 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p38",
@@ -900,6 +935,7 @@
             "display_name": "Pistol c96 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:c96",
@@ -921,6 +957,7 @@
             "stat_key": "headshots_c96",
             "display_name": "Pistol c96 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:c96",
@@ -943,6 +980,7 @@
             "display_name": "Spade Entrenchment Tool kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:spade",
@@ -965,6 +1003,7 @@
             "display_name": "German Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:frag_ger",
@@ -987,6 +1026,7 @@
             "display_name": "German Rifle Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:riflegren_ger",
@@ -1009,6 +1049,7 @@
             "display_name": "Butt Stock Hit kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:punch",
@@ -1030,6 +1071,7 @@
             "stat_key": "action_point_captured",
             "display_name": "Captured an area",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1045,6 +1087,7 @@
             "stat_key": "action_team_point_captured",
             "display_name": "Team captured an area",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1060,6 +1103,7 @@
             "stat_key": "action_capture_blocked",
             "display_name": "Blocked a capture",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1075,6 +1119,7 @@
             "stat_key": "action_bomb_planted",
             "display_name": "Planted a bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1090,6 +1135,7 @@
             "stat_key": "action_team_bomb_planted",
             "display_name": "Team planted a bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1105,6 +1151,7 @@
             "stat_key": "action_bomb_defused",
             "display_name": "Defused a bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1120,6 +1167,7 @@
             "stat_key": "action_team_bomb_defused",
             "display_name": "Team defused a bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1135,6 +1183,7 @@
             "stat_key": "action_killed_planter",
             "display_name": "Killed a bomb planter",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -1150,6 +1199,7 @@
             "stat_key": "action_killed_defuser",
             "display_name": "Killed a bomb defuser",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {

@@ -5,6 +5,7 @@
         {
             "code": "player",
             "data": {
+                "sections": {"rounds": {"name": "Rounds", "order": 17}, "weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -30,10 +31,13 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "t_wins", "kills", "headshots"],
                 "image": "/api/images/games/csgo/maps/{target_name_lower}.jpg"
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}},
+        {"code": "team", "data": {"sections": {"objectives": {"name": "Objectives", "order": 50}}}}
     ],
     "infos": [],
     "events": [
@@ -309,6 +313,7 @@
             "display_name": "Time as a CT",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Counter-Terrorists",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -335,6 +340,7 @@
             "display_name": "Time as a T",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Terrorists",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -361,6 +367,7 @@
             "display_name": "Counter-Terrorists wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -388,6 +395,7 @@
             "display_name": "Counter-Terrorists wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -414,6 +422,7 @@
             "display_name": "Terrorists wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -441,6 +450,7 @@
             "display_name": "Terrorists wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -467,6 +477,7 @@
             "display_name": "Kalashnikov AK-47 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -488,6 +499,7 @@
             "stat_key": "headshots_ak47",
             "display_name": "Kalashnikov AK-47 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ak47",
@@ -510,6 +522,7 @@
             "display_name": "M4A4 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4a1",
@@ -531,6 +544,7 @@
             "stat_key": "headshots_m4a1",
             "display_name": "M4A4 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4a1",
@@ -553,6 +567,7 @@
             "display_name": "M4A1-S kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4a1_silencer",
@@ -574,6 +589,7 @@
             "stat_key": "headshots_m4a1_silencer",
             "display_name": "M4A1-S headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m4a1_silencer",
@@ -596,6 +612,7 @@
             "display_name": "AWP kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:awp",
@@ -617,6 +634,7 @@
             "stat_key": "headshots_awp",
             "display_name": "AWP headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:awp",
@@ -639,6 +657,7 @@
             "display_name": "Desert Eagle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:deagle",
@@ -660,6 +679,7 @@
             "stat_key": "headshots_deagle",
             "display_name": "Desert Eagle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:deagle",
@@ -682,6 +702,7 @@
             "display_name": "R8 Revolver kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:revolver",
@@ -703,6 +724,7 @@
             "stat_key": "headshots_revolver",
             "display_name": "R8 Revolver headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:revolver",
@@ -725,6 +747,7 @@
             "display_name": "P2000 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hkp2000",
@@ -746,6 +769,7 @@
             "stat_key": "headshots_hkp2000",
             "display_name": "P2000 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hkp2000",
@@ -768,6 +792,7 @@
             "display_name": "USP-S kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:usp_silencer",
@@ -789,6 +814,7 @@
             "stat_key": "headshots_usp_silencer",
             "display_name": "USP-S headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:usp_silencer",
@@ -811,6 +837,7 @@
             "display_name": "Glock-18 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glock",
@@ -832,6 +859,7 @@
             "stat_key": "headshots_glock",
             "display_name": "Glock-18 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:glock",
@@ -854,6 +882,7 @@
             "display_name": "P250 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p250",
@@ -875,6 +904,7 @@
             "stat_key": "headshots_p250",
             "display_name": "P250 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p250",
@@ -897,6 +927,7 @@
             "display_name": "FN Five-Seven kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fiveseven",
@@ -918,6 +949,7 @@
             "stat_key": "headshots_fiveseven",
             "display_name": "FN Five-Seven headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:fiveseven",
@@ -940,6 +972,7 @@
             "display_name": "Tec-9 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tec9",
@@ -961,6 +994,7 @@
             "stat_key": "headshots_tec9",
             "display_name": "Tec-9 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tec9",
@@ -983,6 +1017,7 @@
             "display_name": "CZ75-Auto kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:cz75a",
@@ -1004,6 +1039,7 @@
             "stat_key": "headshots_cz75a",
             "display_name": "CZ75-Auto headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:cz75a",
@@ -1026,6 +1062,7 @@
             "display_name": "Dual Berretta Elites kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:elite",
@@ -1047,6 +1084,7 @@
             "stat_key": "headshots_elite",
             "display_name": "Dual Berretta Elites headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:elite",
@@ -1069,6 +1107,7 @@
             "display_name": "Galil kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:galilar",
@@ -1090,6 +1129,7 @@
             "stat_key": "headshots_galilar",
             "display_name": "Galil headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:galilar",
@@ -1112,6 +1152,7 @@
             "display_name": "FAMAS kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:famas",
@@ -1133,6 +1174,7 @@
             "stat_key": "headshots_famas",
             "display_name": "FAMAS headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:famas",
@@ -1155,6 +1197,7 @@
             "display_name": "Steyr Aug kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:aug",
@@ -1176,6 +1219,7 @@
             "stat_key": "headshots_aug",
             "display_name": "Steyr Aug headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:aug",
@@ -1198,6 +1242,7 @@
             "display_name": "SG 553 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sg556",
@@ -1219,6 +1264,7 @@
             "stat_key": "headshots_sg556",
             "display_name": "SG 553 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sg556",
@@ -1241,6 +1287,7 @@
             "display_name": "SSG 08 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ssg08",
@@ -1262,6 +1309,7 @@
             "stat_key": "headshots_ssg08",
             "display_name": "SSG 08 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ssg08",
@@ -1284,6 +1332,7 @@
             "display_name": "Scar-20 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:scar20",
@@ -1305,6 +1354,7 @@
             "stat_key": "headshots_scar20",
             "display_name": "Scar-20 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:scar20",
@@ -1327,6 +1377,7 @@
             "display_name": "H&K G3/SG1 Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:g3sg1",
@@ -1348,6 +1399,7 @@
             "stat_key": "headshots_g3sg1",
             "display_name": "H&K G3/SG1 Sniper Rifle headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:g3sg1",
@@ -1370,6 +1422,7 @@
             "display_name": "MP9 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp9",
@@ -1391,6 +1444,7 @@
             "stat_key": "headshots_mp9",
             "display_name": "MP9 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp9",
@@ -1413,6 +1467,7 @@
             "display_name": "MAC-10 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mac10",
@@ -1434,6 +1489,7 @@
             "stat_key": "headshots_mac10",
             "display_name": "MAC-10 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mac10",
@@ -1456,6 +1512,7 @@
             "display_name": "MP7 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp7",
@@ -1477,6 +1534,7 @@
             "stat_key": "headshots_mp7",
             "display_name": "MP7 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp7",
@@ -1499,6 +1557,7 @@
             "display_name": "MP5-SD kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp5sd",
@@ -1520,6 +1579,7 @@
             "stat_key": "headshots_mp5sd",
             "display_name": "MP5-SD headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mp5sd",
@@ -1542,6 +1602,7 @@
             "display_name": "H&K UMP45 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ump45",
@@ -1563,6 +1624,7 @@
             "stat_key": "headshots_ump45",
             "display_name": "H&K UMP45 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:ump45",
@@ -1585,6 +1647,7 @@
             "display_name": "FN P90 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90",
@@ -1606,6 +1669,7 @@
             "stat_key": "headshots_p90",
             "display_name": "FN P90 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90",
@@ -1628,6 +1692,7 @@
             "display_name": "PP-Bizon kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bizon",
@@ -1649,6 +1714,7 @@
             "stat_key": "headshots_bizon",
             "display_name": "PP-Bizon headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:bizon",
@@ -1671,6 +1737,7 @@
             "display_name": "Nova kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:nova",
@@ -1692,6 +1759,7 @@
             "stat_key": "headshots_nova",
             "display_name": "Nova headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:nova",
@@ -1714,6 +1782,7 @@
             "display_name": "XM1014 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:xm1014",
@@ -1735,6 +1804,7 @@
             "stat_key": "headshots_xm1014",
             "display_name": "XM1014 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:xm1014",
@@ -1757,6 +1827,7 @@
             "display_name": "Sawed-Off kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sawedoff",
@@ -1778,6 +1849,7 @@
             "stat_key": "headshots_sawedoff",
             "display_name": "Sawed-Off headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:sawedoff",
@@ -1800,6 +1872,7 @@
             "display_name": "MAG-7 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mag7",
@@ -1821,6 +1894,7 @@
             "stat_key": "headshots_mag7",
             "display_name": "MAG-7 headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:mag7",
@@ -1843,6 +1917,7 @@
             "display_name": "M249 PARA Light Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m249",
@@ -1864,6 +1939,7 @@
             "stat_key": "headshots_m249",
             "display_name": "M249 PARA Light Machine Gun headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:m249",
@@ -1886,6 +1962,7 @@
             "display_name": "Negev kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:negev",
@@ -1907,6 +1984,7 @@
             "stat_key": "headshots_negev",
             "display_name": "Negev headshots",
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:negev",
@@ -1930,6 +2008,7 @@
             "description": "Every knife: each skin is a weapon of its own (knife_karambit, bayonet...)",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -1952,6 +2031,7 @@
             "display_name": "High Explosive Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hegrenade",
@@ -1974,6 +2054,7 @@
             "display_name": "Incendiary Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:inferno",
@@ -1996,6 +2077,7 @@
             "display_name": "Zeus x27 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:taser",
@@ -2017,6 +2099,7 @@
             "stat_key": "action_planted_the_bomb",
             "display_name": "Planted the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2032,6 +2115,7 @@
             "stat_key": "action_team_planted_the_bomb",
             "display_name": "Team planted the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2047,6 +2131,7 @@
             "stat_key": "action_defused_the_bomb",
             "display_name": "Defused the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2062,6 +2147,7 @@
             "stat_key": "action_begin_bomb_defuse_with_kit",
             "display_name": "Started a defuse with a kit",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2077,6 +2163,7 @@
             "stat_key": "action_begin_bomb_defuse_without_kit",
             "display_name": "Started a defuse without a kit",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2092,6 +2179,7 @@
             "stat_key": "action_spawned_with_the_bomb",
             "display_name": "Spawned with the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2107,6 +2195,7 @@
             "stat_key": "action_got_the_bomb",
             "display_name": "Picked up the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2122,6 +2211,7 @@
             "stat_key": "action_dropped_the_bomb",
             "display_name": "Dropped the bomb",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2137,6 +2227,7 @@
             "stat_key": "action_touched_a_hostage",
             "display_name": "Touched a hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2152,6 +2243,7 @@
             "stat_key": "action_rescued_a_hostage",
             "display_name": "Rescued a hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2167,6 +2259,7 @@
             "stat_key": "action_killed_a_hostage",
             "display_name": "Killed a hostage",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2182,6 +2275,7 @@
             "stat_key": "action_round_mvp",
             "display_name": "Round MVP",
             "value_config": {
+                "section": "rounds",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2197,6 +2291,7 @@
             "stat_key": "action_target_bombed",
             "display_name": "Target bombed",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2212,6 +2307,7 @@
             "stat_key": "action_bomb_defused",
             "display_name": "Bomb defused",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -2227,6 +2323,7 @@
             "stat_key": "action_all_hostages_rescued",
             "display_name": "All hostages rescued",
             "value_config": {
+                "section": "objectives",
                 "type": "int",
                 "initial": 0,
                 "events": {

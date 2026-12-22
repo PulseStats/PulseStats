@@ -67,7 +67,14 @@ class EntityInfoManager:
         data = self.normalize(data)
         data = dict(data)
         legacy_registration = "value_config" not in data
-        if legacy_registration:
+        extra = data.get("value_config")
+        if (isinstance(extra, Mapping) and "type" not in extra and "initial" not in extra
+                and "value_type" in data and "default_value" in data):
+            # a type + default registration with only settings beside it (`{"section": "general"}`, the category it
+            # is shown in): the settings are laid over it like the type and default are
+            legacy_registration = True
+            data["value_config"] = {"type": data["value_type"], "initial": data["default_value"], **extra}
+        if legacy_registration and "value_config" not in data:
             if "value_type" not in data or "default_value" not in data:
                 raise ValueError("Info needs 'value_config' or both 'value_type' and 'default_value'")
             data["value_config"] = {"type": data["value_type"], "initial": data["default_value"]}

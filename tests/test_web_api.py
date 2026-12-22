@@ -1591,7 +1591,7 @@ class SchemaEditorTests(WebBase):
         for key in ("defeats", "escapes"):
             created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
                 "stat_key": key, "display_name": key.title(),
-                "value_config": {"type": "int", "initial": 0}, "is_leaderboard": True,
+                "value_config": {"section": "general", "type": "int", "initial": 0}, "is_leaderboard": True,
             })
             self.assertEqual(created.status, 201, created.text)
 
@@ -1614,7 +1614,7 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
             "stat_key": "defeats", "display_name": "Defeats",
-            "value_config": {"type": "int", "initial": 0}, "is_leaderboard": True,
+            "value_config": {"section": "general", "type": "int", "initial": 0}, "is_leaderboard": True,
         })
         self.assertEqual(created.status, 201, created.text)
         await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "defeats"})
@@ -1629,7 +1629,7 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
             "stat_key": "note", "display_name": "Note",
-            "value_config": {"type": "string", "initial": ""}, "is_leaderboard": False,
+            "value_config": {"section": "general", "type": "string", "initial": ""}, "is_leaderboard": False,
         })
         self.assertEqual(created.status, 201, created.text)
         unknown = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "nonsense"})
@@ -1639,7 +1639,7 @@ class SchemaEditorTests(WebBase):
         self.assertIn("leaderboard", not_ranked.json()["detail"])
         # a number that is not ranked yet is fine: the chosen stat becomes the main one, and rankable
         await admin.post("/api/servers/test1/entity-types/boss/stats", {
-            "stat_key": "wins", "display_name": "Wins", "value_config": {"type": "int", "initial": 0}})
+            "stat_key": "wins", "display_name": "Wins", "value_config": {"section": "general", "type": "int", "initial": 0}})
         chosen = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "wins"})
         self.assertEqual(chosen.status, 200, chosen.text)
         self.assertEqual(chosen.json()["main_stat"], "wins")
@@ -1683,7 +1683,7 @@ class SchemaEditorTests(WebBase):
         await self.add_type("boss")
         admin = await self.as_admin()
         info = await admin.post("/api/servers/test1/entity-types/player/infos", {
-            "info_key": "nemesis", "display_name": "Nemesis", "value_config": {"type": "entity_boss", "initial": ""},
+            "info_key": "nemesis", "display_name": "Nemesis", "value_config": {"section": "general", "type": "entity_boss", "initial": ""},
         })
         self.assertEqual(info.status, 201, info.text)
         response = await admin.delete("/api/servers/test1/entity-types/boss")
@@ -1717,7 +1717,7 @@ class SchemaEditorTests(WebBase):
         await self.add_type("boss")
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
-            "stat_key": "defeats", "display_name": "Defeats", "value_config": {"type": "int", "initial": 0},
+            "stat_key": "defeats", "display_name": "Defeats", "value_config": {"section": "general", "type": "int", "initial": 0},
         })
         self.assertEqual(created.status, 201, created.text)
         stat_id = created.json()["id"]
@@ -1747,7 +1747,7 @@ class SchemaEditorTests(WebBase):
             "stat_key": "panel_headshots",
             "display_name": "Headshots (added from the panel)",
             "is_leaderboard": True,
-            "value_config": {
+            "value_config": {"section": "general", 
                 "type": "int",
                 "initial": 0,
                 "events": {"player_death": {"role": "attacker",
@@ -1766,7 +1766,7 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         response = await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "broken", "display_name": "Broken",
-            "value_config": {"type": "int", "initial": 0,
+            "value_config": {"section": "general", "type": "int", "initial": 0,
                              "events": {"player_death": {"increment": [{"elif": "1 > 0", "then": 1}]}}},
         })
         self.assertEqual(response.status, 400, response.text)
@@ -1776,7 +1776,7 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "panel_headshots", "display_name": "Headshots",
-            "value_config": {"type": "int", "initial": 0,
+            "value_config": {"section": "general", "type": "int", "initial": 0,
                              "events": {"player_death": {"role": "attacker", "increment": 1}}},
         })
         response = await admin.put("/api/servers/test1/entity-types/player/stats/panel_headshots", {
@@ -1837,7 +1837,7 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         await self.add_type("squad")
         plain = await admin.post("/api/servers/test1/entity-types/squad/infos", {
-            "info_key": "color", "display_name": "Colour", "value_config": {"type": "string", "initial": "#fff"},
+            "info_key": "color", "display_name": "Colour", "value_config": {"section": "general", "type": "string", "initial": "#fff"},
         })
         self.assertEqual(plain.status, 201, plain.text)
         payload = (await admin.get("/api/servers/test1/entity-types/squad")).json()
@@ -1845,7 +1845,7 @@ class SchemaEditorTests(WebBase):
         self.assertFalse(payload["is_log"], payload)              # a thing of its own, not a record about one
 
         pointer = await admin.post("/api/servers/test1/entity-types/squad/infos", {
-            "info_key": "leader", "display_name": "Leader", "value_config": {"type": "entity_player", "initial": ""},
+            "info_key": "leader", "display_name": "Leader", "value_config": {"section": "general", "type": "entity_player", "initial": ""},
         })
         self.assertEqual(pointer.status, 201, pointer.text)
         payload = (await admin.get("/api/servers/test1/entity-types/squad")).json()
@@ -1861,7 +1861,7 @@ class SchemaEditorTests(WebBase):
         await self.add_type("boss")
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/entity-types/boss/infos", {
-            "info_key": "tier", "display_name": "Tier", "value_config": {"type": "string", "initial": "normal"},
+            "info_key": "tier", "display_name": "Tier", "value_config": {"section": "general", "type": "string", "initial": "normal"},
         })
         self.assertEqual(created.status, 201, created.text)
         self.assertEqual(self.type_of("boss").infos["tier"].default_value, "normal")
@@ -2135,7 +2135,7 @@ class SchemaEditorTests(WebBase):
                           "roles": {"planter": "player"}})
         await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "plants", "display_name": "Plants",
-            "value_config": {"type": "int", "initial": 0,
+            "value_config": {"section": "general", "type": "int", "initial": 0,
                              "events": {"bomb_planted": {"role": "planter", "increment": 1}}},
         })
         response = await admin.delete("/api/servers/test1/event-types/bomb_planted")
@@ -4464,7 +4464,7 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
         admin = await self.as_admin()
         response = await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "nemesis_kills", "display_name": "Nemesis kills",
-            "value_config": {"type": "int", "initial": 0,
+            "value_config": {"section": "general", "type": "int", "initial": 0,
                              "category": {"entity_type": "team", "target_name": "nemesis", "weight": 2}},
         })
         self.assertEqual(response.status, 201, response.text)
@@ -4483,7 +4483,7 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
                               ("side_kills", {"entity_type": "team", "target_name": "ct"})):
             created = await admin.post("/api/servers/test1/entity-types/player/stats", {
                 "stat_key": key, "display_name": key,
-                "value_config": {"type": "int", "initial": 0, "category": category}})
+                "value_config": {"section": "general", "type": "int", "initial": 0, "category": category}})
             self.assertEqual(created.status, 201, created.text)
         groups = self.players().category_groups
         self.assertIn("side_time", [d.stat_key for d in groups["playtime"]])
@@ -4499,7 +4499,7 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
         ):
             response = await admin.post("/api/servers/test1/entity-types/player/stats", {
                 "stat_key": "tagged", "display_name": "Tagged",
-                "value_config": {"type": "int", "initial": 0, "category": category}})
+                "value_config": {"section": "general", "type": "int", "initial": 0, "category": category}})
             self.assertEqual(response.status, 400, f"{category}: {response.text}")
             self.assertIn(expected, response.text, category)
 
@@ -4508,7 +4508,7 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
         admin = await self.as_admin()
         response = await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "last_weapon", "display_name": "Last weapon",
-            "value_config": {"type": "string", "initial": "",
+            "value_config": {"section": "general", "type": "string", "initial": "",
                              "category": {"entity_type": "weapon", "target_name": "ak47"}}})
         self.assertEqual(response.status, 400, response.text)
         self.assertIn("numeric", response.text)

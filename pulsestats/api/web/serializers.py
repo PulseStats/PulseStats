@@ -22,6 +22,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from pulsestats.Constants import HIDDEN_PLAYER_NAME, SERVER_ENTITY_TYPE, ValueType
+from pulsestats.entity.sections import GENERAL
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import IMAGE_FIT_DEFAULT, EntityType
 from pulsestats.entity.combined import combined_aggregate, combined_inputs, combined_stats  # noqa: F401
@@ -686,6 +687,8 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # what this type is a part of (#319): {"of", "rule", "info_key", "value", "groups"}, or null
         "subtype": entity_type.subtype.to_json() if entity_type.subtype is not None else None,
         "players_main_stat_display_name": by_players.display_name if by_players else None,
+        # the categories its stats and infos are shown in, in order (entity/sections.py), General among them
+        "sections": entity_type.sections,
     }
 
 
@@ -752,7 +755,17 @@ def stat_definition(definition: EntityStatDefinition) -> dict[str, Any]:
         # true or a column number when the online scoreboard shows it (value_config.scoreboard), else null
         "scoreboard": definition.scoreboard,
         "value_config": definition.value_config,
+        # the category it is shown in (entity/sections.py): its own when its type has it, else General
+        "section": section_of(definition),
     }
+
+
+def section_of(definition: Any) -> str:
+    """The section a stat or info is shown in, for a definition that may not be bound to its type yet."""
+    entity_type = getattr(definition, "entity_type", None)
+    if entity_type is not None:
+        return entity_type.section_of(definition)
+    return (getattr(definition, "value_config", None) or {}).get("section") or GENERAL
 
 
 def info_definition(definition: EntityInfoDefinition) -> dict[str, Any]:
@@ -769,6 +782,7 @@ def info_definition(definition: EntityInfoDefinition) -> dict[str, Any]:
         # true or a column number when the type's listing and leaderboard show it (value_config.ranking), else null
         "ranking": definition.ranking,
         "value_config": definition.value_config,
+        "section": section_of(definition),
     }
 
 
@@ -887,6 +901,7 @@ def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mappi
             "display_name": definition.display_name,
             "type": definition.value_type_str,
             "value": value,
+            "section": section_of(definition),
         })
     payload: dict[str, Any] = {
         "id": entity_object.id,
@@ -900,9 +915,19 @@ def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mappi
         "cached": True,
         "stats": stats,
         "infos": infos,
+        # the categories the page shows them in, in order: a tab each (entity/sections.py)
+        "sections": entity_object.type.sections,
+        # the stat its type is ranked by (a player's skill): in no section, shown above them
+        "main_stat": _main_stat_key(entity_manager, entity_object.type),
         "favourites": entity_favourites(entity_object, all_values, entity_manager),
     }
     return payload
+
+
+def _main_stat_key(entity_manager: Any, entity_type: EntityType) -> str | None:
+    server = getattr(entity_manager, "server", None)
+    main = server.main_stat(entity_type) if server is not None and hasattr(server, "main_stat") else None
+    return main.stat_key if main is not None else None
 
 
 def entity_favourites(entity_object: Entity, values: Mapping[str, Any],
@@ -981,6 +1006,8 @@ def stat_value(entity_object: Entity, definition: EntityStatDefinition, context:
         # what the stat is ABOUT, when the pack said so: a page groups its stats by `category.group` instead of
         # listing fifty of them in one table (#166)
         "category": definition.category.to_json() if definition.category is not None else None,
+        # the category (section) it is shown in on the page: a tab each (entity/sections.py)
+        "section": section_of(definition),
         "updated_at": None,
     }
     if definition.is_derived:
@@ -1075,6 +1102,7 @@ def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
             "entity_type": definition.value_entity_type_code,
             "value": value,
             "display": None,
+            "section": section_of(definition),
         }
         if definition.value_entity_type_code and isinstance(value, str) and value:
             resolved = (names or {}).get(definition.value_entity_type_code, {}).get(value)

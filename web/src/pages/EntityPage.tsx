@@ -110,7 +110,7 @@ function combinedHint(stat: CombinedStat): string {
   return COMBINED_HOW[stat.aggregate];
 }
 
-/** One section of the stats tab: the stats a pack tagged with the same `category.group`. */
+/** One section of the stats tab: the stats of one category (`section`) of the type. */
 type StatGroup = {
   /** The group key, or "" for the stats that have no category. */
   key: string;
@@ -125,50 +125,52 @@ type StatGroup = {
 };
 
 /**
- * `shownStats` split into sections by `category.group`, the pack's own answer to what a stat is about.
- *
- * The groups come out in the order their first stat appears, which is the pack's declaration order, and the
- * uncategorised stats are one section at the END: on a pack that tags everything it is empty, and on one that
- * tags nothing it is the whole table. A group's `total` is the plain sum of its values - not the weighted
- * favourite score, which answers a different question and would not match the column above it.
+ * `shownStats` split into the type's categories (`section`, the daemon's entity/sections.py), in the type's order,
+ * the main stat left out (it heads the tab). A group's `total` is the plain sum of its values when they are all
+ * numbers of one type, none derived - a sum of ratios is not a ratio, and seconds plus kills reads as neither.
  */
-function groupByCategory(stats: EntityDetail["stats"]): StatGroup[] {
+function groupBySection(
+  stats: EntityDetail["stats"],
+  sections: EntityDetail["sections"],
+  mainStat: string | null | undefined,
+): StatGroup[] {
+  const order = sections ?? [];
+  const names = new Map(order.map((section) => [section.key, section.name]));
   const groups = new Map<string, StatGroup>();
+  for (const section of order) {
+    groups.set(section.key, { key: section.key, label: section.name, stats: [], total: 0, totalType: null, about: null });
+  }
   for (const stat of stats) {
-    const key = stat.category?.group ?? "";
+    if (stat.stat_key === mainStat) continue;
+    const key = stat.section && names.has(stat.section) ? stat.section : "general";
     let group = groups.get(key);
     if (!group) {
-      group = {
-        key,
-        label: key ? titleCase(key) : "Everything else",
-        stats: [],
-        total: 0,
-        totalType: stat.type,
-        about: stat.category?.entity_type ?? null,
-      };
+      group = { key, label: names.get(key) ?? "General", stats: [], total: 0, totalType: null, about: null };
       groups.set(key, group);
     }
+    if (group.stats.length === 0) group.totalType = stat.type;
     group.stats.push(stat);
-    // A total is only shown when it means something: every stat a number, none of them derived (a sum of
-    // ratios is not a ratio), and all of the same type - adding seconds to a kill count reads as neither.
     const value = typeof stat.value === "number" ? stat.value : null;
     if (group.totalType !== stat.type) group.total = null;
     group.total = group.total === null || value === null || stat.is_derived ? null : group.total + value;
   }
-  const uncategorised = groups.get("");
-  groups.delete("");
-  const sections = [...groups.values()];
-  if (uncategorised) sections.push({ ...uncategorised, label: sections.length > 0 ? "Everything else" : "Stats" });
-  return sections;
+  return [...groups.values()].filter((group) => group.stats.length > 0);
 }
 
-function titleCase(key: string): string {
-  return key
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+/** `infos` split the same way, in the type's order of categories. */
+function infosBySection(infos: EntityDetail["infos"], sections: EntityDetail["sections"]) {
+  const order = sections ?? [];
+  const names = new Map(order.map((section) => [section.key, section.name]));
+  const groups = new Map<string, { key: string; label: string; infos: EntityDetail["infos"] }>();
+  for (const section of order) groups.set(section.key, { key: section.key, label: section.name, infos: [] });
+  for (const info of infos) {
+    const key = info.section && names.has(info.section) ? info.section : "general";
+    if (!groups.has(key)) groups.set(key, { key, label: names.get(key) ?? "General", infos: [] });
+    groups.get(key)!.infos.push(info);
+  }
+  return [...groups.values()].filter((group) => group.infos.length > 0);
 }
+
 
 const ENTITY_SEARCH = { find: "" };
 
@@ -225,6 +227,8 @@ export default function EntityPage() {
   // the one that showed the spinner, and React answered the second render with "Rendered more hooks than
   // during the previous render" - an error page instead of the entity. A hook cannot sit after a `return`.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // the category tab of the stats and infos tabs ("" is all of them)
+  const [section, setSection] = useState("");
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
 
@@ -406,10 +410,14 @@ export default function EntityPage() {
   // ABOUT (`value_config.category`), so that is the grouping: one section per group, the stats it tagged
   // nowhere in a section of their own. Nothing is hidden, and a type whose stats have no category at all
   // renders exactly one section, which is the table it had before.
-  const statGroups = groupByCategory(shownStats);
+  const allGroups = groupBySection(shownStats, data.sections, data.main_stat);
+  const statGroups = section ? allGroups.filter((group) => group.key === section) : allGroups;
+  const mainStat = data.main_stat ? shownStats.find((stat) => stat.stat_key === data.main_stat) : undefined;
+  const allInfoGroups = infosBySection(shownInfos, data.sections);
+  const infoGroups = section ? allInfoGroups.filter((group) => group.key === section) : allInfoGroups;
   const bigGroup = 10;        // a section longer than this opens closed: the point is not to scroll it
   const groupOpen = (group: StatGroup): boolean =>
-    Boolean(needle) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
+    Boolean(needle) || Boolean(section) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
 
   // a clan's Steam group, which the daemon read from Steam (#304)
   const steamGroup = data.infos.find((info) => info.info_key === "url")?.value;
@@ -646,7 +654,28 @@ export default function EntityPage() {
 
         {tab === "stats" && (
           <>
-            {statGroups.length === 0 && (
+            {mainStat && (
+              <Card className="main-stat-card">
+                <div className="main-stat">
+                  <span className="muted">{mainStat.display_name}</span>
+                  <strong className="main-stat-value">{formatTypedValue(mainStat.value, mainStat.type)}</strong>
+                </div>
+              </Card>
+            )}
+            {allGroups.length > 1 && (
+              <Tabs
+                asSwitch
+                wrap
+                label="Category"
+                value={section}
+                onChange={setSection}
+                options={[
+                  { value: "", label: "All", count: allGroups.reduce((sum, group) => sum + group.stats.length, 0) },
+                  ...allGroups.map((group) => ({ value: group.key, label: group.label, count: group.stats.length })),
+                ]}
+              />
+            )}
+            {statGroups.length === 0 && !mainStat && (
               <Card>
                 <p className="muted">No stat matches.</p>
               </Card>
@@ -895,14 +924,27 @@ export default function EntityPage() {
 
         {tab === "awards" && <EntityAwards serverRef={serverRef} code={code} targetName={targetName} />}
 
-        {tab === "infos" && (
-          <Card bodyClassName="flush">
+        {tab === "infos" && allInfoGroups.length > 1 && (
+          <Tabs
+            asSwitch
+            wrap
+            label="Category"
+            value={section}
+            onChange={setSection}
+            options={[
+              { value: "", label: "All", count: shownInfos.length },
+              ...allInfoGroups.map((group) => ({ value: group.key, label: group.label, count: group.infos.length })),
+            ]}
+          />
+        )}
+        {tab === "infos" && (infoGroups.length === 0 ? [{ key: "_none", label: "", infos: [] as EntityDetail["infos"] }] : infoGroups).map((infoGroup) => (
+          <Card key={infoGroup.key} title={allInfoGroups.length > 1 ? infoGroup.label : undefined} bodyClassName="flush">
             <Table
               head={["Info", "Type", "Value", ...(editable ? ["New value"] : [])]}
-              empty={shownInfos.length === 0}
+              empty={infoGroup.infos.length === 0}
               emptyText={needle ? "No info matches." : undefined}
             >
-              {shownInfos.map((info) => {
+              {infoGroup.infos.map((info) => {
                 const result = parsedInfos[info.info_key];
                 const fieldError = result && "error" in result ? result.error : null;
                 const errorId = `info-error-${info.info_key}`;
@@ -954,7 +996,7 @@ export default function EntityPage() {
               })}
             </Table>
           </Card>
-        )}
+        ))}
 
         {tab === "about" && (
           <div className="grid wide">

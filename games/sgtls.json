@@ -5,12 +5,14 @@
         {
             "code": "map",
             "data": {
+                "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "tau_ri_wins", "goa_uld_wins", "kills", "headshots"]
             }
         },
         {
             "code": "player",
             "data": {
+                "sections": {"weapons": {"name": "Weapons", "order": 20}, "teams": {"name": "Teams", "order": 40}},
                 "favourites": {
                     "team": {
                         "group": "playtime",
@@ -26,7 +28,8 @@
                     }
                 }
             }
-        }
+        },
+        {"code": "server", "data": {"sections": {"teams": {"name": "Teams", "order": 40}}}}
     ],
     "infos": [],
     "events": [],
@@ -37,6 +40,7 @@
             "display_name": "Time as Tau'ri",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Tau'ri",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -63,6 +67,7 @@
             "display_name": "Time as Goa'uld",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Goa'uld",
             "value_config": {
+                "section": "teams",
                 "type": "duration",
                 "initial": 0,
                 "period_tracked": true,
@@ -89,6 +94,7 @@
             "display_name": "Tau'ri wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -116,6 +122,7 @@
             "display_name": "Tau'ri wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -142,6 +149,7 @@
             "display_name": "Goa'uld wins",
             "description": "Rounds won by this team, server-wide.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -169,6 +177,7 @@
             "display_name": "Goa'uld wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
+                "section": "teams",
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -195,6 +204,7 @@
             "display_name": "FN Herstal P-90 Red Dot / FN-H P-90RD kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90",
@@ -217,6 +227,7 @@
             "display_name": "Beretta M92F-s kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:pistol",
@@ -239,6 +250,7 @@
             "display_name": "Combat Knife kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:knife",
@@ -261,6 +273,7 @@
             "display_name": "Staff Weapon kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:staff_blast",
@@ -283,6 +296,7 @@
             "display_name": "FN Herstal P-90 w/ Disruptor kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:p90d",
@@ -305,6 +319,7 @@
             "display_name": "Hand Device / Ribbon Device kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:hdevice",
@@ -327,6 +342,7 @@
             "display_name": "Tac (turrent) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tac_pulse",
@@ -349,6 +365,7 @@
             "display_name": "Tac (bomb) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tac_projectile",
@@ -371,6 +388,7 @@
             "display_name": "C4 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:c4_charge",
@@ -393,6 +411,7 @@
             "display_name": "M67 Frag Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade_projectile",
@@ -415,6 +434,7 @@
             "display_name": "H&K G-36 kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:g36",
@@ -437,6 +457,7 @@
             "display_name": "Kull Warrior Staff Device kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:kull_blast",
@@ -459,6 +480,7 @@
             "display_name": "Goa'uld Suicide Bomb kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:suicide_bomb",
@@ -481,6 +503,7 @@
             "display_name": "Kull Warrior Staff Device (blast) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:kullblaster",
@@ -503,6 +526,7 @@
             "display_name": "Staff Weapon Melee kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:staff",
@@ -525,6 +549,7 @@
             "display_name": "Zat kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:zat_blast",
@@ -547,6 +572,7 @@
             "display_name": "AWP Rifle kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:awp",
@@ -569,6 +595,7 @@
             "display_name": "M67 Frag Grenade kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:grenade",
@@ -591,6 +618,7 @@
             "display_name": "Zat (splash) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:zat",
@@ -613,6 +641,7 @@
             "display_name": "Tac (splash) kills",
             "is_leaderboard": true,
             "value_config": {
+                "section": "weapons",
                 "type": "int",
                 "initial": 0,
                 "category": "weapon:tac",
