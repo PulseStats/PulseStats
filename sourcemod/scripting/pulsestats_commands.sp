@@ -87,6 +87,9 @@ float g_fNextMenuStep[MAXPLAYERS + 1];
 #define PS_MENU_SESSION "#session"
 // a category (section) of an entity's stats: "#section\t<type>\t<target>\t<section key>" (an empty key: the list)
 #define PS_MENU_SECTION "#section"
+// a category of a !session menu, and the "Player info" category of !stats and !session (no pack's key starts with '#')
+#define PS_MENU_SESSION_SECTION "#ssection"
+#define PS_INFO_SECTION "#info"
 
 public void OnPluginStart()
 {
@@ -98,13 +101,16 @@ public void OnPluginStart()
 	AutoExecConfig(true, "pulsestats_commands");
 
 	RegConsoleCmd("sm_stats", Command_Stats, "sm_stats [player] - a player's stats (yours by default)");
-	RegConsoleCmd("sm_rank", Command_Rank, "sm_rank [player] - where they stand in the server's ranking");
+	// !rank and !points are !stats: the menu leads with their rank and badge (the Player info category)
+	RegConsoleCmd("sm_rank", Command_Stats, "sm_rank [player] [category] - sm_stats");
+	RegConsoleCmd("sm_points", Command_Stats, "sm_points [player] [category] - sm_stats");
 	RegConsoleCmd("sm_badge", Command_Badge, "sm_badge [player] - the badge they wear and what the next one takes");
 	RegConsoleCmd("sm_top", Command_Top, "sm_top [stat] - the best players (default: server main stat)");
 	RegConsoleCmd("sm_getstats", Command_GetStats, "sm_getstats <type> [target] - an entity leaderboard or its stats");
 	RegConsoleCmd("sm_getserver", Command_GetServer, "sm_getserver - this server's stats, infos and config");
 	RegConsoleCmd("sm_awards", Command_Awards, "sm_awards [player] - the awards they have won");
-	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have done since they connected");
+	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] [category] - what they have done since they connected");
+	RegConsoleCmd("sm_getsession", Command_GetSession, "sm_getsession <player or SteamID> [category] - a player's visit, if they show their profile");
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
 	RegConsoleCmd("sm_clan", Command_Clan, "sm_clan [player] - their clan, its members and its place (yours by default)");
 	RegConsoleCmd("sm_clans", Command_Clans, "sm_clans - the best clans");
@@ -114,7 +120,9 @@ public void OnPluginStart()
 	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
 	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
 	RegConsoleCmd("sm_psstats", Command_Stats, "sm_psstats [player] - sm_stats");
-	RegConsoleCmd("sm_psrank", Command_Rank, "sm_psrank [player] - sm_rank");
+	RegConsoleCmd("sm_psrank", Command_Stats, "sm_psrank [player] - sm_stats");
+	RegConsoleCmd("sm_pspoints", Command_Stats, "sm_pspoints [player] - sm_stats");
+	RegConsoleCmd("sm_psgetsession", Command_GetSession, "sm_psgetsession <player or SteamID> - sm_getsession");
 	RegConsoleCmd("sm_psbadge", Command_Badge, "sm_psbadge [player] - sm_badge");
 	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
 	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
@@ -140,10 +148,31 @@ public void OnClientDisconnect(int client)
 // ==================================================================================================
 public Action Command_Stats(int client, int args)
 {
-	int target = client;
-	// "!stats weapons", "!stats Bob", "!stats Bob weapons": a player, a category of the stats (sections), or both.
-	// What matches a player online is a player; anything else is a category of the stats being read.
+	int target;
 	char section[64];
+	if (!PlayerAndSection(client, args, target, section, sizeof(section), "sm_stats <player>"))
+		return Plugin_Handled;
+	char id[32];
+	if (!PulseStats_GetClientId(target, id, sizeof(id)))
+	{
+		Reply(client, "%N is not authenticated yet.", target);
+		return Plugin_Handled;
+	}
+	char name[MAX_NAME_LENGTH];
+	GetClientName(target, name, sizeof(name));
+	RequestEntity(client, "player", id, name, true, section);
+	return Plugin_Handled;
+}
+
+/**
+ * "!stats weapons", "!stats Bob", "!stats Bob weapons": a player, a category, or both - for !stats, !rank,
+ * !points and !session. What matches a player online is a player; anything else is a category. False once it
+ * has said why it cannot (the console names nobody).
+ */
+bool PlayerAndSection(int client, int args, int &target, char[] section, int sectionLength, const char[] usage)
+{
+	target = client;
+	section[0] = '\0';
 	if (args > 0)
 	{
 		char pattern[MAX_NAME_LENGTH];
@@ -162,30 +191,21 @@ public Action Command_Stats(int client, int args)
 			{
 				target = found;
 				int rest = StrContains(pattern, first) + strlen(first);
-				strcopy(section, sizeof(section), pattern[rest]);
+				strcopy(section, sectionLength, pattern[rest]);
 				TrimString(section);
 			}
 			else
-				strcopy(section, sizeof(section), pattern);
+				strcopy(section, sectionLength, pattern);
 		}
 		else
-			strcopy(section, sizeof(section), pattern);
+			strcopy(section, sectionLength, pattern);
 	}
 	if (target == 0)
 	{
-		ReplyToCommand(client, "[PulseStats] Usage: sm_stats <player>");
-		return Plugin_Handled;
+		ReplyToCommand(client, "[PulseStats] Usage: %s", usage);
+		return false;
 	}
-	char id[32];
-	if (!PulseStats_GetClientId(target, id, sizeof(id)))
-	{
-		Reply(client, "%N is not authenticated yet.", target);
-		return Plugin_Handled;
-	}
-	char name[MAX_NAME_LENGTH];
-	GetClientName(target, name, sizeof(name));
-	RequestEntity(client, "player", id, name, true, section);
-	return Plugin_Handled;
+	return true;
 }
 
 /** The one player online `pattern` names (not a bot), 0 when none or several do - without saying so. */
@@ -232,16 +252,6 @@ bool TargetId(int client, int args, char[] id, int maxlen, char[] name, int name
 	return true;
 }
 
-public Action Command_Rank(int client, int args)
-{
-	char id[32];
-	char name[MAX_NAME_LENGTH];
-	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_rank <player>"))
-		return Plugin_Handled;
-	RequestRank(client, id);
-	return Plugin_Handled;
-}
-
 /** sm_badge [player]: the badge they wear (badges are optional: a server without them says so). */
 public Action Command_Badge(int client, int args)
 {
@@ -264,11 +274,67 @@ public Action Command_Awards(int client, int args)
 
 public Action Command_Session(int client, int args)
 {
+	int target;
+	char section[64];
+	if (!PlayerAndSection(client, args, target, section, sizeof(section), "sm_session <player>"))
+		return Plugin_Handled;
 	char id[32];
 	char name[MAX_NAME_LENGTH];
-	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_session <player>"))
+	GetClientName(target, name, sizeof(name));
+	if (!PulseStats_GetClientId(target, id, sizeof(id)))
+	{
+		Reply(client, "%s is not authenticated yet.", name);
 		return Plugin_Handled;
-	RequestSession(client, id, name);
+	}
+	RequestSession(client, id, name, true, section);
+	return Plugin_Handled;
+}
+
+/**
+ * sm_getsession <player or SteamID> [category]: somebody else's visit, by their name online or their id. The
+ * daemon keeps their privacy: a hidden profile is refused, and a hidden rank shows no place, to anybody but them
+ * and an admin. A visit is only ever of somebody connected now.
+ */
+public Action Command_GetSession(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[PulseStats] Usage: sm_getsession <player or SteamID> [category]");
+		return Plugin_Handled;
+	}
+	char who[MAX_NAME_LENGTH];
+	GetCmdArg(1, who, sizeof(who));
+	char section[64];
+	section[0] = '\0';
+	if (args > 1)
+	{
+		char pattern[MAX_NAME_LENGTH];
+		GetCmdArgString(pattern, sizeof(pattern));
+		StripQuotes(pattern);
+		TrimString(pattern);
+		int rest = StrContains(pattern, who) + strlen(who);
+		strcopy(section, sizeof(section), pattern[rest]);
+		TrimString(section);
+	}
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	int target = MatchPlayer(client, who);
+	if (target > 0)
+	{
+		GetClientName(target, name, sizeof(name));
+		if (!PulseStats_GetClientId(target, id, sizeof(id)))
+		{
+			Reply(client, "%s is not authenticated yet.", name);
+			return Plugin_Handled;
+		}
+	}
+	else
+	{
+		// not a name online: their id as typed (a SteamID64), which the daemon answers for or refuses
+		strcopy(id, sizeof(id), who);
+		strcopy(name, sizeof(name), who);
+	}
+	RequestSession(client, id, name, true, section);
 	return Plugin_Handled;
 }
 
@@ -475,18 +541,6 @@ void RequestGroups(int client, const char[] type)
 }
 
 /** get rank: {"type": "rank", "entity_type": "player", "target_name": id}. One number, answered in chat. */
-void RequestRank(int client, const char[] id)
-{
-	if (!CanRun(client))
-		return;
-	PulseStatsJson get = new PulseStatsJson();
-	get.SetString("type", "rank");
-	get.SetString("entity_type", "player");
-	get.SetString("target_name", id);
-	AddViewer(get, client);
-	Send(client, get, OnRank, NewReply(client));
-}
-
 /** get badge: {"type": "badge", "target_name": id}. The badge worn and the next one, answered in chat. */
 void RequestBadge(int client, const char[] id)
 {
@@ -548,7 +602,8 @@ void RequestPeriod(int client, const char[] kind, const char[] id, const char[] 
  * Only ever about a player who is connected right now - the daemon answers from the session in its memory, so
  * somebody who has left is an error rather than an empty answer, which is the honest thing to print in chat.
  */
-void RequestSession(int client, const char[] id, const char[] name, bool enforceCooldown = true)
+void RequestSession(int client, const char[] id, const char[] name, bool enforceCooldown = true,
+	const char[] section = "")
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
@@ -559,6 +614,7 @@ void RequestSession(int client, const char[] id, const char[] name, bool enforce
 	AddViewer(get, client);
 	DataPack pack = NewReply(client);
 	pack.WriteString(name);
+	pack.WriteString(section);                // the category to open, "" for the list of them
 	Send(client, get, OnSession, pack);
 }
 
@@ -725,6 +781,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 		else
 		{
 			Reply(client, "Stats of %s:", title);
+			PrintPlayerInfo(client, result);
 			int shown = PrintValues(client, result.GetObject("stats"), names != null ? names.GetObject("stats") : null);
 			shown += PrintValues(client, result.GetObject("infos"), names != null ? names.GetObject("infos") : null);
 			if (shown == 0)
@@ -795,50 +852,6 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
  *
  * `position` is null for a player who hides their rank and for one whose stat has no value yet. Both mean
  * "there is no position", which is not 0th place, so neither gets a number invented for it.
- */
-public void OnRank(int request_id, bool success, const char[] response, any data)
-{
-	DataPack pack = view_as<DataPack>(data);
-	ReplySource source;
-	int client = ReadReplyTarget(pack, source);
-	delete pack;
-	if (client == -1)
-		return;
-
-	ReplySource previous = SetCmdReplySource(source);
-	PulseStatsJson reply = PulseStatsJson.Parse(response);
-	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
-	if (result == null)
-		ReplyError(client, reply);
-	else
-	{
-		char name[MAX_NAME_LENGTH];
-		char stat[128];
-		char value[64];
-		GetJsonString(result, "name", name, sizeof(name));
-		GetJsonString(result, "display_name", stat, sizeof(stat));
-		FormatValue(result, "value", value, sizeof(value));
-		int position = result.GetType("position") == PulseStatsJson_Int ? result.GetInt("position") : 0;
-		int total = result.GetType("total") == PulseStatsJson_Int ? result.GetInt("total") : 0;
-		char badge[64];
-		GetJsonString(result, "badge", badge, sizeof(badge));
-		if (position > 0 && total > 0 && !StrEqual(badge, "-"))
-			Reply(client, "%s: #%d of %d by %s (%s) - %s badge", name, position, total, stat, value, badge);
-		else if (position > 0 && total > 0)
-			Reply(client, "%s: #%d of %d by %s (%s)", name, position, total, stat, value);
-		else if (result.GetBool("hidden"))
-			Reply(client, "%s keeps their rank private. %s: %s", name, stat, value);
-		else
-			Reply(client, "%s is not ranked yet. %s: %s", name, stat, value);
-	}
-	if (reply != null)
-		PulseStats_CloseJson(reply);
-	SetCmdReplySource(previous);
-}
-
-/**
- * The badge a player wears and the next one up: "Alice wears Veteran (3 of 6). Next: Elite at 3000 Skill (now 2450)."
- * Each badge names its own stat, so the next one says which stat and how much of it.
  */
 public void OnBadge(int request_id, bool success, const char[] response, any data)
 {
@@ -1368,6 +1381,8 @@ public void OnSession(int request_id, bool success, const char[] response, any d
 	int client = ReadReplyTarget(pack, source);
 	char title[MAX_NAME_LENGTH * 2];
 	pack.ReadString(title, sizeof(title));
+	char section[64];
+	pack.ReadString(section, sizeof(section));
 	delete pack;
 	if (client == -1)
 		return;
@@ -1378,7 +1393,7 @@ public void OnSession(int request_id, bool success, const char[] response, any d
 	if (result == null)
 		ReplyError(client, reply);
 	else if (client > 0)
-		ShowSessionMenu(client, title, result);
+		ShowSessionMenu(client, title, result, section);
 	else
 		PrintSession(client, title, result);
 	if (reply != null)
@@ -1680,13 +1695,19 @@ void PrintAwards(int client, const char[] title, PulseStatsJsonArray rows, int t
  * A gain carries its own printed form (`display_gain`), so a duration reads "1m 54s" and not "114"; the
  * sign is written out, because a stat that went down shown as "Deaths +4" is worse than no number at all.
  */
-void ShowSessionMenu(int client, const char[] title, PulseStatsJson result)
+/**
+ * !session: who, how long and where they stand head every page; under them the categories their stats moved in
+ * (as !stats has them), each opening what moved in it, biggest first, and "Player info". With one category of
+ * changes and no info it is opened straight away.
+ */
+void ShowSessionMenu(int client, const char[] title, PulseStatsJson result, const char[] section)
 {
-	Menu menu = new Menu(MenuHandler_ReadOnly);
+	Menu menu = new Menu(MenuHandler_Session);
 
-	// who, how long and where they stand head every page; what moved is the list under them, as long as it is
 	char name[MAX_NAME_LENGTH * 2];
 	GetJsonString(result, "name", name, sizeof(name));
+	char target[64];
+	GetJsonString(result, "target_name", target, sizeof(target));
 	char head[PS_MENU_ITEM_LENGTH];
 	char line[PS_MENU_ITEM_LENGTH];
 	SessionTimeLine(result, line, sizeof(line));
@@ -1696,9 +1717,18 @@ void ShowSessionMenu(int client, const char[] title, PulseStatsJson result)
 	MenuTitle(menu, "This visit", head);
 
 	PulseStatsJsonArray changes = view_as<PulseStatsJsonArray>(result.GetObject("changes"));
-	if (changes != null && changes.Length > 0)
+	PulseStatsJson rawSections = result.GetObject("sections");
+	PulseStatsJsonArray sections = rawSections != null && rawSections.IsArray
+		? view_as<PulseStatsJsonArray>(rawSections) : null;
+	int infoCount = PlayerInfoCount(result);
+	char item[192];
+
+	if (changes == null || changes.Length == 0)
+		MenuLine(menu, "Nothing has moved yet this visit.");
+	if (sections == null)
 	{
-		for (int i = 0; i < changes.Length; i++)
+		// a daemon that sends no categories: every change, as before
+		for (int i = 0; changes != null && i < changes.Length; i++)
 		{
 			PulseStatsJson entry = changes.GetObject(i);
 			if (entry == null)
@@ -1706,11 +1736,171 @@ void ShowSessionMenu(int client, const char[] title, PulseStatsJson result)
 			SessionChangeLine(entry, line, sizeof(line));
 			MenuLine(menu, line);
 		}
+		AddPlayerInfoLines(menu, result);
+		DisplayPulseMenu(client, menu);
+		return;
 	}
-	else
-		MenuLine(menu, "Nothing has moved yet this visit.");
 
+	int picked = -1;
+	bool infoPicked = false;
+	if (section[0] != '\0')
+	{
+		infoPicked = IsInfoSection(section) && infoCount > 0;
+		picked = infoPicked ? -1 : FindSection(sections, section);
+		if (!infoPicked && picked == -1)
+			Reply(client, "No category \"%s\" - pick one from the list.", section);
+	}
+	else if (sections.Length == 1 && infoCount == 0)
+		picked = 0;
+
+	int listed = sections.Length + (infoCount > 0 ? 1 : 0);
+	if (infoPicked || picked != -1)
+	{
+		if (listed > 1)
+		{
+			FormatEx(item, sizeof(item), "%s\t%s\t", PS_MENU_SESSION_SECTION, target);
+			menu.AddItem(item, "« All categories");
+		}
+		if (infoPicked)
+		{
+			MenuSection(menu, "Player info");
+			AddPlayerInfoLines(menu, result);
+		}
+		else
+		{
+			PulseStatsJson chosen = sections.GetObject(picked);
+			char sectionName[64];
+			chosen.GetString("name", sectionName, sizeof(sectionName));
+			MenuSection(menu, sectionName);
+			PulseStatsJsonArray keys = view_as<PulseStatsJsonArray>(chosen.GetObject("stats"));
+			AddSessionChanges(menu, changes, keys);
+		}
+	}
+	else if (listed > 0)
+	{
+		MenuSection(menu, "Categories");
+		if (infoCount > 0)
+		{
+			FormatEx(item, sizeof(item), "%s\t%s\t%s", PS_MENU_SESSION_SECTION, target, PS_INFO_SECTION);
+			menu.AddItem(item, "Player info  »");
+		}
+		char sectionKey[64];
+		char sectionName[64];
+		for (int i = 0; i < sections.Length; i++)
+		{
+			PulseStatsJson row = sections.GetObject(i);
+			if (row == null)
+				continue;
+			row.GetString("key", sectionKey, sizeof(sectionKey));
+			row.GetString("name", sectionName, sizeof(sectionName));
+			PulseStatsJson keys = row.GetObject("stats");
+			FormatEx(item, sizeof(item), "%s\t%s\t%s", PS_MENU_SESSION_SECTION, target, sectionKey);
+			FormatEx(line, sizeof(line), "%s (%d)  »", sectionName, keys != null ? keys.Length : 0);
+			menu.AddItem(item, line);
+		}
+	}
 	DisplayPulseMenu(client, menu);
+}
+
+/** The changes whose stat is one of `keys`, in the order of `changes` (biggest first). */
+void AddSessionChanges(Menu menu, PulseStatsJsonArray changes, PulseStatsJsonArray keys)
+{
+	char key[64];
+	char line[PS_MENU_ITEM_LENGTH];
+	int shown = 0;
+	for (int i = 0; changes != null && i < changes.Length; i++)
+	{
+		PulseStatsJson entry = changes.GetObject(i);
+		if (entry == null || !entry.GetString("stat_key", key, sizeof(key)) || !ArrayContainsString(keys, key))
+			continue;
+		SessionChangeLine(entry, line, sizeof(line));
+		MenuLine(menu, line);
+		shown++;
+	}
+	if (shown == 0)
+		MenuLine(menu, "Nothing has moved in this category yet.");
+}
+
+/** A category of the visit: the same player's visit again, that category open (or the list, for an empty key). */
+public int MenuHandler_Session(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || client < 1)
+		return 0;
+	char info[192];
+	char label[PS_MENU_ITEM_LENGTH];
+	int style;
+	menu.GetItem(item, info, sizeof(info), style, label, sizeof(label));
+	if (style == ITEMDRAW_DISABLED || StrContains(info, PS_MENU_SESSION_SECTION) != 0)
+		return 0;
+	char parts[3][96];
+	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) < 2)
+		return 0;
+	RequestSession(client, parts[1], "", false, parts[2]);
+	return 0;
+}
+
+/** How many "Player info" lines the reply has (their rank, badge, clan, country), 0 from a daemon that sends none. */
+int PlayerInfoCount(PulseStatsJson result)
+{
+	PulseStatsJson lines = result.GetObject("player_info");
+	return lines != null && lines.IsArray ? lines.Length : 0;
+}
+
+/** "Rank (Skill):  #12 of 300", "Badge:  Elite", "Clan:  ...": the "Player info" lines. Returns how many. */
+int AddPlayerInfoLines(Menu menu, PulseStatsJson result)
+{
+	PulseStatsJson raw = result.GetObject("player_info");
+	if (raw == null || !raw.IsArray)
+		return 0;
+	PulseStatsJsonArray lines = view_as<PulseStatsJsonArray>(raw);
+	char label[128];
+	char value[128];
+	char line[PS_MENU_ITEM_LENGTH];
+	int shown = 0;
+	for (int i = 0; i < lines.Length; i++)
+	{
+		PulseStatsJson row = lines.GetObject(i);
+		if (row == null)
+			continue;
+		GetJsonString(row, "name", label, sizeof(label));
+		GetJsonString(row, "value", value, sizeof(value));
+		FormatEx(line, sizeof(line), "%s:  %s", label, value);
+		MenuLine(menu, line);
+		shown++;
+	}
+	return shown;
+}
+
+/** The console's "Player info" lines. */
+void PrintPlayerInfo(int client, PulseStatsJson result)
+{
+	PulseStatsJson raw = result.GetObject("player_info");
+	if (raw == null || !raw.IsArray)
+		return;
+	PulseStatsJsonArray lines = view_as<PulseStatsJsonArray>(raw);
+	char label[128];
+	char value[128];
+	for (int i = 0; i < lines.Length; i++)
+	{
+		PulseStatsJson row = lines.GetObject(i);
+		if (row == null)
+			continue;
+		GetJsonString(row, "name", label, sizeof(label));
+		GetJsonString(row, "value", value, sizeof(value));
+		Reply(client, "%s: %s", label, value);
+	}
+}
+
+/** "info", "player info" or the menu's own key, whatever the case: the Player info category, asked for by name. */
+bool IsInfoSection(const char[] section)
+{
+	return StrEqual(section, PS_INFO_SECTION) || StrEqual(section, "info", false)
+		|| StrEqual(section, "player info", false) || StrEqual(section, "playerinfo", false);
 }
 
 void PrintSession(int client, const char[] title, PulseStatsJson result)
@@ -1720,6 +1910,7 @@ void PrintSession(int client, const char[] title, PulseStatsJson result)
 	Reply(client, "%s: %s", title[0] != '\0' ? title : "This visit", line);
 	if (SessionRankLine(result, line, sizeof(line)))
 		Reply(client, "%s", line);
+	PrintPlayerInfo(client, result);
 	PulseStatsJsonArray changes = view_as<PulseStatsJsonArray>(result.GetObject("changes"));
 	for (int i = 0; changes != null && i < changes.Length; i++)
 	{
@@ -1901,21 +2092,28 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 	PulseStatsJsonArray leaderboardStats = view_as<PulseStatsJsonArray>(result.GetObject("leaderboard_stats"));
 	bool isPlayer = StrEqual(type, "player");
 
+	// a player's "Player info" (their rank, badge, clan, country): a category of its own, for every reader
+	int infoCount = isPlayer ? PlayerInfoCount(result) : 0;
+	bool infoPicked = false;
 	int picked = -1;
 	if (section[0] != '\0')
 	{
-		picked = FindSection(sections, section);
-		if (picked == -1)
+		picked = StrEqual(section, PS_INFO_SECTION) ? -1 : FindSection(sections, section);
+		infoPicked = picked == -1 && infoCount > 0 && IsInfoSection(section);
+		if (picked == -1 && !infoPicked)
 			Reply(client, "No category \"%s\" - pick one from the list.", section);
 	}
-	else if (CountShownSections(sections, showInfos) == 1)
+	else if (CountShownSections(sections, showInfos) == 1 && infoCount == 0)
 		picked = FirstShownSection(sections, showInfos);
+	int categories = CountShownSections(sections, showInfos) + (infoCount > 0 ? 1 : 0);
 
 	char item[192];
 	char sectionName[64];
 	char sectionKey[64];
 	Menu menu = new Menu(MenuHandler_Stats);
-	if (picked != -1)
+	if (infoPicked)
+		MenuTitle(menu, title, "Player info");
+	else if (picked != -1)
 	{
 		PulseStatsJson chosen = sections.GetObject(picked);
 		chosen.GetString("name", sectionName, sizeof(sectionName));
@@ -1929,7 +2127,7 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 	PulseStatsJson main = result.GetObject("main_stat");
 	char mainKey[64];
 	// on the list of categories, or when there is only one (no list to show it on)
-	bool listed = picked == -1 || CountShownSections(sections, showInfos) <= 1;
+	bool listed = (picked == -1 && !infoPicked) || categories <= 1;
 	if (listed && main != null && main.GetString("key", mainKey, sizeof(mainKey)) && stats != null
 		&& stats.GetType(mainKey) != PulseStatsJson_Invalid)
 	{
@@ -1939,9 +2137,23 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 		one.Close();
 	}
 
-	if (picked == -1)
+	if (infoPicked)
+	{
+		if (categories > 1)
+		{
+			FormatEx(item, sizeof(item), "%s\t%s\t%s\t", PS_MENU_SECTION, type, target);
+			menu.AddItem(item, "« All categories");
+		}
+		AddPlayerInfoLines(menu, result);
+	}
+	else if (picked == -1)
 	{
 		MenuSection(menu, "Categories");
+		if (infoCount > 0)
+		{
+			FormatEx(item, sizeof(item), "%s\t%s\t%s\t%s", PS_MENU_SECTION, type, target, PS_INFO_SECTION);
+			menu.AddItem(item, "Player info  »");
+		}
 		for (int i = 0; i < sections.Length; i++)
 		{
 			PulseStatsJson row = sections.GetObject(i);
@@ -1959,7 +2171,7 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 	else
 	{
 		PulseStatsJson chosen = sections.GetObject(picked);
-		if (CountShownSections(sections, showInfos) > 1)
+		if (categories > 1)
 		{
 			FormatEx(item, sizeof(item), "%s\t%s\t%s\t", PS_MENU_SECTION, type, target);
 			menu.AddItem(item, "« All categories");
@@ -1978,7 +2190,7 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 			MenuLine(menu, "Nothing in this category yet.");
 	}
 
-	if (isPlayer && target[0] != '\0' && picked == -1)
+	if (isPlayer && target[0] != '\0' && picked == -1 && !infoPicked)
 	{
 		MenuSection(menu, "More");
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target);

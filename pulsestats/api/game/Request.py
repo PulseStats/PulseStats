@@ -638,6 +638,22 @@ class GetRequest(Request):
         if definition is None or definition.is_derived or not definition.is_leaderboard:
             raise RequestError("Unknown stat, or it is not a leaderboard stat")
 
+        value, position, total, hidden = await self._rank_place(entity_type, entity, definition, viewer_id, is_admin)
+        return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
+                        "name": entity.display_name, "stat_key": definition.stat_key,
+                        "display_name": definition.display_name, "value": value,
+                        **_display(definition.stat_type, value),
+                        "position": position, "total": total, "hidden": hidden,
+                        # the badge they wear, by name, so !rank says it too (null on a server without badges)
+                        "badge": self._badge_name(entity_type, entity)})
+
+    async def _rank_place(self, entity_type: Any, entity: Any, definition: Any, viewer_id: str | None,
+                          is_admin: bool) -> tuple[Any, int | None, int, bool]:
+        """
+        (value, position, total, hidden) of an entity in one stat's ranking, as `!rank` and the website count it.
+        `hidden` is a player who hides their rank (to anybody but themselves and an admin) or whom the server's
+        ranking rules leave out; `position` is then None, as it is for a value there is none of yet.
+        """
         value = self.server.entity_manager.stat_manager.read_value(
             entity, definition.stat_key, self.server.config.to_context())
         hidden = bool(entity_type.is_player and getattr(entity, "hide_rank", False)
@@ -654,13 +670,40 @@ class GetRequest(Request):
             position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
                                                definition.stat_type, value, entity.id, True, rules)
             total = max(total, position)            # the total is kept a minute (stat_ranked_count): never "#5 of 4"
-        return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
-                        "name": entity.display_name, "stat_key": definition.stat_key,
-                        "display_name": definition.display_name, "value": value,
-                        **_display(definition.stat_type, value),
-                        "position": position, "total": total, "hidden": hidden,
-                        # the badge they wear, by name, so !rank says it too (null on a server without badges)
-                        "badge": self._badge_name(entity_type, entity)})
+        return value, position, total, hidden
+
+    async def _player_info(self, entity_type: Any, entity: Any, viewer_id: str | None,
+                           is_admin: bool) -> list[dict[str, Any]]:
+        """
+        The "Player info" category of `!stats`, `!rank`, `!points` and `!session`: what a player IS rather than
+        what they did - their place in the server's ranking, the badge they wear, their clan and their country -
+        as [{"key", "name", "value"}] lines ready to print. Every reader sees it (the other infos are an admin's),
+        and a hidden rank reads "hidden" to anybody but them and an admin.
+        """
+        if not entity_type.is_player:
+            return []
+        lines: list[dict[str, Any]] = []
+        main = self.server.main_stat(entity_type)
+        if main is not None and not main.is_derived and main.is_leaderboard:
+            _value, position, total, hidden = await self._rank_place(entity_type, entity, main, viewer_id, is_admin)
+            text = ("hidden" if hidden else f"#{position:,} of {total:,}" if position is not None
+                    else "not ranked yet")
+            lines.append({"key": "rank", "name": f"Rank ({main.display_name})", "value": text})
+        badge = self._badge_name(entity_type, entity)
+        if badge:
+            lines.append({"key": BADGE_INFO, "name": entity_type.infos[BADGE_INFO].display_name, "value": badge})
+        em = self.server.entity_manager
+        for key, definition in entity_type.infos.items():
+            code = getattr(definition, "value_entity_type_code", None)
+            # the groups they belong to (a clan, a country): never their team of the moment, nor an IP
+            if definition.is_hidden or code not in ("clan", "country"):
+                continue
+            target = entity.get_info_value(key)
+            if not isinstance(target, str) or not target:
+                continue
+            lines.append({"key": key, "name": definition.display_name,
+                          "value": self._category_name(em, code, target)})
+        return lines
 
     def _badge_ladder(self) -> list[tuple[tuple, Any, str, float]]:
         """
@@ -775,7 +818,7 @@ class GetRequest(Request):
         A player who is not connected has no session: that is an error rather than an empty answer, because
         "nothing happened" and "they are not here" are different things to be told in chat.
         """
-        entity_type, entity, _viewer_id, _is_admin = await self._target(get)
+        entity_type, entity, viewer_id, is_admin = await self._target(get)
         if not entity_type.is_player:
             raise RequestError("A session is a player's: 'entity_type' must be the player type")
         session = next((candidate for candidate in self.server.player_manager.sessions.values()
@@ -816,10 +859,16 @@ class GetRequest(Request):
             "counted_from": "resume" if session.start_is_resume else "connect",
             "display_seconds": display_value(ValueType.DURATION, session.totals(now)["total"]),
             "changes": changes,
-            "rank": await self._session_rank(entity_type, entity, session),
+            # the categories the changes are in (entity/sections.py), biggest movement first in each, the main
+            # stat in none (the rank line heads the menu): `!session` opens these the way `!stats` does
+            "sections": entity_type.sectioned([change["stat_key"] for change in changes], [],
+                                              main.stat_key if (main := self.server.main_stat(entity_type)) else None),
+            "rank": await self._session_rank(entity_type, entity, session, viewer_id, is_admin),
+            "player_info": await self._player_info(entity_type, entity, viewer_id, is_admin),
         })
 
-    async def _session_rank(self, entity_type: Any, entity: Any, session: Any) -> dict[str, Any]:
+    async def _session_rank(self, entity_type: Any, entity: Any, session: Any, viewer_id: str | None = None,
+                            is_admin: bool = True) -> dict[str, Any]:
         """
         Where they stand in the server's ranking now, and how far they have moved this visit.
 
@@ -834,10 +883,12 @@ class GetRequest(Request):
             entity, definition.stat_key, self.server.config.to_context())
         position = None
         rules = self.server.ranking_rules() if entity_type.is_player else None
-        if value is not None and (rules is None or rules.keeps(entity.target_name, None)):
+        # a rank they hide is nobody else's to read (!getsession): no place, and no places moved
+        hidden = bool(getattr(entity, "hide_rank", False) and viewer_id != entity.target_name and not is_admin)
+        if value is not None and not hidden and (rules is None or rules.keeps(entity.target_name, None)):
             position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
                                                definition.stat_type, value, entity.id, True, rules)
-        start = session.start_rank or None
+        start = None if hidden else (session.start_rank or None)
         return {
             "stat_key": definition.stat_key, "display_name": definition.display_name, "value": value,
             **_display(definition.stat_type, value),
@@ -981,6 +1032,7 @@ class GetRequest(Request):
             }
         if entity_type.is_player:
             await self._player_breakdowns(get, entity, result)
+            result["player_info"] = await self._player_info(entity_type, entity, viewer_id, viewer_is_admin)
         if entity_type.is_player and viewer_id == entity.target_name:
             result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
         elif entity_type.is_player and viewer_is_admin:

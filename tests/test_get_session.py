@@ -120,3 +120,57 @@ class SessionTests(PeriodBase):
         data = await self.session()
         for absent in ("awards", "gained", "open_kinds", "kind", "scope_target", "players"):
             self.assertNotIn(absent, data, absent)
+
+
+class SessionCategoriesAndPlayerInfoTests(SessionTests):
+    """
+    `!session` opens in the categories `!stats` has (the type's sections), and `!stats`, `!rank`, `!points` and
+    `!session` all carry a "Player info" category - their rank, their badge, their clan and country - which keeps
+    their privacy: `!getsession` on somebody who hides their rank shows no place, and a hidden profile is refused.
+    """
+
+    async def test_the_changes_are_in_the_types_categories_the_main_stat_in_none(self):
+        await self.c.push_events(death(1, A, B, headshot=True), death(2, A, B))
+        data = await self.session()
+        player_type = self.server.entity_manager.player_entity_type
+        main = self.server.main_stat(player_type).stat_key
+        moved = [change["stat_key"] for change in data["changes"]]
+        listed = [key for section in data["sections"] for key in section["stats"]]
+        self.assertEqual(sorted(listed), sorted(key for key in moved if key != main))
+        self.assertNotIn(main, listed)
+        kills = next(section for section in data["sections"] if "kills" in section["stats"])
+        self.assertEqual(kills["key"], player_type.section_of(player_type.stats["kills"]))
+        self.assertTrue(kills["name"])
+
+    async def test_the_session_and_the_stats_carry_the_player_info(self):
+        await self.play_a_map()
+        await self.server.flush()
+        info = {line["key"]: line for line in (await self.session())["player_info"]}
+        self.assertEqual(info["rank"]["value"].split(" of ")[0], "#1")       # Alice took the kills
+        self.assertIn(self.server.main_stat(self.server.entity_manager.player_entity_type).display_name,
+                      info["rank"]["name"])
+        reply = await self.c.request({"method": "get", "get": {"type": "entity", "entity_type": "player",
+                                                               "target_name": A}})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual({line["key"] for line in reply["data"]["player_info"]}, set(info))
+
+    async def test_a_hidden_rank_is_hidden_from_somebody_else(self):
+        await self.play_a_map()
+        await self.server.flush()
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).hide_rank = True
+        theirs = await self.session(viewer_id=B)
+        self.assertIsNone(theirs["rank"]["position"])
+        self.assertIsNone(theirs["rank"]["moved"])
+        self.assertEqual(next(line for line in theirs["player_info"] if line["key"] == "rank")["value"], "hidden")
+        own = await self.session(viewer_id=A)
+        self.assertEqual(own["rank"]["position"], 1)
+        admin = await self.session(viewer_id=B, admin=True)
+        self.assertEqual(admin["rank"]["position"], 1)
+
+    async def test_a_hidden_profile_has_no_session_for_anybody_else(self):
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).hide_profile = True
+        reply = await self.c.request({"method": "get", "get": {"type": "session", "target_name": A,
+                                                               "viewer_id": B}})
+        self.assertFalse(reply["success"])
+        self.assertIn("hidden", str(reply).lower())
+        self.assertEqual((await self.session(viewer_id=A))["target_name"], A)
