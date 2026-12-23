@@ -76,7 +76,7 @@ class AwardSkillTests(unittest.IsolatedAsyncioTestCase):
             await client.get_entity("player", A)        # what the daemon sent on its own is read before a reply
             values.append(skill())
             told = [n["message"] for notify in client.notified for n in notify.get("notifications") or []]
-            return values, [message for message in told if "for receiving the award" in message]
+            return values, [message for message in told if "for the award" in message]
         finally:
             if client is not None:
                 await client.close()

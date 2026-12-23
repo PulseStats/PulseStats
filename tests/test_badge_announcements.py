@@ -63,12 +63,16 @@ class BadgeAnnouncementTests(unittest.IsolatedAsyncioTestCase):
         await self.start()
         self.assertEqual((self.badge(ALICE), self.badge(BOB)), ("recruit", "recruit"))
         self.assertFalse([m for m in self.said() if "badge" in m])      # the first one, at a connection: nothing
-        await self.kill(ALICE, BOB)
+        await self.kill(ALICE, BOB)                                     # Soldier (1001) is one kill away
+        alice = self.server.entity_manager.player_entity_type.get_entity_by_targetname(ALICE)
+        points = alice.get_stat_value("skill")
         await self.kill(ALICE, BOB)
         self.assertEqual(self.badge(ALICE), "soldier")
         earned = [m for m in self.said() if "badge" in m]
         self.assertEqual(len(earned), 1, earned)
         self.assertIn("Alice just earned the Soldier badge!", earned[0])
+        # ...and the points that took her there, in parentheses
+        self.assertIn(f"badge! ({points:,} points)", earned[0])
         # the points themselves are not announced any more
         self.assertFalse([m for m in self.said() if "skill of" in m or "points!" in m])
 

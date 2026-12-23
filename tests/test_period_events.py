@@ -96,7 +96,8 @@ class PeriodEventTests(PeriodEventBase):
             {"event": "award_given", "notifications": [
                 # the pack's own skill reward for a first place (games/css_default.json), then the rule above
                 {"recipient": "player", "target_name": A, "message":
-                    "{green}[PulseStats]{default} Alice earned 10 skill points for receiving the award 'best_killer'."},
+                    "{green}[PulseStats]{default} You got {olive}10 points{default} (1,019) for the award "
+                    "{olive}best_killer{default}."},
                 {"recipient": "player", "target_name": A, "message": "You won best_killer on ze_a (2 kills)"}]},
         ])                                                                   # Bob is second: no rule changed a stat of his
 

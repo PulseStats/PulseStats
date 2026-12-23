@@ -26,10 +26,10 @@ class TeamKillTests(ReportBase):
     async def test_both_are_told(self):
         reply = await self.c.push_events(team_kill(1))
         messages = {n["recipient"]: n["message"] for n in reported(reply)[1]["notifications"]}
-        self.assertEqual(messages["attacker"], "{green}[PulseStats]{default} You lost {red}10 point(s){default} for "
-                                               "killing your teammate {lightgreen}Bob{default} (990).")
+        self.assertEqual(messages["attacker"], "{green}[PulseStats]{default} You lost {red}10 points{default} (990) for "
+                                               "killing your teammate {lightgreen}Bob{default}.")
         self.assertEqual(messages["victim"], "{green}[PulseStats]{default} Your teammate {lightgreen}Alice{default} "
-                                             "killed you and lost {red}10 point(s){default} for it.")
+                                             "killed you and lost {red}10 points{default} for it.")
 
     async def test_the_penalty_is_a_setting(self):
         self.server.config.set_override("TeamKillPenalty", 3)

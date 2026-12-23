@@ -207,7 +207,7 @@ A list or a single number (`1000`: every thousand); empty announces nothing for 
 
 **The points are announced as badges (#779).** The skill (the points on the zombie packs) has no milestone of its own
 any more - `MilestoneSkill` and `MilestonePoints` are gone. Its lines are the badges': a player who earns a higher
-badge is announced to everybody, "Alice just earned the Veteran badge!", whatever stat the badge is about, so moving a
+badge is announced to everybody, "Alice just earned the Veteran badge! (2,000 points)", whatever stat the badge is about, so moving a
 badge's **Needed** moves the announcement with it. It is the player `badge` info's own notification:
 
 ```json
