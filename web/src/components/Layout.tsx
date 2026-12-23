@@ -39,6 +39,7 @@ import {
   IconFormula,
   IconGames,
   IconMenu,
+  IconPause,
   IconPeriods,
   IconPlayers,
   IconRoles,
@@ -226,6 +227,8 @@ export default function Layout() {
         { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view",
           end: true, children: topTypes.map(typeChild) },
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
+        // the periods no stat counts in: an operator's, like closing a period by hand
+        { to: `/servers/${current}/stat-pauses`, label: "Stat pauses", icon: <IconPause />, permission: "periods.manage" },
         { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
         { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />,
           // the schema half is a schema author's, the log half a moderator's: a visitor reads neither (#224)

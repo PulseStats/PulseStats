@@ -155,6 +155,8 @@ class Server:
         self.ranking_paused: bool = False
         self.ranking_paused_since: datetime | None = None
         self._pause_confirmed: bool = False           # this connection's plugin has said whether it is paused
+        # a stat pause of the panel holds the server (PeriodManager.active_pause, sync_stats_hold): nothing counts
+        self.stats_held: bool = False
 
     # ----------------------------------------------------------------------------------
     # Namespaces: this server's managers, callable from a rule
@@ -479,7 +481,8 @@ class Server:
             return True
         lasted = int(max(0.0, (started - self.ranking_paused_since).total_seconds())) \
             if self.ranking_paused_since is not None else 0
-        self.player_manager.resume_sessions(now - lag)
+        if not self.stats_held:                     # a stat pause of the panel still holds the seconds
+            self.player_manager.resume_sessions(now - lag)
         self.ranking_paused, self.ranking_paused_since = False, None
         # the calendar windows that ended during the pause close now, with what was counted before it - before
         # anybody is added to the open periods, or the day that ended would get the players of the event
@@ -521,6 +524,36 @@ class Server:
         """
         pushed = PUSHED_PAUSE.get()
         return self.ranking_paused if pushed is None else pushed > 0
+
+    def sync_stats_hold(self) -> None:
+        """
+        Follow the stat pauses of the panel (PeriodManager.active_pause): called whenever a period opens or closes
+        and whenever a pause is edited. While one holds, the sessions add no seconds (like the ranking pause, whose
+        own clock is left alone when both are on) and nobody is added to the open periods; when it ends, who is
+        online plays in them again.
+        """
+        held = self.period_manager.active_pause()
+        if (held is not None) == self.stats_held:
+            return
+        self.stats_held = held is not None
+        now = time.monotonic()
+        if held is not None:
+            rule, period = held
+            self.logger.info("[%s] stats paused by '%s' (the '%s' period #%d%s)", self.short_name, rule.name,
+                             period.kind, period.id, f" of {period.scope_target}" if period.scope_target else "")
+            if not self.ranking_paused:
+                self.player_manager.pause_sessions(now)
+            return
+        self.logger.info("[%s] stats counted again: no stat pause holds", self.short_name)
+        if not self.ranking_paused:
+            self.player_manager.resume_sessions(now)
+            for session in list(self.player_manager.sessions.values()):
+                if session.player is not None:
+                    self.period_manager.add_player(session.player)
+
+    def stats_paused(self) -> bool:
+        """Nothing counts now: the ranking pause of an event (#753) or a stat pause of the panel."""
+        return self.pause_in_effect() or self.stats_held
 
     def follow_pushed_pause(self, session: Any) -> None:
         """
@@ -799,8 +832,8 @@ class Server:
             "counted": counted, "players": players, "min_players": minimum, "needed": max(0, minimum - players),
             "active_only": bool(self.config.get("MinPlayersActive", True)),
             "bots": bool(self.config.get("MinPlayersBot", False)),
-            # the ranking pause of an event (#753): nothing counts, whatever MinPlayers says
-            "paused": self.pause_in_effect(),
+            # the ranking pause of an event (#753), or a stat pause of the panel: nothing counts, whatever MinPlayers says
+            "paused": self.stats_paused(),
         }
         if self.entity is not None:
             entity_context = self.entity.to_context()

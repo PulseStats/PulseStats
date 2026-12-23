@@ -46,6 +46,13 @@ that load() closes at startup fire nothing (the daemon is not serving yet).
     channel, utils/webhooks.py). In a task of its own after the events: a slow or dead webhook never holds a close.
   * Award definitions are resolved again whenever stat definitions change, so an award may use a stat that the plugin
     registers after the daemon started.
+
+Stat pauses (pulsestats_stat_pauses, the panel's "Stat pauses" page): a rule names a period kind, optionally the entity
+its periods are about (the map 'ze_mako_reactor') and optionally the dates its periods start in (a day, a week). While a
+period it matches is open, nothing counts - every event is processed like one of the ranking pause (#753): state only.
+Unlike that pause, the periods go on: the paused map still opens and closes (with no counters, so no awards), and the
+rounds inside it open and close too. active_pause() says which rule holds the server now; Server.sync_stats_hold()
+follows it (the sessions stop adding seconds while it holds).
 """
 from __future__ import annotations
 
@@ -90,6 +97,29 @@ class PeriodType:
     is_active: bool = True
     level: int | None = None                      # nesting: a period is a sub-period of the nearest higher level (None: not nested)
     requires_kind: str | None = None              # #255: it only opens while a period of THAT kind is open
+
+
+@dataclass
+class PauseRule:
+    """A stat pause of the panel: no stat counts while a period it matches is open."""
+    id: int
+    name: str
+    period_kind: str
+    scope_target: str | None = None               # only the periods about this entity (a map's name); None: any
+    from_date: date | None = None                 # only the periods that start (a window: that overlap) from that day...
+    to_date: date | None = None                   # ...until that day, included. None: no bound
+    is_active: bool = True
+
+
+def as_date(value: Any) -> date | None:
+    """A DATE column, an ISO string or nothing."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
 
 
 @dataclass
@@ -258,12 +288,14 @@ class PeriodManager:
         self._untracked_warned: set[int] = set()                   # period_tracked: false overruled, logged once
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
         self._webhook_tasks: set[asyncio.Task] = set()             # announcements being posted (kept: asyncio holds weakly)
+        self.pause_rules: list[PauseRule] = []                     # the stat pauses of the panel (pulsestats_stat_pauses)
 
     # ----------------------------------------------------------------------------------------------
     # Loading (startup, synchronous)
     # ----------------------------------------------------------------------------------------------
     def load(self) -> None:
         self.types = {r["kind"]: PeriodType(**r) for r in self.repository.load_period_types(self.server.id)}
+        self.set_pause_rules(self.repository.load_stat_pauses(self.server.id), sync=False)
         self._award_rows = self.repository.load_award_definitions(self.server.id)
         self.refresh_awards()
 
@@ -292,6 +324,7 @@ class PeriodManager:
             period.parent_kind = kinds.get(period.parent_id)
         self.logger.info("[%s] %d period type(s), %d award definition(s), %d period(s) resumed", self.server.short_name,
                          len(self.types), sum(len(v) for v in self.awards.values()), len(self.open))
+        self._sync_hold()
 
     def _load_period(self, row: dict[str, Any]) -> Period:
         period = Period(row["id"], row["kind"], row["started_at"], row["scope_entity_id"], row["scope_target"], row.get("parent_id"))
@@ -677,6 +710,7 @@ class PeriodManager:
             if session.player is not None:
                 self._add_player(period, session.player.id)
         self.open[ptype.kind] = period
+        self._sync_hold()           # a stat pause on this period holds from its start (its period_start included)
         await self.server.event_manager.fire_builtin("period_start", self.period_fields(period), started_at)
         return period
 
@@ -696,6 +730,89 @@ class PeriodManager:
             return None
         nearest = min(level for level, _period in candidates)
         return max((period for level, period in candidates if level == nearest), key=lambda p: (p.started_at, p.id))
+
+    # ----------------------------------------------------------------------------------------------
+    # Stat pauses (pulsestats_stat_pauses, the panel's "Stat pauses" page)
+    # ----------------------------------------------------------------------------------------------
+    def set_pause_rules(self, rows: list[dict[str, Any]], sync: bool = True) -> None:
+        """Replace the stat pauses (at load, and after every edit in the panel), and hold or release at once."""
+        rules = []
+        for row in rows:
+            try:
+                rules.append(PauseRule(int(row["id"]), str(row.get("name") or ""), str(row["period_kind"]),
+                                       (row.get("scope_target") or None), as_date(row.get("from_date")),
+                                       as_date(row.get("to_date")), bool(row.get("is_active", True))))
+            except (KeyError, TypeError, ValueError):
+                self.logger.warning("[%s] stat pause %r is not usable, skipped", self.server.short_name, row.get("id"))
+        self.pause_rules = rules
+        if sync:
+            self._sync_hold()
+
+    def pause_matches(self, rule: PauseRule, kind: str, scope_target: str | None, started_at: datetime) -> bool:
+        """
+        Whether a period of `kind`, about `scope_target`, that started at `started_at` is one `rule` pauses. A fixed
+        window (a day, a week) is in the dates when it overlaps them, so "the week of the 23rd" is the week the 23rd is
+        in; a period an event opens (a map, a round) when it STARTED in them.
+        """
+        if not rule.is_active or rule.period_kind != kind:
+            return False
+        if rule.scope_target is not None and (scope_target or "").casefold() != rule.scope_target.casefold():
+            return False
+        if rule.from_date is None and rule.to_date is None:
+            return True
+        first = last = started_at.date()
+        ptype = self.types.get(kind)
+        if ptype is not None and ptype.interval_days:
+            first = window_start(started_at, ptype.interval_days).date()
+            last = first + timedelta(days=ptype.interval_days - 1)
+        if rule.from_date is not None and last < rule.from_date:
+            return False
+        return rule.to_date is None or first <= rule.to_date
+
+    def pause_rule_for(self, kind: str, scope_target: str | None, started_at: datetime) -> PauseRule | None:
+        """The first stat pause a period of that kind, scope and start is paused by."""
+        for rule in self.pause_rules:
+            if self.pause_matches(rule, kind, scope_target, started_at):
+                return rule
+        return None
+
+    def active_pause(self) -> tuple[PauseRule, Period] | None:
+        """The stat pause holding this server now and the open period it holds it for, or None."""
+        if not self.pause_rules:
+            return None
+        for period in self.open.values():
+            rule = self.pause_rule_for(period.kind, period.scope_target, period.started_at)
+            if rule is not None:
+                return rule, period
+        return None
+
+    def holds_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime) -> PauseRule | None:
+        """
+        The stat pause an event is played under: one holding a period that is open, or one that holds the period
+        this very event opens - the map_start of the paused map counts no more than its kills.
+        """
+        if not self.pause_rules:
+            return None
+        held = self.active_pause()
+        if held is not None:
+            return held[0]
+        for ptype in self.types.values():
+            if not ptype.is_active or ptype.open_event != event_name or self.requirement_problem(ptype) is not None:
+                continue
+            scope = participants.get(ptype.scope_role) if ptype.scope_role else None
+            started = window_start(occurred_at, ptype.interval_days) if ptype.interval_days else occurred_at
+            rule = self.pause_rule_for(ptype.kind, scope.target_name if scope is not None else None, started)
+            if rule is not None:
+                return rule
+        return None
+
+    def _sync_hold(self) -> None:
+        sync = getattr(self.server, "sync_stats_hold", None)
+        if sync is not None:
+            try:
+                sync()
+            except Exception:
+                self.logger.exception("[%s] could not follow the stat pauses", self.server.short_name)
 
     # ----------------------------------------------------------------------------------------------
     # Stacking (requires_kind, #255)
@@ -804,7 +921,10 @@ class PeriodManager:
         period = self.open.pop(kind, None)
         if period is None:
             return None                       # a stacked close took it (a cycle written by hand)
-        await self._write_close(period, ended_at, replaced)
+        try:
+            await self._write_close(period, ended_at, replaced)
+        finally:
+            self._sync_hold()                 # a stat pause on it ends with it
         return period
 
     def _close_rows(self, period: Period, ended_at: datetime, replaced: bool) -> tuple[dict, list[tuple], list[tuple], list[tuple], list[tuple]]:

@@ -499,7 +499,7 @@ class PlayerManager:
         session.state_since = session.connected_at
         session.is_alive = alive
         session.identity = identity
-        if self.server.pause_in_effect():
+        if self.server.stats_paused():
             session.pause(session.connected_at)               # #753: a visit that starts during it counts from its end
         if player is not None:                                  # one row per connection (humans only)
             try:
@@ -513,7 +513,7 @@ class PlayerManager:
         if player is not None:
             # it plays in every open period - not during a ranking pause, whose end adds who is still there (#753)
             # (#753) both sides: the daemon's own pause too, which the resume ends by adding who is still there
-            if not self.server.ranking_paused and not self.server.pause_in_effect():
+            if not self.server.ranking_paused and not self.server.stats_paused():
                 self.server.period_manager.add_player(player)
         else:
             # a bot nobody is counting yet: remember it, IncludeBotsPlayers may still be turned on mid-map
