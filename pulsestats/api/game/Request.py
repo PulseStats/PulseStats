@@ -472,8 +472,8 @@ class PushRequest(Request):
             raise RequestError("operation must be increment, decrement or absolute") from None
         if self._is_untracked_bot(entity_type, push.get("target_name")):
             return self.ok({"ignored": "bot"})
-        if self.server.ranking_paused or self.server.pause_in_effect():
-            return self.ok({"ignored": "paused"})       # a plugin's own points, during an event's pause (#753)
+        if self.server.ranking_paused or self.server.stats_paused():
+            return self.ok({"ignored": "paused"})       # a plugin's own points, during an event's pause (#753) or a stat pause
 
         try:
             entity = await em.get_target_entity(entity_type, push.get("target_name"))

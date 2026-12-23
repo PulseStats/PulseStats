@@ -52,6 +52,7 @@ class MemoryRepository:
         self.config_groups: dict[int, dict] = {}                                   # pulsestats_config_groups
         self.countdowns: dict[int, dict] = {}
         self.webhooks: dict[int, dict] = {}                                         # pulsestats_webhooks
+        self.stat_pauses: dict[int, dict] = {}                                      # pulsestats_stat_pauses
         self.stat_values: dict[tuple[int, int], dict] = {}
         self.info_values: dict[tuple[int, int], Any] = {}
         self.players: dict[int, dict] = {}
@@ -686,6 +687,11 @@ class MemoryRepository:
     def load_award_definitions(self, server_id):
         with self._lock:
             return [{k: v for k, v in r.items() if k != "server_id"} for r in self.award_defs if r["server_id"] == server_id]
+
+    def load_stat_pauses(self, server_id):
+        with self._lock:
+            return sorted(({k: v for k, v in row.items() if k != "server_id"} for row in self.stat_pauses.values()
+                           if row["server_id"] == server_id), key=lambda row: row["id"])
 
     def load_webhooks(self, server_id):
         with self._lock:

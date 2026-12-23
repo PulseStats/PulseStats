@@ -8,7 +8,7 @@ decides their shape, and a model per response would only duplicate it.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -668,6 +668,30 @@ class WebhookUpdateBody(Body):
     def _a_public_https_url(self) -> "WebhookUpdateBody":
         if self.url is not None:                   # assigning marks a field as sent: a PATCH without one keeps it
             self.url = _webhook_url(self.url)
+        return self
+
+
+class StatPauseBody(Body):
+    """
+    A stat pause: no stat counts while a period of `period_kind` is open that is about `scope_target` (when given)
+    and starts in the dates (when given; a day or a week is in them when it overlaps them).
+    """
+    name: str = Field(min_length=1, max_length=64, description="Yours, to tell them apart")
+    period_kind: str = Field(min_length=1, max_length=32, description="A period type of the server ('map', 'day')")
+    scope_target: str | None = Field(None, max_length=255,
+                                     description="Only the periods about this entity ('ze_mako_reactor'); empty: any")
+    from_date: date | None = Field(None, description="Only the periods from this day (UTC)")
+    to_date: date | None = Field(None, description="...until this day, included")
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def _dates_in_order(self) -> "StatPauseBody":
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValueError("a stat pause needs a name")
+        self.scope_target = (self.scope_target or "").strip() or None
+        if self.from_date and self.to_date and self.to_date < self.from_date:
+            raise ValueError("to_date is before from_date")
         return self
 
 

@@ -1637,6 +1637,34 @@ export interface Webhook {
 
 export type WebhookFormat = "discord" | "json";
 
+/** A stat pause: no stat counts while a period it matches is open (the Stat pauses page). */
+export interface StatPause {
+  id: number;
+  name: string;
+  period_kind: string;
+  period_name: string;
+  /** Only the periods about this entity (a map's name). Null: any. */
+  scope_target: string | null;
+  /** Only the periods that start (a day or a week: that overlap) from this day... (YYYY-MM-DD, UTC) */
+  from_date: string | null;
+  /** ...until this day, included. */
+  to_date: string | null;
+  is_active: boolean;
+  created_at: string | null;
+  /** A period it matches is open right now: nothing counts. */
+  in_effect: boolean;
+  open_period: { id: number; kind: string; scope: string | null; started_at: string | null } | null;
+  /** Why it can never hold anything (its period type is gone or off), in words. */
+  problem: string | null;
+}
+
+export interface StatPauseList {
+  items: StatPause[];
+  /** The pause holding the server now, and the period it holds it for. */
+  holding: { id: number; name: string; period_kind: string; period_id: number; scope: string | null } | null;
+  ranking_paused: boolean;
+}
+
 /**
  * counting - there is a future moment: show a clock.
  * due      - the moment passed and the thing still happens (a schedule waiting for the next check).

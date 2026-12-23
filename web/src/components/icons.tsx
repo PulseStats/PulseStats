@@ -428,6 +428,15 @@ export function IconPlayerNew(props: IconProps) {
   );
 }
 
+export function IconPause(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M10 9v6M14 9v6" />
+    </Icon>
+  );
+}
+
 export function IconClock(props: IconProps) {
   return (
     <Icon {...props}>

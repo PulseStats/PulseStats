@@ -53,6 +53,34 @@ UPDATE pulsestats_period_types SET requires_kind = 'event' WHERE server_id = 1 A
 - The panel's period editor has it as **Only while**, and a type that others are stacked on says which ones
   stop with it.
 
+## Stat pauses: periods nothing counts in
+
+The panel's **Stat pauses** page (under Periods, `periods.manage`) picks periods in which no stat counts. A pause is:
+
+| field | what it picks |
+|---|---|
+| **Period** | a period type of the server: a round, a map, an event, a day, a week, any kind it counts in |
+| **Entity** (optional) | only the periods about that entity, for a type with a `scope_role`: the map periods of `ze_mako_reactor` |
+| **Dates** (optional, UTC) | only the periods that start on those days. A fixed window (a day, a week) is in them when it overlaps them, so one day of a week pauses that whole week |
+
+Examples: *Map* + `ze_mako_reactor` (every time it is played); *Day* from 2026-12-25 to 2026-12-25 (Christmas);
+*Week* with one day of the week; *Round* + a map's name (its rounds only); *Map* with no entity and a date range (every
+map of an event weekend).
+
+- While a period a pause matches is open, every event is processed like one of the
+  [ranking pause](../game-servers/configuration.md): state only. Its infos follow the game (the current map, the
+  teams) and its listeners run, but no stat rule, no stat a listener sets, no plugin `push entity_stat`, no row in the
+  event log, and the sessions add no seconds. `server.counting.paused` is true, so a pack's notice can say so.
+- **The periods go on.** The paused map opens and closes as always (with no counters, so no awards), the rounds inside
+  it open and close, and the pause ends with its period: the next map counts. The event that opens a paused period
+  (its `map_start`) is held too, and so are the `period_start`, `period_end` and `award_given` of the paused period
+  itself; those of the other periods (the day a paused map is played in) are not.
+- A disconnect still counts the seconds played before the pause (they leave the paused time out).
+- A pause added for the period open right now holds at once; deleting or turning one off counts again from then on.
+  What a pause did not count is not counted back.
+- A pause whose period type is deleted or turned off, or that names an entity on a type about none, holds nothing,
+  and the page says why.
+
 ## Super and sub periods
 
 Periods nest by `level` (higher = wider). When a period opens, its **super period** (`pulsestats_periods.parent_id`) is

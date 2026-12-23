@@ -42,6 +42,7 @@ _SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys"
 _COUNTDOWN_COLUMNS = {"name", "title", "description", "source", "schedule_id", "period_kind", "ends_at",
                       "repeat_hours", "entity_type", "target_name", "show_on_overview", "is_active"}
 _WEBHOOK_COLUMNS = {"name", "url", "format", "period_kinds", "is_active"}
+_STAT_PAUSE_COLUMNS = {"name", "period_kind", "scope_target", "from_date", "to_date", "is_active"}
 
 
 _CONFIG_GROUP_COLUMNS = ("name", "description", "config_values", "mode", "starts_at", "ends_at", "yearly", "weekdays",
@@ -2805,6 +2806,33 @@ class WebRepository:
     # The rows carry the URL whole, because the daemon and "Send a test message" need it to post. The routes never
     # answer it: serializers.webhook_row() masks it, and that is the only way a row leaves the API.
     # ==================================================================================
+    # ---- stat pauses (pulsestats_stat_pauses): the route hands the daemon the new list after every write --------
+    _STAT_PAUSE_SELECT = ("SELECT id, server_id, name, period_kind, scope_target, from_date, to_date, is_active, "
+                          "created_at FROM pulsestats_stat_pauses")
+
+    def list_stat_pauses(self, server_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(f"{self._STAT_PAUSE_SELECT} WHERE server_id = %s ORDER BY id", (server_id,))
+
+    def get_stat_pause(self, pause_id: int, server_id: int) -> dict[str, Any] | None:
+        return self.db.fetch_one(f"{self._STAT_PAUSE_SELECT} WHERE id = %s AND server_id = %s", (pause_id, server_id))
+
+    def create_stat_pause(self, server_id: int, **fields: Any) -> int:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _STAT_PAUSE_COLUMNS})
+        data["server_id"] = server_id
+        columns = ", ".join(data)
+        with self.db.transaction() as cur:
+            cur.execute(f"INSERT INTO pulsestats_stat_pauses ({columns}) VALUES ({_placeholders(data)})",
+                        tuple(data.values()))
+            return int(cur.lastrowid)
+
+    def update_stat_pause(self, pause_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _STAT_PAUSE_COLUMNS})
+        if data:
+            self.db.update_table("pulsestats_stat_pauses", data, "id = %s", (pause_id,))
+
+    def delete_stat_pause(self, pause_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_stat_pauses WHERE id = %s", (pause_id,))
+
     _WEBHOOK_SELECT = ("SELECT id, server_id, name, url, format, period_kinds, is_active, last_sent_at, last_ok, "
                        "last_error, created_at FROM pulsestats_webhooks")
 

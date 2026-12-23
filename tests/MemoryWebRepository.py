@@ -35,7 +35,7 @@ class MemoryWebRepository:
         self.server_config_overrides: dict[tuple[int, str], Any] = {}
         self.deleted_entities: list[int] = []
         self._next = {"roles": 0, "users": 0, "sessions": 0, "audit": 0, "schedules": 0, "games": 0, "servers": 0,
-                      "countdowns": 0, "webhooks": 0}
+                      "countdowns": 0, "webhooks": 0, "stat_pauses": 0}
 
     def _id(self, table: str) -> int:
         self._next[table] = self._next.get(table, 0) + 1
@@ -1878,6 +1878,31 @@ class MemoryWebRepository:
 
     def record_webhook_result(self, webhook_id: int, ok: bool, error: str | None) -> None:
         self.repository.record_webhook_result(webhook_id, ok, error)
+
+    # ---- stat pauses (pulsestats_stat_pauses): the daemon's MemoryRepository reads the same dict -------------
+    def list_stat_pauses(self, server_id: int) -> list[dict]:
+        return sorted((dict(row) for row in self.repository.stat_pauses.values() if row["server_id"] == int(server_id)),
+                      key=lambda row: row["id"])
+
+    def get_stat_pause(self, pause_id: int, server_id: int) -> dict | None:
+        row = self.repository.stat_pauses.get(int(pause_id))
+        return dict(row) if row is not None and row["server_id"] == int(server_id) else None
+
+    def create_stat_pause(self, server_id: int, **fields: Any) -> int:
+        pause_id = self._id("stat_pauses")
+        self.repository.stat_pauses[pause_id] = {
+            "id": pause_id, "server_id": int(server_id), "scope_target": None, "from_date": None, "to_date": None,
+            "is_active": 1, "created_at": utcnow(),
+            **{key: int(value) if isinstance(value, bool) else value for key, value in fields.items()}}
+        return pause_id
+
+    def update_stat_pause(self, pause_id: int, **fields: Any) -> None:
+        row = self.repository.stat_pauses.get(int(pause_id))
+        if row is not None:
+            row.update({key: int(value) if isinstance(value, bool) else value for key, value in fields.items()})
+
+    def delete_stat_pause(self, pause_id: int) -> int:
+        return 1 if self.repository.stat_pauses.pop(int(pause_id), None) else 0
 
     # ---- games and servers -------------------------------------------------------------------
     def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None,

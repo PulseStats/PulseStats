@@ -61,6 +61,7 @@ const HlstatsImportPage = page(() => import("./pages/HlstatsImportPage"));
 const PacksPage = page(() => import("./pages/PacksPage"));
 const PeriodPage = page(() => import("./pages/PeriodPage"));
 const PeriodsPage = page(() => import("./pages/PeriodsPage"));
+const StatPausesPage = page(() => import("./pages/StatPausesPage"));
 const PlayerPage = page(() => import("./pages/PlayerPage"));
 const PlayersPage = page(() => import("./pages/PlayersPage"));
 const RolesPage = page(() => import("./pages/RolesPage"));
@@ -111,6 +112,7 @@ export default function App() {
         />
         <Route path="servers/:serverRef/periods" element={guarded(["periods.view"], <PeriodsPage />)} />
         <Route path="servers/:serverRef/periods/:periodId" element={guarded(["periods.view"], <PeriodPage />)} />
+        <Route path="servers/:serverRef/stat-pauses" element={guarded(["periods.manage"], <StatPausesPage />)} />
         <Route path="servers/:serverRef/awards" element={guarded(["periods.view"], <AwardsPage />)} />
         {/* one trophy: whose it is and every time it was given, which no list of awards or periods answers */}
         <Route path="servers/:serverRef/awards/:awardKey" element={guarded(["periods.view"], <AwardPage />)} />

@@ -1170,14 +1170,20 @@ class EventManager:
         if involves_bot and not config.get("IncludeBotsInvoled", False):
             return []
 
+        occurred = occurred_at or from_unix(None)
+        # ---- a stat pause of the panel (PeriodManager.holds_event): processed as paused, the periods still follow it
+        held = not paused and self._held_by_stat_pause(event, payload, participants, occurred)
+        if held:
+            RANKING_PAUSED.set(True)        # a listener's set_entity_stat counts nothing either (process_event resets it)
+        stats_off = paused or held
+
         # ---- raw event log --------------------------------------------------------------------
         # `dont_save` (#253): the event is processed exactly as any other, its row is simply never written. The
         # events that fill `pulsestats_events` are the ones nobody reads back one by one (a chat line, a hit, a
         # shot), and what is built FROM them - the chat entity, the damage counters - is kept by the stats and
         # the periods. The seq is still accepted and flushed (`Server.last_seq`), so a reconnection does not
         # resend it and a later saved event keeps its place in the sequence.
-        occurred = occurred_at or from_unix(None)
-        if not event.dont_save and not paused:
+        if not event.dont_save and not stats_off:
             server.buffer_event(
                 BufferedEvent(
                     server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
@@ -1204,7 +1210,7 @@ class EventManager:
             exempt = period_event or event.ignore_min_players
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
-            changes = [] if below_minimum or paused else self._apply_rules(event, payload, participants, standins,
+            changes = [] if below_minimum or stats_off else self._apply_rules(event, payload, participants, standins,
                                                                            standin_changes)
             notifications.moved.extend(changes)     # after what the rules gave others, before what the listeners will
             # the infos worked out from stats (value_config.from_stats: a player's badge), for everybody the event
@@ -1214,7 +1220,7 @@ class EventManager:
             # what they changed, for the infos' own notifications (#779: a badge earned). Not at a connection: what
             # is worked out again then (a threshold edited since their last visit) was not earned now
             info_changes: list[tuple[Entity, Any, Any, Any]] = []
-            if not paused:
+            if not stats_off:
                 recheck = "player_connect" in (event.event_name, event.event_override_name)
                 await server.entity_manager.info_manager.apply_from_stats(
                     [*participants.values(), *(change.entity for change in notifications.moved)], event.event_name,
@@ -1255,6 +1261,26 @@ class EventManager:
         if not period_event and not paused:     # a period event: fired by the period manager itself, it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)
         return EventChanges(changes, standins, standin_changes) if standins else changes
+
+    def _held_by_stat_pause(self, event: Event, payload: Mapping[str, Any], participants: dict[str, Entity],
+                            occurred: datetime) -> bool:
+        """
+        Whether a stat pause of the panel holds this event (PeriodManager.holds_event). A period event is held when
+        the period it is about is a paused one (the close of the paused map gives nothing, the close of the week
+        it is played in gives its awards), and the built-ins that carry seconds earned before (a disconnect) are
+        not held: the seconds of the pause are already left out of them (Server.sync_stats_hold).
+        """
+        manager = self.server.period_manager
+        if not manager.pause_rules:
+            return False
+        if event.builtin and event.event_name in PERIOD_EVENT_NAMES:
+            kind, started = payload.get("period_kind"), payload.get("period_started_at")
+            if not isinstance(kind, str) or not isinstance(started, (int, float)):
+                return False
+            return manager.pause_rule_for(kind, payload.get("period_scope") or None, from_unix(started)) is not None
+        if event.builtin and event.event_name in COUNTED_WHILE_PAUSED:
+            return False
+        return manager.holds_event(event.event_name, participants, occurred) is not None
 
     def _run_listeners(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity],
                        standins: Mapping[str, Entity] | None = None) -> None:

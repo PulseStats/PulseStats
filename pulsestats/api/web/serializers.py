@@ -97,6 +97,8 @@ def server_summary(server: Server) -> dict[str, Any]:
         # the ranking pause of an event (#753), as the game server last said it
         "ranking_paused": server.ranking_paused,
         "ranking_paused_since": iso(server.ranking_paused_since) if server.ranking_paused else None,
+        # a stat pause of the panel holds it now (the Stat pauses page)
+        "stats_held": bool(getattr(server, "stats_held", False)),
         "is_online": server.is_online,
         "connected_since": iso(server.connected_since) if server.is_online else None,
         "uptime_seconds": server_uptime(server),

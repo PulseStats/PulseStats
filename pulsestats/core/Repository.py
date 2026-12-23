@@ -1036,6 +1036,15 @@ class Repository:
             row["is_active"] = bool(row["is_active"])
         return rows
 
+    def load_stat_pauses(self, server_id: int) -> list[dict[str, Any]]:
+        """The stat pauses of the panel (pulsestats_stat_pauses): the periods no stat counts in."""
+        rows = self.db.fetch_all(
+            "SELECT id, name, period_kind, scope_target, from_date, to_date, is_active FROM pulsestats_stat_pauses "
+            "WHERE server_id = %s ORDER BY id", (server_id,))
+        for row in rows:
+            row["is_active"] = bool(row["is_active"])
+        return rows
+
     def load_award_definitions(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT a.period_kind, a.award_key, a.display_name, a.description, t.code AS entity_type_code, "
