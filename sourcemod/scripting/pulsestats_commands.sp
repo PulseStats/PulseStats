@@ -984,35 +984,74 @@ public void OnBadge(int request_id, bool success, const char[] response, any dat
 	{
 		char name[MAX_NAME_LENGTH];
 		GetJsonString(result, "name", name, sizeof(name));
-		int badges = result.GetType("badges") == PulseStatsJson_Int ? result.GetInt("badges") : 0;
-		PulseStatsJson worn = result.GetType("badge") == PulseStatsJson_Object ? result.GetObject("badge") : null;
-		PulseStatsJson next = result.GetType("next") == PulseStatsJson_Object ? result.GetObject("next") : null;
-		char badge[64];
-		if (worn != null)
-		{
-			GetJsonString(worn, "name", badge, sizeof(badge));
-			int place = worn.GetType("place") == PulseStatsJson_Int ? worn.GetInt("place") : 0;
-			Reply(client, "%s wears the %s badge (%d of %d).", name, badge, place, badges);
-		}
+		// every ladder they climb (the badges, the playtime badges); a daemon from before them sends the one
+		PulseStatsJson rawLadders = result.GetObject("ladders");
+		PulseStatsJsonArray ladders = rawLadders != null && rawLadders.IsArray
+			? view_as<PulseStatsJsonArray>(rawLadders) : null;
+		if (ladders == null || ladders.Length == 0)
+			ReplyBadgeLadder(client, name, result, "");
 		else
-			Reply(client, "%s has no badge yet.", name);
-		if (next != null)
 		{
-			char stat[64];
-			char needed[32];
-			char have[32];
-			GetJsonString(next, "name", badge, sizeof(badge));
-			GetJsonString(next, "stat_name", stat, sizeof(stat));
-			GetJsonString(next, "needed_text", needed, sizeof(needed));
-			GetJsonString(next, "value_text", have, sizeof(have));
-			Reply(client, "Next: %s at %s %s (now %s).", badge, needed, stat, have);
+			char ladderName[64];
+			for (int i = 0; i < ladders.Length; i++)
+			{
+				PulseStatsJson ladder = ladders.GetObject(i);
+				if (ladder == null)
+					continue;
+				// one ladder reads as it always did; several say which one each line is about
+				if (ladders.Length > 1)
+					GetJsonString(ladder, "name", ladderName, sizeof(ladderName));
+				else
+					ladderName[0] = '\0';
+				ReplyBadgeLadder(client, name, ladder, ladderName);
+			}
 		}
-		else if (worn != null)
-			Reply(client, "That is the highest badge there is.");
 	}
 	if (reply != null)
 		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
+}
+
+/**
+ * One ladder of !badge: the badge they wear on it and its place, then the next one up and what it takes.
+ * `ladderName` ("Playtime badge") heads the lines when a server has several ladders, "" when it has one.
+ */
+void ReplyBadgeLadder(int client, const char[] name, PulseStatsJson ladder, const char[] ladderName)
+{
+	int badges = ladder.GetType("badges") == PulseStatsJson_Int ? ladder.GetInt("badges") : 0;
+	PulseStatsJson worn = ladder.GetType("badge") == PulseStatsJson_Object ? ladder.GetObject("badge") : null;
+	PulseStatsJson next = ladder.GetType("next") == PulseStatsJson_Object ? ladder.GetObject("next") : null;
+	char badge[64];
+	char head[80];
+	head[0] = '\0';
+	if (ladderName[0] != '\0')
+		FormatEx(head, sizeof(head), "%s - ", ladderName);
+	if (worn != null)
+	{
+		GetJsonString(worn, "name", badge, sizeof(badge));
+		int place = worn.GetType("place") == PulseStatsJson_Int ? worn.GetInt("place") : 0;
+		if (head[0] != '\0')
+			Reply(client, "%s%s wears %s (%d of %d).", head, name, badge, place, badges);
+		else
+			Reply(client, "%s wears the %s badge (%d of %d).", name, badge, place, badges);
+	}
+	else if (head[0] != '\0')
+		Reply(client, "%s%s has none yet.", head, name);
+	else
+		Reply(client, "%s has no badge yet.", name);
+	if (next != null)
+	{
+		char stat[64];
+		char needed[32];
+		char have[32];
+		GetJsonString(next, "name", badge, sizeof(badge));
+		GetJsonString(next, "stat_name", stat, sizeof(stat));
+		GetJsonString(next, "needed_text", needed, sizeof(needed));
+		GetJsonString(next, "value_text", have, sizeof(have));
+		Reply(client, "%sNext: %s at %s %s (now %s).", head, badge, needed, stat, have);
+	}
+	else if (worn != null)
+		Reply(client, "%sThat is the highest one there is.", head);
 }
 
 /** One clan or country (#381): a menu of its members' stats together and per member; lines in the console. */

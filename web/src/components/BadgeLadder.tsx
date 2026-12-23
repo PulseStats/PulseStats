@@ -8,6 +8,9 @@
  * Stat (`stat`: skill unless it says otherwise, playtime, kills...) and how much of it it Needs (`needed`) - and its
  * place is its Order. `stats` (the server's `badges.stats`) names those stats and says their type, so a play time
  * reads "10h played" and not "36000".
+ *
+ * A server can have several ladders, which a player climbs at once - the badges (skill) and the playtime badges -:
+ * the overview draws one of these per ladder (the server's `badges.ladders`), `entityType` naming its type.
  */
 import { Link } from "react-router-dom";
 
@@ -39,8 +42,21 @@ function requirement(row: EntityRow, stats: BadgeStats): string {
   return `${formatTypedValue(needed, stat?.type ?? "int")} ${name}`;
 }
 
-export default function BadgeLadder({ serverRef, stats = {} }: { serverRef: string; stats?: BadgeStats }) {
-  const badges = useApi<Page<EntityRow>>(serverPath(serverRef, "/entity-types/badge/entities"), { limit: 50 });
+export default function BadgeLadder({
+  serverRef,
+  stats = {},
+  entityType = "badge",
+  title = "Badges",
+}: {
+  serverRef: string;
+  stats?: BadgeStats;
+  entityType?: string;
+  title?: string;
+}) {
+  const badges = useApi<Page<EntityRow>>(
+    serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType)}/entities`),
+    { limit: 50 },
+  );
   const place = (row: EntityRow) => [numberInfo(row, "order") ?? Number.MAX_SAFE_INTEGER,
     numberInfo(row, "needed") ?? numberInfo(row, "min_skill") ?? 0];
   const rows = [...(badges.data?.items ?? [])].sort((left, right) => {
@@ -56,11 +72,11 @@ export default function BadgeLadder({ serverRef, stats = {} }: { serverRef: stri
     <Card
       title={
         <span className="row">
-          <IconLadder /> Badges
+          <IconLadder /> {title}
         </span>
       }
       action={
-        <Link className="button ghost small" to={`/servers/${serverRef}/types/badge`}>
+        <Link className="button ghost small" to={`/servers/${serverRef}/types/${entityType}`}>
           Every badge
         </Link>
       }
@@ -72,7 +88,10 @@ export default function BadgeLadder({ serverRef, stats = {} }: { serverRef: stri
       <ol className="badge-ladder">
         {rows.map((row) => (
           <li key={row.target_name}>
-            <Link className="badge-step" to={`/servers/${serverRef}/types/badge/${encodeURIComponent(row.target_name)}`}>
+            <Link
+              className="badge-step"
+              to={`/servers/${serverRef}/types/${entityType}/${encodeURIComponent(row.target_name)}`}
+            >
               {row.image ? <img src={imageSource(row.image)} alt="" /> : <span className="badge-step-blank" />}
               <span className="badge-step-name">{row.name}</span>
               <span className="badge-step-need">{requirement(row, stats)}</span>
