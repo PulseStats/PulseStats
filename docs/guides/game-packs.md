@@ -172,7 +172,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   (`skill` too on the shipped packs: the main stat and the ranking are the same stat) is what answers then.
 - **Milestones**: every shipped pack announces in chat when a player's kills go over a round number ("Alice just
   reached 1,000 kills!"; the zombie packs their zombie kills and infections), and when a player earns a badge ("Alice
-  just earned the Veteran badge!", #779: the points have no milestone of their own). `MilestoneAnnounce` turns it
+  just earned the Veteran badge! (2,000 points)", #779: the points have no milestone of their own). `MilestoneAnnounce` turns it
   off, and `MilestoneKills` (`MilestoneInfections` on the zombie packs) says which numbers: [the shipped packs'
   milestones](rules-time-and-notifications.md#the-shipped-packs).
 

@@ -44,7 +44,7 @@ class EventReportTests(ReportBase):
             if notification["recipient"] == "attacker"
         )
         # the pack's message gives both skills after the kill: 12345 + 5, and 12345 - 3 (SkillMode 1)
-        self.assertIn("Alice{default} (12,350) got {olive}5 point(s)", notification["message"])
+        self.assertIn("Alice{default} (12,350) got {olive}5 points", notification["message"])
         self.assertIn("{lightgreen}Bob{default} (12,342).", notification["message"])
 
     async def test_stat_rule_notifications_render_post_event_values_and_stat_deltas(self):
@@ -54,10 +54,10 @@ class EventReportTests(ReportBase):
         self.assertEqual(changed(entry)[(B, "skill")], (1000, 997))
         # games/css_default.json tells the attacker what they gained and the victim what they lost (#383)
         # (Alice has no team yet, so her name gets the default color)
-        attacker_message = ("{green}[PulseStats]{default} {default}Alice{default} (1,005) got {olive}5 point(s){default} "
+        attacker_message = ("{green}[PulseStats]{default} {default}Alice{default} (1,005) got {olive}5 points{default} "
                             "for killing {lightgreen}Bob{default} (997).")
-        victim_message = ("{green}[PulseStats]{default} You lost {red}3 point(s){default} (997): "
-                          "{default}Alice{default} (1,005) got {olive}5 point(s){default} for killing you.")
+        victim_message = ("{green}[PulseStats]{default} You lost {red}3 points{default} (997): "
+                          "{default}Alice{default} (1,005) got {olive}5 points{default} for killing you.")
         self.assertEqual(
             entry["notifications"],
             [
@@ -67,11 +67,11 @@ class EventReportTests(ReportBase):
         )
 
     async def test_every_skill_change_of_css_default_tells_the_player(self):
-        """A headshot, a bomb plant, a kill streak...: "You got N point(s) for ..." with the skill after it."""
+        """A headshot, a bomb plant, a kill streak...: "You got N points (their points now) for ...", 1 is a point."""
         reply = await self.c.push_events({"name": "headshot", "seq": 1, "data": {"attacker": A}})
         notifications = reported(reply)[1]["notifications"]
         self.assertEqual(notifications[0]["recipient"], "attacker")
-        self.assertIn("You got {olive}1 point(s){default} for a headshot (1,001).", notifications[0]["message"])
+        self.assertIn("You got {olive}1 point{default} (1,001) for a headshot.", notifications[0]["message"])
 
     async def test_broadcast_notification_renders_event_payload(self):
         registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {

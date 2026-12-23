@@ -275,7 +275,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.target_bombed) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team bombed the target: you got {olive}', str(config.skill.target_bombed), ' point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.target_bombed) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {olive}', str(config.skill.target_bombed), ' point' if config.skill.target_bombed == 1 else ' points', '{default} (', format_num(entity_manager.get_entity_stat('player', player, 'skill') or 0), ') for your team bombing the target.')) or 1)"
                                 }
                             ]
                         }
@@ -287,7 +287,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.bomb_defused) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team defused the bomb: you got {olive}', str(config.skill.bomb_defused), ' point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.bomb_defused) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {olive}', str(config.skill.bomb_defused), ' point' if config.skill.bomb_defused == 1 else ' points', '{default} (', format_num(entity_manager.get_entity_stat('player', player, 'skill') or 0), ') for your team defusing the bomb.')) or 1)"
                                 }
                             ]
                         }
@@ -299,7 +299,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.all_hostages_rescued) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team rescued all the hostages: you got {olive}', str(config.skill.all_hostages_rescued), ' point(s){default}')) or 1)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.skill.all_hostages_rescued) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {olive}', str(config.skill.all_hostages_rescued), ' point' if config.skill.all_hostages_rescued == 1 else ' points', '{default} (', format_num(entity_manager.get_entity_stat('player', player, 'skill') or 0), ') for your team rescuing all the hostages.')) or 1)"
                                 }
                             ]
                         }
@@ -2882,13 +2882,13 @@
         "skill.target_bombed": 5,
         "skill.bomb_defused": 5,
         "skill.all_hostages_rescued": 10,
-        "notify.skill.planted_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting the bomb ({format_num(attacker.stats.skill)}).",
-        "notify.skill.defused_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing the bomb ({format_num(attacker.stats.skill)}).",
-        "notify.skill.spawned_with_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for spawning with the bomb ({format_num(attacker.stats.skill)}).",
-        "notify.skill.got_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the bomb ({format_num(attacker.stats.skill)}).",
-        "notify.skill.dropped_the_bomb.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for dropping the bomb ({format_num(attacker.stats.skill)}).",
-        "notify.skill.rescued_a_hostage.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a hostage ({format_num(attacker.stats.skill)}).",
-        "notify.skill.killed_a_hostage.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing a hostage ({format_num(attacker.stats.skill)})."
+        "notify.skill.planted_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for planting the bomb.",
+        "notify.skill.defused_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for defusing the bomb.",
+        "notify.skill.spawned_with_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for spawning with the bomb.",
+        "notify.skill.got_the_bomb.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for picking up the bomb.",
+        "notify.skill.dropped_the_bomb.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for dropping the bomb.",
+        "notify.skill.rescued_a_hostage.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for rescuing a hostage.",
+        "notify.skill.killed_a_hostage.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for killing a hostage."
     },
     "server_config_descriptions": {
         "skill.planted_the_bomb": "The skill a player gets on \"Planted the bomb\" (planted_the_bomb). Negative takes points away.",

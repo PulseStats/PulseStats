@@ -3560,9 +3560,9 @@
         "skill.killed_goat": -10,
         "skill.headshot": 3,
         "team_points.team_point_captured": 3,
-        "notify.skill.kill_assist.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)}).",
-        "notify.skill.point_captured.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a point ({format_num(attacker.stats.skill)}).",
-        "notify.skill.killed_goat.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for murdering a defenseless goat ({format_num(attacker.stats.skill)})."
+        "notify.skill.kill_assist.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for a kill assist.",
+        "notify.skill.point_captured.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for capturing a point.",
+        "notify.skill.killed_goat.attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for murdering a defenseless goat."
     },
     "server_config_descriptions": {
         "skill.kill_assist": "The skill a player gets on \"Kill assist\" (kill_assist). Negative takes points away.",

@@ -244,6 +244,11 @@ class ZombieEscapeRoundWinsTests(PackBase):
         self.assertEqual(self.stat("server", self.server.short_name, "mother_zombie_winners"), 2)
         told = [n for notify in self.c.notified for n in notify["notifications"] if "Mother Zombie" in n["message"]]
         self.assertEqual(len(told), 2)
+        # what they got, and their points after it
+        for item in told:
+            with self.subTest(player=item["target_name"]):
+                self.assertIn(f"You got {{yellow}}{points} points{{default}} "
+                              f"({self.stat('player', item['target_name'], 'skill'):,})", item["message"])
 
     async def test_no_mother_zombie_points_when_the_humans_win_or_from_last_round(self):
         await self.join(A, "zombies")
@@ -342,6 +347,19 @@ class CssTeamRewardTests(PackBase):
         await self.push("target_bombed", team="t")
         self.assertEqual(self.gained(), {A: 2, B: 2, C: 5})
         self.assertEqual(self.stat("team", "t", "rewarded_players"), 1)
+
+    async def test_each_player_is_told_what_they_got_and_their_points_now(self):
+        """"You got 2 points (1,002) for winning the round": the reward, then their points after it."""
+        self.c.notified.clear()
+        await self.push("cts_win", team="ct")
+        told = {n["target_name"]: n["message"] for notify in self.c.notified for n in notify["notifications"]
+                if n["recipient"] != "broadcast"}
+        for player in (A, B):
+            with self.subTest(player=player):
+                now = f"{self.stat('player', player, 'skill'):,}"
+                self.assertEqual(told[player], f"{self.server.config.get('ChatTag')} You got {{olive}}2 points{{default}} "
+                                               f"({now}) for winning the round.")
+        self.assertNotIn(C, told)
 
     async def test_an_older_plugins_per_player_copies_give_nothing_twice(self):
         """pulsestats_css 1.1.2 pushed the team event AND one copy per player (attacker, no team): both still parse."""

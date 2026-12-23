@@ -1232,13 +1232,13 @@
         "skill.charger_pummel": 5,
         "skill.bilebomb_tank": 5,
         "skill.friendly_fire": -3,
-        "notify.skill.killed_spitter.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Spitter ({format_num(attacker.stats.skill)}).",
-        "notify.skill.killed_jockey.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Jockey ({format_num(attacker.stats.skill)}).",
-        "notify.skill.killed_charger.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Charger ({format_num(attacker.stats.skill)}).",
-        "notify.skill.defibrillated_teammate.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a teammate back with a defibrillator ({format_num(attacker.stats.skill)}).",
-        "notify.skill.jockey_ride.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for riding a survivor ({format_num(attacker.stats.skill)}).",
-        "notify.skill.charger_pummel.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pummeling a survivor ({format_num(attacker.stats.skill)}).",
-        "notify.skill.bilebomb_tank.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for covering a Tank in bile ({format_num(attacker.stats.skill)})."
+        "notify.skill.killed_spitter.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for killing a Spitter.",
+        "notify.skill.killed_jockey.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for killing a Jockey.",
+        "notify.skill.killed_charger.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for killing a Charger.",
+        "notify.skill.defibrillated_teammate.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for bringing a teammate back with a defibrillator.",
+        "notify.skill.jockey_ride.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for riding a survivor.",
+        "notify.skill.charger_pummel.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for pummeling a survivor.",
+        "notify.skill.bilebomb_tank.attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} {'point' if variables.attacker_skill_delta == 1 else 'points'}{default} ({format_num(attacker.stats.skill)}) for covering a Tank in bile."
     },
     "server_config_descriptions": {
         "skill.killed_spitter": "The skill a player gets on \"Killed a Spitter\" (killed_spitter). Negative takes points away.",

@@ -1387,7 +1387,9 @@ class GamePluginTests(unittest.TestCase):
                 self.assertTrue(step["then"].startswith(
                     f"entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.{key}) and "
                     f"(player_manager.send_notification(player, "), step["then"])
-                self.assertIn(f"str(config.{key}), ' point(s)", step["then"])
+                # "You got 2 points (1,234) for winning the round": what it gave, and their points after it
+                self.assertIn(f"str(config.{key}), ' point' if config.{key} == 1 else ' points'", step["then"])
+                self.assertIn("entity_manager.get_entity_stat('player', player, 'skill')", step["then"])
                 self.assertTrue(step["then"].endswith(" or 1)"), step["then"])
                 self.assertIn(f'PulseStats_PushTeamReward("{event_name}"', source)
 

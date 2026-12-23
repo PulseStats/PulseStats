@@ -12,7 +12,7 @@ Say Alice kills Bob with an AK-47:
 2. PulseStats looks at its **rules** for `player_death`. For example: *the attacker's Kills go up by 1*, *the victim's
    Deaths go up by 1*, *the attacker's Skill goes up by 5*.
 3. It applies them: Alice now has one more kill and 5 more skill points, Bob one more death.
-4. Alice sees *"You got 5 point(s) for killing Bob"* in chat.
+4. Alice sees *"You got 5 points (1,005) for killing Bob"* - what it gave, then their points now in chat.
 5. The website's leaderboards, Alice's and Bob's profiles, and the AK-47's page all show the new numbers.
 
 ## The words you will see
