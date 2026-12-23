@@ -37,9 +37,7 @@ from pulsestats.player.PlayerManager import (
 from pulsestats.server.Server import MAX_PAUSE_LAG_SECONDS
 from pulsestats.utils.common import from_unix, utcnow
 
-# the packs' badge ladder (optional): the type of the badges, and the player info that says which one a player wears
-BADGE_ENTITY_TYPE = "badge"
-BADGE_INFO = "badge"
+# the packs' badge ladders (optional) are found by EntityManager.badge_ladders: the badges, the playtime badges...
 
 # !compare (get compare): as many players as the website's Compare page takes, and its head to head - the roles of
 # a kill, an infection, a backstab, and how many of each player's newest events it reads (WebRepository)
@@ -698,9 +696,11 @@ class GetRequest(Request):
             text = ("hidden" if hidden else f"#{position:,} of {total:,}" if position is not None
                     else "not ranked yet")
             lines.append({"key": "rank", "name": f"Rank ({main.display_name})", "value": text})
-        badge = self._badge_name(entity_type, entity)
-        if badge:
-            lines.append({"key": BADGE_INFO, "name": entity_type.infos[BADGE_INFO].display_name, "value": badge})
+        # the badge they wear on each ladder: "Badge: Soldier", "Playtime badge: Regular"
+        for definition, ladder in self._ladders():
+            badge = self._worn(entity, definition, ladder)
+            if badge:
+                lines.append({"key": definition.info_key, "name": definition.display_name, "value": badge})
         em = self.server.entity_manager
         for key, definition in entity_type.infos.items():
             code = getattr(definition, "value_entity_type_code", None)
@@ -714,12 +714,19 @@ class GetRequest(Request):
                           "value": self._category_name(em, code, target)})
         return lines
 
-    def _badge_ladder(self) -> list[tuple[tuple, Any, str, float]]:
+    def _ladders(self) -> list[tuple[Any, Any]]:
+        """(the player info, the ladder's type) of every ladder a player climbs: their badge, their playtime badge."""
+        return self.server.entity_manager.badge_ladders()
+
+    def _badge_ladder(self, ladder: Any = None) -> list[tuple[tuple, Any, str, float]]:
         """
-        The badges, lowest first: (place on the ladder, badge, the player stat it is about, how much of it it takes),
-        the same reading as `EntityManager.highest_earned`. Empty when the server has no badges (they are optional).
+        One ladder's rungs, lowest first: (place on the ladder, badge, the player stat it is about, how much of it it
+        takes), the same reading as `EntityManager.highest_earned`. The first ladder (the badges) without `ladder`.
+        Empty when the server has no badges (they are optional).
         """
-        ladder = self.server.entity_manager.get_entity_type(code=BADGE_ENTITY_TYPE)
+        if ladder is None:
+            ladders = self._ladders()
+            ladder = ladders[0][1] if ladders else None
         if ladder is None or "needed" not in ladder.infos:
             return []
 
@@ -737,29 +744,36 @@ class GetRequest(Request):
                           stat_key if isinstance(stat_key, str) and stat_key else "skill", needed))
         return sorted(steps, key=lambda step: step[0])
 
-    def _badge_name(self, entity_type: Any, entity: Any) -> str | None:
-        if not entity_type.is_player or BADGE_INFO not in entity_type.infos:
-            return None
-        worn = entity.get_info_value(BADGE_INFO)
-        for _key, badge, _stat, _needed in self._badge_ladder():
+    def _worn(self, entity: Any, definition: Any, ladder: Any) -> str | None:
+        """The name of the rung of `ladder` a player is on (their `definition` info), None for none."""
+        worn = entity.get_info_value(definition.info_key)
+        for _key, badge, _stat, _needed in self._badge_ladder(ladder):
             if badge.target_name == worn:
                 return badge.display_name
         return None
 
+    def _badge_name(self, entity_type: Any, entity: Any) -> str | None:
+        """The badge a player wears on the first ladder (the badges), for `!rank`."""
+        ladders = self._ladders() if entity_type.is_player else []
+        return self._worn(entity, *ladders[0]) if ladders else None
+
     async def _get_badge(self, get: dict[str, Any]) -> Response:
         """
-        The badge a player wears and the next one up the ladder, with the stat it takes and how far they are:
-        !badge. Each badge names its own stat (skill, playtime, kills...), so "the next one" says which and how much.
-        A server without badges answers so - they are optional.
+        The badges a player wears and the next one up each ladder, with the stat it takes and how far they are:
+        !badge. A player climbs every ladder at once - the badges (skill), the playtime badges - and `ladders` has
+        each one (`name` is the player info's: "Badge", "Playtime badge"). The first one is also at the top level
+        (`badge`, `next`, `badges`), as it was when there was only one. A server without badges answers so -
+        they are optional.
         """
         entity_type, entity, _viewer_id, _is_admin = await self._target({**get, "entity_type": PLAYER_ENTITY_TYPE})
-        steps = self._badge_ladder()
-        if not steps or BADGE_INFO not in entity_type.infos:
+        ladders = [(definition, ladder, self._badge_ladder(ladder)) for definition, ladder in self._ladders()]
+        ladders = [(definition, ladder, steps) for definition, ladder, steps in ladders if steps]
+        if not ladders:
             raise RequestError("This server has no badges")
         config = self.server.config.to_context()
         stat_manager = self.server.entity_manager.stat_manager
 
-        def step(index: int) -> dict[str, Any]:
+        def step(steps: list, index: int) -> dict[str, Any]:
             _key, badge, stat_key, needed = steps[index]
             definition = entity_type.stats.get(stat_key)
             value = stat_manager.read_value(entity, stat_key, config) if definition is not None else None
@@ -769,12 +783,19 @@ class GetRequest(Request):
                     "needed": needed, "needed_text": _plain(value_type, needed),
                     "value": value, "value_text": _plain(value_type, value)}
 
-        worn = entity.get_info_value(BADGE_INFO)
-        index = next((i for i, (_key, badge, _stat, _needed) in enumerate(steps) if badge.target_name == worn), None)
-        upcoming = 0 if index is None else index + 1
-        return self.ok({"target_name": entity.target_name, "name": entity.display_name, "badges": len(steps),
-                        "badge": step(index) if index is not None else None,
-                        "next": step(upcoming) if upcoming < len(steps) else None})
+        found = []
+        for definition, ladder, steps in ladders:
+            worn = entity.get_info_value(definition.info_key)
+            index = next((i for i, (_key, badge, _stat, _needed) in enumerate(steps) if badge.target_name == worn),
+                         None)
+            upcoming = 0 if index is None else index + 1
+            found.append({"info_key": definition.info_key, "name": definition.display_name,
+                          "entity_type": ladder.code, "type_name": ladder.display_name, "badges": len(steps),
+                          "badge": step(steps, index) if index is not None else None,
+                          "next": step(steps, upcoming) if upcoming < len(steps) else None})
+        first = found[0]
+        return self.ok({"target_name": entity.target_name, "name": entity.display_name, "badges": first["badges"],
+                        "badge": first["badge"], "next": first["next"], "ladders": found})
 
     async def _get_compare(self, get: dict[str, Any]) -> Response:
         """

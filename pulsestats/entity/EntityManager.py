@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, TYPE_CHECKING
@@ -32,6 +33,9 @@ from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
 from pulsestats.utils.common import is_anonymous_id, valid_target_name, validate_data
+
+# a player info that is a ladder's rung: `from_stats: entity_manager.highest_earned('<the ladder's type>', stats)`
+_LADDER_FROM_STATS = re.compile(r"highest_earned\(\s*['\"]([A-Za-z0-9_]+)['\"]")
 
 if TYPE_CHECKING:
     from pulsestats.core.Batch import FlushBatch
@@ -714,6 +718,31 @@ class EntityManager:
             if best_needed is None or needed > best_needed:
                 best, best_needed = entity.target_name, needed
         return best
+
+    def badge_ladders(self) -> list[tuple[Any, EntityType]]:
+        """
+        The ladders a player climbs, as (the player info that holds the rung they are on, the ladder's type), in the
+        order the infos are defined: their `badge` (the skill badges), their `playtime_badge` - any player info
+        worked out by `highest_earned('<type>', stats)`, whose type says what each rung `needed`. Nothing in the
+        daemon names a ladder: a pack adds one with a type, its rungs and that info. A pack written before this
+        (a `badge` info and type, no from_stats) still has its one ladder.
+        """
+        try:
+            player_type = self.player_entity_type
+        except KeyError:                                    # no player type yet: nothing to climb
+            return []
+        ladders: list[tuple[Any, EntityType]] = []
+        for definition in list(player_type.infos.values()):
+            source = (getattr(definition, "value_config", None) or {}).get("from_stats")
+            match = _LADDER_FROM_STATS.search(source) if isinstance(source, str) else None
+            ladder = self.get_entity_type(code=match.group(1)) if match else None
+            if ladder is not None and "needed" in ladder.infos and all(ladder is not other for _d, other in ladders):
+                ladders.append((definition, ladder))
+        if not ladders:
+            badge = self.get_entity_type(code="badge")
+            if badge is not None and "needed" in badge.infos and "badge" in player_type.infos:
+                ladders.append((player_type.infos["badge"], badge))
+        return ladders
 
     def highest_earned(self, entity_type_code: Any, stats: Any, stat_info: Any = "stat", needed_info: Any = "needed",
                        order_info: Any = "order") -> str:

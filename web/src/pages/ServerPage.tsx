@@ -624,9 +624,27 @@ export default function ServerPage() {
                   </div>
       </>
     ),
-    // the ladder of badges (BadgeLadder.tsx): what there is to climb here, and who wears what
-    ladder: server.data.badges?.on_overview === false ? null : (
-      <BadgeLadder serverRef={serverRef} stats={server.data.badges?.stats ?? {}} />
+    // the ladders of badges (BadgeLadder.tsx): what there is to climb here, and who wears what - one card per
+    // ladder (the badges, the playtime badges); a daemon that names none has the one ladder of type "badge"
+    ladder: server.data.badges?.on_overview === false ? null : (server.data.badges?.ladders ?? []).length > 1 ? (
+      <div className="stack">
+        {(server.data.badges?.ladders ?? []).map((ladder) => (
+          <BadgeLadder
+            key={ladder.entity_type}
+            serverRef={serverRef}
+            stats={server.data?.badges?.stats ?? {}}
+            entityType={ladder.entity_type}
+            title={ladder.display_name}
+          />
+        ))}
+      </div>
+    ) : (
+      <BadgeLadder
+        serverRef={serverRef}
+        stats={server.data.badges?.stats ?? {}}
+        entityType={server.data.badges?.ladders?.[0]?.entity_type}
+        title={server.data.badges?.ladders?.[0]?.display_name}
+      />
     ),
     type_counts: (
       <>

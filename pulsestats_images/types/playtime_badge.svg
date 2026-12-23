@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Playtime badges">
+<title>Playtime badges</title>
+<circle cx="25" cy="27" r="16" fill="#7D879A"/>
+<circle cx="40" cy="38" r="17" fill="#A9B3C4"/>
+<circle cx="40" cy="38" r="10" fill="none" stroke="#ffffff" stroke-width="2.6"/>
+<path d="M40 38 V31.5 M40 38 L44.5 41" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+</svg>

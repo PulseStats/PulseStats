@@ -76,6 +76,30 @@ class BadgeAnnouncementTests(unittest.IsolatedAsyncioTestCase):
         # the points themselves are not announced any more
         self.assertFalse([m for m in self.said() if "skill of" in m or "points!" in m])
 
+    async def test_a_playtime_badge_earned_is_announced_with_the_time_it_took(self):
+        """The playtime ladder is its own: Alice wears a badge AND a playtime badge, and earning one says so."""
+        await self.start()
+        em = self.server.entity_manager
+        # the test server declares the pack's rungs bare: the first two as the pack has them, the rest out of reach
+        for target in list(em.get_entity_type(code="playtime_badge").entities):
+            em.set_entity_info("playtime_badge", target, "order", "absolute", 99)
+            em.set_entity_info("playtime_badge", target, "needed", "absolute", 10 ** 9)
+        for target, name, order, needed in (("visitor", "Visitor", 1, 3600), ("regular", "Regular", 2, 36000)):
+            em.set_entity_info("playtime_badge", target, "name", "absolute", name)
+            em.set_entity_info("playtime_badge", target, "order", "absolute", order)
+            em.set_entity_info("playtime_badge", target, "needed", "absolute", needed)
+            em.set_entity_info("playtime_badge", target, "stat", "absolute", "playtime")
+        # what she wore of the bare rungs at her connect: none, as a player who has not played an hour has
+        em.player_entity_type.get_entity_by_targetname(ALICE).set_info_value("playtime_badge", "")
+        em.set_entity_stat("player", ALICE, "playtime", "absolute", 4000)
+        await self.kill(ALICE, BOB)
+        alice = em.player_entity_type.get_entity_by_targetname(ALICE)
+        self.assertEqual(alice.get_info_value("playtime_badge"), "visitor")
+        self.assertEqual(alice.get_info_value("badge"), "soldier")                  # and the skill ladder, at once
+        earned = [m for m in self.said() if "playtime badge" in m]
+        self.assertEqual(len(earned), 1, earned)
+        self.assertIn("Alice just earned the Visitor playtime badge! (1h 06m played)", earned[0])
+
     async def test_a_badge_lost_is_not_announced(self):
         await self.start()
         await self.kill(ALICE, BOB)

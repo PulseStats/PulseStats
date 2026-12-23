@@ -529,21 +529,26 @@ def period_day(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def badges_summary(server: Server) -> dict[str, Any]:
     """
-    What the overview's ladder of badges needs beyond the badges' own listing: whether the server shows it
-    (`ShowBadgesOnOverview`), and the name and type of every player stat a badge is about - a badge's `stat`
+    What the overview's ladders of badges need beyond the badges' own listings: whether the server shows them
+    (`ShowBadgesOnOverview`), which ladders there are (`ladders`: the badges, the playtime badges, each its type), and
+    the name and type of every player stat a badge is about - a badge's `stat`
     info is a stat key ("playtime"), and the ladder says "10h playtime", not "36000 playtime", to a visitor who
     cannot read the definitions.
     """
-    badge_type = server.entity_manager.get_entity_type(code="badge")
     player_type = server.entity_manager.player_entity_type
     stats: dict[str, Any] = {}
-    if badge_type is not None and player_type is not None and "stat" in badge_type.infos:
+    ladders = []
+    # every ladder a player climbs (EntityManager.badge_ladders): the badges, the playtime badges - one section each
+    for _definition, badge_type in server.entity_manager.badge_ladders():
+        ladders.append({"entity_type": badge_type.code, "display_name": badge_type.display_name})
+        if "stat" not in badge_type.infos:
+            continue
         for badge in list(badge_type.entities.values()):
             key = badge.get_info_value("stat") or "skill"
             definition = player_type.stats.get(key) if isinstance(key, str) else None
             if definition is not None and not definition.is_hidden:
                 stats[key] = {"display_name": definition.display_name, "type": definition.stat_type.value}
-    return {"on_overview": bool(server.config.get("ShowBadgesOnOverview", True)), "stats": stats}
+    return {"on_overview": bool(server.config.get("ShowBadgesOnOverview", True)), "stats": stats, "ladders": ladders}
 
 
 def server_detail(server: Server, include_hidden: bool = False, include_restricted: bool | None = None) -> dict[str, Any]:
