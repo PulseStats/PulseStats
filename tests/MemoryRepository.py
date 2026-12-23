@@ -381,9 +381,47 @@ class MemoryRepository:
                                        -row["period_id"], row["rank_position"]))
             return rows[:int(limit)]
 
-    def count_entity_awards(self, entity_id):
+    def count_entity_awards(self, entity_id, rank=None):
         with self._lock:
-            return sum(1 for (_p, _k, eid, _r, _v) in self.awards if eid == int(entity_id))
+            return sum(1 for (_p, _k, eid, r, _v) in self.awards
+                       if eid == int(entity_id) and (rank is None or int(r) == int(rank)))
+
+    def player_playtime_seconds(self, player_id):
+        with self._lock:
+            totals = {}
+            for s in self.sessions.values():
+                if s["player_id"] != int(player_id) or not s.get("session_seconds"):
+                    continue
+                for key, value in s["session_seconds"].items():
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        totals[key] = totals.get(key, 0) + int(value)
+            return totals
+
+    def head_to_head(self, server_id, player_ids, event_type_ids, attacker_role, victim_role, scan_max=20_000):
+        with self._lock:
+            ids = [int(one) for one in player_ids]
+            types = {int(one) for one in event_type_ids}
+            if len(ids) < 2 or not types:
+                return [], False
+            events = {e["id"]: e for e in self.events}
+            roles = {}
+            for event_id, role, entity_id in self.participants:
+                roles.setdefault(event_id, {})[role] = entity_id
+            counts, capped = {}, False
+            for index, player_id in enumerate(ids[:-1]):
+                others = set(ids[index + 1:])
+                mine = sorted({eid for eid, _role, entity in self.participants if entity == player_id}, reverse=True)
+                capped = capped or len(mine) > scan_max
+                for event_id in mine[:scan_max]:
+                    event = events.get(event_id)
+                    if event is None or event["server_id"] != server_id or event["event_type_id"] not in types:
+                        continue
+                    attacker, victim = roles[event_id].get(attacker_role), roles[event_id].get(victim_role)
+                    if (attacker == player_id and victim in others) or (victim == player_id and attacker in others):
+                        key = (event["event_type_id"], attacker, victim)
+                        counts[key] = counts.get(key, 0) + 1
+            return [{"event_type_id": t, "attacker_id": a, "victim_id": v, "times": n}
+                    for (t, a, v), n in counts.items()], capped
 
     def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False,
                         info_filter=None, stat_filter=None, rules=None):

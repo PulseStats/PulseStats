@@ -14,7 +14,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Collection
+from typing import Any, Collection, Sequence
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Batch import FlushBatch
@@ -784,11 +784,75 @@ class Repository:
             (entity_id, int(limit)),
         )
 
-    def count_entity_awards(self, entity_id: int) -> int:
-        """Every award it has ever won, so a menu of ten can say how many more there are."""
-        row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_awards WHERE entity_id = %s",
-                                (entity_id,))
+    def count_entity_awards(self, entity_id: int, rank: int | None = None) -> int:
+        """
+        Every award it has ever won, so a menu of ten can say how many more there are - or only those it won at
+        `rank` (1: won outright, what `!compare` counts beside the total, as the website's comparison does).
+        """
+        if rank is None:
+            row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_awards WHERE entity_id = %s",
+                                    (entity_id,))
+        else:
+            row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_awards "
+                                    "WHERE entity_id = %s AND rank_position = %s", (entity_id, int(rank)))
         return int(row["total"]) if row else 0
+
+    def player_playtime_seconds(self, player_id: int) -> dict[str, int]:
+        """
+        Sum of the session_seconds JSON of every closed session ({"total": .., "active": .., ...}): a player's
+        playtime as their profile counts it (WebRepository.player_playtime_seconds), for `!compare`.
+        """
+        rows = self.db.fetch_all(
+            "SELECT session_seconds FROM pulsestats_player_sessions "
+            "WHERE player_id = %s AND session_seconds IS NOT NULL",
+            (player_id,),
+        )
+        totals: dict[str, int] = {}
+        for row in rows:
+            seconds = json_loads_maybe(row["session_seconds"], {}) or {}
+            for key, value in (seconds if isinstance(seconds, dict) else {}).items():
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    totals[key] = totals.get(key, 0) + int(value)
+        return totals
+
+    def head_to_head(self, server_id: int, player_ids: Sequence[int], event_type_ids: Collection[int],
+                     attacker_role: str, victim_role: str,
+                     scan_max: int = 20_000) -> tuple[list[dict[str, Any]], bool]:
+        """
+        How many times each of `player_ids` was the `attacker_role` of an event in which another of them was the
+        `victim_role`, per event type, and whether a player had more than `scan_max` events: `!compare`'s head to
+        head. The website's read (WebRepository.head_to_head), bounded the same way: each pair is found from ONE of
+        its players' participant rows through idx_participant_entity, newest first and at most `scan_max` (#410).
+        """
+        ids = [int(one) for one in player_ids]
+        if len(ids) < 2 or not event_type_ids:
+            return [], False
+        types = [int(one) for one in event_type_ids]
+        rows: list[dict[str, Any]] = []
+        capped = False
+        for index, player_id in enumerate(ids[:-1]):
+            others = ids[index + 1:]
+            rows += self.db.fetch_all(
+                f"SELECT ev.event_type_id, a.entity_id AS attacker_id, v.entity_id AS victim_id, COUNT(*) AS times "
+                f"FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants WHERE entity_id = %s "
+                f"ORDER BY event_id DESC LIMIT %s) mine "
+                f"JOIN pulsestats_event_participants a ON a.event_id = mine.event_id AND a.role_key = %s "
+                f"JOIN pulsestats_event_participants v ON v.event_id = mine.event_id AND v.role_key = %s "
+                f"JOIN pulsestats_events ev ON ev.id = mine.event_id "
+                f"WHERE ev.server_id = %s AND ev.event_type_id IN ({_placeholders(types)}) "
+                f"AND ((a.entity_id = %s AND v.entity_id IN ({_placeholders(others)})) "
+                f"OR (v.entity_id = %s AND a.entity_id IN ({_placeholders(others)}))) "
+                f"GROUP BY ev.event_type_id, a.entity_id, v.entity_id",
+                (player_id, int(scan_max), attacker_role, victim_role, server_id, *types,
+                 player_id, *others, player_id, *others),
+            )
+            scanned = self.db.fetch_one(
+                "SELECT COUNT(*) AS scanned FROM (SELECT DISTINCT event_id FROM pulsestats_event_participants "
+                "WHERE entity_id = %s ORDER BY event_id DESC LIMIT %s) bounded",
+                (player_id, int(scan_max) + 1),
+            )
+            capped = capped or bool(scanned and int(scanned["scanned"]) > int(scan_max))
+        return rows, capped
 
     def get_leaderboard(
         self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,

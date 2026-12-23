@@ -41,6 +41,13 @@ from pulsestats.utils.common import from_unix, utcnow
 BADGE_ENTITY_TYPE = "badge"
 BADGE_INFO = "badge"
 
+# !compare (get compare): as many players as the website's Compare page takes, and its head to head - the roles of
+# a kill, an infection, a backstab, and how many of each player's newest events it reads (WebRepository)
+COMPARE_MAX = 4
+HEAD_TO_HEAD_ATTACKER = "attacker"
+HEAD_TO_HEAD_VICTIM = "victim"
+HEAD_TO_HEAD_SCAN_MAX = 20_000
+
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
     from pulsestats.server.Server import Server
@@ -538,6 +545,7 @@ class GetRequest(Request):
       {"method":"get","get":{"type":"awards","entity_type":"player","target_name":"7656...","limit":10}}
       {"method":"get","get":{"type":"period","kind":"map","target_name":"7656..."}}
       {"method":"get","get":{"type":"session","target_name":"7656..."}}
+      {"method":"get","get":{"type":"compare","targets":["7656...","7656..."]}}   (2 to 4 players side by side)
       {"method":"get","get":{"type":"group","entity_type":"clan","player":"7656..."}}    (or "target_name": the clan)
       {"method":"get","get":{"type":"groups","entity_type":"clan","limit":10}}
       {"method":"get","get":{"type":"leaderboard","entity_type":"country"}}     (a group type: get groups)
@@ -558,13 +566,14 @@ class GetRequest(Request):
             "awards": self._get_awards,
             "period": self._get_period,
             "session": self._get_session,
+            "compare": self._get_compare,
             "group": self._get_group,
             "groups": self._get_groups,
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
             raise RequestError("'type' must be one of: entity, leaderboard, server, rank, badge, awards, period, session, "
-                               "group, groups")
+                               "compare, group, groups")
         return await handler(get_data)
 
     # ----------------------------------------------------------------------------------
@@ -766,6 +775,156 @@ class GetRequest(Request):
         return self.ok({"target_name": entity.target_name, "name": entity.display_name, "badges": len(steps),
                         "badge": step(index) if index is not None else None,
                         "next": step(upcoming) if upcoming < len(steps) else None})
+
+    async def _get_compare(self, get: dict[str, Any]) -> Response:
+        """
+        Two to four players side by side - `!compare`, the website's Compare page in game: who they are (their rank
+        by the stat the server ranks by, playtime, awards, first joined, last seen), every stat in a row with who
+        leads it, how many rows each leads, and what they did to each other (head to head).
+
+        `targets` is a list of target names, or one string of them comma separated, in the order to show them. A
+        row's leader is the HIGHEST value (`best`: their indexes in `players`), the way every leaderboard of the
+        server orders the stat; a row everybody ties leads nobody. Without `all_stats` only the stats a profile
+        leads with come back (the main one and the leaderboard ones), as the page shows them before "Every stat";
+        `stat_count` says how many there are in all.
+
+        Privacy is each profile's: a hidden profile refuses the whole comparison (to anybody but them and an
+        admin, the message `get entity` gives), and a hidden rank keeps its stats but shows no place.
+        """
+        raw = get.get("targets")
+        if isinstance(raw, str):
+            raw = raw.split(",")
+        if not isinstance(raw, list) or not all(isinstance(one, str) for one in raw):
+            raise RequestError("'targets' must be a list of 2 to 4 player ids")
+        names = [one.strip() for one in raw if one.strip()]
+        if len(set(names)) != len(names):
+            raise RequestError("The same player is in the comparison twice")
+        if not 2 <= len(names) <= COMPARE_MAX:
+            raise RequestError(f"Compare 2 to {COMPARE_MAX} players, not {len(names)}")
+        every_stat = get.get("all_stats", False)
+        if not isinstance(every_stat, bool):
+            raise RequestError("'all_stats' must be a boolean")
+
+        em = self.server.entity_manager
+        player_type = em.player_entity_type
+        viewer = {key: get[key] for key in ("viewer_id", "admin") if key in get}
+        viewer_id, is_admin = self._viewer(get)
+        config = self.server.config.to_context()
+        main = self.server.main_stat(player_type)
+        if main is not None and (main.is_derived or not main.is_leaderboard):
+            main = None
+        now = time.monotonic()
+
+        entities, players = [], []
+        for target_name in names:
+            try:
+                _type, entity, _viewer, _admin = await self._target(
+                    {**viewer, "entity_type": player_type.code, "target_name": target_name})
+            except RequestError as error:
+                if str(error) == "Unknown target_name":
+                    raise RequestError(f"No player '{target_name}' on this server") from None
+                raise
+            entities.append(entity)
+            online = self.server.player_manager.is_online(entity.target_name)
+            playtime = await asyncio.to_thread(self.handler.repository.player_playtime_seconds, entity.id)
+            live = self.server.player_manager.sessions.get(entity.target_name)
+            if live is not None:
+                for key, value in live.totals(now).items():
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        playtime[key] = int(playtime.get(key, 0)) + int(value)
+            rank = None
+            if main is not None:
+                _value, position, total, hidden = await self._rank_place(player_type, entity, main, viewer_id,
+                                                                         is_admin)
+                rank = {"position": position, "total": total, "hidden": hidden,
+                        "text": ("hidden" if hidden else f"#{position:,}" if position is not None else "-")}
+            awards_total = await asyncio.to_thread(self.handler.repository.count_entity_awards, entity.id)
+            awards_first = await asyncio.to_thread(self.handler.repository.count_entity_awards, entity.id, 1)
+            first_joined, last_seen = getattr(entity, "first_joined", None), getattr(entity, "last_seen", None)
+            players.append({
+                "target_name": entity.target_name, "name": entity.display_name, "online": online,
+                "rank": rank,
+                "playtime": int(playtime.get("total", 0)),
+                "playtime_text": display_value(ValueType.DURATION, int(playtime.get("total", 0))) or "0s",
+                "awards_total": awards_total, "awards_first": awards_first,
+                "first_joined": _unix(first_joined),
+                "first_joined_text": first_joined.strftime("%Y-%m-%d") if first_joined is not None else "-",
+                "last_seen": _unix(last_seen),
+                "last_seen_text": ("now" if online else display_value(ValueType.TIME, _unix(last_seen))
+                                   if last_seen is not None else "-"),
+            })
+
+        # the stats in the order a profile leads with them: the ranked one, the leaderboard ones, then the rest
+        definitions = [d for d in player_type.stats.values() if not d.is_hidden]
+        leading = [d for d in definitions if d is main or d.is_main or d.is_leaderboard]
+        leading.sort(key=lambda d: d is not main)
+        ordered = leading + [d for d in definitions if d not in leading]
+        stats = []
+        for definition in ordered if every_stat or not leading else leading:
+            values = [em.stat_manager.read_value(entity, definition.stat_key, config) for entity in entities]
+            stats.append({
+                "stat_key": definition.stat_key, "display_name": definition.display_name,
+                "leading": definition in leading, "is_derived": definition.is_derived,
+                "values": values, "texts": [_plain(definition.stat_type, value) for value in values],
+                "best": _compare_leaders(values),
+            })
+
+        facts = [
+            {"key": "playtime", "name": "Playtime", "texts": [player["playtime_text"] for player in players],
+             "best": _compare_leaders([player["playtime"] for player in players])},
+            {"key": "awards", "name": "Awards",
+             "texts": [f"{player['awards_total']:,} ({player['awards_first']:,} won)" for player in players],
+             "best": _compare_leaders([player["awards_total"] for player in players])},
+            {"key": "first_joined", "name": "First joined",
+             "texts": [player["first_joined_text"] for player in players], "best": []},
+            {"key": "last_seen", "name": "Last seen", "texts": [player["last_seen_text"] for player in players],
+             "best": []},
+        ]
+        if main is not None:
+            positions = [player["rank"]["position"] for player in players]
+            facts.insert(0, {"key": "rank", "name": f"Rank by {main.display_name}",
+                             "texts": [player["rank"]["text"] for player in players],
+                             "best": _compare_leaders([-position if position is not None else None for position in positions])})
+
+        return self.ok({
+            "players": players,
+            "ranked_by": {"stat_key": main.stat_key, "display_name": main.display_name} if main is not None else None,
+            "facts": facts,
+            "stats": stats,
+            "stat_count": len(ordered),
+            "all_stats": every_stat or not leading,
+            "rows_led": [sum(1 for stat in stats if index in stat["best"]) for index in range(len(players))],
+            "head_to_head": await self._head_to_head(entities),
+        })
+
+    async def _head_to_head(self, entities: list[Any]) -> dict[str, Any]:
+        """
+        What compared players did to each other: per event type whose attacker and victim are both players (a
+        kill, an infection, a backstab), how many times each was the attacker against each other one -
+        `counts` of {attacker, victim, times}, the two as indexes in the comparison. See Repository.head_to_head.
+        """
+        player_code = self.server.entity_manager.player_entity_type.code
+        duels = {event.id: event for event in self.server.event_manager.events.values()
+                 if not event.dont_save
+                 and all(role in event.roles and event.roles[role].entity_type.code == player_code
+                         for role in (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_VICTIM))}
+        index_of = {entity.id: index for index, entity in enumerate(entities)}
+        rows, capped = await asyncio.to_thread(self.handler.repository.head_to_head, self.server.id,
+                                               [entity.id for entity in entities], list(duels),
+                                               HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_VICTIM, HEAD_TO_HEAD_SCAN_MAX)
+        events: dict[int, dict[str, Any]] = {}
+        for found in rows:
+            event = duels.get(int(found["event_type_id"]))
+            attacker, victim = index_of.get(int(found["attacker_id"])), index_of.get(int(found["victim_id"]))
+            if event is None or attacker is None or victim is None:
+                continue
+            entry = events.setdefault(event.id, {"event_name": event.event_name,
+                                                 "display_name": event.event_displayname or event.event_name,
+                                                 "counts": []})
+            entry["counts"].append({"attacker": attacker, "victim": victim, "times": int(found["times"])})
+        ordered = sorted(events.values(),
+                         key=lambda entry: (-sum(count["times"] for count in entry["counts"]), entry["event_name"]))
+        return {"events": ordered, "capped": capped, "scan_max": HEAD_TO_HEAD_SCAN_MAX}
 
     async def _get_awards(self, get: dict[str, Any]) -> Response:
         """
@@ -1447,6 +1606,19 @@ def _display_values(definitions: dict[str, Any], values: dict[str, Any]) -> dict
         if text is not None:
             shown[key] = text
     return shown
+
+
+def _compare_leaders(values: list[Any]) -> list[int]:
+    """
+    The indexes of the highest of `values` (the leaders of a compared row), none when nothing tells them apart:
+    fewer than two numbers, or everybody tied - "best" about a row of zeros says nothing.
+    """
+    numbers = {index: value for index, value in enumerate(values)
+               if isinstance(value, (int, float)) and not isinstance(value, bool)}
+    if len(numbers) < 2 or len(set(numbers.values())) == 1:
+        return []
+    top = max(numbers.values())
+    return [index for index, value in numbers.items() if value == top]
 
 
 def _unix(moment: datetime | None) -> int | None:
