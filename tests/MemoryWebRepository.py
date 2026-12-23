@@ -1892,7 +1892,7 @@ class MemoryWebRepository:
         pause_id = self._id("stat_pauses")
         self.repository.stat_pauses[pause_id] = {
             "id": pause_id, "server_id": int(server_id), "scope_target": None, "from_date": None, "to_date": None,
-            "is_active": 1, "created_at": utcnow(),
+            "is_active": 1, "condition_expr": None, "created_at": utcnow(),
             **{key: int(value) if isinstance(value, bool) else value for key, value in fields.items()}}
         return pause_id
 

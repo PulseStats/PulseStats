@@ -4,7 +4,8 @@ api/web/routes/pauses.py
 A server's stat pauses (pulsestats_stat_pauses): the periods no stat counts in, which an operator sets on the panel's
 "Stat pauses" page. A pause names a period kind (any type of the server: a round, a map, an event, a day, a week),
 optionally the entity its periods are about (the map period of `ze_mako_reactor`) and optionally the dates they start
-in (a specific day, a specific week: a window is in them when it overlaps them).
+in (a specific day, a specific week: a window is in them when it overlaps them), and optionally a condition: an
+expression on the event, read as a stat rule reads it, so only the events it is true for are held.
 
 While a period one matches is open, the events are processed as state only (PeriodManager.holds_event): no stat
 rule, no event-log row, no session seconds - and the periods still open and close, so the pause ends with the
@@ -19,6 +20,7 @@ Everything needs `periods.manage`, the permission that closes a period by hand.
 """
 from __future__ import annotations
 
+import ast
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -30,6 +32,7 @@ from pulsestats.api.web.dependencies import client_ip, get_context, get_server, 
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import StatPauseBody
 from pulsestats.period.PeriodManager import as_date
+from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 
 router = APIRouter(prefix="/api/servers", tags=["stat pauses"])
 
@@ -66,6 +69,7 @@ def _payload(server: Any, row: dict[str, Any]) -> dict[str, Any]:
         "from_date": _date(row.get("from_date")),
         "to_date": _date(row.get("to_date")),
         "is_active": bool(row["is_active"]),
+        "condition": row.get("condition_expr") or None,
         "created_at": ser.iso(row.get("created_at")),
         "in_effect": in_effect or bool(matching),
         "open_period": ({"id": matching[0].id, "kind": matching[0].kind, "scope": matching[0].scope_target,
@@ -83,6 +87,16 @@ def _check(server: Any, body: StatPauseBody) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{body.period_kind}' periods are about no entity: leave the entity empty, or pick a "
                             f"period type that is about one (a map)")
+    if body.condition:
+        try:
+            Evaluator.check_syntax(body.condition)
+        except EvaluationError as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"The condition is not a valid expression: {e}") from e
+        # it only reads: the managers' functions a rule may call (entity_manager.set_entity_stat) are not given to it
+        if any(isinstance(node, ast.Call) and Evaluator.namespace_call(node.func) is not None
+               for node in ast.walk(ast.parse(body.condition, mode="eval"))):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "A condition only reads values: it cannot call the server's functions")
 
 
 async def _reload(context: WebContext, repository: WebRepository, server: Any) -> list[dict[str, Any]]:
@@ -100,7 +114,9 @@ async def _row(context: WebContext, repository: WebRepository, server: Any, paus
 
 
 def _fields(body: StatPauseBody) -> dict[str, Any]:
-    return body.model_dump()
+    fields = body.model_dump()
+    fields["condition_expr"] = fields.pop("condition")
+    return fields
 
 
 def _audit_detail(fields: dict[str, Any]) -> dict[str, Any]:

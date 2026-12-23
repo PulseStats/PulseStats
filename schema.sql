@@ -725,6 +725,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_pauses (
     from_date     DATE NULL,                                     -- only its periods that start (a window: overlap) from...
     to_date       DATE NULL,                                     -- ...until this day, included. NULL = no bound
     is_active     TINYINT(1) NOT NULL DEFAULT 1,
+    condition_expr TEXT NULL,                                    -- only the events this expression is true for (037)
     created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     KEY ix_stat_pauses_server (server_id),

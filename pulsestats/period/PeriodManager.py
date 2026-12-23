@@ -63,6 +63,7 @@ import json
 import keyword
 import logging
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time as dtime, timedelta
 from itertools import pairwise
@@ -109,6 +110,8 @@ class PauseRule:
     from_date: date | None = None                 # only the periods that start (a window: that overlap) from that day...
     to_date: date | None = None                   # ...until that day, included. None: no bound
     is_active: bool = True
+    condition: str | None = None                  # an expression on the event (as a stat rule reads it): when set, only
+                                                  # the events it is true for are held, and the sessions' seconds count
 
 
 def as_date(value: Any) -> date | None:
@@ -741,7 +744,8 @@ class PeriodManager:
             try:
                 rules.append(PauseRule(int(row["id"]), str(row.get("name") or ""), str(row["period_kind"]),
                                        (row.get("scope_target") or None), as_date(row.get("from_date")),
-                                       as_date(row.get("to_date")), bool(row.get("is_active", True))))
+                                       as_date(row.get("to_date")), bool(row.get("is_active", True)),
+                                       (str(row.get("condition_expr") or "").strip() or None)))
             except (KeyError, TypeError, ValueError):
                 self.logger.warning("[%s] stat pause %r is not usable, skipped", self.server.short_name, row.get("id"))
         self.pause_rules = rules
@@ -769,15 +773,24 @@ class PeriodManager:
             return False
         return rule.to_date is None or first <= rule.to_date
 
-    def pause_rule_for(self, kind: str, scope_target: str | None, started_at: datetime) -> PauseRule | None:
-        """The first stat pause a period of that kind, scope and start is paused by."""
+    def pause_rule_for(self, kind: str, scope_target: str | None, started_at: datetime,
+                       check: Callable[[PauseRule], bool] | None = None) -> PauseRule | None:
+        """
+        The first stat pause a period of that kind, scope and start is paused by. A pause with a condition only
+        counts when `check` says its condition is true for the event at hand (without one: never).
+        """
         for rule in self.pause_rules:
+            if rule.condition is not None and (check is None or not check(rule)):
+                continue
             if self.pause_matches(rule, kind, scope_target, started_at):
                 return rule
         return None
 
     def active_pause(self) -> tuple[PauseRule, Period] | None:
-        """The stat pause holding this server now and the open period it holds it for, or None."""
+        """
+        The stat pause holding this server now and the open period it holds it for, or None. Only a pause without a
+        condition holds the server itself (the sessions' seconds): one with a condition is decided event by event.
+        """
         if not self.pause_rules:
             return None
         for period in self.open.values():
@@ -786,22 +799,29 @@ class PeriodManager:
                 return rule, period
         return None
 
-    def holds_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime) -> PauseRule | None:
+    def holds_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime,
+                    check: Callable[[PauseRule], bool] | None = None) -> PauseRule | None:
         """
         The stat pause an event is played under: one holding a period that is open, or one that holds the period
-        this very event opens - the map_start of the paused map counts no more than its kills.
+        this very event opens - the map_start of the paused map counts no more than its kills. `check` decides the
+        pauses with a condition (true: it holds this event).
         """
         if not self.pause_rules:
             return None
         held = self.active_pause()
         if held is not None:
             return held[0]
+        if check is not None and any(rule.condition is not None for rule in self.pause_rules):
+            for period in self.open.values():
+                rule = self.pause_rule_for(period.kind, period.scope_target, period.started_at, check)
+                if rule is not None:
+                    return rule
         for ptype in self.types.values():
             if not ptype.is_active or ptype.open_event != event_name or self.requirement_problem(ptype) is not None:
                 continue
             scope = participants.get(ptype.scope_role) if ptype.scope_role else None
             started = window_start(occurred_at, ptype.interval_days) if ptype.interval_days else occurred_at
-            rule = self.pause_rule_for(ptype.kind, scope.target_name if scope is not None else None, started)
+            rule = self.pause_rule_for(ptype.kind, scope.target_name if scope is not None else None, started, check)
             if rule is not None:
                 return rule
         return None

@@ -61,11 +61,13 @@ The panel's **Stat pauses** page (under Periods, `periods.manage`) picks periods
 |---|---|
 | **Period** | a period type of the server: a round, a map, an event, a day, a week, any kind it counts in |
 | **Entity** (optional) | only the periods about that entity, for a type with a `scope_role`: the map periods of `ze_mako_reactor` |
-| **Dates** (optional, UTC) | only the periods that start on those days. A fixed window (a day, a week) is in them when it overlaps them, so one day of a week pauses that whole week |
+| **Dates** (optional, UTC) | only the periods that start on those days. A fixed window (a day, a week) is in them when it overlaps them, so one day of a week pauses that whole week. Both empty: forever |
+| **Only when** (optional) | an expression, read like a stat rule's (`event.*`, the event's roles, `server.*`, `config.*`, `now`): only the events it is true for are held |
 
 Examples: *Map* + `ze_mako_reactor` (every time it is played); *Day* from 2026-12-25 to 2026-12-25 (Christmas);
 *Week* with one day of the week; *Round* + a map's name (its rounds only); *Map* with no entity and a date range (every
-map of an event weekend).
+map of an event weekend); *Map* + `ze_mako_reactor` + only when `event.weapon == "knife"` (its knife kills only);
+*Day* with no dates + only when `server.players < 10` (nothing counts on a near-empty server, every day).
 
 - While a period a pause matches is open, every event is processed like one of the
   [ranking pause](../game-servers/configuration.md): state only. Its infos follow the game (the current map, the
@@ -78,6 +80,9 @@ map of an event weekend).
 - A disconnect still counts the seconds played before the pause (they leave the paused time out).
 - A pause added for the period open right now holds at once; deleting or turning one off counts again from then on.
   What a pause did not count is not counted back.
+- **A condition decides event by event.** With *Only when*, the events it is false for count as usual, and the sessions
+  keep adding seconds (there is no event to read it on). A condition only reads: it cannot call the server's
+  functions (`entity_manager.set_entity_stat`), and one that fails to evaluate holds nothing (the daemon logs it).
 - A pause whose period type is deleted or turned off, or that names an entity on a type about none, holds nothing,
   and the page says why.
 

@@ -15,9 +15,9 @@ from tests.test_periods_awards import PERIOD_EVENTS, PeriodBase, award, period_t
 from tests.test_web_api import WebBase
 
 
-def rule(pause_id=1, kind="map", scope=None, from_date=None, to_date=None, active=True, name="pause"):
+def rule(pause_id=1, kind="map", scope=None, from_date=None, to_date=None, active=True, name="pause", condition=None):
     return {"id": pause_id, "name": name, "period_kind": kind, "scope_target": scope, "from_date": from_date,
-            "to_date": to_date, "is_active": active}
+            "to_date": to_date, "is_active": active, "condition_expr": condition}
 
 
 class StatPauseDaemonTests(PeriodBase):
@@ -52,6 +52,31 @@ class StatPauseDaemonTests(PeriodBase):
 
         await self.play_a_map("ze_b")
         self.assertEqual(self.kills(), 4)
+
+    async def test_a_condition_holds_only_the_events_it_is_true_for(self):
+        self.pm.set_pause_rules([rule(condition='event.weapon == "knife"')])
+        await self.play_a_map("ze_a")                                   # Alice 2 with an ak47: counted
+        self.assertEqual(self.kills(), 2)
+        self.assertFalse(self.server.stats_held)                        # the sessions' seconds still count
+        await self.c.push_events(death(None, A, C, weapon="knife"), death(None, A, C, weapon="knife"))
+        self.assertEqual(self.kills(), 2)                               # the knife kills are held
+        await self.c.push_events(death(None, A, C))
+        self.assertEqual(self.kills(), 3)
+
+    async def test_a_condition_that_fails_holds_nothing(self):
+        self.pm.set_pause_rules([rule(condition="event.weapon > 3")])  # a string against a number
+        await self.play_a_map("ze_a")
+        self.assertEqual(self.kills(), 2)
+
+    async def test_a_condition_and_a_scope_both_apply(self):
+        self.pm.set_pause_rules([rule(scope="ze_mako_reactor", condition='event.weapon == "knife"')])
+        await self.play_a_map("ze_a", kills=((A, C),))
+        await self.c.push_events(death(None, A, C, weapon="knife"))
+        self.assertEqual(self.kills(), 2)                               # another map: the knife counts
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.play_a_map("ze_mako_reactor", kills=((A, C),))
+        await self.c.push_events(death(None, A, C, weapon="knife"))
+        self.assertEqual(self.kills(), 3)                               # the mako ak47 counts, its knife does not
 
     async def test_the_scope_is_matched_without_case(self):
         self.pm.set_pause_rules([rule(scope="ZE_Mako_Reactor")])
@@ -200,8 +225,19 @@ class StatPauseApiTests(WebBase):
         await self.admin.delete(f"/api/servers/test1/stat-pauses/{created['id']}")
         self.assertFalse(self.server.stats_held)
 
+    async def test_a_condition_is_kept_and_handed_to_the_daemon(self):
+        created = await self.make(condition='  event.weapon == "knife"  ')
+        self.assertEqual(created["condition"], 'event.weapon == "knife"')
+        self.assertEqual(self.server.period_manager.pause_rules[0].condition, 'event.weapon == "knife"')
+        cleared = await self.admin.put(f"/api/servers/test1/stat-pauses/{created['id']}",
+                                       {"name": "Mako night", "period_kind": "map", "condition": " "})
+        self.assertIsNone(cleared.json()["condition"])
+        self.assertIsNone(self.server.period_manager.pause_rules[0].condition)
+
     async def test_what_is_refused(self):
         cases = [({"period_kind": "nope"}, 400), ({"period_kind": "day", "scope_target": "ze_x"}, 400),
+                 ({"condition": "event.weapon =="}, 400), ({"condition": "__import__('os')"}, 400),
+                 ({"condition": 'entity_manager.set_entity_stat(attacker, "kills", 0)'}, 400),
                  ({"from_date": "2026-12-24", "to_date": "2026-12-23"}, 422), ({"name": "  "}, 422)]
         for fields, expected in cases:
             body = {"name": "p", "period_kind": "map", **fields}

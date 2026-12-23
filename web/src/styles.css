@@ -9291,3 +9291,50 @@ td .message-preview {
 .player-stat-table table { table-layout: fixed; width: 100%; }
 .player-stat-table th:nth-child(2), .player-stat-table td:nth-child(2) { width: 10rem; }
 .player-stat-table th:nth-child(3), .player-stat-table td:nth-child(3) { width: 9rem; }
+
+/* ---- the Stat pauses page ------------------------------------------------------------- */
+.stat-pause-which {
+  align-items: baseline;
+  display: inline-flex;
+  gap: 0.3em;
+  max-width: 15rem;
+  min-width: 0;
+}
+
+.stat-pause-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+
+.stat-pause-condition {
+  display: inline-block;
+  font-size: var(--fs-xs);
+  max-width: 13rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.stat-pause-when {
+  white-space: nowrap;
+}
+
+.stat-pause-problem {
+  display: block;
+  font-size: var(--fs-xs);
+  margin-top: 0.2rem;
+}
+
+.stat-pause-dates,
+.stat-pause-examples {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.stat-pause-examples {
+  margin-top: var(--space-2);
+}
+
+.notice > svg {
+  vertical-align: -0.15em;
+}

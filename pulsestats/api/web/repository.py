@@ -42,7 +42,7 @@ _SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys"
 _COUNTDOWN_COLUMNS = {"name", "title", "description", "source", "schedule_id", "period_kind", "ends_at",
                       "repeat_hours", "entity_type", "target_name", "show_on_overview", "is_active"}
 _WEBHOOK_COLUMNS = {"name", "url", "format", "period_kinds", "is_active"}
-_STAT_PAUSE_COLUMNS = {"name", "period_kind", "scope_target", "from_date", "to_date", "is_active"}
+_STAT_PAUSE_COLUMNS = {"name", "period_kind", "scope_target", "from_date", "to_date", "is_active", "condition_expr"}
 
 
 _CONFIG_GROUP_COLUMNS = ("name", "description", "config_values", "mode", "starts_at", "ends_at", "yearly", "weekdays",
@@ -2808,7 +2808,7 @@ class WebRepository:
     # ==================================================================================
     # ---- stat pauses (pulsestats_stat_pauses): the route hands the daemon the new list after every write --------
     _STAT_PAUSE_SELECT = ("SELECT id, server_id, name, period_kind, scope_target, from_date, to_date, is_active, "
-                          "created_at FROM pulsestats_stat_pauses")
+                          "condition_expr, created_at FROM pulsestats_stat_pauses")
 
     def list_stat_pauses(self, server_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(f"{self._STAT_PAUSE_SELECT} WHERE server_id = %s ORDER BY id", (server_id,))

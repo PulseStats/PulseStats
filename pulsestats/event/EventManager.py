@@ -1172,7 +1172,7 @@ class EventManager:
 
         occurred = occurred_at or from_unix(None)
         # ---- a stat pause of the panel (PeriodManager.holds_event): processed as paused, the periods still follow it
-        held = not paused and self._held_by_stat_pause(event, payload, participants, occurred)
+        held = not paused and self._held_by_stat_pause(event, payload, participants, occurred, standins)
         if held:
             RANKING_PAUSED.set(True)        # a listener's set_entity_stat counts nothing either (process_event resets it)
         stats_off = paused or held
@@ -1263,24 +1263,55 @@ class EventManager:
         return EventChanges(changes, standins, standin_changes) if standins else changes
 
     def _held_by_stat_pause(self, event: Event, payload: Mapping[str, Any], participants: dict[str, Entity],
-                            occurred: datetime) -> bool:
+                            occurred: datetime, standins: Mapping[str, Entity] | None = None) -> bool:
         """
         Whether a stat pause of the panel holds this event (PeriodManager.holds_event). A period event is held when
         the period it is about is a paused one (the close of the paused map gives nothing, the close of the week
         it is played in gives its awards), and the built-ins that carry seconds earned before (a disconnect) are
         not held: the seconds of the pause are already left out of them (Server.sync_stats_hold).
+
+        A pause with a condition holds the events its condition is true for: it reads what a stat rule reads
+        (event.*, the roles, server.*, config.*, now), built once for the event. One that fails to evaluate
+        holds nothing, so a typo never stops the stats.
         """
         manager = self.server.period_manager
         if not manager.pause_rules:
             return False
+        context: dict[str, Any] | None = None
+
+        def check(rule: Any) -> bool:
+            nonlocal context
+            if context is None:
+                context = self._pause_context(event, payload, participants, standins)
+            try:
+                return Evaluator.evaluate_condition(rule.condition, context)
+            except Exception as e:  # noqa: BLE001 - a broken condition holds nothing, and the stats go on
+                self.logger.warning("[%s] the condition of stat pause '%s' could not be evaluated on '%s': %s",
+                                    self.server.short_name, rule.name, event.event_name, e)
+                return False
+
         if event.builtin and event.event_name in PERIOD_EVENT_NAMES:
             kind, started = payload.get("period_kind"), payload.get("period_started_at")
             if not isinstance(kind, str) or not isinstance(started, (int, float)):
                 return False
-            return manager.pause_rule_for(kind, payload.get("period_scope") or None, from_unix(started)) is not None
+            return manager.pause_rule_for(kind, payload.get("period_scope") or None, from_unix(started),
+                                          check) is not None
         if event.builtin and event.event_name in COUNTED_WHILE_PAUSED:
             return False
-        return manager.holds_event(event.event_name, participants, occurred) is not None
+        return manager.holds_event(event.event_name, participants, occurred, check) is not None
+
+    def _pause_context(self, event: Event, payload: Mapping[str, Any], participants: dict[str, Entity],
+                       standins: Mapping[str, Entity] | None) -> dict[str, Any]:
+        """What a stat pause's condition reads: the context of a stat rule, without the callable namespaces."""
+        server = self.server
+        resolver = ContextResolver({"now": now_ts()})
+        resolver.add_object("event", {"name": event.event_name, **payload})
+        standin_contexts = _standin_contexts(standins)
+        for key in event.roles:
+            resolver.add_object(key, participants[key] if key in participants else standin_contexts.get(key))
+        resolver.add_object("server", server)
+        resolver.add_object("config", server.config.to_context())
+        return {**resolver.build(), "variables": {}}
 
     def _run_listeners(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity],
                        standins: Mapping[str, Entity] | None = None) -> None:
