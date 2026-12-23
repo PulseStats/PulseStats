@@ -1650,8 +1650,10 @@ export interface StatPause {
   /** ...until this day, included. */
   to_date: string | null;
   is_active: boolean;
+  /** Only the events this expression is true for (as a stat rule reads them). Null: every event of the periods. */
+  condition: string | null;
   created_at: string | null;
-  /** A period it matches is open right now: nothing counts. */
+  /** A period it matches is open right now: nothing counts (with a condition: nothing it is true for). */
   in_effect: boolean;
   open_period: { id: number; kind: string; scope: string | null; started_at: string | null } | null;
   /** Why it can never hold anything (its period type is gone or off), in words. */

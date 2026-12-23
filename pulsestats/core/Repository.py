@@ -1039,7 +1039,8 @@ class Repository:
     def load_stat_pauses(self, server_id: int) -> list[dict[str, Any]]:
         """The stat pauses of the panel (pulsestats_stat_pauses): the periods no stat counts in."""
         rows = self.db.fetch_all(
-            "SELECT id, name, period_kind, scope_target, from_date, to_date, is_active FROM pulsestats_stat_pauses "
+            "SELECT id, name, period_kind, scope_target, from_date, to_date, is_active, condition_expr "
+            "FROM pulsestats_stat_pauses "
             "WHERE server_id = %s ORDER BY id", (server_id,))
         for row in rows:
             row["is_active"] = bool(row["is_active"])

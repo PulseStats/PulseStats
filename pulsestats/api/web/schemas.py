@@ -683,10 +683,14 @@ class StatPauseBody(Body):
     from_date: date | None = Field(None, description="Only the periods from this day (UTC)")
     to_date: date | None = Field(None, description="...until this day, included")
     is_active: bool = True
+    condition: str | None = Field(None, max_length=2000,
+                                  description="Only the events this expression is true for ('event.name == \"x\"'); "
+                                              "empty: every event of the periods")
 
     @model_validator(mode="after")
     def _dates_in_order(self) -> "StatPauseBody":
         self.name = self.name.strip()
+        self.condition = (self.condition or "").strip() or None
         if not self.name:
             raise ValueError("a stat pause needs a name")
         self.scope_target = (self.scope_target or "").strip() or None
