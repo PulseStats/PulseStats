@@ -12,6 +12,9 @@
  *   sm_awards [player]                 the awards they have won, newest first, in a menu
  *   sm_session [player]                what they have done since they connected, and the places they moved
  *   sm_periods                         the periods running now, and what each would give out if it ended here
+ *   sm_compare <player> [player...]    you and them side by side, or 2 to 4 players (a name online or a SteamID64):
+ *                                      the website's Compare page - rank, playtime, awards, every stat with who
+ *                                      leads it, and what they did to each other
  *   sm_clan [player]                   their clan (Steam group): its members, what they did together, its place
  *   sm_clans                           the best clans, by what their members did together in the main stat
  *   sm_country [player]                their country: its players, what they did together and per player, its place
@@ -90,6 +93,10 @@ float g_fNextMenuStep[MAXPLAYERS + 1];
 // a category of a !session menu, and the "Player info" category of !stats and !session (no pack's key starts with '#')
 #define PS_MENU_SESSION_SECTION "#ssection"
 #define PS_INFO_SECTION "#info"
+// a !compare menu's "Every stat" / "Leading stats" switch: "#compare\t<1 every stat, 0 not>\t<id,id,...>"
+#define PS_MENU_COMPARE "#compare"
+// as many players as the daemon (and the website's Compare page) puts side by side
+#define PS_COMPARE_MAX 4
 
 public void OnPluginStart()
 {
@@ -112,6 +119,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] [category] - what they have done since they connected");
 	RegConsoleCmd("sm_getsession", Command_GetSession, "sm_getsession <player or SteamID> [category] - a player's visit, if they show their profile");
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
+	RegConsoleCmd("sm_compare", Command_Compare, "sm_compare <player> [player...] - you and them side by side, or 2 to 4 players");
 	RegConsoleCmd("sm_clan", Command_Clan, "sm_clan [player] - their clan, its members and its place (yours by default)");
 	RegConsoleCmd("sm_clans", Command_Clans, "sm_clans - the best clans");
 	RegConsoleCmd("sm_country", Command_Country, "sm_country [player] - their country, what its players did together (yours by default)");
@@ -131,6 +139,7 @@ public void OnPluginStart()
 	// only chat - nothing at all happened
 	RegConsoleCmd("sm_ps_session", Command_Session, "sm_ps_session [player] - sm_session");
 	RegConsoleCmd("sm_psperiods", Command_Periods, "sm_psperiods - sm_periods");
+	RegConsoleCmd("sm_pscompare", Command_Compare, "sm_pscompare <player> [player...] - sm_compare");
 	RegConsoleCmd("sm_psclan", Command_Clan, "sm_psclan [player] - sm_clan");
 	RegConsoleCmd("sm_psclans", Command_Clans, "sm_psclans - sm_clans");
 	RegConsoleCmd("sm_pscountry", Command_Country, "sm_pscountry [player] - sm_country");
@@ -336,6 +345,92 @@ public Action Command_GetSession(int client, int args)
 	}
 	RequestSession(client, id, name, true, section);
 	return Plugin_Handled;
+}
+
+/**
+ * sm_compare <player> [player...]: the website's Compare page in game. One player is you and them; two to four
+ * are those players (a name online, or a SteamID64 for somebody who is not). A name with spaces works quoted,
+ * or alone: "!compare Bob Smith" is Bob Smith when one player online is called that.
+ */
+public Action Command_Compare(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[PulseStats] Usage: sm_compare <player> [player...] - you and them, or 2 to %d players", PS_COMPARE_MAX);
+		return Plugin_Handled;
+	}
+	char ids[PS_COMPARE_MAX][32];
+	int count = 0;
+	char whole[MAX_NAME_LENGTH * 2];
+	GetCmdArgString(whole, sizeof(whole));
+	StripQuotes(whole);
+	TrimString(whole);
+	int alone = args > 1 ? MatchPlayer(client, whole) : 0;     // one unquoted name with spaces in it
+	if (args == 1 || alone > 0)
+	{
+		if (client == 0)
+		{
+			ReplyToCommand(client, "[PulseStats] Usage: sm_compare <player> <player> [player...] - name two players from the console");
+			return Plugin_Handled;
+		}
+		if (!CompareClientId(client, client, ids[0], sizeof(ids[])))
+			return Plugin_Handled;
+		count = 1;
+		if (alone > 0)
+		{
+			if (!CompareClientId(client, alone, ids[1], sizeof(ids[])))
+				return Plugin_Handled;
+		}
+		else if (!CompareTargetId(client, whole, ids[1], sizeof(ids[])))
+			return Plugin_Handled;
+		count = 2;
+		if (StrEqual(ids[0], ids[1]))
+		{
+			Reply(client, "That is you: name somebody to compare yourself with.");
+			return Plugin_Handled;
+		}
+	}
+	else
+	{
+		char who[MAX_NAME_LENGTH];
+		for (int i = 1; i <= args && count < PS_COMPARE_MAX; i++)
+		{
+			GetCmdArg(i, who, sizeof(who));
+			if (!CompareTargetId(client, who, ids[count], sizeof(ids[])))
+				return Plugin_Handled;
+			count++;
+		}
+		if (args > PS_COMPARE_MAX)
+			Reply(client, "Up to %d players at once: comparing the first %d.", PS_COMPARE_MAX, PS_COMPARE_MAX);
+	}
+	char targets[PS_COMPARE_MAX * 33];
+	ImplodeStrings(ids, count, ",", targets, sizeof(targets));
+	RequestCompare(client, targets, false, true);
+	return Plugin_Handled;
+}
+
+/** A player online's id for !compare, false once it has said they are not authenticated yet. */
+bool CompareClientId(int client, int target, char[] id, int maxlen)
+{
+	if (PulseStats_GetClientId(target, id, maxlen))
+		return true;
+	Reply(client, "%N is not authenticated yet.", target);
+	return false;
+}
+
+/** The id one !compare argument names: a player online, else a SteamID64 as typed; false once it said why not. */
+bool CompareTargetId(int client, const char[] who, char[] id, int maxlen)
+{
+	int target = MatchPlayer(client, who);
+	if (target > 0)
+		return CompareClientId(client, target, id, maxlen);
+	if (IsSteamId64(who))
+	{
+		strcopy(id, maxlen, who);
+		return true;
+	}
+	Reply(client, "Nobody online is called \"%s\" (or several are): type more of the name, or their SteamID64.", who);
+	return false;
 }
 
 /** sm_clan [player]: their clan, as a menu of what its members did together and per member (#304, #381). */
@@ -616,6 +711,24 @@ void RequestSession(int client, const char[] id, const char[] name, bool enforce
 	pack.WriteString(name);
 	pack.WriteString(section);                // the category to open, "" for the list of them
 	Send(client, get, OnSession, pack);
+}
+
+/**
+ * get compare: {"type": "compare", "targets": "id,id,...", "all_stats": every}. `every` false is the stats a
+ * profile leads with (the main one, the leaderboard ones); the menu switches between the two.
+ */
+void RequestCompare(int client, const char[] targets, bool every, bool enforceCooldown = true)
+{
+	if (!CanRun(client, enforceCooldown))
+		return;
+	PulseStatsJson get = new PulseStatsJson();
+	get.SetString("type", "compare");
+	get.SetString("targets", targets);
+	get.SetBool("all_stats", every);
+	AddViewer(get, client);
+	DataPack pack = NewReply(client);
+	pack.WriteString(targets);
+	Send(client, get, OnCompare, pack);
 }
 
 void AddViewer(PulseStatsJson get, int client)
@@ -1399,6 +1512,283 @@ public void OnSession(int request_id, bool success, const char[] response, any d
 	if (reply != null)
 		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
+}
+
+/** !compare: a menu of the players side by side; lines in the console. */
+public void OnCompare(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char targets[PS_COMPARE_MAX * 33];
+	pack.ReadString(targets, sizeof(targets));
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else if (client > 0)
+		ShowCompareMenu(client, targets, result);
+	else
+		PrintCompare(client, result);
+	if (reply != null)
+		PulseStats_CloseJson(reply);
+	SetCmdReplySource(previous);
+}
+
+/** "Alice vs Bob vs Carl": the compared players' names, in their order. */
+void CompareNames(PulseStatsJson result, char[] buffer, int maxlen)
+{
+	buffer[0] = '\0';
+	PulseStatsJsonArray players = view_as<PulseStatsJsonArray>(result.GetObject("players"));
+	char name[MAX_NAME_LENGTH];
+	for (int i = 0; players != null && i < players.Length; i++)
+	{
+		PulseStatsJson player = players.GetObject(i);
+		GetJsonString(player, "name", name, sizeof(name));
+		Format(buffer, maxlen, "%s%s%s", buffer, i > 0 ? " vs " : "", name);
+	}
+}
+
+/** One compared player's name, by their index in the comparison. */
+void ComparedName(PulseStatsJson result, int index, char[] buffer, int maxlen)
+{
+	PulseStatsJsonArray players = view_as<PulseStatsJsonArray>(result.GetObject("players"));
+	PulseStatsJson player = players != null && index >= 0 && index < players.Length ? players.GetObject(index) : null;
+	GetJsonString(player, "name", buffer, maxlen);
+}
+
+bool ArrayContainsInt(PulseStatsJsonArray values, int wanted)
+{
+	for (int i = 0; values != null && i < values.Length; i++)
+	{
+		if (values.GetInt(i) == wanted)
+			return true;
+	}
+	return false;
+}
+
+/** "Kills: 120* | 98": a row's values in the players' order, its leaders marked (`best`, their indexes). */
+void CompareRow(PulseStatsJson row, const char[] labelKey, char[] buffer, int maxlen)
+{
+	char label[128];
+	GetJsonString(row, labelKey, label, sizeof(label));
+	PulseStatsJsonArray texts = view_as<PulseStatsJsonArray>(row.GetObject("texts"));
+	PulseStatsJsonArray best = view_as<PulseStatsJsonArray>(row.GetObject("best"));
+	FormatEx(buffer, maxlen, "%s:", label);
+	char text[64];
+	for (int i = 0; texts != null && i < texts.Length; i++)
+	{
+		if (!texts.GetString(i, text, sizeof(text)) || text[0] == '\0')
+			strcopy(text, sizeof(text), "-");
+		Format(buffer, maxlen, "%s%s%s%s", buffer, i > 0 ? " |" : "", " ", text);
+		if (ArrayContainsInt(best, i))
+			StrCat(buffer, maxlen, "*");
+	}
+}
+
+/** "Rows led: 5* | 3": how many of the shown stats each one leads, the most of them marked. */
+void CompareRowsLed(PulseStatsJson result, char[] buffer, int maxlen)
+{
+	PulseStatsJsonArray led = view_as<PulseStatsJsonArray>(result.GetObject("rows_led"));
+	strcopy(buffer, maxlen, "Rows led:");
+	int top = -1;
+	bool tied = true;
+	for (int i = 0; led != null && i < led.Length; i++)
+	{
+		int count = led.GetInt(i, 0);
+		if (i > 0 && count != top)
+			tied = false;
+		if (count > top)
+			top = count;
+	}
+	for (int i = 0; led != null && i < led.Length; i++)
+	{
+		int count = led.GetInt(i, 0);
+		Format(buffer, maxlen, "%s%s %d%s", buffer, i > 0 ? " |" : "", count, !tied && count == top ? "*" : "");
+	}
+}
+
+int CompareTimes(PulseStatsJsonArray counts, int attacker, int victim)
+{
+	for (int i = 0; counts != null && i < counts.Length; i++)
+	{
+		PulseStatsJson count = counts.GetObject(i);
+		if (count != null && count.GetInt("attacker") == attacker && count.GetInt("victim") == victim)
+			return count.GetInt("times", 0);
+	}
+	return 0;
+}
+
+/**
+ * What they did to each other, a line per event and pair: "Kills: Alice 12 – 8 Bob" (each pair of three or four
+ * players that met has its own). Returns how many lines it gave `AddLine`-style: to the menu, or printed.
+ */
+int CompareDuels(int client, Menu menu, PulseStatsJson result)
+{
+	PulseStatsJson duels = result.GetObject("head_to_head");
+	PulseStatsJsonArray events = duels != null ? view_as<PulseStatsJsonArray>(duels.GetObject("events")) : null;
+	PulseStatsJsonArray players = view_as<PulseStatsJsonArray>(result.GetObject("players"));
+	int playerCount = players != null ? players.Length : 0;
+	char eventName[64];
+	char left[MAX_NAME_LENGTH];
+	char right[MAX_NAME_LENGTH];
+	char line[PS_MENU_ITEM_LENGTH];
+	int shown = 0;
+	for (int e = 0; events != null && e < events.Length; e++)
+	{
+		PulseStatsJson event = events.GetObject(e);
+		if (event == null)
+			continue;
+		GetJsonString(event, "display_name", eventName, sizeof(eventName));
+		PulseStatsJsonArray counts = view_as<PulseStatsJsonArray>(event.GetObject("counts"));
+		for (int a = 0; a < playerCount; a++)
+		{
+			for (int b = a + 1; b < playerCount; b++)
+			{
+				int ours = CompareTimes(counts, a, b);
+				int theirs = CompareTimes(counts, b, a);
+				if (ours + theirs == 0)
+					continue;
+				ComparedName(result, a, left, sizeof(left));
+				ComparedName(result, b, right, sizeof(right));
+				FormatEx(line, sizeof(line), "%s: %s %d – %d %s", eventName, left, ours, theirs, right);
+				if (menu != null)
+					MenuLine(menu, line);
+				else
+					Reply(client, "%s", line);
+				shown++;
+			}
+		}
+	}
+	return shown;
+}
+
+void ShowCompareMenu(int client, const char[] targets, PulseStatsJson result)
+{
+	Menu menu = new Menu(MenuHandler_Compare);
+	char names[PS_MENU_ITEM_LENGTH];
+	CompareNames(result, names, sizeof(names));
+	FitText(names, sizeof(names), PS_MENU_LINE_BYTES);
+	MenuTitle(menu, "Compare", names);
+
+	char item[192];
+	char line[PS_MENU_ITEM_LENGTH];
+	// the switch between the stats a profile leads with and every one of them, first: it is the one slot to pick
+	bool every = result.GetBool("all_stats");
+	int statCount = result.GetInt("stat_count", 0);
+	PulseStatsJsonArray stats = view_as<PulseStatsJsonArray>(result.GetObject("stats"));
+	int shownStats = stats != null ? stats.Length : 0;
+	int leading = 0;
+	for (int i = 0; i < shownStats; i++)
+	{
+		PulseStatsJson stat = stats.GetObject(i);
+		if (stat != null && stat.GetBool("leading"))
+			leading++;
+	}
+	if (!every && statCount > shownStats)
+	{
+		FormatEx(item, sizeof(item), "%s\t1\t%s", PS_MENU_COMPARE, targets);
+		FormatEx(line, sizeof(line), "Every stat (%d)  »", statCount);
+		menu.AddItem(item, line);
+	}
+	else if (every && leading > 0 && leading < shownStats)
+	{
+		FormatEx(item, sizeof(item), "%s\t0\t%s", PS_MENU_COMPARE, targets);
+		FormatEx(line, sizeof(line), "Leading stats only (%d)  »", leading);
+		menu.AddItem(item, line);
+	}
+
+	MenuSection(menu, "Who they are");
+	PulseStatsJsonArray facts = view_as<PulseStatsJsonArray>(result.GetObject("facts"));
+	for (int i = 0; facts != null && i < facts.Length; i++)
+	{
+		PulseStatsJson fact = facts.GetObject(i);
+		if (fact == null)
+			continue;
+		CompareRow(fact, "name", line, sizeof(line));
+		MenuLine(menu, line);
+	}
+
+	MenuSection(menu, every ? "Every stat" : "Stats");
+	for (int i = 0; i < shownStats; i++)
+	{
+		PulseStatsJson stat = stats.GetObject(i);
+		if (stat == null)
+			continue;
+		CompareRow(stat, "display_name", line, sizeof(line));
+		MenuLine(menu, line);
+	}
+	if (shownStats == 0)
+		MenuLine(menu, "No stats to compare yet.");
+	else
+	{
+		CompareRowsLed(result, line, sizeof(line));
+		MenuLine(menu, line);
+	}
+
+	MenuSection(menu, "Head to head");
+	if (CompareDuels(client, menu, result) == 0)
+		MenuLine(menu, "They have not met yet.");
+	MenuLine(menu, "* leads the row: the highest value");
+	DisplayPulseMenu(client, menu);
+}
+
+void PrintCompare(int client, PulseStatsJson result)
+{
+	char line[PS_MENU_ITEM_LENGTH];
+	CompareNames(result, line, sizeof(line));
+	Reply(client, "Compare: %s", line);
+	PulseStatsJsonArray facts = view_as<PulseStatsJsonArray>(result.GetObject("facts"));
+	for (int i = 0; facts != null && i < facts.Length; i++)
+	{
+		PulseStatsJson fact = facts.GetObject(i);
+		if (fact == null)
+			continue;
+		CompareRow(fact, "name", line, sizeof(line));
+		Reply(client, "%s", line);
+	}
+	PulseStatsJsonArray stats = view_as<PulseStatsJsonArray>(result.GetObject("stats"));
+	for (int i = 0; stats != null && i < stats.Length; i++)
+	{
+		PulseStatsJson stat = stats.GetObject(i);
+		if (stat == null)
+			continue;
+		CompareRow(stat, "display_name", line, sizeof(line));
+		Reply(client, "%s", line);
+	}
+	CompareRowsLed(result, line, sizeof(line));
+	Reply(client, "%s", line);
+	if (CompareDuels(client, null, result) == 0)
+		Reply(client, "Head to head: they have not met yet.");
+	Reply(client, "* leads the row: the highest value");
+}
+
+/** The "Every stat" / "Leading stats only" switch: the same comparison again, the other way. */
+public int MenuHandler_Compare(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || client < 1)
+		return 0;
+	char info[192];
+	char label[PS_MENU_ITEM_LENGTH];
+	int style;
+	menu.GetItem(item, info, sizeof(info), style, label, sizeof(label));
+	if (style == ITEMDRAW_DISABLED || StrContains(info, PS_MENU_COMPARE) != 0)
+		return 0;
+	char parts[3][PS_COMPARE_MAX * 33];
+	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) < 3)
+		return 0;
+	RequestCompare(client, parts[2], StringToInt(parts[1]) != 0, false);
+	return 0;
 }
 
 public void OnServer(int request_id, bool success, const char[] response, any data)
