@@ -1176,8 +1176,8 @@
                             "value": "config.css_zombie.zombie_kill_skill_points"
                         },
                         "notification": {
-                            "attacker": {"key": "notify.skill.zombie_killed.attacker"},
-                            "victim": {"key": "notify.skill.zombie_killed.victim"}
+                            "attacker": {"key": "notify.skill.zombie_killed.attacker", "enabled": "variables.attacker_skill_change > 0"},
+                            "victim": {"key": "notify.skill.zombie_killed.victim", "enabled": "variables.attacker_skill_change > 0"}
                         }
                     },
                     "planted_the_bomb": null,
@@ -1704,13 +1704,16 @@
         {
             "entity_type": "weapon",
             "stat_key": "kills",
+            "is_main": false,
             "display_name": "Zombies killed with this weapon",
             "description": null
         },
         {
             "entity_type": "weapon",
             "stat_key": "damage",
-            "display_name": "Damage dealt with this weapon",
+            "is_main": true,
+            "display_name": "Defending damage",
+            "description": "Damage dealt to zombies with this weapon: what the weapons are ranked by.",
             "is_leaderboard": true,
             "value_config": {
                 "section": "general",

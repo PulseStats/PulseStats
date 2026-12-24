@@ -70,7 +70,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(plugin_packages.by_key("TF2")["pack"], "tf2.json")
         described = plugin_packages.describe(plugin_packages.by_key("css_ze"), "1.3.0", "https://github.com/x/y/")
         self.assertEqual(described["url"], "https://github.com/x/y/releases/download/v1.3.0/pulsestats-plugins-css_ze.zip")
-        self.assertEqual(described["plugins"], ["pulsestats_core", "pulsestats_zombie", "pulsestats_commands"])
+        self.assertEqual(described["plugins"], ["pulsestats_core", "pulsestats_zombie", "pulsestats_mce", "pulsestats_commands"])
         self.assertTrue(described["requires"])
 
 

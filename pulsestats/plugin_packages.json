@@ -28,7 +28,8 @@
             "key": "css_ze",
             "name": "Counter-Strike: Source, Zombie Escape",
             "plugins": [
-                "pulsestats_zombie"
+                "pulsestats_zombie",
+                "pulsestats_mce"
             ],
             "pack": "css_ze.json",
             "requires": [

@@ -318,7 +318,8 @@ class ZombieEscapeRoundWinsTests(PackBase):
                 players = [key for key, code in (event.get("roles") or {}).items() if code == "player"]
                 self.assertEqual(players, [], "a win event with a player role is one push per winner")
         for stat in self.pack["stats"]:
-            if stat["stat_key"] in ZE_WIN_STATS:
+            # the players' only: a map counts its own rounds won, one event for one map
+            if stat["entity_type"] == "player" and stat["stat_key"] in ZE_WIN_STATS:
                 with self.subTest(stat=stat["stat_key"]):
                     self.assertNotIn("events", stat["value_config"])
 
