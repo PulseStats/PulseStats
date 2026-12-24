@@ -204,6 +204,31 @@ class ScoringTests(ZeServer):
         await self.push("round_start", map="ze_nem_2")
         self.assertEqual(await self.told("pays 3 points (11%, #2 most played Nemesis map)"), 1)
 
+    async def test_the_podiums_are_paid_like_a_win(self):
+        await self.start()
+        await self.maps(5, played=lambda n: 1000 - n)
+
+        async def podium(event, name):
+            """What Bob (first) and Carl (second) get."""
+            before = self.points()
+            for rank, one in enumerate((BOB, CARL), start=1):
+                await self.push(event, player=one, team="humans", map=name, rank=rank)
+            return tuple(after - first for after, first in zip(self.points(), before, strict=True))[:2]
+
+        self.assertEqual(await podium("round_top_defender", "ze_test"), (25, 8))      # never played before: 100%
+        self.entity("map", "ze_test").set_stat_value("played", 5000)
+        await self.push("map_start", map="ze_test")
+        for event in ("round_top_defender", "round_top_infector"):
+            self.assertEqual(await podium(event, "ze_test"), (3, 1))                  # the most played: 10%
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
+        for name, defender, infector in (("ze_nem", (5, 3), (5, 3)), ("ze_knife", (0, 0), (5, 3))):
+            await self.push("map_start", map=name)
+            self.assertEqual(await podium("round_top_defender", name), defender)
+            self.assertEqual(await podium("round_top_infector", name), infector)
+        self.assertEqual(self.stat("player", BOB, "top_defender_rounds"), 4)          # counted, whatever it pays
+        self.server.config.set_override("css_zescape.knife_fixed_win", False)         # like the Normal maps, both podiums
+        self.assertEqual(await podium("round_top_defender", "ze_knife"), (25, 8))
+
     async def test_a_server_with_few_maps_has_the_same_curve(self):
         await self.start()
         await self.maps(2, played=lambda n: 100 - n)

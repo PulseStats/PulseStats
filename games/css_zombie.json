@@ -1211,36 +1211,20 @@
                         "role": "player",
                         "increment": {
                             "variable": "player_skill_change",
-                            "value": [
-                                {
-                                    "if": "event.rank == 1",
-                                    "then": "config.css_zombie.top_defender_skill_points"
-                                },
-                                {
-                                    "else": "config.css_zombie.top_defender_podium_points"
-                                }
-                            ]
+                            "value": "config.css_zombie.top_defender_payout"
                         },
                         "notification": {
-                            "player": {"key": "notify.skill.round_top_defender.player"}
+                            "player": {"key": "notify.skill.round_top_defender.player", "enabled": "variables.player_skill_change > 0"}
                         }
                     },
                     "round_top_infector": {
                         "role": "player",
                         "increment": {
                             "variable": "player_skill_change",
-                            "value": [
-                                {
-                                    "if": "event.rank == 1",
-                                    "then": "config.css_zombie.top_infector_skill_points"
-                                },
-                                {
-                                    "else": "config.css_zombie.top_infector_podium_points"
-                                }
-                            ]
+                            "value": "config.css_zombie.top_infector_payout"
                         },
                         "notification": {
-                            "player": {"key": "notify.skill.round_top_infector.player"}
+                            "player": {"key": "notify.skill.round_top_infector.player", "enabled": "variables.player_skill_change > 0"}
                         }
                     }
                 }
@@ -2982,8 +2966,10 @@
         "ConnectAnnounce": true,
         "css_zombie.top_defender_skill_points": 10,
         "css_zombie.top_defender_podium_points": 3,
+        "css_zombie.top_defender_payout": "config.css_zombie.top_defender_skill_points if event.rank == 1 else config.css_zombie.top_defender_podium_points",
         "css_zombie.top_infector_skill_points": 10,
         "css_zombie.top_infector_podium_points": 3,
+        "css_zombie.top_infector_payout": "config.css_zombie.top_infector_skill_points if event.rank == 1 else config.css_zombie.top_infector_podium_points",
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000",
         "notify.skill.player_infect.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
         "notify.skill.player_infect.victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
@@ -3011,8 +2997,10 @@
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
         "css_zombie.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place).",
         "css_zombie.top_defender_podium_points": "Skill of the other places of the top defenders' podium.",
+        "css_zombie.top_defender_payout": "What a place on the round's podium of defenders gives.",
         "css_zombie.top_infector_skill_points": "Skill of the round's top infector (TopInfectors' first place).",
         "css_zombie.top_infector_podium_points": "Skill of the other places of the top infectors' podium.",
+        "css_zombie.top_infector_payout": "What a place on the round's podium of infectors gives.",
         "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): \"Alice just reached 1,000 zombie kills!\", and when a player earns a badge: \"Alice just earned the Veteran badge!\" (#779). false turns them all off.",
         "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
         "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills."
@@ -3026,8 +3014,10 @@
         "css_zombie.human_damage_points": {"display_name": "Points for damage to zombies", "category": "Player"},
         "css_zombie.top_defender_skill_points": {"display_name": "Points for the top defender of a round", "category": "Round"},
         "css_zombie.top_defender_podium_points": {"display_name": "Points for the podium of top defenders", "category": "Round"},
+        "css_zombie.top_defender_payout": {"display_name": "Points of a top defender", "category": "Round"},
         "css_zombie.top_infector_skill_points": {"display_name": "Points for the top infector of a round", "category": "Round"},
-        "css_zombie.top_infector_podium_points": {"display_name": "Points for the podium of top infectors", "category": "Round"}
+        "css_zombie.top_infector_podium_points": {"display_name": "Points for the podium of top infectors", "category": "Round"},
+        "css_zombie.top_infector_payout": {"display_name": "Points of a top infector", "category": "Round"}
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
