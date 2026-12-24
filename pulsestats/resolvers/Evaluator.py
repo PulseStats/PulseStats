@@ -143,6 +143,22 @@ def _milestone(old: Any, new: Any, steps: Any) -> Any:
     return _whole(reached) if old < reached and reached > 0 else 0
 
 
+def decay(value: Any, seconds: Any, half_life: Any) -> float:
+    """
+    decay(value, seconds, half_life): what is left of `value` after `seconds`, halved every `half_life` seconds.
+
+    How a pack keeps a "lately" score in one stat, with no job that ages it: a rule stores the score and when it was
+    last touched, and adds to `decay(map.stats.popularity, now - map.stats.popularity_at, 30 * 86400)`.
+    A half-life of 0 (or less) never decays, and time that ran backwards (a corrected clock) changes nothing.
+    """
+    for number in (value, seconds, half_life):
+        if not isinstance(number, (int, float)) or isinstance(number, bool):
+            raise EvaluationError("decay(value, seconds, half_life) takes numbers")
+    if half_life <= 0 or seconds <= 0:
+        return float(value)
+    return float(value) * 0.5 ** (seconds / half_life)
+
+
 def _divide(op: Any, left: Any, right: Any) -> Any:
     """
     `/`, `//` and `%` with a zero divisor, which in a stats system is a ratio nobody has played yet.
@@ -255,6 +271,8 @@ class Evaluator:
         "timestamp": parse_time_value,
         # milestone(old, new, steps): the line a value went over, 0 when none - a milestone announcement's enabled
         "milestone": _milestone,
+        # decay(value, seconds, half_life): a score that fades with time, halved every half_life seconds
+        "decay": decay,
     }
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}
@@ -277,7 +295,7 @@ class Evaluator:
     NAMESPACE_FUNCTIONS: dict[str, frozenset[str]] = {
         "entity_manager": frozenset({
             "set_entity_stat", "set_entity_info", "get_entity_stat", "get_entity_info", "entity_exists",
-            "highest_reached", "highest_earned",
+            "highest_reached", "highest_earned", "entity_rank", "ranked_count",
         }),
         "player_manager": frozenset({"is_online", "players_online", "send_notification"}),
     }

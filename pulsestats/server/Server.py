@@ -185,6 +185,8 @@ class Server:
                 "entity_exists": entity_manager.entity_exists,
                 "highest_reached": entity_manager.highest_reached,
                 "highest_earned": entity_manager.highest_earned,
+                "entity_rank": entity_manager.entity_rank,
+                "ranked_count": entity_manager.ranked_count,
             },
             "player_manager": {
                 "is_online": self.player_manager.is_online,

@@ -457,7 +457,7 @@ def validate_pack(bundle: dict) -> list[str]:
                 ev = events.get(event_name)
                 if ev is None:
                     raise ValueError(f"reacts to unknown event '{event_name}'")
-                allowed = BASE_NAMES | set(ev.roles)
+                allowed = BASE_NAMES | set(Evaluator.NAMESPACE_FUNCTIONS) | set(ev.roles)     # a rule may call entity_manager.*
                 for rule in rules:
                     check_rule_role(rule, event_name, ev, et_code)
                     for recipient in rule.notification:
@@ -492,7 +492,7 @@ def validate_pack(bundle: dict) -> list[str]:
                 ev = events.get(event_name)
                 if ev is None:
                     raise ValueError(f"reacts to unknown event '{event_name}'")
-                allowed = BASE_NAMES | set(ev.roles)
+                allowed = BASE_NAMES | set(Evaluator.NAMESPACE_FUNCTIONS) | set(ev.roles)     # a rule may call entity_manager.*
                 for rule in rules:
                     check_rule_role(rule, event_name, ev, et_code)
                     expressions = rule_expressions(d, rule)

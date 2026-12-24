@@ -1585,7 +1585,7 @@ class ZombieEscapeTests(unittest.TestCase):
         there, which is exactly what `skill` does with the boss fights, and that the pages of its types lead with
         other tiles (`overview_tiles`, #548) and their rankings draw other bars (`ranking_bars`, #688): the bosses
         are only there. For the same reason a type's rankings (`links`) may go on after the zombie pack's: a map
-        lists its bosses (#777).
+        lists its bosses (#777), and so may the listeners of a shared event: what a map's win pays, on round_start.
         """
         zombie = imp.load_pack(ROOT / "games" / "css_zombie.json")
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
@@ -1624,6 +1624,9 @@ class ZombieEscapeTests(unittest.TestCase):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
                                            if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
                                                         "links", "_comment_links", "sections")}
+                    if kind == "events" and other.get("listeners"):
+                        ours = mine.get("listeners") or []
+                        other["listeners"] = other["listeners"][:len(ours)]
                     self.assertEqual(normalized(mine), normalized(other))
 
         theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
@@ -1653,11 +1656,12 @@ class ZombieEscapeTests(unittest.TestCase):
             with self.subTest(config=key):
                 self.assertIn(key.replace("css_zombie.", "css_zescape."), escape["server_config"])
 
-    def test_the_escape_pack_rewards_every_human_for_a_boss_kill_with_one_loop(self):
+    def test_the_escape_pack_can_reward_the_whole_team_for_a_boss_kill_with_one_loop(self):
         """
         The issue's own shape (#225): boss_dead is pushed ONCE and the humans team's loop over the players who
         are on the server gives each of them the points - and tells each of them, because a stat changed
         through entity_manager is not one of the event's changes and so has no notification of its own.
+        Only with css_zescape.boss_reward_who at team: the default pays the players who helped.
         """
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
         stats = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
@@ -1666,9 +1670,12 @@ class ZombieEscapeTests(unittest.TestCase):
         loop = rewarded["increment"]
         self.assertEqual(loop["for"], "player in server.online_players")
         branch = loop["do"][0]
-        self.assertEqual(branch["if"], "player.infos.current_team.target_name == team.target_name")
+        self.assertEqual(escape["server_config"]["css_zescape.boss_reward_who"], "helpers")
+        self.assertIn("config.css_zescape.boss_reward_who == 'team'", branch["if"])
+        self.assertIn("player.infos.current_team.target_name == team.target_name", branch["if"])
+        self.assertIn("config.css_zescape.boss_kill_skill_points", rewarded["variables"]["boss_team_points"])
         self.assertIn("entity_manager.set_entity_stat('player', player, 'skill', 'increment', "
-                      "config.css_zescape.boss_kill_skill_points)", branch["then"])
+                      "variables.boss_team_points)", branch["then"])
         self.assertIn("player_manager.send_notification(player,", branch["then"])
         # ...and the boss takes points of its own for every human it kills and for a wipe
         points = stats[("boss", "points")]["value_config"]["events"]
