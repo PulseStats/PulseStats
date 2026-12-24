@@ -53,6 +53,21 @@ class StatPauseDaemonTests(PeriodBase):
         await self.play_a_map("ze_b")
         self.assertEqual(self.kills(), 4)
 
+    async def test_the_config_pauses_what_a_period_is_about(self):
+        """PauseStatsWhen: an expression on the period's entity, which a pack ships and a server overrides."""
+        self.server.config.set_override("PauseStatsWhen", "startswith(scope.target_name, 'fun_')")
+        await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        self.assertEqual(self.kills(), 2)
+        await self.play_a_map("fun_race")
+        self.assertEqual((self.kills(), self.server.stats_held), (2, True))
+        self.assertEqual(self.pm.active_pause()[0].name, "PauseStatsWhen")
+        await self.c.push_events({"name": "map_end", "data": {"map": "fun_race"}})
+        self.assertFalse(self.server.stats_held)
+        self.server.config.set_override("PauseStatsWhen", "scope.infos.nothing == 1")      # broken: it holds nothing
+        await self.play_a_map("ze_b")
+        self.assertEqual(self.kills(), 4)
+
     async def test_a_condition_holds_only_the_events_it_is_true_for(self):
         self.pm.set_pause_rules([rule(condition='event.weapon == "knife"')])
         await self.play_a_map("ze_a")                                   # Alice 2 with an ak47: counted

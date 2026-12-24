@@ -238,6 +238,34 @@ class ScoringTests(ZeServer):
                  for code in ("nemesis_maps", "knife_maps", "mg_maps")}
         self.assertEqual(lists, {"nemesis_maps": {"ze_b"}, "knife_maps": {"ze_c", "ze_i"}, "mg_maps": {"ze_d", "ze_e"}})
 
+    async def test_an_mg_map_counts_nothing(self):
+        await self.start()
+        await self.describe(ze_mg="Fun MG map", ze_next="4 stages")
+        await self.push("map_end", map="ze_test")
+        await self.push("map_start", map="ze_mg")
+        self.assertTrue(self.server.stats_held)                                   # the playtime too
+        await self.push("round_start", map="ze_mg")
+        self.assertEqual(await self.told("Stats are paused this round: MG maps do not count"), 1)
+        await self.push("player_infect", attacker=ALICE, victim=CARL, mother=False)
+        await self.push("round_end", winner="humans", map="ze_mg", duration=300)
+        self.assertEqual((self.stat("player", ALICE, "infections"), self.points()), (0, (0, 0, 0)))
+        self.assertEqual((self.stat("map", "ze_mg", "played"), self.stat("map", "ze_mg", "human_wins")), (0, 0))
+
+        await self.push("map_end", map="ze_mg")
+        await self.push("map_start", map="ze_next")                                # the next map counts, its start too
+        self.assertFalse(self.server.stats_held)
+        self.assertEqual(self.stat("map", "ze_next", "played"), 1)
+        await self.push("player_infect", attacker=ALICE, victim=DAVE, mother=False)
+        self.assertEqual(self.stat("player", ALICE, "infections"), 1)
+
+        await self.describe(ze_next="now an mg map")                                # Mapchooser said it after the start
+        self.assertTrue(self.server.stats_held)
+        self.server.config.set_override("PauseStatsWhen", "")                       # a server that counts them
+        await self.server.period_manager.tick()
+        self.assertFalse(self.server.stats_held)
+        await self.push("player_infect", attacker=ALICE, victim=BOB, mother=False)
+        self.assertEqual(self.stat("player", ALICE, "infections"), 2)
+
     async def test_the_maps_already_there_are_split_when_the_pack_is_loaded(self):
         await self.start()
         old = self.entity("map", "ze_test")

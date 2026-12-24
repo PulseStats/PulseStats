@@ -1275,8 +1275,6 @@ class EventManager:
         holds nothing, so a typo never stops the stats.
         """
         manager = self.server.period_manager
-        if not manager.pause_rules:
-            return False
         context: dict[str, Any] | None = None
 
         def check(rule: Any) -> bool:
@@ -1294,8 +1292,11 @@ class EventManager:
             kind, started = payload.get("period_kind"), payload.get("period_started_at")
             if not isinstance(kind, str) or not isinstance(started, (int, float)):
                 return False
-            return manager.pause_rule_for(kind, payload.get("period_scope") or None, from_unix(started),
-                                          check) is not None
+            target = payload.get("period_scope") or None
+            scope_type = self.server.entity_manager.get_entity_type(code=payload.get("period_scope_type") or "")
+            scope = scope_type.get_entity_by_targetname(target) if scope_type is not None and target else None
+            return (manager.pause_rule_for(kind, target, from_unix(started), check)
+                    or manager.scope_pause(kind, scope)) is not None
         if event.builtin and event.event_name in COUNTED_WHILE_PAUSED:
             return False
         return manager.holds_event(event.event_name, participants, occurred, check) is not None

@@ -79,6 +79,10 @@ map of an event weekend); *Map* + `ze_mako_reactor` + only when `event.weapon ==
   (its `map_start`) is held too, and so are the `period_start`, `period_end` and `award_given` of the paused period
   itself; those of the other periods (the day a paused map is played in) are not.
 - A disconnect still counts the seconds played before the pause (they leave the paused time out).
+- **A pause that follows what is played.** The config key `PauseStatsWhen` is an expression on what a period is about:
+  `scope.type == 'map' and scope.infos.category == 'MG'` pauses every MG map, the ones added later too. It reads `scope`
+  (`type`, `target_name`, `name`, `infos`) and `kind`, and holds like a pause without an "Only when". A pack can ship it
+  (`css_ze` does), a server overrides it on its *Configuration* page, and an empty one pauses nothing.
 - A pause added for the period open right now holds at once; deleting or turning one off counts again from then on.
   What a pause did not count is not counted back.
 - **A condition decides event by event.** With *Only when*, the events it is false for count as usual, and the sessions
