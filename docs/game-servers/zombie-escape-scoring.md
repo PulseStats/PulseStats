@@ -76,6 +76,10 @@ decides what a round win pays.
 It is the config key `PauseStatsWhen` (`scope.type == 'map' and scope.infos.category == 'MG'`): empty it to count them,
 or write `scope.infos.category in ['MG', 'Knife']` to pause more. `PauseStatsName` is what the chat says.
 
+**What happens to the maps**, from the forwards of Mapchooser Extended and Nominations Extended: how many times a map was
+nominated (one taken back or replaced does not count), won the vote and was extended, how many maps each player
+nominated, the most nominated map of the day and of the week, and the server's *Next map*, a link like its current one.
+
 | Cvar | Default | |
 |---|---|---|
 | `sm_pulsestats_mce` | `2` | `2` every map of the map list, `1` the map being played, `0` nothing. With `1` a map is Normal until it is played. |

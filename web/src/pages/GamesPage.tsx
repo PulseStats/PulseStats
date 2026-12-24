@@ -10,6 +10,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
+import CurrentMap from "../components/CurrentMap";
 import { api } from "../api/client";
 import type { Game, ServerSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
@@ -296,7 +297,9 @@ function GameCard({
                     <OnlineDot online={server.is_online} />
                   </td>
                   <td className="numeric">{server.is_online ? server.players_online : "—"}</td>
-                  <td className="muted">{server.current_map ?? "—"}</td>
+                  <td className="muted">
+                <CurrentMap server={server} />
+              </td>
                   <td className="muted mono">{server.address}</td>
                   <td className="shrink">
                     {/* the address was already here as text to copy by hand, which is the one thing a stats site

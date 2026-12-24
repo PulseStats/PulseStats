@@ -13,6 +13,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+import CurrentMap from "../components/CurrentMap";
 import type { Overview, OverviewCharts } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
@@ -156,7 +157,9 @@ export default function DashboardPage() {
                   ? `${server.players_online}${server.max_players ? ` / ${server.max_players}` : ""}`
                   : "—"}
               </td>
-              <td className="muted">{server.current_map ?? "—"}</td>
+              <td className="muted">
+                <CurrentMap server={server} />
+              </td>
               <td className="muted mono">{server.address}</td>
             </tr>
           ))}

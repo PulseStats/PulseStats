@@ -901,6 +901,7 @@
                 "overview_tiles": [
                     "@rank",
                     "played",
+                    "nominations",
                     "bosses_killed",
                     "boss_wipes"
                 ],
@@ -1012,6 +1013,7 @@
                 },
                 "overview_tiles": [
                     "@rank",
+                    "info:map",
                     "points",
                     "fights_count",
                     "wins",
@@ -1188,6 +1190,27 @@
         {
             "entity_type": "server",
             "info_key": "current_map"
+        },
+        {
+            "entity_type": "server",
+            "info_key": "next_map",
+            "display_name": "Next map",
+            "description": "The map Mapchooser Extended changes to next (pulsestats_mce): set by the vote or an admin, empty once a map starts.",
+            "value_config": {
+                "section": "general",
+                "initial": "",
+                "type": "entity_map",
+                "events": {
+                    "next_map": {
+                        "role": "srv",
+                        "absolute": "map.target_name"
+                    },
+                    "map_start": {
+                        "role": "srv",
+                        "absolute": "''"
+                    }
+                }
+            }
         },
         {
             "entity_type": "team",
@@ -1823,6 +1846,73 @@
                     "type": "int",
                     "default": 0
                 }
+            }
+        },
+        {
+            "event_name": "next_map",
+            "event_displayname": "Next map set",
+            "event_entity_type": "map",
+            "description": "Mapchooser Extended set the next map (pulsestats_mce): the vote's, or an admin's.",
+            "roles": {
+                "map": "map",
+                "srv": "server"
+            },
+            "ignore_min_players": true
+        },
+        {
+            "event_name": "map_nominated",
+            "event_displayname": "Map nominated",
+            "event_entity_type": "map",
+            "description": "A player nominated a map (pulsestats_mce, from Nominations Extended). `vip`, `leader`, `admin`: who the map is reserved to, when it is.",
+            "roles": {
+                "player": "player",
+                "map": "map",
+                "srv": "server"
+            },
+            "event_data": {
+                "vip": {
+                    "type": "bool",
+                    "default": false
+                },
+                "leader": {
+                    "type": "bool",
+                    "default": false
+                },
+                "admin": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "map_unnominated",
+            "event_displayname": "Nomination removed",
+            "event_entity_type": "map",
+            "description": "A player took their nomination back, or nominated another map instead (pulsestats_mce).",
+            "roles": {
+                "player": "player",
+                "map": "map",
+                "srv": "server"
+            }
+        },
+        {
+            "event_name": "map_vote_won",
+            "event_displayname": "Map won the vote",
+            "event_entity_type": "map",
+            "description": "The map the players chose in the end-of-map vote (pulsestats_mce).",
+            "roles": {
+                "map": "map",
+                "srv": "server"
+            }
+        },
+        {
+            "event_name": "map_extended",
+            "event_displayname": "Map extended",
+            "event_entity_type": "map",
+            "description": "The players voted to extend the map being played (pulsestats_mce).",
+            "roles": {
+                "map": "map",
+                "srv": "server"
             }
         },
         {
@@ -3433,6 +3523,122 @@
             }
         },
         {
+            "entity_type": "map",
+            "stat_key": "nominations",
+            "display_name": "Nominations",
+            "is_leaderboard": true,
+            "description": "How many times players nominated this map and left it nominated (Mapchooser Extended).",
+            "value_config": {
+                "section": "nomination",
+                "type": "int",
+                "initial": 0,
+                "min": 0,
+                "events": {
+                    "map_nominated": {
+                        "role": "map",
+                        "increment": 1
+                    },
+                    "map_unnominated": {
+                        "role": "map",
+                        "decrement": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "votes_won",
+            "display_name": "Votes won",
+            "is_leaderboard": true,
+            "description": "How many end-of-map votes this map won.",
+            "value_config": {
+                "section": "nomination",
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_vote_won": {
+                        "role": "map",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "extends_voted",
+            "display_name": "Times extended",
+            "is_leaderboard": true,
+            "description": "How many times the players voted to extend this map.",
+            "value_config": {
+                "section": "nomination",
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_extended": {
+                        "role": "map",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "vote_rate",
+            "display_name": "Votes won per nomination (%)",
+            "description": "DERIVED: the votes it won for each time it was nominated.",
+            "value_config": {
+                "section": "nomination",
+                "type": "float",
+                "initial": 0,
+                "formula": "min(100, round(stats.votes_won * 100 / stats.nominations, 1))"
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "nominations",
+            "display_name": "Maps nominated",
+            "is_leaderboard": true,
+            "description": "How many maps this player nominated and left nominated (Mapchooser Extended).",
+            "value_config": {
+                "section": "general",
+                "type": "int",
+                "initial": 0,
+                "min": 0,
+                "events": {
+                    "map_nominated": {
+                        "role": "player",
+                        "increment": 1
+                    },
+                    "map_unnominated": {
+                        "role": "player",
+                        "decrement": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "nominations",
+            "display_name": "Maps nominated",
+            "description": "Every nomination, all maps together.",
+            "value_config": {
+                "section": "general",
+                "type": "int",
+                "initial": 0,
+                "min": 0,
+                "events": {
+                    "map_nominated": {
+                        "role": "srv",
+                        "increment": 1
+                    },
+                    "map_unnominated": {
+                        "role": "srv",
+                        "decrement": 1
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "server",
             "stat_key": "damage_total",
             "display_name": "Total defending damage",
@@ -4360,6 +4566,26 @@
         {
             "period_kind": "week",
             "award_key": "map_of_the_week"
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_nominated_map",
+            "display_name": "Most nominated map",
+            "description": "The map the players nominated the most today.",
+            "entity_type": "map",
+            "value_expression": "nominations",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "week",
+            "award_key": "most_nominated_map_week",
+            "display_name": "Most nominated map of the week",
+            "description": "The map the players nominated the most this week.",
+            "entity_type": "map",
+            "value_expression": "nominations",
+            "top_n": 3,
+            "min_value": 1
         }
     ],
     "entities": [

@@ -5,14 +5,19 @@
  * and the hours it can be nominated with, its cooldown, who may nominate it, its extends. Needs pulsestats_core, and
  * does nothing on a server without Mapchooser Extended.
  *
- * It sends no event and no stat, only the infos games/css_ze.json declares on the map (`push entity`), read through
- * Mapchooser Extended's own natives:
+ * The infos games/css_ze.json declares on the map (`push entity`), read through Mapchooser Extended's own natives:
  *   sm_pulsestats_mce 1        the map being played, when it starts
  *   sm_pulsestats_mce 2        every map of the map list too, a few at a time: a page for the maps nobody has played
  *                              since PulseStats is there, and every map's cooldown up to date
  *   sm_pulsestats_mce_names 1  the website calls a map by its DisplayName, unless somebody renamed it in the panel
  *
  * The description is what the pack splits the maps by (Nemesis, Knife, MG, Normal), so every map's is sent by default.
+ * And what happens to the maps, as events of the same pack, from the forwards of Mapchooser Extended and Nominations
+ * Extended:
+ *   next_map          the next map was set, by the vote or an admin
+ *   map_nominated     a player nominated a map; map_unnominated: they took it back, or nominated another one instead
+ *   map_vote_won      the map that won the end-of-map vote; map_extended: the vote extended the one being played
+ *
  * A tier is an entity of its own (`map_tier`), named after the tier's `_name`.
  */
 
@@ -67,6 +72,7 @@ ConVar g_cvMaps;
 ConVar g_cvNames;
 ArrayList g_aMaps;                        // the maps still to send
 Handle g_hTimer;
+char g_sNominated[MAXPLAYERS + 1][PLATFORM_MAX_PATH];     // what each player has nominated on this map
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -88,6 +94,8 @@ public void OnPluginStart()
 
 public void OnMapStart()
 {
+	for (int client = 1; client <= MaxClients; client++)
+		g_sNominated[client][0] = '\0';
 	Restart();
 }
 
@@ -95,6 +103,89 @@ public void OnMapEnd()
 {
 	g_hTimer = null;                      // TIMER_FLAG_NO_MAPCHANGE closes it
 	g_aMaps.Clear();
+}
+
+public void OnClientDisconnect(int client)
+{
+	g_sNominated[client][0] = '\0';
+}
+
+// ==================================================================================================
+// What happens to the maps
+// ==================================================================================================
+/** Mapchooser Extended: the next map was set. */
+public void OnSetNextMap(const char[] map)
+{
+	SendMapEvent("next_map", map);
+}
+
+/** Mapchooser Extended: the vote is over. An extension, or "don't change", is not a map. */
+public void OnMapVoteEnd(const char[] map)
+{
+	if (StrEqual(map, "##extend##", false))
+	{
+		char current[PLATFORM_MAX_PATH];
+		GetCurrentMap(current, sizeof(current));
+		SendMapEvent("map_extended", current);
+	}
+	else if (map[0] != '\0' && map[0] != '#')
+		SendMapEvent("map_vote_won", map);
+}
+
+public void NE_OnPublicMapInsert(int client, char[] mapname, bool IsVIP, bool IsLeader, bool IsAdmin)
+{
+	Nominated(client, mapname, IsVIP, IsLeader, IsAdmin);
+}
+
+public void NE_OnPublicMapReplaced(int client, char[] mapname, bool IsVIP, bool IsLeader, bool IsAdmin)
+{
+	Nominated(client, mapname, IsVIP, IsLeader, IsAdmin);
+}
+
+public void NE_OnMapNominationRemove(int client, char[] mapname)
+{
+	// an admin may remove somebody else's: only one's own is taken back
+	if (client < 1 || client > MaxClients || !StrEqual(g_sNominated[client], mapname, false))
+		return;
+	SendMapEvent("map_unnominated", mapname, client);
+	g_sNominated[client][0] = '\0';
+}
+
+void Nominated(int client, const char[] map, bool vip, bool leader, bool admin)
+{
+	if (client < 1 || client > MaxClients || StrEqual(g_sNominated[client], map, false))
+		return;
+	if (g_sNominated[client][0] != '\0')
+		SendMapEvent("map_unnominated", g_sNominated[client], client);      // the one it replaces
+	strcopy(g_sNominated[client], sizeof(g_sNominated[]), map);
+	if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") != FeatureStatus_Available)
+		return;
+
+	PulseStatsEvent event = new PulseStatsEvent("map_nominated");
+	if (!event.SetClient("player", client))
+	{
+		event.Cancel();
+		return;
+	}
+	event.SetString("map", map);
+	event.SetBool("vip", vip);
+	event.SetBool("leader", leader);
+	event.SetBool("admin", admin);
+	event.Send();
+}
+
+void SendMapEvent(const char[] name, const char[] map, int client = 0)
+{
+	if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") != FeatureStatus_Available)
+		return;
+	PulseStatsEvent event = new PulseStatsEvent(name);
+	if (client > 0 && !event.SetClient("player", client))
+	{
+		event.Cancel();
+		return;
+	}
+	event.SetString("map", map);
+	event.Send();
 }
 
 /** The daemon took this server's token: after a restart of the daemon it may be a new database. */

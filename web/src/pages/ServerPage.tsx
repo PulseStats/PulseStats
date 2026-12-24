@@ -33,6 +33,8 @@ import { ServerDialog } from "../components/AdminForms";
 import { CountdownRow } from "../components/Countdowns";
 import GeneratePackDialog from "../components/GeneratePackDialog";
 import LatestAwards from "../components/LatestAwards";
+import CurrentMap from "../components/CurrentMap";
+import { InfoValue } from "../components/OverviewTiles";
 import ServerBest from "../components/ServerBest";
 import PageSections from "../components/PageSections";
 import PackDialog from "../components/PackDialog";
@@ -262,7 +264,7 @@ export default function ServerPage() {
                         <div>
                           <dt>Map</dt>
                           <dd className="truncate" title={detail.current_map}>
-                            {detail.current_map}
+                            <CurrentMap server={detail} />
                           </dd>
                         </div>
                       )}
@@ -281,7 +283,9 @@ export default function ServerPage() {
                       {liveInfos.map((info) => (
                         <div key={info.info_key}>
                           <dt>{info.display_name}</dt>
-                          <dd className="truncate">{formatTypedValue(info.value, info.type)}</dd>
+                          <dd className="truncate">
+                            <InfoValue info={info} serverRef={serverRef} />
+                          </dd>
                         </div>
                       ))}
                       <div>
@@ -340,7 +344,7 @@ export default function ServerPage() {
                         <td className="numeric mono">{detail.port}</td>
                         {serverInfos.map((info) => (
                           <td key={info.info_key} className="muted">
-                            {formatTypedValue(info.value, info.type)}
+                            <InfoValue info={info} serverRef={serverRef} />
                           </td>
                         ))}
                         <td className="shrink">

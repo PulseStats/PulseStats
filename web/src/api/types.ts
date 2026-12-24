@@ -40,6 +40,8 @@ export interface ServerSummary {
   max_players: number;
   main_player_stat: string | null;
   current_map: string | null;
+  /** The entity type the map is one of, for a link to its page. Null: plain text. */
+  current_map_type?: string | null;
   /** A path or a URL the panel renders: `image` is the banner, `thumbnail` the small icon. */
   image: string | null;
   thumbnail: string | null;

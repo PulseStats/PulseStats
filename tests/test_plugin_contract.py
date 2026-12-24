@@ -1687,7 +1687,7 @@ class ZombieEscapeTests(unittest.TestCase):
 
 
 class MapchooserPluginTests(unittest.TestCase):
-    """pulsestats_mce sends no event: the infos of the maps, which only css_ze declares, as `push entity`."""
+    """pulsestats_mce: the infos of the maps as `push entity`, and what happens to them as events. Only css_ze has both."""
 
     def test_every_info_it_sends_is_one_of_the_packs_maps(self):
         source = code(SCRIPTING / "pulsestats_mce.sp")
@@ -1697,7 +1697,16 @@ class MapchooserPluginTests(unittest.TestCase):
         declared = {info["info_key"] for info in pack["infos"] if info["entity_type"] == "map"}
         self.assertEqual(sent - declared, set())
         self.assertIn("map_tier", {one["code"] for one in pack["entity_types"]})
-        self.assertNotIn("new PulseStatsEvent", source)
+
+    def test_every_event_it_sends_is_one_of_the_pack(self):
+        source = code(SCRIPTING / "pulsestats_mce.sp")
+        sent = set(re.findall(r'(?:SendMapEvent|new PulseStatsEvent)\("(\w+)"', source))
+        self.assertEqual(sent, {"next_map", "map_nominated", "map_unnominated", "map_vote_won", "map_extended"})
+        pack = imp.load_pack(ROOT / "games" / "css_ze.json")
+        declared = {event["event_name"]: event for event in pack["events"]}
+        self.assertEqual(sent - set(declared), set())
+        self.assertEqual({key for key in re.findall(r'event\.Set(?:Bool|String|Client)\("(\w+)"', source)}
+                         - set(declared["map_nominated"]["roles"]) - set(declared["map_nominated"]["event_data"]), set())
 
     def test_it_does_nothing_without_mapchooser_extended(self):
         source = code(SCRIPTING / "pulsestats_mce.sp")

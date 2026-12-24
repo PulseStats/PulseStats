@@ -4166,6 +4166,45 @@ a + .dot-label {
   margin-top: var(--space-3);
 }
 
+/* where a player's time went, under their total playtime: playing, AFK, spectating */
+.playtime-split {
+  display: grid;
+  gap: 2px;
+}
+
+.playtime-split-bar {
+  border-radius: 99px;
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin: 2px 0;
+  overflow: hidden;
+}
+
+.playtime-split-bar > span {
+  flex-basis: 0;
+  min-width: 3px;
+}
+
+.playtime-split-part i {
+  border-radius: 2px;
+  display: inline-block;
+  height: 0.6em;
+  width: 0.6em;
+}
+
+.playtime-split .active {
+  background: var(--online, #3fb950);
+}
+
+.playtime-split .afk {
+  background: var(--warn);
+}
+
+.playtime-split .spec {
+  background: var(--text-muted);
+}
+
 /* the server page's Latest awards: one block per kind of period, its name and when it ended over its awards */
 .latest-awards + .latest-awards {
   margin-top: var(--space-4);
