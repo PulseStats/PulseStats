@@ -37,19 +37,6 @@
             ]
         },
         {
-            "key": "css_ze_scoring",
-            "name": "Counter-Strike: Source, Zombie Escape, points by difficulty",
-            "plugins": [
-                "pulsestats_zombie",
-                "pulsestats_mce"
-            ],
-            "pack": "css_ze_scoring.json",
-            "requires": [
-                "ZombieReloaded",
-                "srcdslab's BossHP 2.1.0 or newer"
-            ]
-        },
-        {
             "key": "csgo",
             "name": "Counter-Strike: Global Offensive",
             "plugins": [

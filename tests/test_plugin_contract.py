@@ -758,8 +758,7 @@ class CoreStartHoldTests(unittest.TestCase):
 class GamePluginTests(unittest.TestCase):
     def test_every_plugin_but_the_core_and_the_commands_is_read_as_a_game_plugin(self):
         others = sorted(p.name for p in SCRIPTING.glob("*.sp")
-                        if p.name not in ("pulsestats_core.sp", "pulsestats_commands.sp", "pulsestats_mce.sp")
-                        and code(p).strip())
+                        if p.name not in ("pulsestats_core.sp", "pulsestats_commands.sp") and code(p).strip())
         self.assertTrue(others)
         self.assertEqual(sorted(p.name for p in PLUGINS), others)
 
@@ -790,7 +789,7 @@ class GamePluginTests(unittest.TestCase):
             "pulsestats_nd.sp": ("nd.json",),
             "pulsestats_pvkii.sp": ("pvkii.json",),
             "pulsestats_tf2.sp": ("tf2.json",),
-            "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json", "css_ze_scoring.json"),
+            "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
         })
 
     def test_the_fallback_schema_is_valid(self):
@@ -1677,26 +1676,6 @@ class ZombieEscapeTests(unittest.TestCase):
                          "config.css_zescape.boss_human_kill_points")
         self.assertEqual(points["boss_win"]["increment"]["value"], "config.css_zescape.boss_wipe_points")
         self.assertIn("broadcast", points["boss_win"]["notification"])
-
-
-class MapchooserPluginTests(unittest.TestCase):
-    """pulsestats_mce sends no event: the infos of the maps, which only css_ze_scoring declares, as `push entity`."""
-
-    def test_every_info_it_sends_is_one_of_the_packs_maps(self):
-        source = code(SCRIPTING / "pulsestats_mce.sp")
-        sent = set(re.findall(r'infos\.Set\w+\("(\w+)"', source))
-        self.assertIn("tier", sent)
-        pack = imp.load_pack(ROOT / "games" / "css_ze_scoring.json")
-        declared = {info["info_key"] for info in pack["infos"] if info["entity_type"] == "map"}
-        self.assertEqual(sent - declared, set())
-        self.assertIn("map_tier", {one["code"] for one in pack["entity_types"]})
-        self.assertNotIn("new PulseStatsEvent", source)
-
-    def test_it_does_nothing_without_mapchooser_extended(self):
-        source = code(SCRIPTING / "pulsestats_mce.sp")
-        listed = set(re.findall(r'"(\w+)"', source.split("char g_sNatives[][] =")[1].split("};")[0]))
-        self.assertEqual(listed, set(re.findall(r"^native \w+ (\w+)\(", source, re.M)))
-        self.assertNotIn("#include <mapchooser", source)
 
 
 class CommandPluginTests(unittest.TestCase):

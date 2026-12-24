@@ -124,7 +124,6 @@ nav:
           - Plugin settings: game-servers/configuration.md
           - Player commands: game-servers/commands.md
           - Zombie Escape: game-servers/zombie-escape.md
-          - "Zombie Escape: points by difficulty": game-servers/zombie-escape-scoring.md
   - Help:
       - FAQ: help/faq.md
       - Troubleshooting: help/troubleshooting.md

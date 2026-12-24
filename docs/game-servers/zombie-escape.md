@@ -15,8 +15,7 @@ unchanged, installed from srcdslab's own releases:
   for each player's place on the podium they just crowned (`TopDefenders_GetClientRank`,
   `TopInfectors_GetClientRank`), so nothing is counted twice. Both are optional, on any zombie server.
 
-Load `games/css_ze.json` and every stat below follows. To have the points depend on the boss and the map, load
-`games/css_ze_scoring.json` instead: [points by difficulty](zombie-escape-scoring.md).
+Load `games/css_ze.json` and every stat below follows.
 
 | What happens | The event | What the pack does with it |
 |---|---|---|
