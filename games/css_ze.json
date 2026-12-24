@@ -1980,7 +1980,10 @@
                             "role": "attacker",
                             "increment": {
                                 "variable": "attacker_skill_change",
-                                "value": "config.css_zescape.infect_skill_points"
+                                "value": [
+                                    {"if": "event.killed", "then": "config.css_zescape.human_kill_skill_points"},
+                                    {"else": "config.css_zescape.infect_skill_points"}
+                                ]
                             },
                             "notification": {
                                 "attacker": {
@@ -2178,7 +2181,7 @@
             "stat_key": "humans_killed",
             "display_name": "Humans killed",
             "is_leaderboard": true,
-            "description": "Humans this player killed as a zombie without infecting them (#791): zombiereloaded's immunity mode kill, the Nemesis zombies. Worth an infection's points; the human's death is counted too.",
+            "description": "Humans this player killed as a zombie without infecting them (#791): zombiereloaded's immunity mode kill, the Nemesis zombies. Worth css_zescape.human_kill_skill_points; the human's death is counted too.",
             "value_config": {
                 "section": "infection",
                 "type": "int",
@@ -4840,6 +4843,7 @@
         "activity.nominations.map_extended": "The players voted to extend {map}",
         "activity.maps.next_map": "The next map is {map}",
         "css_zescape.infect_skill_points": 2,
+        "css_zescape.human_kill_skill_points": 1,
         "css_zescape.super_infect_skill_points": 2,
         "PauseStatsWhen": "scope.type == 'map' and scope.infos.category == 'MG'",
         "PauseStatsName": "MG maps do not count",
@@ -4915,6 +4919,7 @@
         "activity.nominations.map_extended": "What the Activity tab says of an extension. Empty: not shown.",
         "activity.maps.next_map": "What the Activity tab says when the next map is set. Empty: not shown.",
         "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human.",
+        "css_zescape.human_kill_skill_points": "Skill a zombie gets for killing a human instead of infecting them (the Nemesis zombies).",
         "css_zescape.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
         "PauseStatsWhen": "No stat counts while a period this is true for is open. It reads `scope`, what the period is about (`scope.type`, `scope.target_name`, `scope.infos.<key>`), and `kind`. The default pauses the MG maps. Empty: never.",
         "PauseStatsName": "What the pause of PauseStatsWhen is called: in chat at every round start, and in !ps_status.",
@@ -4955,6 +4960,7 @@
     },
     "formulas": {
         "css_zescape.infect_skill_points": {"display_name": "Points for an infection", "category": "Player"},
+        "css_zescape.human_kill_skill_points": {"display_name": "Points for a zombie killing a human", "category": "Player"},
         "css_zescape.super_infect_skill_points": {"display_name": "Points for the infection a super zombie started", "category": "Player"},
         "css_zescape.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
         "css_zescape.boss_fight_skill_points": {"display_name": "Points for a boss fight", "category": "Boss"},

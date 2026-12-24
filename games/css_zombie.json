@@ -1127,7 +1127,10 @@
                             "role": "attacker",
                             "increment": {
                                 "variable": "attacker_skill_change",
-                                "value": "config.css_zombie.infect_skill_points"
+                                "value": [
+                                    {"if": "event.killed", "then": "config.css_zombie.human_kill_skill_points"},
+                                    {"else": "config.css_zombie.infect_skill_points"}
+                                ]
                             },
                             "notification": {
                                 "attacker": {"key": "notify.skill.player_infect.attacker"},
@@ -1293,7 +1296,7 @@
             "stat_key": "humans_killed",
             "display_name": "Humans killed",
             "is_leaderboard": true,
-            "description": "Humans this player killed as a zombie without infecting them (#791): zombiereloaded's immunity mode kill, the Nemesis zombies. Worth an infection's points; the human's death is counted too.",
+            "description": "Humans this player killed as a zombie without infecting them (#791): zombiereloaded's immunity mode kill, the Nemesis zombies. Worth css_zombie.human_kill_skill_points; the human's death is counted too.",
             "value_config": {
                 "section": "infection",
                 "type": "int",
@@ -2970,6 +2973,7 @@
         "activity.rounds.round_top_defender": "{player} was #{event.rank} of the round's defenders",
         "activity.rounds.round_top_infector": "{player} was #{event.rank} of the round's infectors",
         "css_zombie.infect_skill_points": 2,
+        "css_zombie.human_kill_skill_points": 2,
         "css_zombie.super_infect_skill_points": 2,
         "css_zombie.zombie_kill_skill_points": 5,
         "css_zombie.human_damage_required": 1000,
@@ -2997,6 +3001,7 @@
         "activity.rounds.round_top_defender": "What the Activity tab says of the round's defenders. Empty: not shown.",
         "activity.rounds.round_top_infector": "What the Activity tab says of the round's infectors. Empty: not shown.",
         "css_zombie.infect_skill_points": "Skill a zombie gets for infecting a human.",
+        "css_zombie.human_kill_skill_points": "Skill a zombie gets for killing a human instead of infecting them (the Nemesis zombies).",
         "css_zombie.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
         "css_zombie.zombie_kill_skill_points": "Skill a human gets for killing a zombie.",
         "css_zombie.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
@@ -3012,6 +3017,7 @@
     },
     "formulas": {
         "css_zombie.infect_skill_points": {"display_name": "Points for an infection", "category": "Player"},
+        "css_zombie.human_kill_skill_points": {"display_name": "Points for a zombie killing a human", "category": "Player"},
         "css_zombie.super_infect_skill_points": {"display_name": "Points for the infection a super zombie started", "category": "Player"},
         "css_zombie.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
         "css_zombie.human_damage_points": {"display_name": "Points for damage to zombies", "category": "Player"},

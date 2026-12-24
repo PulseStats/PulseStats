@@ -2,6 +2,7 @@
 
 !!! abstract "In short"
     - Every round the humans win pays the ones alive, by how often the map is played. A boss pays the players who helped take it down, by how often it wins.
+    - A zombie gets `infect_skill_points` (2) for an infection, and `human_kill_skill_points` (1) for killing a human instead, as the Nemesis zombies do.
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too.
     - The maps are split into Nemesis, Knife, MG and Normal.
 
