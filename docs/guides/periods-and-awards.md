@@ -214,6 +214,10 @@ totals to be kept:
 - **Only the stats the periods keep are broken down** ([which stats a period keeps](#which-stats-a-period-keeps)): the totals are rolled up from the period
   counters, so a stat with `period_tracked: false`, or an unflagged one that is neither main nor ranked, has
   no per-map total either. A stat worth following per map is opted in with `"period_tracked": true`.
+- **What happens to a map while another one is played** (a nomination) is no part of that period: name its events,
+  `{"breakdown": {"period": "map", "events": ["map_nominated", "map_unnominated"]}}`, and what they do to a player's
+  stats counts for the map that takes part in them, at once. Only for a stat with `period_tracked: false`: one the
+  periods keep is in the played map's counters already.
 
 Every shipped pack has it on `map`. A database from before it existed gets it from `migrations/008_player_breakdowns.sql`:
 the two tables, `breakdown` set on every server's `map` type that has a scoped `map` period (once, like the

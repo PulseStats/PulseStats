@@ -912,11 +912,11 @@
                 },
                 "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
                 "links": [
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "seconds", "display_name": "Most time on {name}"},
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "damage_total", "display_name": "Most defending damage on {name}"},
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "infections", "display_name": "Most infections on {name}"},
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "zombie_kills", "display_name": "Most zombie kills on {name}"}
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played it the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "seconds", "display_name": "Most time"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "damage_total", "display_name": "Most defending damage"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "infections", "display_name": "Most infections"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "zombie_kills", "display_name": "Most zombie kills"}
                 ]
             }
         },

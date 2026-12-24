@@ -120,12 +120,12 @@ class LinkWebTests(BreakdownBase):
 
     async def test_a_map_ranks_its_own_players_by_what_they_did_on_it(self):
         blocks = await self.links("map", "ze_a")
-        self.assertEqual(list(blocks), ["Played ze_a the most", "Most time on ze_a", "Most kills on ze_a"])
-        kills = blocks["Most kills on ze_a"]
+        self.assertEqual(list(blocks), ["Played it the most", "Most time", "Most kills"])
+        kills = blocks["Most kills"]
         self.assertEqual((kills["source"], kills["stat_key"]), ("breakdown", "kills"))
         self.assertEqual(self.rows(kills), [(A, 2), (B, 2)])
-        self.assertEqual([value for _, value in self.rows(blocks["Played ze_a the most"])], [2, 2, 2])
-        self.assertEqual(self.rows((await self.links("map", "ze_b"))["Most kills on ze_b"]), [(B, 1)])
+        self.assertEqual([value for _, value in self.rows(blocks["Played it the most"])], [2, 2, 2])
+        self.assertEqual(self.rows((await self.links("map", "ze_b"))["Most kills"]), [(B, 1)])
 
     async def test_an_entitys_own_links_come_first_and_the_same_ranking_is_shown_once(self):
         weapon_type = self.server.entity_manager.get_entity_type(code="weapon")
@@ -149,7 +149,7 @@ class LinkWebTests(BreakdownBase):
     async def test_a_hidden_profile_is_not_in_the_rankings(self):
         await self.c.set_player_privacy(B, hide_rank=False, hide_profile=True)
         self.assertEqual(self.rows((await self.links("weapon", "ak47"))["Most Kalashnikov AK-47 kills"]), [(A, 2)])
-        self.assertNotIn(B, [row[0] for row in self.rows((await self.links("map", "ze_a"))["Most kills on ze_a"])])
+        self.assertNotIn(B, [row[0] for row in self.rows((await self.links("map", "ze_a"))["Most kills"])])
         admin = await self.as_admin()
         self.assertEqual(self.rows((await self.links("weapon", "ak47", admin))["Most Kalashnikov AK-47 kills"]),
                          [(B, 3), (A, 2)])
@@ -168,7 +168,7 @@ class LinkWebTests(BreakdownBase):
         self.assertEqual((empty["items"], empty["total"]), ([], 0))      # nobody has any: nobody is ranked
         on_map = {link["display_name"]: link["key"]
                   for link in (await self.web.get("/api/servers/test1/entities/map/ze_a")).json()["links"]}
-        ranked = (await self.web.get(f"/api/servers/test1/entities/map/ze_a/links/{on_map['Most kills on ze_a']}"))
+        ranked = (await self.web.get(f"/api/servers/test1/entities/map/ze_a/links/{on_map['Most kills']}"))
         self.assertEqual(self.rows(ranked.json()), [(A, 2), (B, 2)])
         response = await self.web.get("/api/servers/test1/entities/weapon/ak47/links/stat:player:nope:desc")
         self.assertEqual(response.status, 404)

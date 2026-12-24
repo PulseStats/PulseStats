@@ -676,7 +676,7 @@ class Server:
             reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after,
             period_id=period.id if period is not None else None))
 
-    def count_event_breakdowns(self, participants: Mapping[str, Entity], changes: list[Any],
+    def count_event_breakdowns(self, event_name: str, participants: Mapping[str, Entity], changes: list[Any],
                                occurred_at: datetime) -> None:
         """
         The breakdowns kept by event (#776, EntityType.breakdown_events): every change this event made to a player's
@@ -686,9 +686,14 @@ class Server:
 
         A derived stat is worked out from the others and a point in time is no amount, so neither is counted, like
         a period breakdown's columns (entity/breakdown.py stat_columns).
+
+        A type that keeps one by period may name events counted here as well (EntityType.breakdown_event_names: the
+        nominations of a map), for the stats its periods do not track.
         """
-        scopes = [entity.id for entity in participants.values()
-                  if entity.id is not None and entity.type.breakdown_events and not entity.type.is_player]
+        # scope entity id -> whether only what the periods do not track is counted
+        scopes = {entity.id: not entity.type.breakdown_events for entity in participants.values()
+                  if entity.id is not None and not entity.type.is_player
+                  and (entity.type.breakdown_events or event_name in entity.type.breakdown_event_names)}
         if not scopes or not changes:
             return
         for change in changes:
@@ -706,7 +711,10 @@ class Server:
                 continue
             if delta == 0:
                 continue
-            for scope_id in dict.fromkeys(scopes):
+            tracked = self.period_manager.tracks(definition)
+            for scope_id, untracked_only in scopes.items():
+                if untracked_only and tracked:
+                    continue
                 key = (int(scope_id), int(player.id), int(definition.id))
                 self.event_breakdown_stats[key] = self.event_breakdown_stats.get(key, 0.0) + delta
                 self.event_breakdown_players[(int(scope_id), int(player.id))] = occurred_at

@@ -1624,7 +1624,11 @@ class ZombieEscapeTests(unittest.TestCase):
                         for one in (mine, other):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
                                            if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
-                                                        "links", "_comment_links", "sections")}
+                                                        "links", "_comment_links", "sections", "_comment_breakdown")}
+                        # the maps' breakdown is the same, and counts the nominations too on the escape pack
+                        if isinstance(other["data"].get("breakdown"), dict):
+                            other["data"]["breakdown"] = {k: v for k, v in other["data"]["breakdown"].items() if k != "events"
+                                                          or v is True}
                     if kind == "events" and other.get("listeners"):
                         ours = mine.get("listeners") or []
                         other["listeners"] = other["listeners"][:len(ours)]

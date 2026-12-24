@@ -1256,7 +1256,7 @@ class EventManager:
         # ...and what they did against each entity of the event that keeps a breakdown by event (a boss, #776): every
         # change it made, the ones a rule gave with set_entity_stat (a boss kill's points, given by the humans team's
         # loop) and its listeners' too
-        server.count_event_breakdowns(participants, notifications.moved, occurred)
+        server.count_event_breakdowns(event.event_name, participants, notifications.moved, occurred)
         # not for an event of the pause either: a map or a round played during it is no period of the ranking
         if not period_event and not paused:     # a period event: fired by the period manager itself, it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)

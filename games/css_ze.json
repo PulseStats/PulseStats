@@ -940,42 +940,53 @@
                     "ts_hits": null
                 },
                 "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep). The last one is its bosses (#777): the bosses whose map info is this map, the most fought first",
+                "_comment_breakdown": "what a player did on each map: everything of the maps played, and the nominations (events), which count for the map nominated and not for the one being played. The player's `nominations` is period_tracked false for that",
+                "breakdown": {
+                    "period": "map",
+                    "events": ["map_nominated", "map_unnominated"]
+                },
                 "links": [
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "periods",
-                        "display_name": "Played {name} the most"
+                        "display_name": "Played it the most"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "seconds",
-                        "display_name": "Most time on {name}"
+                        "display_name": "Most time"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "damage_total",
-                        "display_name": "Most defending damage on {name}"
+                        "display_name": "Most defending damage"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "infections",
-                        "display_name": "Most infections on {name}"
+                        "display_name": "Most infections"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "zombie_kills",
-                        "display_name": "Most zombie kills on {name}"
+                        "display_name": "Most zombie kills"
+                    },
+                    {
+                        "entity_type": "player",
+                        "source": "breakdown",
+                        "stat_key": "nominations",
+                        "display_name": "Nominated it the most"
                     },
                     {
                         "entity_type": "boss",
                         "stat_key": "fights_started",
                         "info": "map",
-                        "display_name": "Bosses of {name}",
+                        "display_name": "Its bosses",
                         "limit": 10
                     }
                 ]
@@ -1035,37 +1046,37 @@
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "boss_damage",
-                        "display_name": "Most damage to {name}"
+                        "display_name": "Most damage to it"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "bosses_fights_count",
-                        "display_name": "Fought {name} the most"
+                        "display_name": "Fought it the most"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "bosses_beaten",
-                        "display_name": "Beat {name} the most"
+                        "display_name": "Beat it the most"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "boss_top_hits",
-                        "display_name": "Top hitter of {name} the most"
+                        "display_name": "Its top hitter the most"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "boss_deaths",
-                        "display_name": "Killed by {name} the most"
+                        "display_name": "Killed by it the most"
                     },
                     {
                         "entity_type": "player",
                         "source": "breakdown",
                         "stat_key": "skill",
-                        "display_name": "Most points from {name}"
+                        "display_name": "Most points from it"
                     }
                 ]
             }
@@ -3607,6 +3618,7 @@
                 "type": "int",
                 "initial": 0,
                 "min": 0,
+                "period_tracked": false,
                 "events": {
                     "map_nominated": {
                         "role": "player",

@@ -264,6 +264,16 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.stat("map", "ze_a", "nominations"), 0)
         self.server.config.set_override("MinPlayers", 0)
         await self.push("map_nominated", player=BOB, map="ze_a")
+        # who nominated a map the most: on the map nominated, not on ze_test they are playing
+        async def nominators(name):
+            await self.server.flush()
+            maps, players = self.entities.get_entity_type(code="map"), self.entities.player_entity_type
+            stat = players.stats["nominations"].id
+            rows = self.repo.breakdown_stats(1, "map", maps.id, scope_entity_id=maps.get_entity_by_targetname(name).id)
+            return {players.get_entity_by_id(row["player_id"]).target_name: row["value"] for row in rows
+                    if row["stat_id"] == stat and row["value"]}
+
+        self.assertEqual([await nominators(name) for name in ("ze_a", "ze_b", "ze_test")], [{BOB: 1}, {}, {}])
         await self.push("map_vote_won", map="ze_a")
         await self.push("map_extended", map="ze_test")
         self.assertEqual((self.stat("map", "ze_a", "votes_won"), self.stat("map", "ze_a", "vote_rate"),

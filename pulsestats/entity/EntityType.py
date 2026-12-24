@@ -502,6 +502,19 @@ class EntityType:
         return isinstance(config, dict) and config.get("events") is True
 
     @property
+    def breakdown_event_names(self) -> frozenset[str]:
+        """
+        The events a breakdown by period counts at once as well: `{"breakdown": {"period": "map", "events":
+        ["map_nominated"]}}`. A map is nominated while another one is played, so the period open then is not about it:
+        what such an event does to a player's stats is added to the entity that takes part in it, as a breakdown by
+        event does. Only for the stats the periods do NOT track (`value_config.period_tracked: false`): one they
+        track is in the period's counters already, and would be counted for the map being played too.
+        """
+        config = self.data.get("breakdown")
+        events = config.get("events") if isinstance(config, dict) else None
+        return frozenset(events) if isinstance(events, list) and all(isinstance(one, str) for one in events) else frozenset()
+
+    @property
     def keeps_breakdown(self) -> bool:
         """Whether this type keeps a breakdown of the players' stats at all: by period (a map) or by event (a boss)."""
         return not self.is_player and (self.breakdown_period is not None or self.breakdown_events)
@@ -517,11 +530,14 @@ class EntityType:
             raise ValueError("data must be an object")
         if "breakdown" in data:
             config = data["breakdown"]
-            by_period = (isinstance(config, dict) and set(config) == {"period"} and isinstance(config["period"], str)
-                         and is_identifier(config["period"]))
+            by_period = (isinstance(config, dict) and set(config) in ({"period"}, {"period", "events"})
+                         and isinstance(config["period"], str) and is_identifier(config["period"])
+                         and ("events" not in config or (isinstance(config["events"], list)
+                                                         and all(is_identifier(one) for one in config["events"]))))
             by_event = isinstance(config, dict) and set(config) == {"events"} and config["events"] is True
             if not by_period and not by_event:
-                raise ValueError('data.breakdown must be {"period": "<period kind>"} or {"events": true}')
+                raise ValueError('data.breakdown must be {"period": "<period kind>"}, with "events": [names] or not, '
+                                 'or {"events": true}')
         if "favourites" in data:
             parse_favourites(data["favourites"])
         for key in ("ranking_columns", "pack_ranking_columns"):
