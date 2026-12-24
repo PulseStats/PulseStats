@@ -1066,11 +1066,14 @@ class Repository:
         self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s, live_seconds = %s WHERE id = %s",
                         (state, now, json.dumps(seconds), session_id))
 
-    def close_player_session(self, session_id: int, disconnected_at: Any, seconds: dict) -> None:
+    def close_player_session(self, session_id: int, disconnected_at: Any, seconds: dict,
+                             stats: dict | None = None) -> None:
+        """`stats`: what the visit gained (PlayerSession.moved_stats), None when it is not known."""
         self.db.execute(
             "UPDATE pulsestats_player_sessions SET disconnected_at = %s, last_seen = %s, session_seconds = %s, "
-            "live_seconds = NULL WHERE id = %s",
-            (disconnected_at, disconnected_at, json.dumps(seconds), session_id))
+            "live_seconds = NULL, session_stats = %s WHERE id = %s",
+            (disconnected_at, disconnected_at, json.dumps(seconds),
+             json.dumps(stats) if stats is not None else None, session_id))
 
     @retry_on_lock_conflict  # one transaction
     def touch_sessions(self, now: Any, seconds: dict[int, dict]) -> None:

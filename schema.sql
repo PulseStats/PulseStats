@@ -176,6 +176,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
     state           VARCHAR(8) NOT NULL DEFAULT 'active',
     session_seconds JSON NULL,
     live_seconds    JSON NULL,
+    -- what the visit gained, {stat_key: {"gained", "total"}} of the stats that moved, written when it ends (038)
+    session_stats   JSON NULL,
     -- how the daemon knew who it was (#737): NULL = Steam validated the id; 'ip_match' = Steam had not, and the
     -- client was attached by its address to the one player it belongs to; 'unvalidated' = counted under the id
     -- its client gave, which Steam did not check (UnvalidatedPlayers)

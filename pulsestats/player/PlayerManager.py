@@ -279,6 +279,16 @@ class PlayerSession:
                 gains[key] = 0
         return gains
 
+    def moved_stats(self) -> dict[str, dict[str, Any]] | None:
+        """
+        {stat_key: {"gained", "total"}} of the stats that moved this visit: what its row keeps (session_stats, 038).
+        None when there is no snapshot to count from.
+        """
+        if self.player is None or not self.start_stats:
+            return None
+        return {key: {"gained": gained, "total": self.player.get_stat_value(key)}
+                for key, gained in self.stat_gains().items() if gained}
+
 
 class PlayerManager:
     def __init__(self, server: Server):
@@ -1407,7 +1417,8 @@ class PlayerManager:
                     await asyncio.to_thread(self.server.repository.touch_player, player_id)
                     session.player.last_seen = utcnow()      # what touch_player wrote, while they stay cached
                 if session.db_id is not None:
-                    await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
+                    await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals,
+                                            session.moved_stats())
             except Exception:
                 self.logger.exception("Could not close the session of player %s", unique_id)
         await self.server.notify_counting()              # #254: one fewer player may be one too few to count

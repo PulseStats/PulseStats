@@ -23,6 +23,21 @@ import { Card, Empty, ErrorBox, Spinner, Table, Tabs, formatDate, formatDuration
 /** The windows a reader actually asks for: this week, this month, this quarter. */
 const RANGES = [7, 30, 90];
 
+/** What a stat gained, and what it stood at after: a day's cell, and a session's. */
+export function GainCell({ entry, type }: { entry: { gained: number; total: number | null } | undefined; type: string }) {
+  if (!entry) return <span className="muted">—</span>;
+  // the gain is the answer and the running total is the context, so the total is quieter
+  return (
+    <>
+      <span className={entry.gained > 0 ? "daily-gain up" : entry.gained < 0 ? "daily-gain down" : "daily-gain"}>
+        {entry.gained > 0 ? "+" : ""}
+        {formatTypedValue(entry.gained, type)}
+      </span>
+      {entry.total != null && <span className="muted daily-total">{formatTypedValue(entry.total, type)}</span>}
+    </>
+  );
+}
+
 export default function DailyStats({
   serverRef,
   code,
@@ -90,18 +105,7 @@ export default function DailyStats({
               const entry = day.stats[column.stat_key];
               return (
                 <td key={column.stat_key} className="numeric">
-                  {entry ? (
-                    // the gain is the answer and the running total is the context, so the total is quieter
-                    <>
-                      <span className={entry.gained > 0 ? "daily-gain up" : entry.gained < 0 ? "daily-gain down" : "daily-gain"}>
-                        {entry.gained > 0 ? "+" : ""}
-                        {formatTypedValue(entry.gained, column.type)}
-                      </span>
-                      {entry.total != null && <span className="muted daily-total">{formatTypedValue(entry.total, column.type)}</span>}
-                    </>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
+                  <GainCell entry={entry} type={column.type} />
                 </td>
               );
             })}

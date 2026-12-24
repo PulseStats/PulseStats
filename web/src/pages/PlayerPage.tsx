@@ -30,7 +30,7 @@ import { PlayerBreakdownTable } from "../components/Breakdowns";
 import { PlayerLogTable } from "../components/PlayerLog";
 import PlayerSignature from "../components/PlayerSignature";
 import StatChanges from "../components/StatChanges";
-import DailyStats from "../components/DailyStats";
+import DailyStats, { GainCell } from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import PlaytimeSplit from "../components/PlaytimeSplit";
 import { InfoTile, InfoValue, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
@@ -740,19 +740,29 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 
 type SessionRow = NonNullable<EntityDetail["sessions"]>[number];
 
-/** Every session of the player, newest first, 50 a page (#299): the profile itself only carries the last 25. */
+interface SessionsPayload {
+  items: (SessionRow & { id: number; estimated: boolean; stats: Record<string, { gained: number; total: number | null }> })[];
+  total: number;
+  limit: number;
+  offset: number;
+  stats: { stat_key: string; display_name: string; type: string; is_main: boolean }[];
+  totals: Record<string, number>;
+}
+
+/**
+ * Every session of the player, newest first, 50 a page (#299): the Daily tab's table with a visit for a day - what each
+ * one gained, and what the page of them came to.
+ */
 function AllSessions({ serverRef, targetName }: { serverRef: string; targetName: string }) {
   const [offset, setOffset] = useState(0);
-  const page = useApi<{ items: SessionRow[]; total: number; limit: number; offset: number }>(
-    serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/sessions`),
-    { limit: 50, offset },
-  );
+  const page = useApi<SessionsPayload>(serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/sessions`), {
+    limit: 50,
+    offset,
+  });
   const rows = page.data?.items ?? [];
+  const columns = page.data?.stats ?? [];
   return (
-    <Card
-      title={`Sessions (${(page.data?.total ?? 0).toLocaleString()})`}
-      bodyClassName="flush"
-    >
+    <Card title={`Session by session (${(page.data?.total ?? 0).toLocaleString()})`} bodyClassName="flush">
       {page.error ? (
         <ErrorBox error={page.error} onRetry={page.reload} />
       ) : !page.data ? (
@@ -760,28 +770,56 @@ function AllSessions({ serverRef, targetName }: { serverRef: string; targetName:
       ) : (
         <>
           <Table
-            align={[undefined, undefined, "right", "right"]}
-            head={["Connected", "Disconnected", "Duration", "Active", "State"]}
+            align={[undefined, "right", "right", ...columns.map(() => "right" as const)]}
+            head={["Session", "Played", "Active", ...columns.map((column) => column.display_name)]}
             empty={rows.length === 0}
           >
-            {rows.map((session, index) => (
-              <tr key={`${session.connected_at}-${index}`}>
-                <td className="muted">{formatDate(session.connected_at)}</td>
-                <td className="muted">
-                  {session.disconnected_at === null ? <Badge tone="online">open</Badge> : formatDate(session.disconnected_at)}
+            {rows.map((session) => {
+              const open = session.disconnected_at === null;
+              return (
+                <tr key={session.id}>
+                  <td className="nowrap">
+                    <span
+                      className="cell-main"
+                      title={open ? undefined : `Left ${formatDate(session.disconnected_at)}`}
+                    >
+                      {formatDate(session.connected_at)}
+                      {open && <span className="muted"> · now</span>}
+                      {session.estimated && (
+                        <span className="muted" title="From the maps this session overlapped: it ended before sessions kept their own gains">
+                          {" ≈"}
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  <td className="numeric muted">
+                    <LiveDuration seconds={session.seconds?.total} live={open} />
+                  </td>
+                  <td className="numeric muted">
+                    <LiveDuration seconds={session.seconds?.active} live={open && session.state === "active"} />
+                  </td>
+                  {columns.map((column) => (
+                    <td key={column.stat_key} className="numeric">
+                      <GainCell entry={session.stats[column.stat_key]} type={column.type} />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+            {rows.length > 0 && columns.length > 0 && (
+              <tr className="daily-totals">
+                <td>
+                  <strong>{rows.length === 1 ? "1 session" : `${rows.length} sessions`}</strong>
                 </td>
-                <td className="numeric">
-                  <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
-                </td>
-                <td className="numeric">
-                  <LiveDuration
-                    seconds={session.seconds?.active}
-                    live={session.disconnected_at === null && session.state === "active"}
-                  />
-                </td>
-                <td className="muted">{session.state}</td>
+                <td />
+                <td />
+                {columns.map((column) => (
+                  <td key={column.stat_key} className="numeric">
+                    <strong>{formatTypedValue(page.data?.totals[column.stat_key] ?? 0, column.type)}</strong>
+                  </td>
+                ))}
               </tr>
-            ))}
+            )}
           </Table>
           <Pager total={page.data.total} limit={page.data.limit} offset={offset} onChange={setOffset} />
         </>

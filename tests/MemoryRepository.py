@@ -695,10 +695,10 @@ class MemoryRepository:
         with self._lock:
             self.sessions[session_id].update(state=state, last_seen=now, live_seconds=dict(seconds))
 
-    def close_player_session(self, session_id, disconnected_at, seconds):
+    def close_player_session(self, session_id, disconnected_at, seconds, stats=None):
         with self._lock:
             self.sessions[session_id].update(disconnected_at=disconnected_at, last_seen=disconnected_at,
-                                             session_seconds=dict(seconds), live_seconds=None)
+                                             session_seconds=dict(seconds), live_seconds=None, session_stats=stats)
 
     def touch_sessions(self, now, seconds):
         with self._lock:
