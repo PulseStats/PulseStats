@@ -27,7 +27,7 @@ The server's managers are callable from a rule for exactly that:
 | `entity_manager.get_entity_stat(type, name, stat)` | Read a stat the rule's roles do not name (a derived one is computed). `null` when the entity is not held, so `... or 0` is the usual shape. |
 | `entity_manager.get_entity_info(type, name, info)` | The same for an info. |
 | `entity_manager.entity_exists(type, name)` | Whether the daemon is holding it. |
-| `entity_manager.entity_rank(type, name, stat)` | Its place among the entities of its type by that stat: 1 is the highest, ties share a place, 0 when it has none (its value is not above 0). Not for players (only the online ones are held). |
+| `entity_manager.entity_rank(type, name, stat)` | Its place among the entities of its type by that stat: 1 is the highest, ties share a place, 0 when it has none (its value is not above 0). `(type, name, stat, info)` ranks it only among the entities with the same value of that info: a Nemesis map among the Nemesis maps. Not for players (only the online ones are held). |
 | `player_manager.is_online(steamid)` / `player_manager.players_online()` | Who is on the server, and how many. |
 | `player_manager.send_notification(recipient, message)` | Send a chat message: to `'broadcast'` or to one player. See [Sending a message from a rule](#sending-a-message-from-a-rule-player_managersend_notification). |
 

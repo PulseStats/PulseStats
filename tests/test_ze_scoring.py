@@ -164,9 +164,8 @@ class ScoringTests(ZeServer):
     async def maps(self, count, **stats):
         """`count` other maps, map 1 with the most of every stat of `stats`."""
         for n in range(1, count + 1):
-            entity = await self.entities.get_or_create_entity("map", f"ze_other_{n}")
-            for key, value in stats.items():
-                entity.set_stat_value(key, value(n))
+            await self.entities.get_or_create_entity("map", f"ze_other_{n}")
+            await self.entities.edit_values("map", f"ze_other_{n}", {key: value(n) for key, value in stats.items()}, {}, {})
 
     async def test_the_most_played_map_pays_10_percent_and_each_next_one_1_more(self):
         await self.start()
@@ -181,6 +180,22 @@ class ScoringTests(ZeServer):
                 before = self.points()[0]
                 await self.win()
                 self.assertEqual(self.points()[0] - before, points)               # 2.5 is 3, 2.75 is 3
+
+    async def test_a_map_is_ranked_among_the_maps_of_its_category(self):
+        await self.start()
+        await self.maps(5, played=lambda n: 1000 - n)                             # five Normal maps, played more
+        for name, said, played in (("ze_nem_1", "Nemesis", 50), ("ze_nem_2", "NEMESIS map", 9), ("ze_knife", "knife", 3)):
+            await self.describe(**{name: said})
+            self.entity("map", name).set_stat_value("played", played)
+        self.entity("map", "ze_test").set_stat_value("played", 1)
+        for name, rank, worth in (("ze_nem_1", 1, 0.1), ("ze_nem_2", 2, 0.11), ("ze_knife", 1, 0.1), ("ze_test", 6, 0.15)):
+            await self.push("map_start", map=name)
+            with self.subTest(map=name):
+                self.assertEqual(self.stat("map", name, "popularity_rank"), rank)
+                self.assertAlmostEqual(self.stat("map", name, "worth"), worth)
+        await self.push("map_start", map="ze_nem_2")
+        await self.push("round_start", map="ze_nem_2")
+        self.assertEqual(await self.told("pays 3 points (11%, #2 most played Nemesis map)"), 1)
 
     async def test_a_server_with_few_maps_has_the_same_curve(self):
         await self.start()

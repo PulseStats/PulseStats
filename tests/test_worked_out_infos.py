@@ -38,6 +38,15 @@ class WorkedOutInfoTests(unittest.IsolatedAsyncioTestCase):
             await self.entities.edit_values("map", "de_new", {}, {"about": about}, {})
             self.assertEqual(new.get_info_value("kind"), kind)
 
+    async def test_entity_rank_among_the_same_info(self):
+        await self.server.apply_schema_bundle(DEFINITIONS)
+        for name, about, played in (("a", "surf", 5), ("b", "", 9), ("c", "surf", 7)):
+            await self.entities.get_or_create_entity("map", name)
+            await self.entities.edit_values("map", name, {"played": played}, {"about": about}, {})
+        self.assertEqual([self.entities.entity_rank("map", name, "played", "kind") for name in "abc"], [2, 1, 1])
+        with self.assertRaises(ValueError):
+            self.entities.entity_rank("map", "a", "played", "no_such_info")
+
     async def test_entity_rank(self):
         for name, played in (("a", 5), ("b", 9), ("c", 5), ("d", 0)):
             (await self.entities.get_or_create_entity("map", name)).set_stat_value("played", played)

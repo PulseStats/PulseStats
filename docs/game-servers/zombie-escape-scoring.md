@@ -15,13 +15,14 @@ Every round the humans win pays the humans who are alive at its end:
 points = map_win_points x min(100%, 9% + rank x 1%)
 ```
 
-`rank` is the map's place among the maps by times played: the most played pays 10%, the second 11%, and from the 91st
+`rank` is the map's place by times played among the maps of its [category](#mapchooser-extended) - Nemesis, Knife, MG or
+Normal, each with a ranking of its own: the most played pays 10%, the second 11%, and from the 91st
 on 100%. A map played for the first time pays 100%. The place is worked out when the map starts and kept until it ends.
 
 | Key | Default | |
 |---|---|---|
 | `map_win_points` | `25` | A win on a map that pays 100%. `0`: nothing. |
-| `map_first_percent` | `10` | What the most played map pays. |
+| `map_first_percent` | `10` | What the most played map of a category pays. |
 | `map_step_percent` | `1` | How much more each next map pays. |
 | `map_win_who` | `alive` | `team`: every human, dead or alive. |
 | `map_announce_seconds` | `240` | Says what a win pays at the round starts of a map's first seconds. `0`: never. |
@@ -68,7 +69,8 @@ the *Nomination* category of every map's page, and it does nothing without it.
 4. anything else, or no `Description`: **Normal**
 
 Each category is a list of its own under **Maps** and in game (`!getstats nemesis_maps`, `knife_maps`, `mg_maps`,
-`normal_maps`), and a column of the maps' ranking. There is one popularity ranking, for all the maps together.
+`normal_maps`), and a column of the maps' ranking. Each has its own popularity ranking, which
+decides what a round win pays.
 
 | Cvar | Default | |
 |---|---|---|
