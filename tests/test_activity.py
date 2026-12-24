@@ -199,6 +199,17 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         period = self.server.period_manager.open["map"].id
         payload = (await self.web.get("/api/servers/test1/summary", period=period)).json()
         self.assertEqual({one["stat_key"]: one["value"] for one in payload["numbers"]}["nominations"], 1)
+        # its charts: the best by each stat, by that stat's own ranking
+        for one, times in ((ALICE, 1), (CARL, 2)):
+            for _ in range(times):
+                await self.push("player_infect", attacker=one, victim=BOB, mother=False)
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        await self.server.flush()
+        for params in ({}, {"period": period}):
+            payload = (await self.web.get("/api/servers/test1/summary", **params)).json()
+            charts = {chart["stat_key"]: chart["items"] for section in payload["sections"] if section["entity_type"] == "player"
+                      for chart in section["charts"]}
+            self.assertEqual([(one["name"], one["value"]) for one in charts["infections"]], [("Carl", 2), ("Alice", 1)])
 
     async def test_a_profile_leads_with_what_the_game_is_about(self):
         """Skill first, then the zombie game's stats: not the first ranked ones of the pack, a weapon's kills each."""

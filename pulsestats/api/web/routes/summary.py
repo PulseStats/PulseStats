@@ -24,6 +24,8 @@ router = APIRouter(prefix="/api/servers", tags=["summary"])
 COLUMNS = 6             # the stats of a type's table: more do not fit a printed page
 CANDIDATES = 12         # and how many it picks them from: a stat nobody of the table has is no column
 SERVER_NUMBERS = 12
+CHARTS = 4              # the rankings a type of it draws, each by a stat of its own
+CHART_BARS = 8
 DIGEST_NUMBERS = 6      # under a line of the Activity tab: the essential
 
 
@@ -73,6 +75,10 @@ async def server_summary(
         "numbers": numbers,
         "sections": sections,
     }
+
+
+def _name(row: dict[str, Any]) -> str:
+    return row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"]
 
 
 def _column(definition: Any) -> dict[str, Any]:
@@ -176,16 +182,33 @@ async def _section(context: WebContext, repository: WebRepository, server: Any, 
         values = await _gained(context, repository, entity_type, period, definitions, rows)
     definitions = [definition for definition in definitions
                    if definition is ranked or any(stats.get(definition.stat_key) for stats in values)][:COLUMNS]
+    # the players, and what is played or fought (what keeps a breakdown: the maps, the bosses), are drawn as well
+    charts = []
+    for definition in definitions if entity_type.is_player or entity_type.keeps_breakdown else ():
+        if len(charts) == CHARTS or definition.is_derived or not definition.stat_type.is_cumulative:
+            continue
+        # by its own ranking: the ten best by skill are not the ten who infected the most
+        if period is None:
+            best, _total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
+                                             CHART_BARS, 0, hide, rules=rules, total=0)
+        else:
+            best, _total = await context.run(repository.period_ranking, [period], definition.id, entity_type.id,
+                                             CHART_BARS, 0, hide, rules=rules)
+        bars = [{"target_name": row["target_name"], "name": _name(row), "value": row["value"]}
+                for row in best if (row.get("value") or 0) > 0]
+        if len(bars) > 1:
+            charts.append({**_column(definition), "items": bars})
     return {
         "entity_type": entity_type.code,
         "display_name": entity_type.display_name,
+        "charts": charts,
         "ranked_by": ranked.stat_key,
         "total": total,
         "stats": [_column(definition) for definition in definitions],
         "items": [{
             "rank": index,
             "target_name": row["target_name"],
-            "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
+            "name": _name(row),
             "stats": {definition.stat_key: stats.get(definition.stat_key) for definition in definitions},
         } for index, (row, stats) in enumerate(zip(rows, values, strict=True), start=1)],
     }
