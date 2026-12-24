@@ -40,6 +40,9 @@ PREFIX = "activity."
 MORE = "activity_more."
 LIST = "activity_list."
 LIST_SECONDS = 10
+# the search's "who did it" and "to whom": the roles the packs give the two sides of an event
+DOER_ROLES = ("attacker", "player")
+TARGET_ROLES = ("victim",)
 MORE_DEFAULTS = {
     "player_disconnect": "Played: {format_duration(event.playtime) if event.playtime else ''} | "
                          "AFK: {format_duration(event.afk_time) if event.afk_time else ''} | "

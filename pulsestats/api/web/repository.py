@@ -2476,8 +2476,12 @@ class WebRepository:
                     limit: int = 50, offset: int = 0, since: datetime | None = None,
                     until: datetime | None = None,
                     event_type_ids: Collection[int] | None = None,
-                    involving: Sequence[Collection[int]] = ()) -> tuple[list[dict[str, Any]], int]:
-        """`involving`: groups of entity ids, and somebody of EACH took part (the Activity tab's search)."""
+                    involving: Sequence[tuple[Collection[int], Collection[str]]] = (),
+                    windows: Sequence[tuple[datetime, datetime | None]] | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        `involving`: (entity ids, role keys) pairs, and somebody of EACH took part, in one of its roles when it names any;
+        `windows`: only inside one of these spans (an open end is now). Both are the Activity tab's search.
+        """
         conditions: list[str] = ["ev.server_id = %s"]
         where_params: list[Any] = [server_id]
         if event_type_id is not None:
@@ -2497,12 +2501,28 @@ class WebRepository:
         if until is not None:
             conditions.append("ev.occurred_at <= %s")
             where_params.append(until)
-        for ids in involving:
+        for ids, roles in involving:
             if not ids:
                 return [], 0
+            as_role = f" AND found.role_key IN ({_placeholders(roles)})" if roles else ""
             conditions.append("ev.id IN (SELECT found.event_id FROM pulsestats_event_participants found "
-                              f"WHERE found.entity_id IN ({_placeholders(ids)}))")
-            where_params += [int(one) for one in ids]
+                              f"WHERE found.entity_id IN ({_placeholders(ids)}){as_role})")
+            where_params += [*(int(one) for one in ids), *roles]
+        if windows is not None:
+            if not windows:
+                return [], 0
+            # the whole stretch first, which the index on occurred_at can use, then the spans in it
+            conditions.append("ev.occurred_at >= %s")
+            where_params.append(min(start for start, _end in windows))
+            ends = [end for _start, end in windows if end is not None]
+            if len(ends) == len(windows):
+                conditions.append("ev.occurred_at <= %s")
+                where_params.append(max(ends))
+            spans = []
+            for start, end in windows:
+                spans.append("ev.occurred_at >= %s" if end is None else "ev.occurred_at BETWEEN %s AND %s")
+                where_params += [start] if end is None else [start, end]
+            conditions.append(f"({' OR '.join(spans)})")
         # "every event this entity took part in": the participants join comes first, so does its placeholder
         join, join_params = "", []
         if entity_id is not None:

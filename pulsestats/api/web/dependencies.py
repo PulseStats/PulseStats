@@ -184,3 +184,16 @@ def web_repository(context: WebContext = Depends(get_context)) -> Any:
     if context.web_repository is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The panel has no database connection")
     return context.web_repository
+
+
+# a period filter (#500): a period's id, or <kind>:<what it was about> for every period of that kind about it -
+# "map:ze_mako", each time ze_mako was played
+PERIOD_FILTER = r"^(\d+|[A-Za-z0-9_.-]+:.+)$"
+
+
+def split_period_filter(server: Any, value: str) -> tuple[str, str]:
+    """('map', 'ze_mako') of "map:ze_mako"; a kind the server does not have is a 400."""
+    kind, _, scope = value.partition(":")
+    if kind not in server.period_manager.types or not scope:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No period kind '{kind}' on {server.short_name}")
+    return kind, scope

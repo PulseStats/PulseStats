@@ -18,12 +18,14 @@ from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
+    PERIOD_FILTER,
     Paging,
     get_context,
     get_entity_type,
     get_paging,
     get_server,
     require,
+    split_period_filter,
     unseen_types,
     web_repository,
 )
@@ -91,6 +93,27 @@ def _searched(repository: WebRepository, types: list[int], text: str, hidden: bo
     return [repository.find_participants(types, word, hidden) for word in words[:SEARCH_WORDS]]
 
 
+# how many plays of a map a search looks into, the latest ones
+MAX_WINDOWS = 200
+
+
+async def _period_windows(context: WebContext, repository: WebRepository, server: Any,
+                          period: str) -> list[tuple[datetime, datetime | None]]:
+    """The spans of time a `period` filter names. A period is kept to the second: one more on each side keeps its events."""
+    if period.isdigit():
+        row = await context.run(repository.get_period, int(period))
+        if row is None or int(row["server_id"]) != server.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such period on this server")
+        rows = [row]
+    else:
+        kind, scope = split_period_filter(server, period)
+        rows = sorted(await context.run(repository.scope_periods, server.id, kind, scope),
+                      key=lambda one: one["started_at"], reverse=True)[:MAX_WINDOWS]
+    second = timedelta(seconds=1)
+    return [(row["started_at"] - second, row["ended_at"] + second if row.get("ended_at") is not None else None)
+            for row in rows]
+
+
 async def _add_images(context: WebContext, repository: WebRepository, server: Any, parts: list[dict[str, Any]]) -> None:
     """The picture of every entity named: from memory, else in one query for the page."""
     types = {entity_type.code: entity_type for entity_type in server.entity_manager.entity_types.values()}
@@ -116,6 +139,12 @@ async def server_activity(
     q: str | None = Query(None, max_length=128, description="Only what somebody or something of this name took part in: a "
                                                             "player (their name or SteamID), a map, a weapon, a boss. "
                                                             "Several words that are no one name must all have taken part"),
+    by: str | None = Query(None, max_length=128, description="Only what this player did (the killer, the nominator)"),
+    to: str | None = Query(None, max_length=128, description="Only what was done to this player (killed, infected)"),
+    event: str | None = Query(None, max_length=64, description="Only this event (player_death, boss_dead...)"),
+    period: str | None = Query(None, max_length=200, pattern=PERIOD_FILTER,
+                               description="Only what happened during this period: its id (one round, one day), or "
+                                           "<kind>:<scope> for every period of a kind about one thing (map:ze_mako)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -129,31 +158,43 @@ async def server_activity(
     were paused is not in the log, so it is not here either.
     """
     told = activity.sentences(server)
-    wanted = {name for name, (one, _sentence) in told.items() if group is None or one == group}
-    ids = [event.id for event in server.event_manager.events.values() if event.event_name in wanted]
+    wanted = {name for name, (one, _sentence) in told.items()
+              if (group is None or one == group) and (event is None or name == event)}
+    ids = [one.id for one in server.event_manager.events.values() if one.event_name in wanted]
     unseen = {entity_type.code for entity_type in unseen_types(server, viewer)}
     sensitive = viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     periods = viewer.can(perms.PERM_PERIODS_VIEW)
-    involving: list[list[int]] = []
-    if q and q.strip():
-        types = sorted({role.entity_type.id for event in server.event_manager.events.values() if event.event_name in wanted
-                        for role in event.roles.values() if role.entity_type.code not in unseen})
-        involving = await context.run(_searched, repository, types, q.strip(), sensitive)
+    involving: list[tuple[list[int], tuple[str, ...]]] = []
+    types = sorted({role.entity_type.id for one in server.event_manager.events.values() if one.event_name in wanted
+                    for role in one.roles.values() if role.entity_type.code not in unseen})
+    for text, roles in ((q, ()), (by, activity.DOER_ROLES), (to, activity.TARGET_ROLES)):
+        if text and text.strip():
+            found = await context.run(_searched, repository, types, text.strip(), sensitive)
+            involving += [(one, roles) for one in found]
+    windows = None
+    if period is not None:
+        if not periods:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"This needs {perms.PERM_PERIODS_VIEW}")
+        windows = await _period_windows(context, repository, server, period)
     rows, total = await context.run(repository.list_events, server.id, None, None, paging.limit, paging.offset,
-                                    since, until, ids, involving)
+                                    since, until, ids, involving, windows)
     items = []
     for row in rows:
-        event = server.event_manager.events.get(int(row.get("event_type_id") or 0))
-        if event is None or event.event_name not in told:
+        logged = server.event_manager.events.get(int(row.get("event_type_id") or 0))
+        if logged is None or logged.event_name not in told:
             continue
-        one, sentence = told[event.event_name]
+        one, sentence = told[logged.event_name]
         parts = activity.tell(server, row, sentence, unseen, sensitive)
         if parts is not None:
-            items.append({"id": int(row["id"]), "event": event.event_name, "group": one, "at": ser.iso(row["occurred_at"]),
+            items.append({"id": int(row["id"]), "event": logged.event_name, "group": one, "at": ser.iso(row["occurred_at"]),
                           "parts": parts, "more": activity.has_more(server, row, unseen, sensitive, periods)})
     await _add_images(context, repository, server, [part for item in items for part in item["parts"]])
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["groups"] = sorted({one for one, _sentence in told.values()})
+    # what the search can be narrowed to, by group
+    payload["events"] = sorted(({"event": one.event_name, "display_name": one.event_displayname,
+                                 "group": told[one.event_name][0]} for one in server.event_manager.events.values()
+                                if one.event_name in told), key=lambda one: (one["group"], one["display_name"]))
     # rows read, not told: a page of events nobody is told about is not the last page
     payload["has_more"] = len(rows) >= paging.limit
     return payload

@@ -31,6 +31,7 @@ from pulsestats.api.web import signature as sig
 from pulsestats.api.web import bars, listings, opponents, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
+    PERIOD_FILTER,
     NAIVE_UTC,
     Paging,
     can_see_type,
@@ -42,6 +43,7 @@ from pulsestats.api.web.dependencies import (
     require,
     restricted_allowed,
     web_repository,
+    split_period_filter,
 )
 from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_SCAN_MAX, HEAD_TO_HEAD_VICTIM,
                                           WebRepository)
@@ -664,19 +666,6 @@ async def _session_gains(context: WebContext, repository: WebRepository, server:
             gains[session_id] = {keys[stat_id]: {"gained": value, "total": None}
                                  for stat_id, value in found.items() if stat_id in keys and value}
     return gains, set(unknown)
-
-
-# a period filter (#500): a period's id, or <kind>:<what it was about> for every period of that kind about it -
-# "map:ze_mako", each time ze_mako was played
-PERIOD_FILTER = r"^(\d+|[A-Za-z0-9_.-]+:.+)$"
-
-
-def split_period_filter(server: Any, value: str) -> tuple[str, str]:
-    """('map', 'ze_mako') of "map:ze_mako"; a kind the server does not have is a 400."""
-    kind, _, scope = value.partition(":")
-    if kind not in server.period_manager.types or not scope:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No period kind '{kind}' on {server.short_name}")
-    return kind, scope
 
 
 @dataclass
