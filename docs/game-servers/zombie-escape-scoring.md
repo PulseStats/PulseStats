@@ -72,6 +72,10 @@ Each category is a list of its own under **Maps** and in game (`!getstats nemesi
 `normal_maps`), and a column of the maps' ranking. Each has its own popularity ranking, which
 decides what a round win pays.
 
+**MG maps do not count.** While one is played every stat is paused, playtime included, and every round start says so.
+It is the config key `PauseStatsWhen` (`scope.type == 'map' and scope.infos.category == 'MG'`): empty it to count them,
+or write `scope.infos.category in ['MG', 'Knife']` to pause more. `PauseStatsName` is what the chat says.
+
 | Cvar | Default | |
 |---|---|---|
 | `sm_pulsestats_mce` | `2` | `2` every map of the map list, `1` the map being played, `0` nothing. With `1` a map is Normal until it is played. |

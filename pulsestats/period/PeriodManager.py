@@ -292,6 +292,9 @@ class PeriodManager:
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
         self._webhook_tasks: set[asyncio.Task] = set()             # announcements being posted (kept: asyncio holds weakly)
         self.pause_rules: list[PauseRule] = []                     # the stat pauses of the panel (pulsestats_stat_pauses)
+        # kind -> what scope_pause (PauseStatsWhen) last worked out for it: (what it was about, whether it holds)
+        self._scope_pause_seen: dict[str, tuple[tuple[Any, ...], bool]] = {}
+        self._scope_pause_warned: set[str] = set()
 
     # ----------------------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -786,15 +789,49 @@ class PeriodManager:
                 return rule
         return None
 
+    def scope_pause(self, kind: str, scope: Entity | None) -> PauseRule | None:
+        """
+        The pause a pack ships (or a server's config): `PauseStatsWhen`, an expression on what a period is about, holds
+        every period it is true for - `scope.type == 'map' and scope.infos.category == 'MG'` is every MG map. It reads
+        `scope` (the entity: its type, target_name, name and infos) and `kind`, and an empty one holds nothing.
+        `PauseStatsName` is what it is called. One that fails holds nothing and is logged once.
+        """
+        expression = self.server.config.get("PauseStatsWhen", "")
+        if scope is None or not isinstance(expression, str) or not expression.strip():
+            return None
+        key = (expression, scope.id, scope.infos_version)
+        seen, holds = self._scope_pause_seen.get(kind, (None, False))
+        if seen != key:                                      # asked on every event: worked out when something changed
+            context = scope.to_context()
+            holds = False
+            try:
+                holds = Evaluator.evaluate_condition(expression, {"kind": kind, "scope": {
+                    name: context.get(name) for name in ("type", "target_name", "name", "infos")}})
+            except Exception as e:  # noqa: BLE001 - a broken expression holds nothing, and the stats go on
+                if expression not in self._scope_pause_warned:
+                    self._scope_pause_warned.add(expression)
+                    self.logger.warning("[%s] PauseStatsWhen could not be evaluated on %s '%s': %s",
+                                        self.server.short_name, scope.type.code, scope.target_name, e)
+            self._scope_pause_seen[kind] = key, holds
+        if not holds:
+            return None
+        name = self.server.config.get("PauseStatsName", "")
+        return PauseRule(0, name if isinstance(name, str) and name.strip() else "PauseStatsWhen", kind)
+
+    def _scope_of(self, period: Period) -> Entity | None:
+        if period.scope_type is None or period.scope_entity_id is None:
+            return None
+        entity_type = self.server.entity_manager.get_entity_type(code=period.scope_type)
+        return entity_type.get_entity_by_id(period.scope_entity_id) if entity_type is not None else None
+
     def active_pause(self) -> tuple[PauseRule, Period] | None:
         """
         The stat pause holding this server now and the open period it holds it for, or None. Only a pause without a
         condition holds the server itself (the sessions' seconds): one with a condition is decided event by event.
         """
-        if not self.pause_rules:
-            return None
         for period in self.open.values():
-            rule = self.pause_rule_for(period.kind, period.scope_target, period.started_at)
+            rule = (self.pause_rule_for(period.kind, period.scope_target, period.started_at)
+                    or self.scope_pause(period.kind, self._scope_of(period)))
             if rule is not None:
                 return rule, period
         return None
@@ -806,8 +843,6 @@ class PeriodManager:
         this very event opens - the map_start of the paused map counts no more than its kills. `check` decides the
         pauses with a condition (true: it holds this event).
         """
-        if not self.pause_rules:
-            return None
         held = self.active_pause()
         if held is not None:
             return held[0]
@@ -821,7 +856,8 @@ class PeriodManager:
                 continue
             scope = participants.get(ptype.scope_role) if ptype.scope_role else None
             started = window_start(occurred_at, ptype.interval_days) if ptype.interval_days else occurred_at
-            rule = self.pause_rule_for(ptype.kind, scope.target_name if scope is not None else None, started, check)
+            rule = (self.pause_rule_for(ptype.kind, scope.target_name if scope is not None else None, started, check)
+                    or self.scope_pause(ptype.kind, scope))
             if rule is not None:
                 return rule
         return None
@@ -1214,6 +1250,7 @@ class PeriodManager:
         has not got to it yet (Server.catch_up_resume).
         """
         now = now or utcnow()
+        self._sync_hold()                     # PauseStatsWhen, or what it reads, may have changed since
         await self.retry_closes()
         await self.close_offline_periods(now)
         if self.server.ranking_paused and not even_paused:
