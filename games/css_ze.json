@@ -1016,6 +1016,7 @@
                     "@rank",
                     "info:map",
                     "points",
+                    "fights",
                     "fights_count",
                     "wins",
                     "win_rate",
@@ -3914,9 +3915,9 @@
         {
             "entity_type": "boss",
             "stat_key": "fights_count",
-            "display_name": "Fights",
+            "display_name": "Times beaten",
             "is_leaderboard": true,
-            "description": "How many times this boss was defeated (boss_dead). Its fights_started says how many were attempted and its wins how many it won.",
+            "description": "How many times the humans took this boss down (boss_dead).",
             "value_config": {
                 "section": "bosses",
                 "type": "int",
@@ -3994,7 +3995,7 @@
         {
             "entity_type": "boss",
             "stat_key": "wins",
-            "display_name": "Fights won",
+            "display_name": "Times it won",
             "is_leaderboard": true,
             "description": "Fights this boss won: the round ended with the humans wiped and the boss still standing.",
             "value_config": {
@@ -4056,9 +4057,21 @@
         },
         {
             "entity_type": "boss",
+            "stat_key": "fights",
+            "display_name": "Fights",
+            "description": "DERIVED: every fight this boss had to the end, the ones it lost (Times beaten) and the ones it won.",
+            "value_config": {
+                "section": "bosses",
+                "type": "int",
+                "initial": 0,
+                "formula": "stats.wins + stats.fights_count"
+            }
+        },
+        {
+            "entity_type": "boss",
             "stat_key": "win_rate",
-            "display_name": "Fights won (%)",
-            "description": "DERIVED: fights won out of the fights that ended one way or the other.",
+            "display_name": "Times it won (%)",
+            "description": "DERIVED: how many of its fights this boss won.",
             "value_config": {
                 "section": "bosses",
                 "type": "float",
