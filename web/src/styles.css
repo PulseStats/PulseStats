@@ -7844,6 +7844,17 @@ td:not(.numeric) > .bar-cell {
   gap: 0.4rem;
 }
 
+/* a tile's: a long name (a map's) is smaller and goes on below, instead of over the next tile */
+.stat-value .info-link {
+  max-width: 100%;
+}
+
+.stat-value .info-link > a {
+  font-size: 1.1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .info-icon {
   flex: none;
   height: 1.35rem;

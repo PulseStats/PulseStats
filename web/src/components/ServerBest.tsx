@@ -17,7 +17,7 @@ import { Link } from "react-router-dom";
 import { serverPath } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { Card, formatValue, imageSource } from "./ui";
+import { Card, SoftImage, formatValue } from "./ui";
 
 /** One tile of GET /api/servers/{ref}/best: the #1 of one type and the value it is #1 by. */
 interface BestTile {
@@ -64,10 +64,9 @@ export default function ServerBest({ serverRef }: { serverRef: string }) {
 function Tile({ to, image, label, name, value, unit }: {
   to: string; image: string | null | undefined; label: string; name: string; value: unknown; unit: string;
 }) {
-  const picture = imageSource(image);
   return (
     <Link className="best-tile" to={to}>
-      {picture && <img src={picture} alt="" className="best-image" loading="lazy" />}
+      <SoftImage src={image} className="best-image" />
       <span className="best-text">
         <span className="muted">#1 of {label}</span>
         <strong className="truncate">{name}</strong>

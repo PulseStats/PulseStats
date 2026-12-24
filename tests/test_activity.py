@@ -66,6 +66,12 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
             {"text": "ze_mako", "entity_type": "map", "target_name": "ze_mako"}])
         self.assertLessEqual({"joins", "kills", "infections", "maps", "nominations", "rounds", "bosses"}, set(self.page["groups"]))
 
+    async def test_the_servers_page_links_to_its_next_map(self):
+        await self.push("next_map", map="ze_mako")
+        page = (await self.web.get("/api/servers/test1")).json()
+        info = next(one for one in page["entity"]["infos"] if one["info_key"] == "next_map")
+        self.assertEqual((info["value"], info["entity_type"]), ("ze_mako", "map"))
+
     async def test_a_suicide_is_no_kill(self):
         await self.push("player_death", attacker=ALICE, victim=ALICE, weapon="p90")
         self.assertEqual(await self.told(group="kills"), ["Alice died"])
