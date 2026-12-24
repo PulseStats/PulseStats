@@ -72,7 +72,8 @@ map of an event weekend); *Map* + `ze_mako_reactor` + only when `event.weapon ==
 - While a period a pause matches is open, every event is processed like one of the
   [ranking pause](../game-servers/configuration.md): state only. Its infos follow the game (the current map, the
   teams) and its listeners run, but no stat rule, no stat a listener sets, no plugin `push entity_stat`, no row in the
-  event log, and the sessions add no seconds. `server.counting.paused` is true, so a pack's notice can say so.
+  event log, and the sessions add no seconds. `server.counting.paused` is true, `.reason` is `stat_pause` and `.pause_name` its name: the shipped packs say it
+  in chat at every round start, as they do for an event's pause, the warmup and MinPlayers.
 - **The periods go on.** The paused map opens and closes as always (with no counters, so no awards), the rounds inside
   it open and close, and the pause ends with its period: the next map counts. The event that opens a paused period
   (its `map_start`) is held too, and so are the `period_start`, `period_end` and `award_given` of the paused period

@@ -185,6 +185,7 @@ class PushRequest(Request):
             (`"paused": true` on an event = it was played while the ranking was paused, #753: state only. The
             pause itself is an item of the stream, `{"name":"ranking_pause","seq":42,"time":...,"data":{"paused":true}}`,
             so what was queued before it counts and what was queued after it does not, resent or not)
+            (`"warmup": true` on an event = it was played during the plugin's warmup, #384: `server.counting.warmup`)
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
             (`"resumed": true` = announced again after a reconnection: a session, but no player_connect event;
             `"alive": true` = they are alive in the round already)
@@ -260,6 +261,7 @@ class PushRequest(Request):
                     self.server.seq_processed(seq)
                     processed += 1
                     continue
+                self.server.warmup = item.get("warmup") is True
                 changes = await manager.process_event(
                     item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time")),
                     paused=item.get("paused") is True, lag=_event_lag(sent_at, item.get("time")),
@@ -567,12 +569,22 @@ class GetRequest(Request):
             "compare": self._get_compare,
             "group": self._get_group,
             "groups": self._get_groups,
+            "counting": self._get_counting,
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
             raise RequestError("'type' must be one of: entity, leaderboard, server, rank, badge, awards, period, session, "
-                               "compare, group, groups")
+                               "compare, group, groups, counting")
         return await handler(get_data)
+
+    async def _get_counting(self, get: dict[str, Any]) -> Response:
+        """
+        Whether the stats are counted right now, and why not: `server.counting` as a pack reads it. `warmup` is the
+        plugin's to say (it is the one that knows), as it is on an event.
+        """
+        if "warmup" in get:
+            self.server.warmup = get["warmup"] is True
+        return self.ok(self.server.counting_context())
 
     # ----------------------------------------------------------------------------------
     # Shared by rank / awards / period

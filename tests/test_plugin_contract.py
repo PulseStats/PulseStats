@@ -1761,6 +1761,23 @@ class CommandPluginTests(unittest.TestCase):
         self.assertLessEqual(title + 1 + 2 * (int(defines["PS_MENU_LINE_BYTES"]) + 6) + 2 * 5
                              + int(defines["PS_MENU_CONTROLS"]), 511)
 
+    def test_ps_help_lists_every_command_once(self):
+        """Every command but the other names of one (the callback it shares with a command that is listed)."""
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        listed = [f"sm_{name}" for name in re.findall(r'^	\{ "(\w+)", "', source, re.M)]
+        self.assertEqual(len(listed), len(set(listed)))
+        registered = dict(re.findall(r'RegConsoleCmd\("(\w+)", (\w+)', source))
+        registered |= dict(re.findall(r'RegAdminCmd\("(\w+)", (\w+)', read(SCRIPTING / "pulsestats_core.sp")))
+        self.assertEqual(set(listed) - set(registered), set())
+        self.assertEqual(set(registered.values()) - {registered[name] for name in listed}, {"Command_Help"})
+
+    def test_a_command_says_whether_the_stats_are_paused(self):
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn('get.SetString("type", "counting")', commands["Command_Counting"][1])
+        self.assertIn("PulseStats_IsWarmup()", commands["Command_Counting"][1])
+        for reason in ("event", "stat_pause", "warmup"):
+            self.assertIn(f'StrEqual(reason, "{reason}")', commands["OnCounting"][1])
+
     def test_ps_session_is_session(self):
         """!ps_settings is written with an underscore, so a player tries !ps_session: it is !session too."""
         source = read(SCRIPTING / "pulsestats_commands.sp")

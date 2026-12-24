@@ -96,6 +96,7 @@ enum struct QueuedEvent
 	int callback;                         // 0, or its key in g_smEventCallbacks (gone once the callback was called)
 	bool paused;                          // queued while the ranking was paused (#753): the daemon counts nothing of it
 	int pauseItem;                        // the pause's own item: PS_PAUSE_STARTS or PS_PAUSE_ENDS, 0 for any event
+	bool warmup;                          // queued during the warmup (#384), which only the plugin knows: so a pack can say it
 	char name[PS_EVENT_NAME];
 	char data[PS_EVENT_DATA];
 }
@@ -1592,6 +1593,7 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 	event.time = GetTime();
 	event.callback = 0;
 	event.paused = g_bPaused;                 // #753: the side of the pause it was played on, kept through every resend
+	event.warmup = g_bWarmup;
 	event.pauseItem = internal && StrEqual(event.name, PS_PAUSE_EVENT) ? (g_bPaused ? PS_PAUSE_ENDS : PS_PAUSE_STARTS) : 0;
 	// a daemon too old for the pause would count a paused event: it is never sent one, so it is not queued either -
 	// a long pause would fill the queue with what can never go, and say the daemon is unreachable
@@ -2465,7 +2467,7 @@ void SendQueuedEvents()
 		count = 1;
 	}
 
-	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 64;
+	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 96;
 	int size = count * itemSize + 128;
 	char[] request = new char[size];
 	int requestId = NextRequestId();
@@ -2504,8 +2506,8 @@ void SendQueuedEvents()
 			pushed.Set(idx, event.callback, 1);
 		}
 
-		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,%s\"data\":%s}", event.name, event.seq, event.time,
-			event.paused && !marker ? "\"paused\":true," : "", event.data);
+		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,%s%s\"data\":%s}", event.name, event.seq, event.time,
+			event.paused && !marker ? "\"paused\":true," : "", event.warmup && !marker ? "\"warmup\":true," : "", event.data);
 		written += strcopy(request[written], size - written, item);
 	}
 	if (included == 0)

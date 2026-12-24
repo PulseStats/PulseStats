@@ -1520,11 +1520,32 @@
             "listeners": [
                 {
                     "description": "While MinPlayers holds (stats paused), tell everybody at every round start how many players it takes. Who counts: MinPlayersActive, MinPlayersBot.",
-                    "enabled": "not server.counting.counted and not server.counting.paused",
+                    "enabled": "server.counting.reason == 'min_players'",
                     "notification": {
                         "broadcast": {
                             "key": "notify.round_start.broadcast"
                         }
+                    }
+                },
+                {
+                    "description": "While the ranking is paused for an event, tell everybody at every round start.",
+                    "enabled": "server.counting.reason == 'event'",
+                    "notification": {
+                        "broadcast": {"key": "notify.round_start.event.broadcast"}
+                    }
+                },
+                {
+                    "description": "While a stat pause of the website holds, tell everybody at every round start, with its name.",
+                    "enabled": "server.counting.reason == 'stat_pause'",
+                    "notification": {
+                        "broadcast": {"key": "notify.round_start.stat_pause.broadcast"}
+                    }
+                },
+                {
+                    "description": "During the warmup, tell everybody at every round start.",
+                    "enabled": "server.counting.reason == 'warmup'",
+                    "notification": {
+                        "broadcast": {"key": "notify.round_start.warmup.broadcast"}
                     }
                 },
                 {
