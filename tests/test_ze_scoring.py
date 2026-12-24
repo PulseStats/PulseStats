@@ -1,0 +1,285 @@
+"""
+What css_ze pays for a boss and for a round won: who gets it, how much, and what each css_zescape.* setting changes.
+
+The fights are sent the way BossHP sends them: boss_dead / boss_win with how the fight ended, one boss_fight_end per
+hitter with their share. An older BossHP sends none of those fields, and its hitters are all paid the same.
+"""
+from __future__ import annotations
+
+import time
+import unittest
+
+from tests.packs import load_pack, start_pack_server
+from tests.test_integration import FakeGameServer
+from tests.test_pack_scenarios import plain
+
+ALICE, BOB, CARL, DAVE = (f"7656119800000000{n}" for n in range(1, 5))
+DAY = 86400
+
+
+class ZeServer(unittest.IsolatedAsyncioTestCase):
+    async def start(self, **config):
+        """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans."""
+        config = {f"css_zescape.{key}": value for key, value in config.items()}
+        self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
+        self.addAsyncCleanup(self.handler.shutdown)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        self.entities = self.server.entity_manager
+        self.client = await FakeGameServer.connect(self.handler.server.bound_port)
+        self.addAsyncCleanup(self.client.close)
+        self.seq = 0
+        self.said: list[str] = []
+        for userid, (steam, name) in enumerate(((ALICE, "Alice"), (BOB, "Bob"), (CARL, "Carl"), (DAVE, "Dave")), 11):
+            self.assertTrue((await self.client.connect_player(steam, name, userid=userid))["success"])
+        await self.push("map_start", map="ze_test")
+        for steam in (ALICE, BOB, CARL, DAVE):
+            await self.push("player_team", player=steam, team="zombies" if steam == ALICE else "humans", oldteam="none")
+
+    async def push(self, name, **data):
+        self.seq += 1
+        reply = await self.client.push_events({"name": name, "seq": self.seq, "data": data})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["errors"], [], name)
+        self.said += [note["message"] for report in reply["data"].get("reports") or []
+                      for note in report.get("notifications") or []]
+
+    async def told(self, text):
+        """How many chat messages so far contain `text`, their color tags left out."""
+        await self.server.flush()
+        lines = self.said + [note["message"] for notify in self.client.notified for note in notify.get("notifications") or []]
+        return sum(text in plain(line) for line in lines)
+
+    def entity(self, code, name):
+        return self.entities.get_entity_type(code=code).get_entity_by_targetname(name)
+
+    def stat(self, code, name, key):
+        return self.entities.get_entity_stat(code, name, key)
+
+    def points(self):
+        """What Bob, Carl and Dave have above the 1000 points everybody starts with."""
+        return tuple(self.stat("player", steam, "skill") - 1000 for steam in (BOB, CARL, DAVE))
+
+
+class ScoringTests(ZeServer):
+    async def fight(self, dealt, boss="ze_test_Bahamut", humans=3, health=5000, left=0, hits=600, won=True, old=False):
+        """One fight. `dealt` is {player: damage}; `left` the health it ends with; `old` an older BossHP."""
+        base = {"boss": boss, "map": "ze_test", "humans_count": humans, "zombies_count": 1}
+        total = sum(dealt.values())
+        end = {} if old else {"kind": "breakable", "unit": "damage", "max_health": health, "health_left": left,
+                              "dealt": total, "total_hits": hits, "hitters": len(dealt), "duration": 60}
+        await self.push("boss_start", **base, max_health=health, **({} if old else {"kind": "breakable", "unit": "damage"}))
+        if not won:
+            await self.push("boss_win", **base, **end, team="zombies")
+            return
+        await self.push("boss_dead", **base, **end, team="humans")
+        for rank, player in enumerate(sorted(dealt, key=lambda one: -dealt[one]), start=1):
+            share = {} if old else {"share": dealt[player] / total}
+            await self.push("boss_fight_end", attacker=player, **base, **end, **share, rank=rank, hits=dealt[player])
+
+    # ---- the bosses ----------------------------------------------------------------------------------
+    async def test_only_the_players_who_helped_are_paid(self):
+        await self.start()
+        await self.fight({BOB: 3000, CARL: 1000})
+        # a new boss is x1: 8 for every helper, whatever they did, and 5 more for the top hitter
+        self.assertEqual(self.points(), (13, 8, 0))
+        self.assertEqual([self.stat("player", one, "bosses_beaten") for one in (BOB, CARL, DAVE)], [1, 1, 0])
+
+    async def test_a_stray_bullet_is_no_help(self):
+        await self.start()
+        await self.fight({BOB: 3000, CARL: 3000, DAVE: 20})
+        self.assertEqual(self.points()[2], 0)
+        self.assertEqual(self.stat("player", DAVE, "bosses_beaten"), 0)
+        self.assertEqual(self.stat("player", DAVE, "bosses_fights_count"), 1)      # they were in the fight
+        self.assertEqual(await self.told("You helped take down"), 2)               # and nobody is told of 0 points
+
+    async def test_one_hit_is_enough_when_the_server_says_so(self):
+        await self.start(boss_helper_min_percent=0)
+        await self.fight({BOB: 3000, CARL: 3000, DAVE: 20})
+        self.assertEqual(self.points()[2], 8)
+
+    async def test_the_whole_team_when_the_server_says_so(self):
+        await self.start(boss_reward_who="team")
+        await self.fight({BOB: 3000, CARL: 1000})
+        self.assertEqual(self.points(), (5 + 3 + 5, 5 + 3, 5))
+        self.assertEqual([self.stat("player", one, "bosses_beaten") for one in (BOB, CARL, DAVE)], [1, 1, 1])
+
+    async def test_a_boss_the_map_removed_pays_nobody(self):
+        await self.start()
+        await self.fight({BOB: 3000, CARL: 1000}, left=4000)                      # 80% of its health left
+        self.assertEqual(self.points(), (0, 0, 0))
+        self.assertEqual(self.entity("boss", "ze_test_Bahamut").get_info_value("last_health_left"), 80.0)
+        self.assertEqual(self.stat("player", BOB, "bosses_beaten"), 0)
+
+    async def test_an_older_bosshp_pays_every_hitter_the_same(self):
+        await self.start()
+        await self.fight({BOB: 3000, CARL: 1000}, old=True)
+        self.assertEqual(self.points(), (13, 8, 0))
+
+    async def test_a_boss_that_wins_pays_more(self):
+        await self.start()
+        for _ in range(4):
+            await self.fight({BOB: 100}, won=False, left=2000)
+        await self.fight({BOB: 100, CARL: 100})
+        self.assertEqual(self.stat("boss", "ze_test_Bahamut", "worth"), 1.5)       # 2 x (4 + 2) / (4 + 4)
+        self.assertEqual(self.points()[1], 12)
+        self.assertEqual(await self.told("wiped the humans (3 of them) with 40% health left"), 4)
+
+    async def test_a_multiplier_typed_on_the_boss_wins(self):
+        await self.start()
+        await self.fight({BOB: 100, CARL: 100}, won=False)
+        self.entity("boss", "ze_test_Bahamut").set_info_value("multiplier", 0.0)
+        await self.fight({BOB: 100, CARL: 100})
+        self.assertEqual(self.points(), (0, 0, 0))
+        self.entity("boss", "ze_test_Bahamut").set_info_value("multiplier", 3.0)
+        await self.fight({BOB: 100, CARL: 100})
+        self.assertEqual(self.points()[1], 24)
+
+    # ---- the maps ------------------------------------------------------------------------------------
+    async def win(self, winner="humans", alive=(BOB,), duration=300):
+        for steam in (ALICE, BOB, CARL, DAVE):
+            await self.client.request({"method": "push", "push": {
+                "type": "player", "action": "alive", "player": {"unique_id": steam, "alive": steam in alive}}})
+        await self.push("round_end", winner=winner, map="ze_test", duration=duration)
+
+    async def test_the_humans_who_escaped_are_paid(self):
+        await self.start()                                                        # a map never played before: 100%
+        await self.win(alive=(BOB, CARL))
+        self.assertEqual(self.points(), (25, 25, 0))
+        self.assertEqual(self.stat("player", ALICE, "skill"), 1000)
+        await self.win(winner="zombies", alive=(ALICE,))
+        await self.win(duration=30)                                               # shorter than MinRoundSeconds
+        self.assertEqual(self.points(), (25, 25, 0))
+        self.assertEqual((self.stat("map", "ze_test", "human_wins"), self.stat("map", "ze_test", "zombie_wins")), (1, 1))
+        await self.win()                                                          # every round won pays, not one a map
+        self.assertEqual(self.points(), (50, 25, 0))
+
+    async def test_every_human_or_nobody_when_the_server_says_so(self):
+        await self.start(map_win_who="team", map_win_points=20)
+        await self.win(alive=(BOB,))
+        self.assertEqual(self.points(), (20, 20, 20))
+        self.server.config.set_override("css_zescape.map_win_points", 0)
+        await self.win(alive=(BOB,))
+        self.assertEqual(self.points(), (20, 20, 20))
+
+    async def maps(self, count, **stats):
+        """`count` other maps, map 1 with the most of every stat of `stats`."""
+        for n in range(1, count + 1):
+            await self.entities.get_or_create_entity("map", f"ze_other_{n}")
+            await self.entities.edit_values("map", f"ze_other_{n}", {key: value(n) for key, value in stats.items()}, {}, {})
+
+    async def test_the_most_played_map_pays_10_percent_and_each_next_one_1_more(self):
+        await self.start()
+        await self.maps(120, played=lambda n: 1000 - n)
+        for played, rank, worth, points in ((5000, 1, 0.1, 3), (998.5, 2, 0.11, 3), (989.5, 11, 0.2, 5),
+                                            (909.5, 91, 1, 25), (1, 121, 1, 25), (0, 0, 1, 25)):
+            self.entity("map", "ze_test").set_stat_value("played", played)
+            await self.push("map_start", map="ze_test")
+            with self.subTest(rank=rank):
+                self.assertEqual(self.stat("map", "ze_test", "popularity_rank"), rank)
+                self.assertAlmostEqual(self.stat("map", "ze_test", "worth"), worth)
+                before = self.points()[0]
+                await self.win()
+                self.assertEqual(self.points()[0] - before, points)               # 2.5 is 3, 2.75 is 3
+
+    async def test_a_map_is_ranked_among_the_maps_of_its_category(self):
+        await self.start()
+        await self.maps(5, played=lambda n: 1000 - n)                             # five Normal maps, played more
+        for name, said, played in (("ze_nem_1", "Nemesis", 50), ("ze_nem_2", "NEMESIS map", 9), ("ze_knife", "knife", 3)):
+            await self.describe(**{name: said})
+            self.entity("map", name).set_stat_value("played", played)
+        self.entity("map", "ze_test").set_stat_value("played", 1)
+        for name, rank, worth in (("ze_nem_1", 1, 0.1), ("ze_nem_2", 2, 0.11), ("ze_knife", 1, 0.1), ("ze_test", 6, 0.15)):
+            await self.push("map_start", map=name)
+            with self.subTest(map=name):
+                self.assertEqual(self.stat("map", name, "popularity_rank"), rank)
+                self.assertAlmostEqual(self.stat("map", name, "worth"), worth)
+        await self.push("map_start", map="ze_nem_2")
+        await self.push("round_start", map="ze_nem_2")
+        self.assertEqual(await self.told("pays 3 points (11%, #2 most played Nemesis map)"), 1)
+
+    async def test_a_server_with_few_maps_has_the_same_curve(self):
+        await self.start()
+        await self.maps(2, played=lambda n: 100 - n)
+        self.entity("map", "ze_test").set_stat_value("played", 5)
+        await self.push("map_start", map="ze_test")
+        self.assertAlmostEqual(self.stat("map", "ze_test", "worth"), 0.12)
+
+    async def test_what_a_win_pays_is_told_when_the_map_starts(self):
+        await self.start()
+        await self.push("round_start", map="ze_test")
+        self.assertEqual(await self.told("A win on ze_test pays 25 points (100%)"), 1)
+        self.entity("map", "ze_test").set_stat_value("last_played", int(time.time()) - 600)
+        await self.push("round_start", map="ze_test")
+        self.assertEqual(await self.told("A win on"), 1)
+
+
+    async def describe(self, **descriptions):
+        """What pulsestats_mce sends about these maps."""
+        reply = await self.client.request({"method": "push", "push": {"type": "entity", "entity_type": "map", "entities": [
+            {"target_name": name, "infos": {"description": text}} for name, text in descriptions.items()]}})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual([one for one in reply["data"]["results"] if "error" in one], [])
+
+    async def test_the_maps_are_split_by_their_description(self):
+        await self.start()
+        said = {"ze_a": ("Nemesis map", "Nemesis"), "ze_b": ("nemesis, KNIFE and MG", "Nemesis"), "ze_c": ("mg KNIFE", "Knife"),
+                "ze_d": ("Fun mg map", "MG"), "ze_e": ("[MG]", "MG"), "ze_f": ("omg so much dmg", "Normal"),
+                "ze_g": ("4 stages", "Normal"), "ze_h": ("", "Normal"), "ze_i": ("SuperKnifeFight", "Knife")}
+        await self.describe(**{name: text for name, (text, _category) in said.items()})
+        for name, (text, category) in said.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.entity("map", name).get_info_value("category"), category)
+        await self.describe(ze_a="Normal again")                                  # the line changed in the config
+        self.assertEqual(self.entity("map", "ze_a").get_info_value("category"), "Normal")
+        self.assertEqual(self.entity("map", "ze_test").get_info_value("category"), "Normal")       # it was only played
+        # the list of each category, by its own type
+        lists = {code: {one.target_name for one in self.entities.get_entity_type(code="map").entities.values()
+                        if self.entities.get_entity_type(code=code).subtype.holds(one)}
+                 for code in ("nemesis_maps", "knife_maps", "mg_maps")}
+        self.assertEqual(lists, {"nemesis_maps": {"ze_b"}, "knife_maps": {"ze_c", "ze_i"}, "mg_maps": {"ze_d", "ze_e"}})
+
+    async def test_the_maps_already_there_are_split_when_the_pack_is_loaded(self):
+        await self.start()
+        old = self.entity("map", "ze_test")
+        old.set_info_value("category", "")
+        await self.server.apply_schema_bundle(load_pack("css_ze.json"))
+        self.assertEqual(old.get_info_value("category"), "Normal")
+        self.assertIn("category", old.dirty_infos)                                # written, so the database can list it
+
+    async def test_mapchooser_extended_fills_the_maps_page(self):
+        await self.start()
+        for push in (
+            {"entity_type": "map_tier", "entities": [{"target_name": "3", "display_name": "Extreme"}]},
+            {"entity_type": "map", "entities": [{"target_name": "ze_test", "display_name": "Test", "infos": {
+                "description": "A test", "tier": "3", "min_players": 30, "max_players": 0,
+                "nominate_hours": "22:00 - 09:30", "nominate_only": "VIP", "max_extends": 3, "extend_minutes": 15,
+                "cooldown_maps": 20, "available_at": 0}}]},
+        ):
+            reply = await self.client.request({"method": "push", "push": {"type": "entity", **push}})
+            self.assertTrue(reply["success"], reply)
+            self.assertEqual([one for one in reply["data"]["results"] if "error" in one], [])
+        self.assertEqual(self.entity("map", "ze_test").display_name, "Test")
+        self.assertEqual(self.entity("map", "ze_test").get_info_value("tier"), "3")
+
+
+
+class PlainKillTests(ZeServer):
+    async def test_killing_a_zombie_gives_no_points(self):
+        await self.start()
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        self.assertEqual(self.stat("player", BOB, "zombie_kills"), 1)
+        self.assertEqual(self.points(), (0, 0, 0))
+        self.assertEqual(await self.told("for killing"), 0)
+        self.server.config.set_override("css_zescape.zombie_kill_skill_points", 5)      # a server may still want it
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        self.assertEqual(self.points()[0], 5)
+
+    async def test_the_weapons_are_ranked_by_defending_damage(self):
+        await self.start()
+        weapon = self.entities.get_entity_type(code="weapon")
+        self.assertEqual(self.server.main_stat(weapon).stat_key, "damage")
+        self.assertTrue(weapon.stats["kills"].is_leaderboard)
+
+
+if __name__ == "__main__":
+    unittest.main()

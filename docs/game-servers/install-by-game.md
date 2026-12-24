@@ -14,7 +14,7 @@
 |---|---|---|---|
 | Counter-Strike: Source | [`pulsestats-plugins-css.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-css.zip) | `pulsestats_css.smx` | `css_default.json` |
 | Counter-Strike: Source, zombie mods (ZombieReloaded) | [`pulsestats-plugins-css_zombie.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-css_zombie.zip) | `pulsestats_zombie.smx` | `css_zombie.json` |
-| Counter-Strike: Source, Zombie Escape | [`pulsestats-plugins-css_ze.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-css_ze.zip) | `pulsestats_zombie.smx` + srcdslab's BossHP 2.1.0+ | `css_ze.json` |
+| Counter-Strike: Source, Zombie Escape | [`pulsestats-plugins-css_ze.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-css_ze.zip) | `pulsestats_zombie.smx`, `pulsestats_mce.smx` (optional, for Mapchooser Extended) + srcdslab's BossHP 2.1.0+ | `css_ze.json` |
 | Counter-Strike: Global Offensive | [`pulsestats-plugins-csgo.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-csgo.zip) | `pulsestats_csgo.smx` | `csgo.json` |
 | Team Fortress 2 | [`pulsestats-plugins-tf2.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-tf2.zip) | `pulsestats_tf2.smx` | `tf2.json` |
 | Left 4 Dead | [`pulsestats-plugins-l4d.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-l4d.zip) | `pulsestats_l4d.smx` | `l4d.json` |
