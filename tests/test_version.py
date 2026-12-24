@@ -18,7 +18,7 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(done.stdout.strip(), __version__)
 
     def test_plugins_use_the_shared_version(self):
-        for name in ("pulsestats_core", "pulsestats_css", "pulsestats_zombie", "pulsestats_commands"):
+        for name in ("pulsestats_core", "pulsestats_css", "pulsestats_zombie", "pulsestats_mce", "pulsestats_commands"):
             self.assertIn("PULSESTATS_VERSION,", (ROOT / "sourcemod" / "scripting" / f"{name}.sp").read_text(encoding="utf-8"))
 
     def test_parse_orders_versions(self):

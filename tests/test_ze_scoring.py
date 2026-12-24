@@ -1,5 +1,5 @@
 """
-What css_ze pays for a boss and for a round won: who gets it, how much, and what each css_zescape.* setting changes.
+What css_ze_scoring pays for a boss and for a round won: who gets it, how much, and what each css_zescape.* setting changes.
 
 The fights are sent the way BossHP sends them: boss_dead / boss_win with how the fight ended, one boss_fight_end per
 hitter with their share. An older BossHP sends none of those fields, and its hitters are all paid the same.
@@ -22,7 +22,7 @@ class ScoringTests(unittest.IsolatedAsyncioTestCase):
     async def start(self, **config):
         """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans. 4 players fill it."""
         config = {"css_zescape.map_full_server": 4, **{f"css_zescape.{key}": value for key, value in config.items()}}
-        self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
+        self.handler, self.repo = await start_pack_server(load_pack("css_ze_scoring.json"), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
         self.server = self.handler.server_manager.get_server_by_id(1)
         self.entities = self.server.entity_manager
@@ -236,6 +236,32 @@ class ScoringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.told("A win on"), 1)
 
 
+    async def test_mapchooser_extended_fills_the_maps_page_and_its_tier_pays(self):
+        """What pulsestats_mce sends: the tiers, then the maps with every info."""
+        await self.start(map_popularity="off")
+        for push in (
+            {"entity_type": "map_tier", "entities": [{"target_name": "3", "display_name": "Extreme"}]},
+            {"entity_type": "map", "entities": [{"target_name": "ze_test", "display_name": "Test", "infos": {
+                "description": "A test", "tier": "3", "min_players": 30, "max_players": 0,
+                "nominate_hours": "22:00 - 09:30", "nominate_only": "VIP", "max_extends": 3, "extend_minutes": 15,
+                "cooldown_maps": 20, "available_at": 0}}]},
+        ):
+            reply = await self.client.request({"method": "push", "push": {"type": "entity", **push}})
+            self.assertTrue(reply["success"], reply)
+            self.assertEqual([one for one in reply["data"]["results"] if "error" in one], [])
+        self.assertEqual(self.entity("map", "ze_test").display_name, "Test")
+        self.assertEqual(self.entity("map", "ze_test").get_info_value("nominate_hours"), "22:00 - 09:30")
+
+        await self.push("map_start", map="ze_test")
+        self.assertEqual(self.stat("map", "ze_test", "worth"), 1)                 # nothing typed on the tier yet
+        self.entity("map_tier", "3").set_info_value("difficulty", 2.0)
+        await self.push("map_start", map="ze_test")
+        self.assertEqual(self.stat("map", "ze_test", "worth"), 2)
+        self.entity("map", "ze_test").set_info_value("difficulty", 1.2)           # the map's own goes first
+        await self.push("map_start", map="ze_test")
+        self.assertEqual(self.stat("map", "ze_test", "worth"), 1.2)
+
+
 class HelperTests(unittest.IsolatedAsyncioTestCase):
     def test_decay_halves_every_half_life(self):
         self.assertEqual(Evaluator.evaluate("decay(80, 60, 30)"), 20)
@@ -246,7 +272,7 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
             Evaluator.evaluate("decay('80', 60, 30)")
 
     async def test_entity_rank(self):
-        handler, _repo = await start_pack_server(load_pack("css_ze.json"))
+        handler, _repo = await start_pack_server(load_pack("css_ze_scoring.json"))
         self.addAsyncCleanup(handler.shutdown)
         entities = handler.server_manager.get_server_by_id(1).entity_manager
         for name, played in (("a", 5), ("b", 9), ("c", 5), ("d", 0)):

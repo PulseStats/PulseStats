@@ -213,17 +213,17 @@ class IgnoreMinPlayersTests(IntegrationBase):
 
 class PackTests(unittest.TestCase):
     def test_the_ze_pack_exempts_the_fight_and_nothing_else(self):
-        bundle = load_pack("css_ze.json")
-        exempt = {event["event_name"] for event in bundle["events"] if event.get("ignore_min_players")}
-        # boss_win, the fight's other outcome, is counted like boss_dead since #370
-        self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win", "map_start", "map_end"})
+        for name in ("css_ze.json", "css_ze_scoring.json"):
+            exempt = {event["event_name"] for event in load_pack(name)["events"] if event.get("ignore_min_players")}
+            # boss_win, the fight's other outcome, is counted like boss_dead since #370
+            self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win", "map_start", "map_end"}, name)
 
     def test_the_other_packs_exempt_only_the_map_events(self):
         """
-        Every pack of games/ but the ZE one (#146), so a pack added later is checked too. A map is played whoever is
+        Every pack of games/ but the ZE ones (#146), so a pack added later is checked too. A map is played whoever is
         on the server: its period counts every player who joins, so its 'played' counts it too.
         """
-        for name in (path.name for path in ALL_PACKS if path.name != "css_ze.json"):
+        for name in (path.name for path in ALL_PACKS if path.name not in ("css_ze.json", "css_ze_scoring.json")):
             bundle = load_pack(name)
             self.assertEqual(sorted(event["event_name"] for event in bundle["events"]
                                     if event.get("ignore_min_players")), ["map_end", "map_start"], name)

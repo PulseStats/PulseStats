@@ -15,16 +15,16 @@ unchanged, installed from srcdslab's own releases:
   for each player's place on the podium they just crowned (`TopDefenders_GetClientRank`,
   `TopInfectors_GetClientRank`), so nothing is counted twice. Both are optional, on any zombie server.
 
-Load `games/css_ze.json` and every stat below follows.
+Load `games/css_ze.json` and every stat below follows. To have the points depend on the boss and the map, load
+`games/css_ze_scoring.json` instead: [points by difficulty](zombie-escape-scoring.md).
 
 | What happens | The event | What the pack does with it |
 |---|---|---|
 | A fight begins | `boss_start` (`max_health`, and how many humans and zombies were alive), sent on the boss's **first read health** rather than when its entities are found: that is a frame or more earlier, before BossHP knows what the boss has, and a boss whose health never appears is a config error rather than a fight | the boss's `fights_started`, and its `map` info: the map it is fought on, a column of the bosses' ranking tables that links to the map |
 | A human hits the boss | `boss_damage`, added up per boss and per player and sent every `sm_bosshp_pulsestats_interval` seconds with `hits` | the player's `boss_damage` / `boss_hits`, the boss's `damage_taken` / `hits_taken`, the humans' `boss_damage_dealt` |
 | A human dies to no player during a fight | `boss_kill` | the player's `boss_deaths`, the boss's `kills` and `css_zescape.boss_human_kill_points` |
-| The boss is defeated | `boss_dead` (`team`: the humans), then one `boss_fight_end` per hitter with its `rank` and its `share` | **the players who helped** are paid and told: see [What a boss pays](#what-a-boss-pays) |
+| The boss is defeated | `boss_dead` (`team`: the humans), then one `boss_fight_end` per top hitter with its `rank` | the humans team's `rewarded_players` loop gives **every human on the server** `css_zescape.boss_kill_skill_points` and tells them; the top hitters also get `boss_fight_skill_points` (`+ boss_top_hitter_skill_points` for rank 1) |
 | The boss wipes the humans | `boss_win` (`team`: the zombies) | the boss's `wins`, `humans_wiped` and `css_zescape.boss_wipe_points`, announced to everybody |
-| The humans win | `round_end` (`winner`: humans) | the humans who escaped are paid and told: see [What a round win pays](#what-a-round-win-pays) |
 | The zombies win | `round_end` (`winner`: zombies) | every Mother Zombie of the round (`round_mz`, alive or not) gets a `mother_zombie_wins` and `css_zescape.mother_zombie_win_points` of skill, and is told |
 | The round ends | `round_top_defender` / `round_top_infector` from `pulsestats_zombie`, one per player of the podium each plugin crowns, with their `rank` | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
 
@@ -53,61 +53,10 @@ caused never is - a zombie's, or the human's own: a suicide or an admin's slay i
 **Who wins a fight.** A round the zombies win is a `boss_win` for **every** boss still standing whose fight began,
 read off BossHP's own list of bosses rather than a "current fight" that the next boss to initialize would reset.
 
-## What a boss pays
-
-A helper of a boss that was taken down gets
-
-```text
-points = boss multiplier x ((boss_kill + boss_fight points) x what they did + the top hitter's bonus)
-```
-
-Every number and every step is on the server's **Formulas** page (category *Boss*), every choice on its
-**Configuration** page. All the keys start with `css_zescape.`; the default is in bold.
-
-| Question | Keys |
-|---|---|
-| **Who is paid?** | `boss_reward_who`: **`helpers`**, or `team` (every human gets the kill's points, the helpers the fight's on top). |
-| **Who helped?** | `boss_helper_min_percent` (**10**): at least that percent of what the average hitter did. One stray bullet is no help; `0` makes it one. |
-| **How is it shared?** | `boss_split`: **`share`** (more for who did more, from `boss_split_min` **0.5** to `boss_split_max` **1.5** times the points) or `flat`. |
-| **What is a hard boss?** | `boss_difficulty`: **`both`**, `record` (how often it wins), `health` (the hits it takes per human against the server's average boss) or `off`; held between `boss_multiplier_min` (**0.25**) and `boss_multiplier_max` (**2.5**). |
-| **Was it taken down?** | `boss_max_health_left` (**50**): a boss that ended with more than this percent of its health was removed by the map, and pays nobody. |
-
-- **One boss at a time**: type a **Points multiplier** on the boss's page to set it by hand. `0` pays nothing (a small NPC), `-1` works it out.
-- **Health that is damage and health that is hits.** A breakable loses the damage of each bullet, a counter (and an
-  HP bar) the same for every hit, so 5,000 of one is not 5,000 of the other. BossHP says which one a boss is (its
-  page shows *Health counted in*) and how many **hits** the fight took, and only the hits are compared.
-- A boss's multiplier is worked out when its fight starts, from the fights before it: everybody in a fight is paid by the same one. A new boss is x1.
-- This needs the BossHP version that says how a fight ended (`share`, `health_left`, `total_hits`...). With an older 2.1.0
-  build, everybody who hit the boss helped, they are all paid the same, and only the record counts.
-
-## What a round win pays
-
-```text
-points = map_win_points x map multiplier x how full the server is
-map multiplier = difficulty x popularity
-```
-
-| Part | Keys |
-|---|---|
-| The amount | `map_win_points` (**10**, `0` pays nothing), for `map_win_who`: **`alive`** (who escaped) or `team`. |
-| **Difficulty** | `map_difficulty`: **`record`** (how often the humans lose the map: x1 at half its rounds) or `off`; between `map_difficulty_min` (**0.5**) and `map_difficulty_max` (**2**). A *Difficulty* typed on the map's page wins. |
-| **Popularity** | `map_popularity`: **`recent`** (hours played lately, a full server counting more, halved every `map_popularity_days` **30**), `all_time` (times played) or `off`. The most played map pays `map_popularity_floor` percent (**40**), rising to 100% at rank `map_popularity_ranks` (**90**). Off until `map_popularity_min_maps` (**10**) maps are ranked. |
-| **A quiet server** | `map_full_server` (**40**): with half of these players a win pays half. `0`: it does not matter. |
-
-"10% for the most played map, 11% for the second, up to 100%" is `map_popularity` `all_time`, `map_popularity_floor`
-`10`, `map_popularity_ranks` `91` and `map_difficulty` `off`.
-
-The multiplier is worked out when the map starts and kept until it ends. The first round starts of a map say it
-in chat (`map_announce_seconds`, **240**; `0` never), and the map's page shows it with its rank and its win rate.
-A round shorter than `MinRoundSeconds` pays nothing and counts for nothing. A map's rounds won and lost are counted
-from the day this pack is loaded: until then every map is x1.
-
-## Each boss, each map
-
 **Each boss's players (#776).** The boss type keeps a [breakdown by event](../guides/periods-and-awards.md#by-event-a-players-stats-against-each-boss-events-true):
 what every event a boss takes part in does to a player is added to that player's totals against that boss, so
 two bosses fought at once stay apart. A boss's page ranks its players - **Most damage to**, **Fought the most**,
-**Beat the most** (`bosses_beaten`: everybody who helped take it down), **Top hitter the most**, **Killed
+**Beat the most** (`bosses_beaten`: every human of the side that took it down), **Top hitter the most**, **Killed
 by the most** and **Most points from** it - each a block of its Overview and a tab, and its **Players** tab ranks
 them by any column. A player's profile has a **Bosses** section, a row per boss they took on. Fights from before
 the pack was loaded again are not in them: the totals start with the next fight.

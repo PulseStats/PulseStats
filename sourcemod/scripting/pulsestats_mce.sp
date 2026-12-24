@@ -1,0 +1,257 @@
+/**
+ * PulseStats (Mapchooser Extended)
+ *
+ * What srcdslab's Mapchooser Extended knows about a map, on that map's page: its description, its tier, the players
+ * and the hours it can be nominated with, its cooldown, who may nominate it, its extends. Needs pulsestats_core, and
+ * does nothing on a server without Mapchooser Extended.
+ *
+ * It sends no event and no stat, only the infos games/css_ze_scoring.json declares on the map (`push entity`), read through
+ * Mapchooser Extended's own natives:
+ *   sm_pulsestats_mce 1        the map being played, when it starts
+ *   sm_pulsestats_mce 2        every map of the map list too, a few at a time: a page for the maps nobody has played
+ *                              since PulseStats is there, and every map's cooldown up to date
+ *   sm_pulsestats_mce_names 1  the website calls a map by its DisplayName, unless somebody renamed it in the panel
+ *
+ * A tier is an entity of its own (`map_tier`, named after the tier's `_name`): the difficulty an admin types on its
+ * page is what the maps of that tier pay (css_zescape.map_difficulty_factor).
+ */
+
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <pulsestats>
+
+// a request stays far from the daemon's frame limit, and a frame of the server is not spent on the whole map list
+#define MAPS_PER_PUSH    20
+#define SECONDS_BETWEEN  0.5
+// Mapchooser Extended reads its config in OnConfigsExecuted, and the map's own entity comes with map_start
+#define START_DELAY      10.0
+
+// Mapchooser Extended (sm-plugin-mapchooser-extended), optional: declared here rather than through its include, so
+// this plugin builds without it, and marked optional in AskPluginLoad2.
+native bool MCE_GetMapDescription(const char[] map, char[] buffer, int maxlen);
+native bool MCE_GetMapDisplayName(const char[] map, char[] buffer, int maxlen);
+native int GetMapTier(const char[] map);
+native bool GetTierNameFromInt(int tier, char[] tierName, int maxlen);
+native int GetTiersCount();
+native int GetMapMinPlayers(const char[] map);
+native int GetMapMaxPlayers(const char[] map);
+native int GetMapMinTime(const char[] map);
+native int GetMapMaxTime(const char[] map);
+native int GetMapCooldown(const char[] map);
+native int GetMapCooldownTime(const char[] map);
+native int GetMapMaxExtends(const char[] map);
+native int GetMapExtendTime(const char[] map);
+native bool IsMapVIPRestricted(const char[] map);
+native bool IsMapAdminRestricted(const char[] map);
+native bool IsMapLeaderRestricted(const char[] map);
+
+char g_sNatives[][] =
+{
+	"MCE_GetMapDescription", "MCE_GetMapDisplayName", "GetMapTier", "GetTierNameFromInt", "GetTiersCount",
+	"GetMapMinPlayers", "GetMapMaxPlayers", "GetMapMinTime", "GetMapMaxTime", "GetMapCooldown", "GetMapCooldownTime",
+	"GetMapMaxExtends", "GetMapExtendTime", "IsMapVIPRestricted", "IsMapAdminRestricted", "IsMapLeaderRestricted"
+};
+
+public Plugin myinfo =
+{
+	name        = "PulseStats (Mapchooser Extended)",
+	author      = "Dolly",
+	description = "What Mapchooser Extended knows about each map, for PulseStats",
+	version     = PULSESTATS_VERSION,
+	url         = "https://github.com/PulseStats/PulseStats"
+};
+
+ConVar g_cvMaps;
+ConVar g_cvNames;
+ArrayList g_aMaps;                        // the maps still to send
+Handle g_hTimer;
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	for (int i = 0; i < sizeof(g_sNatives); i++)
+		MarkNativeAsOptional(g_sNatives[i]);
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	g_cvMaps = CreateConVar("sm_pulsestats_mce", "1",
+		"Maps whose Mapchooser Extended infos are sent: 0 = none, 1 = the map being played, 2 = every map of the map list.",
+		_, true, 0.0, true, 2.0);
+	g_cvNames = CreateConVar("sm_pulsestats_mce_names", "0",
+		"Name the maps on the website after their DisplayName (a name given in the panel is kept).", _, true, 0.0, true, 1.0);
+	AutoExecConfig(true, "pulsestats_mce");
+	g_aMaps = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+}
+
+public void OnMapStart()
+{
+	Restart();
+}
+
+public void OnMapEnd()
+{
+	g_hTimer = null;                      // TIMER_FLAG_NO_MAPCHANGE closes it
+	g_aMaps.Clear();
+}
+
+/** The daemon took this server's token: after a restart of the daemon it may be a new database. */
+public void PulseStats_OnStart(int server_id)
+{
+	Restart();
+}
+
+void Restart()
+{
+	delete g_hTimer;
+	g_aMaps.Clear();
+	g_hTimer = CreateTimer(START_DELAY, Timer_Start, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+/** Every native this file calls is there: an older Mapchooser Extended without the tiers sends nothing. */
+bool HasMapchooser()
+{
+	for (int i = 0; i < sizeof(g_sNatives); i++)
+	{
+		if (GetFeatureStatus(FeatureType_Native, g_sNatives[i]) != FeatureStatus_Available)
+			return false;
+	}
+	return GetFeatureStatus(FeatureType_Native, "PulseStatsJson.PulseStatsJson") == FeatureStatus_Available;
+}
+
+public Action Timer_Start(Handle timer)
+{
+	g_hTimer = null;
+	if (g_cvMaps.IntValue == 0 || !HasMapchooser() || !PulseStats_IsReady())
+		return Plugin_Stop;               // not connected yet: PulseStats_OnStart starts it again
+
+	if (g_cvMaps.IntValue == 2)
+	{
+		int serial = -1;
+		ReadMapList(g_aMaps, serial, "mapchooser", MAPLIST_FLAG_CLEARARRAY|MAPLIST_FLAG_MAPSFOLDER);
+	}
+
+	char sMap[PLATFORM_MAX_PATH];
+	GetCurrentMap(sMap, sizeof(sMap));
+	if (g_aMaps.FindString(sMap) == -1)
+		g_aMaps.PushString(sMap);
+
+	SendTiers();
+	g_hTimer = CreateTimer(SECONDS_BETWEEN, Timer_SendMaps, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
+	return Plugin_Stop;
+}
+
+/** The tiers before the maps: a map's `tier` can only name one the daemon has. */
+void SendTiers()
+{
+	PulseStatsJsonArray tiers = new PulseStatsJsonArray();
+	int iCount = GetTiersCount();
+	for (int tier = 1; tier <= iCount; tier++)
+	{
+		char sTier[16], sName[64];
+		IntToString(tier, sTier, sizeof(sTier));
+		if (!GetTierNameFromInt(tier, sName, sizeof(sName)))
+			FormatEx(sName, sizeof(sName), "Tier %d", tier);
+
+		PulseStatsJson entity = new PulseStatsJson();
+		entity.SetString("target_name", sTier);
+		entity.SetString("display_name", sName);
+		tiers.PushObject(entity);
+	}
+	SendEntities("map_tier", tiers);
+}
+
+public Action Timer_SendMaps(Handle timer)
+{
+	if (!PulseStats_IsReady() || !HasMapchooser())
+	{
+		g_hTimer = null;
+		return Plugin_Stop;
+	}
+
+	PulseStatsJsonArray maps = new PulseStatsJsonArray();
+	for (int i = 0; i < MAPS_PER_PUSH && g_aMaps.Length > 0; i++)
+	{
+		char sMap[PLATFORM_MAX_PATH];
+		g_aMaps.GetString(g_aMaps.Length - 1, sMap, sizeof(sMap));
+		g_aMaps.Erase(g_aMaps.Length - 1);
+		maps.PushObject(MapEntity(sMap));
+	}
+	SendEntities("map", maps);
+
+	if (g_aMaps.Length > 0)
+		return Plugin_Continue;
+	g_hTimer = null;
+	return Plugin_Stop;
+}
+
+void SendEntities(const char[] sType, PulseStatsJsonArray entities)
+{
+	if (entities.Length == 0)
+	{
+		entities.Close();
+		return;
+	}
+	PulseStatsJson push = new PulseStatsJson();
+	push.SetString("type", "entity");
+	push.SetString("entity_type", sType);
+	push.SetObject("entities", entities);
+	PulseStats_SendJson("push", push);
+}
+
+/** One map as `push entity` takes it. Every info is sent, the empty ones too: a line taken out of the config goes. */
+PulseStatsJson MapEntity(const char[] sMap)
+{
+	PulseStatsJson entity = new PulseStatsJson();
+	entity.SetString("target_name", sMap);
+
+	char sText[192];
+	if (g_cvNames.BoolValue && MCE_GetMapDisplayName(sMap, sText, sizeof(sText)))
+		entity.SetString("display_name", sText);
+
+	PulseStatsJson infos = new PulseStatsJson();
+	sText[0] = '\0';
+	MCE_GetMapDescription(sMap, sText, sizeof(sText));
+	infos.SetString("description", sText);
+
+	int iTier = GetMapTier(sMap);
+	if (iTier > 0 && iTier <= GetTiersCount())
+	{
+		IntToString(iTier, sText, sizeof(sText));
+		infos.SetString("tier", sText);
+	}
+
+	infos.SetInt("min_players", GetMapMinPlayers(sMap));
+	infos.SetInt("max_players", GetMapMaxPlayers(sMap));
+
+	int iFrom = GetMapMinTime(sMap), iTo = GetMapMaxTime(sMap);       // HHMM: 2200, 930
+	sText[0] = '\0';
+	if (iFrom != iTo)
+		FormatEx(sText, sizeof(sText), "%02d:%02d - %02d:%02d", iFrom / 100, iFrom % 100, iTo / 100, iTo % 100);
+	infos.SetString("nominate_hours", sText);
+
+	sText[0] = '\0';
+	if (IsMapVIPRestricted(sMap))
+		StrCat(sText, sizeof(sText), "VIP");
+	if (IsMapLeaderRestricted(sMap))
+		StrCat(sText, sizeof(sText), sText[0] ? ", Leader" : "Leader");
+	if (IsMapAdminRestricted(sMap))
+		StrCat(sText, sizeof(sText), sText[0] ? ", Admin" : "Admin");
+	infos.SetString("nominate_only", sText);
+
+	infos.SetInt("max_extends", GetMapMaxExtends(sMap));
+	infos.SetInt("extend_minutes", GetMapExtendTime(sMap));
+
+	// what is left of the cooldown now: the other maps' move without them being played, so only while all are sent
+	if (g_cvMaps.IntValue == 2)
+	{
+		int iUntil = GetMapCooldownTime(sMap);
+		infos.SetInt("cooldown_maps", GetMapCooldown(sMap));
+		infos.SetInt("available_at", iUntil > GetTime() ? iUntil : 0);
+	}
+
+	entity.SetObject("infos", infos);
+	return entity;
+}
