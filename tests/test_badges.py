@@ -20,7 +20,6 @@ class BadgeTests(PackBase):
         await super().asyncSetUp()
         # PackBase declares the pack's entities by name alone: their infos (each badge's Stat and Needed) as a pack
         # load writes them
-        badge_type = self.server.entity_manager.get_entity_type(code="badge")
         for item in self.pack["entities"]:
             if item["entity_type"] in ("badge", "playtime_badge"):
                 entity = self.server.entity_manager.get_entity_type(code=item["entity_type"]) \
