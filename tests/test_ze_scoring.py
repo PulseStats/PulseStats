@@ -142,11 +142,11 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.points()[1], 24)
 
     # ---- the maps ------------------------------------------------------------------------------------
-    async def win(self, winner="humans", alive=(BOB,), duration=300):
+    async def win(self, winner="humans", alive=(BOB,), duration=300, map_name="ze_test"):
         for steam in (ALICE, BOB, CARL, DAVE):
             await self.client.request({"method": "push", "push": {
                 "type": "player", "action": "alive", "player": {"unique_id": steam, "alive": steam in alive}}})
-        await self.push("round_end", winner=winner, map="ze_test", duration=duration)
+        await self.push("round_end", winner=winner, map=map_name, duration=duration)
 
     async def test_the_humans_who_escaped_are_paid(self):
         await self.start()                                                        # a map never played before: 100%
@@ -189,7 +189,7 @@ class ScoringTests(ZeServer):
                 self.assertEqual(self.points()[0] - before, points)               # 2.5 is 3, 2.75 is 3
 
     async def test_a_map_is_ranked_among_the_maps_of_its_category(self):
-        await self.start()
+        await self.start(nemesis_fixed_win=False)
         await self.maps(5, played=lambda n: 1000 - n)                             # five Normal maps, played more
         for name, said, played in (("ze_nem_1", "Nemesis", 50), ("ze_nem_2", "NEMESIS map", 9), ("ze_knife", "knife", 3)):
             await self.describe(**{name: said})
@@ -284,8 +284,27 @@ class ScoringTests(ZeServer):
         self.assertEqual((self.server.entity.get_info_value("next_map"), self.server.entity.get_info_value("current_map")),
                          ("", "ze_a"))
 
-    async def test_an_mg_map_counts_nothing(self):
+    async def test_nemesis_knife_and_mg_maps_pay_fixed_points(self):
         await self.start()
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode", ze_mg="MG")
+        for number, name in enumerate(("ze_nem", "ze_knife", "ze_mg"), start=1):
+            await self.push("map_start", map=name)
+            await self.push("round_start", map=name)
+            self.assertFalse(self.server.stats_held)                              # an MG map counts like the others
+            category = self.entity("map", name).get_info_value("category")
+            self.assertEqual(await self.told(f"pays 5 points ({category} map, 2 for the zombies)"), 1)
+            await self.win(alive=(BOB,), map_name=name)
+            await self.win(winner="zombies", alive=(ALICE,), map_name=name)
+            self.assertEqual((self.points(), self.stat("player", ALICE, "skill")), ((5 * number, 0, 0), 1000 + 2 * number))
+        self.server.config.set_override("css_zescape.mg_fixed_win", False)         # like the Normal maps
+        await self.win(alive=(BOB,), map_name="ze_mg")
+        await self.win(winner="zombies", alive=(ALICE,), map_name="ze_mg")
+        self.assertEqual((self.points()[0], self.stat("player", ALICE, "skill")), (15 + 25, 1006))
+
+    async def test_a_server_may_pause_the_mg_maps(self):
+        await self.start()
+        self.server.config.set_override("PauseStatsWhen", "scope.type == 'map' and scope.infos.category == 'MG'")
+        self.server.config.set_override("PauseStatsName", "MG maps do not count")
         await self.describe(ze_mg="Fun MG map", ze_next="4 stages")
         await self.push("map_end", map="ze_test")
         await self.push("map_start", map="ze_mg")
