@@ -1,9 +1,10 @@
 /**
  * A server on one sheet, to keep or to send: its numbers and the best of every kind of thing it counts, of all time or
- * of one day, week, map... The sheet is the same light paper in every theme, and "Save as PDF" is the browser's own
- * print dialog (its "Save as PDF" destination), which prints the sheet and nothing of the panel around it. The same
- * tables come as a CSV for a spreadsheet.
+ * of one day, week, map... The sheet wears the website's theme, another one picked here, or plain white paper, and
+ * "Save as PDF" is the browser's own print dialog (its "Save as PDF" destination), which prints the sheet and nothing
+ * of the panel around it. The same tables come as a CSV for a spreadsheet.
  */
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
@@ -17,9 +18,13 @@ import {
   formatDate,
   formatDuration,
   formatTypedValue,
-  formatValue,
 } from "../components/ui";
 import { useApi } from "../hooks/useApi";
+import { useSite } from "../site/SiteContext";
+import { THEME_GROUPS, findTheme, groupThemes } from "../site/themes";
+
+/** The sheet's theme that is no theme of the site: black on white, for a printer. */
+const PAPER = "paper";
 
 function periodLabel(period: Period): string {
   const when = formatDate(period.started_at);
@@ -45,6 +50,26 @@ export default function SummaryPage() {
     ? groupGivenAwards(awards.data.is_open ? (awards.data.pending_awards ?? []) : (awards.data.awards ?? []))
     : [];
   const listed = list.data?.items ?? [];
+
+  // "" is the website's own, as this visitor sees it (their choice, the site's, or the system's Dark or Light)
+  const { site, theme: siteTheme, themes } = useSite();
+  const [picked, setPicked] = useState("");
+  const system = window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  const theme = picked === PAPER ? "light" : picked || siteTheme || system;
+  const definition = findTheme(theme, themes);
+  // the site's accent colour recolours the site's theme, so it does this sheet's too; another theme keeps its own
+  const accent = !picked && site.accent ? ({ "--accent": site.accent, "--accent-strong": site.accent } as CSSProperties) : undefined;
+  const paper = useRef<HTMLElement>(null);
+  // the margins of a printed page are the root's to paint, and the root is in the panel's theme: it is told the sheet's
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (paper.current) root.style.setProperty("--sheet-bg", getComputedStyle(paper.current).backgroundColor);
+    root.style.setProperty("--sheet-scheme", definition?.scheme ?? "light");
+    return () => {
+      root.style.removeProperty("--sheet-bg");
+      root.style.removeProperty("--sheet-scheme");
+    };
+  }, [theme, picked, definition, data]);
 
   return (
     <>
@@ -84,6 +109,19 @@ export default function SummaryPage() {
             ))}
           </select>
         )}
+        <select className="input input-narrow" aria-label="Theme of the PDF" value={picked} onChange={(event) => setPicked(event.target.value)}>
+          <option value="">The website's theme</option>
+          <option value={PAPER}>White paper</option>
+          {groupThemes(themes).map((group) => (
+            <optgroup key={group.id} label={THEME_GROUPS.find((one) => one.id === group.id)?.label ?? group.id}>
+              {group.themes.map((one) => (
+                <option key={one.id} value={one.id}>
+                  {one.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
         <button type="button" className="button" disabled={!data} onClick={() => window.print()}>
           Save as PDF
         </button>
@@ -97,7 +135,13 @@ export default function SummaryPage() {
       ) : !data ? (
         <Spinner />
       ) : (
-        <article className="summary-sheet" data-theme="light">
+        <article
+          ref={paper}
+          className={picked === PAPER ? "summary-sheet paper" : "summary-sheet"}
+          data-theme={theme}
+          data-base-theme={definition?.base}
+          style={accent}
+        >
           <header className="summary-head">
             <div>
               <h1>{data.server.name}</h1>
@@ -151,7 +195,7 @@ export default function SummaryPage() {
                 {given.map((award) => (
                   <li key={award.award_key}>
                     <strong>{award.display_name}</strong>{" "}
-                    {award.winners.map((one) => `${one.rank}. ${one.name ?? one.target_name ?? "—"} (${formatValue(one.value)})`).join(", ")}
+                    {award.winners.map((one) => `${one.rank}. ${one.name ?? one.target_name ?? "—"} (${formatTypedValue(one.value, one.value_type)})`).join(", ")}
                   </li>
                 ))}
               </ul>

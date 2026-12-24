@@ -4205,11 +4205,14 @@ a + .dot-label {
   background: var(--text-muted);
 }
 
-/* the Export page: one sheet of light paper in every theme, and the only thing that is printed */
+/* the Export page: one sheet in the theme picked for it (it carries its own data-theme), and the only thing printed */
 .summary-sheet {
-  background: #ffffff;
+  background: var(--bg);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  color: #1c2230;
+  color: var(--text);
+  color-scheme: inherit;
+  font-family: var(--font);
   margin: 0 auto;
   max-width: 900px;
   padding: 32px;
@@ -4217,7 +4220,7 @@ a + .dot-label {
 
 .summary-head {
   align-items: flex-start;
-  border-bottom: 2px solid #1c2230;
+  border-bottom: 2px solid var(--accent);
   display: flex;
   gap: var(--space-3);
   justify-content: space-between;
@@ -4246,13 +4249,21 @@ a + .dot-label {
 
 .summary-numbers {
   display: grid;
-  gap: 12px 20px;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
   margin: 18px 0 0;
 }
 
+.summary-numbers > div {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  break-inside: avoid;
+  padding: 8px 12px;
+}
+
 .summary-numbers dt {
-  color: #596273;
+  color: var(--text-muted);
   font-size: 0.78rem;
 }
 
@@ -4260,6 +4271,30 @@ a + .dot-label {
   font-size: 1.2rem;
   font-weight: 600;
   margin: 0;
+}
+
+.summary-sheet h1 {
+  font-family: var(--font-heading);
+  margin: 0;
+}
+
+.summary-sheet h2 {
+  color: var(--accent);
+}
+
+.summary-sheet .muted,
+.summary-sheet th {
+  color: var(--text-muted);
+}
+
+.summary-sheet tbody tr:nth-child(odd) {
+  background: var(--bg-elevated);
+}
+
+.summary-sheet.paper {
+  --accent: #1c2230;
+  --bg: #ffffff;
+  --bg-elevated: #ffffff;
 }
 
 .summary-awards {
@@ -4281,7 +4316,7 @@ a + .dot-label {
 
 .summary-sheet th,
 .summary-sheet td {
-  border-bottom: 1px solid #dfe3ea;
+  border-bottom: 1px solid var(--border);
   padding: 4px 8px;
   text-align: left;
 }
@@ -4303,6 +4338,10 @@ a + .dot-label {
   break-inside: avoid;
 }
 
+@page summary {
+  margin: 0;
+}
+
 @media print {
   body:has(.summary-sheet) :is(.sidebar, .topbar, .site-foot, .no-print, .notice, .rail-tip) {
     display: none;
@@ -4312,7 +4351,7 @@ a + .dot-label {
   body:has(.summary-sheet),
   body:has(.summary-sheet) :is(.app, .layout, .content, .page-enter) {
     animation: none;
-    background: #ffffff !important;
+    background: var(--sheet-bg, #ffffff) !important;
     display: block;
     height: auto;
     margin: 0;
@@ -4321,15 +4360,29 @@ a + .dot-label {
     padding: 0;
   }
 
-  /* the root's own colours: the page's margins are painted with them, whatever the theme */
+  /* the root paints the page's margins: in the sheet's colours (SummaryPage tells it), not the panel's */
   html:has(.summary-sheet) {
-    color-scheme: light !important;
+    color-scheme: var(--sheet-scheme, light) !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
+  /* a browser leaves backgrounds out of a print to save ink: here they are the theme */
+  .summary-sheet,
+  .summary-sheet * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* no page margins, which a browser paints in a colour of its own: the sheet's padding is them, on every page */
   .summary-sheet {
+    border: 0;
     border-radius: 0;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     max-width: none;
-    padding: 0;
+    padding: 11mm;
+    page: summary;
   }
 }
 

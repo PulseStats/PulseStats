@@ -4331,6 +4331,7 @@
             "description": "The part of the points a win on this map pays, by how often it is played next to the maps of its category (css_zescape.map_multiplier): 0.1 is 10%. Worked out when the map starts and kept until it ends.",
             "value_config": {
                 "section": "points",
+                "period_tracked": false,
                 "type": "float",
                 "initial": 1.0,
                 "events": {
@@ -4467,6 +4468,7 @@
             "description": "What this boss's points are multiplied by (css_zescape.boss_multiplier). Worked out when a fight starts, from the fights before it.",
             "value_config": {
                 "section": "points",
+                "period_tracked": false,
                 "type": "float",
                 "initial": 1.0,
                 "events": {

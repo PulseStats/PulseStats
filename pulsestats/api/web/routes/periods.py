@@ -212,6 +212,7 @@ async def get_period(
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
         payload["awards"] = []
         titles = {award.award_key: award.display_name for award in manager.applicable_awards(open_period)}
+        value_types = {award.award_key: award.value_type for award in manager.applicable_awards(open_period)}
         pending = []
         for award_key, entity_id, rank, value in computed:
             type_code, target_name = open_period.meta.get(entity_id, (None, None))
@@ -222,7 +223,7 @@ async def get_period(
                 entity_id, target_name, name, image = None, None, HIDDEN_PLAYER_NAME, None
             pending.append({"award_key": award_key, "display_name": titles.get(award_key) or award_key,
                             "entity_id": entity_id, "entity_type": type_code, "rank": rank, "value": value,
-                            "target_name": target_name, "name": name,
+                            "value_type": value_types.get(award_key), "target_name": target_name, "name": name,
                             "image": image, "image_fit": image_fit})
         payload["pending_awards"] = pending
     else:
@@ -784,7 +785,7 @@ async def _periods_given(context: WebContext, server: Any, viewer: Viewer, repos
                     "winners": [],
                 }
             entry["winners"].append({key: award[key] for key in
-                                     ("rank", "value", "target_name", "name", "image", "entity_type")})
+                                     ("rank", "value", "value_type", "target_name", "name", "image", "entity_type")})
         items.append({
             "period_id": int(period["id"]),
             "kind": period["kind"],
@@ -875,7 +876,7 @@ async def award_history(
             "scope_name": (scope_data.get("display_name") or period.get("scope_target_name")),
             "scope_entity_type": _type_code(server, period.get("scope_type_id")),
             "winners": [{key: award[key] for key in
-                         ("rank", "value", "target_name", "name", "image", "entity_type")}
+                         ("rank", "value", "value_type", "target_name", "name", "image", "entity_type")}
                         for award in winners],
         })
 
