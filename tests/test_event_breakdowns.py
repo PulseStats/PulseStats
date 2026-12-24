@@ -169,7 +169,7 @@ class EventBreakdownTests(unittest.IsolatedAsyncioTestCase):
         blocks = (await web.get("/api/servers/test1/entities/boss/lasermachine/links")).json()
         first = blocks["items"][0]
         self.assertEqual((first["display_name"], [row["target_name"] for row in first["items"]]),
-                         ("Most damage to lasermachine", [BOB, CARL]))
+                         ("Most damage to it", [BOB, CARL]))
 
         # a player's profile: a Bosses section, a row per boss they took on
         profile = (await web.get(f"/api/servers/test1/players/{BOB}")).json()

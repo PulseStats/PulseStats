@@ -176,15 +176,15 @@ by that column.
 
 ```json
 {"code": "map", "data": {"breakdown": {"period": "map"}, "links": [
-  {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},
-  {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills on {name}"}]}}
+  {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played it the most"},
+  {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills"}]}}
 ```
 
 What the packs ship: every weapon ranks its players by every stat about it (`category: weapon`: its kills and
 headshots, the defending damage dealt with it on the zombie packs), every team by every stat about it (the time on
 it; on `css_default` the kills on it too, `kills_as_ct` and `kills_as_t`), every hit group by its hits, and every map
 by times played, time played and kills there (defending damage, infections and zombie kills on the zombie packs),
-and on `css_ze` every map lists its bosses (`Bosses of <map>`).
+and on `css_ze` every map lists who nominated it the most and its bosses.
 
 The import checks every link: a stat its type does not have, a column a breakdown does not have, a breakdown on a type
 that keeps none, an entity's category link that is about nothing. A type's `category` link may match nothing in the

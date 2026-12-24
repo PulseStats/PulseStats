@@ -59,9 +59,9 @@
                 },
                 "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
                 "links": [
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played {name} the most"},
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "seconds", "display_name": "Most time on {name}"},
-                    {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills on {name}"}
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "periods", "display_name": "Played it the most"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "seconds", "display_name": "Most time"},
+                    {"entity_type": "player", "source": "breakdown", "stat_key": "kills", "display_name": "Most kills"}
                 ],
                 "type_image": "/api/images/types/map.svg",
                 "image": "/api/images/games/css/maps/{target_name_lower}.jpg",
