@@ -463,6 +463,8 @@ class EntityManager:
                 return definition.value_type.coerce(value)
             except ValueError:
                 raise ValueError(f"info '{definition.info_key}' must be a {definition.value_type_str}") from None
+        if value == "" and definition.default_value == "":
+            return ""                       # it names nobody again: the next map, once it is the one being played
         target_name = self._valid_target_name(value)
         if target_name is None:
             raise ValueError(f"info '{definition.info_key}' must be a valid target_name")

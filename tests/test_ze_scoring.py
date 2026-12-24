@@ -238,6 +238,25 @@ class ScoringTests(ZeServer):
                  for code in ("nemesis_maps", "knife_maps", "mg_maps")}
         self.assertEqual(lists, {"nemesis_maps": {"ze_b"}, "knife_maps": {"ze_c", "ze_i"}, "mg_maps": {"ze_d", "ze_e"}})
 
+    async def test_nominations_votes_and_the_next_map(self):
+        await self.start()
+        await self.push("map_nominated", player=BOB, map="ze_a", vip=True)
+        await self.push("map_nominated", player=CARL, map="ze_a")
+        await self.push("map_unnominated", player=CARL, map="ze_a")                # Carl changes his mind
+        await self.push("map_nominated", player=CARL, map="ze_b")
+        self.assertEqual([self.stat("map", name, "nominations") for name in ("ze_a", "ze_b")], [1, 1])
+        self.assertEqual([self.stat("player", one, "nominations") for one in (BOB, CARL)], [1, 1])
+        self.assertEqual(self.entities.get_entity_stat("server", None, "nominations"), 2)
+        await self.push("map_vote_won", map="ze_a")
+        await self.push("map_extended", map="ze_test")
+        self.assertEqual((self.stat("map", "ze_a", "votes_won"), self.stat("map", "ze_a", "vote_rate"),
+                          self.stat("map", "ze_test", "extends_voted")), (1, 100, 1))
+        await self.push("next_map", map="ze_a")
+        self.assertEqual(self.server.entity.get_info_value("next_map"), "ze_a")
+        await self.push("map_start", map="ze_a")                                   # it is the one played now
+        self.assertEqual((self.server.entity.get_info_value("next_map"), self.server.entity.get_info_value("current_map")),
+                         ("", "ze_a"))
+
     async def test_an_mg_map_counts_nothing(self):
         await self.start()
         await self.describe(ze_mg="Fun MG map", ze_next="4 stages")

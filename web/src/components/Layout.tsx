@@ -15,6 +15,7 @@
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
+import CurrentMap from "./CurrentMap";
 import { serverPath } from "../api/client";
 import Footer from "./Footer";
 import GlobalSearch from "./GlobalSearch";
@@ -575,7 +576,12 @@ export function ServerHeader({ server, children }: { server: ServerSummary; chil
           <span className="mono">{server.address}</span> · {server.game_short_name} ·{" "}
           <OnlineDot online={server.is_online} />
           {server.is_online && ` · ${server.players_online} player(s)`}
-          {server.current_map && ` · ${server.current_map}`}
+          {server.current_map && (
+            <>
+              {" · "}
+              <CurrentMap server={server} />
+            </>
+          )}
         </p>
         <div className="row" style={{ marginTop: "0.45rem" }}>
           {server.disabled && <Badge tone="warn">disabled</Badge>}

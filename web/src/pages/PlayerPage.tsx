@@ -32,6 +32,7 @@ import PlayerSignature from "../components/PlayerSignature";
 import StatChanges from "../components/StatChanges";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
+import PlaytimeSplit from "../components/PlaytimeSplit";
 import { InfoTile, InfoValue, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
 import Opponents from "../components/Opponents";
 import { AwardGrid, MedalTally } from "../components/Awards";
@@ -207,9 +208,9 @@ export default function PlayerPage() {
         return (
           <Stat
             icon={<IconClock />}
-            label="Playtime"
+            label="Total playtime"
             value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
-            hint={<>active {active}</>}
+            hint={<PlaytimeSplit seconds={data.playtime} />}
           />
         );
       case "active_playtime":

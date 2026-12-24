@@ -108,6 +108,8 @@ def server_summary(server: Server) -> dict[str, Any]:
         "image": server.image,
         "thumbnail": server.thumbnail,
         "current_map": current_map(server),
+        # the type its page is under, so the map can be a link: null when the pack keeps it as plain text
+        "current_map_type": current_map_type(server),
     }
 
 
@@ -129,6 +131,14 @@ def current_map(server: Server) -> str | None:
     if isinstance(value, str) and value:
         return value
     return None
+
+
+def current_map_type(server: Server) -> str | None:
+    """The code of the entity type `current_map` names one of, None when it is not an entity info."""
+    if server.entity is None:
+        return None
+    definition = server.entity.type.infos.get("current_map")
+    return definition.value_entity_type.code if definition is not None and definition.value_entity_type is not None else None
 
 
 # Conventions of the game packs, the way `current_map` above is one: the daemon hard-codes no team, it only
@@ -1363,6 +1373,8 @@ def overview_tiles(entity_type: EntityType, page: str, include_hidden: bool = Fa
         else:
             main = [definition.stat_key for definition in stats_type.stats.values()
                     if definition.stat_key in stats and (definition.is_main or definition.is_leaderboard)]
+            # the main one first (a player's skill), wherever the pack declares it: five others are not in its way
+            main.sort(key=lambda key: not stats_type.stats[key].is_main)
             chosen = [("stat", key) for key in main[:5]]
             if page == "entity":
                 # where it stands comes first: "#3 by kills" is what a map's or a weapon's page is read for
