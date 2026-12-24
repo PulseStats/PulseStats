@@ -4,13 +4,13 @@
     - Every round the humans win pays the ones alive, by how often the map is played. A boss pays the players who helped take it down, by how often it wins.
     - A zombie gets `infect_skill_points` (2) for an infection, and `human_kill_skill_points` (1) for killing a human instead, as the Nemesis zombies do.
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too.
-    - The maps are split into Nemesis, Knife, MG and Normal. On the first three a win pays a fixed 5 points to the humans and 2 to the zombies.
+    - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 5 points to the humans and 2 to the zombies; an MG map counts nothing.
 
 Every number is on the server's **Formulas** or **Configuration** page. The keys start with `css_zescape.`.
 
 ## What a round win pays
 
-**On a Nemesis, a Knife or an MG map**, every round pays the winners who are alive at its end a fixed number of points:
+**On a Nemesis or a Knife map** (and on an MG map, on a server that [does not pause them](#mapchooser-extended)), every round pays the winners who are alive at its end a fixed number of points:
 
 | Key | Default | |
 |---|---|---|
@@ -81,9 +81,10 @@ Each category is a list of its own under **Maps** and in game (`!getstats nemesi
 `normal_maps`), and a column of the maps' ranking. Each has its own popularity ranking, which
 decides what a round win pays.
 
-**A kind of map can count nothing.** Write `scope.type == 'map' and scope.infos.category == 'MG'` in the config key
-`PauseStatsWhen`: while an MG map is played every stat is paused, playtime included, and every round start says so, with
-the name in `PauseStatsName`. It is empty by default.
+**MG maps do not count.** While one is played every stat is paused, playtime included, and every round start says so.
+It is the config key `PauseStatsWhen` (`scope.type == 'map' and scope.infos.category == 'MG'`): empty it to count them,
+with the fixed win points of the Nemesis maps, or write `scope.infos.category in ['MG', 'Knife']` to pause more.
+`PauseStatsName` is what the chat says.
 
 **What happens to the maps**, from the forwards of Mapchooser Extended and Nominations Extended: how many times a map was
 nominated (one that is gone before the vote - taken back, replaced, removed by an admin, or its player left - is taken off again), won the vote and was extended, how many maps each player
