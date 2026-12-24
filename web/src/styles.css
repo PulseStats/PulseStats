@@ -4205,6 +4205,57 @@ a + .dot-label {
   background: var(--text-muted);
 }
 
+/* the server page's Activity tab: a time and a sentence a line, under the day it happened */
+.activity-log {
+  list-style: none;
+  margin: var(--space-3) 0;
+  padding: 0;
+}
+
+.activity-day {
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+  margin: var(--space-3) 0 var(--space-2);
+  padding-bottom: 4px;
+}
+
+.activity-line {
+  border-left: 3px solid var(--border-strong);
+  display: flex;
+  gap: var(--space-3);
+  padding: 4px var(--space-3);
+}
+
+.activity-line time {
+  flex: none;
+  font-size: 0.85em;
+}
+
+.activity-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-line.joins {
+  border-left-color: var(--online);
+}
+
+.activity-line.kills,
+.activity-line.infections,
+.activity-line.bosses {
+  border-left-color: var(--danger);
+}
+
+.activity-line.maps,
+.activity-line.nominations {
+  border-left-color: var(--accent);
+}
+
+.activity-line.rounds,
+.activity-line.objectives {
+  border-left-color: var(--warn);
+}
+
 /* the server page's Latest awards: one block per kind of period, its name and when it ended over its awards */
 .latest-awards + .latest-awards {
   margin-top: var(--space-4);

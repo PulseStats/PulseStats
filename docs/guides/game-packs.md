@@ -85,6 +85,21 @@ placeholders of the pack's text as buttons, the chat line drawn as the game draw
 conditions and its raw text. In Advanced mode the Formulas and Notifications pages are the sidebar's **Developer**
 section. Both tables show a value as a summary: a number, the message, "Conditions · 3 cases" or "Expression".
 
+### What the Activity tab says
+
+A server's page has an **Activity** tab: its event log as sentences. Each event's is a `server_config` key,
+`activity.<group>.<event>` (the group is the filter it is under), and an event without one is not told:
+
+```json
+"activity.kills.player_death": "{attacker} killed {victim} with {weapon}{' (headshot)' if event.headshot else ''} || {victim} died",
+"activity.nominations.map_nominated": "{player} nominated {map}"
+```
+
+`{attacker}`, a role of the event, is a link to that entity; any other `{...}` is an expression on `event` and the roles.
+`||` separates versions, and the first one whose roles all took part, each somebody else, is used. A server changes one,
+or hides it with an empty text, on its *Configuration* page. An event that is not saved (`dont_save`) cannot be told, nor
+what was played while the stats were paused.
+
 ### Categories (sections)
 
 Every stat and info is shown in one **category** of its type: a tab of its pages on the website, a menu of

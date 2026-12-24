@@ -49,7 +49,9 @@ class OverviewTilesTests(WebBase):
 
     async def test_without_a_choice_every_page_keeps_its_tiles(self):
         alice = await self.page(ALICE)
-        main = [f"stat:{stat['stat_key']}" for stat in alice["stats"] if stat["is_main"] or stat["is_leaderboard"]][:5]
+        leading = [stat for stat in alice["stats"] if stat["is_main"] or stat["is_leaderboard"]]
+        leading.sort(key=lambda stat: not stat["is_main"])            # the main stat (the skill) first, always there
+        main = [f"stat:{stat['stat_key']}" for stat in leading][:5]
         self.assertTrue(main)
         self.assertEqual(tiles(alice), [*main, "builtin:playtime", "builtin:activity", "builtin:last_seen"])
 

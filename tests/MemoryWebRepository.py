@@ -1617,7 +1617,8 @@ class MemoryWebRepository:
                 _type_id, target_name = names.get(entity_id, (None, None))
                 current_name = (self.repository.players.get(entity_id) or {}).get("current_name")
                 result.setdefault(event_id, {})[role] = {
-                    "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name}
+                    "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name,
+                    **({"hidden": True} if (self.repository.players.get(entity_id) or {}).get("hide_profile") else {})}
         return result
 
     def player_events(self, server_id: int, entity_id: int, event_type_ids: Collection[int],
