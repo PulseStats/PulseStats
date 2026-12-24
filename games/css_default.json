@@ -1565,6 +1565,7 @@
             "stat_key": "rounds_played",
             "display_name": "Rounds played",
             "value_config": {
+                "period_tracked": true,
                 "section": "general",
                 "type": "int",
                 "initial": 0,
@@ -3910,6 +3911,7 @@
             "display_name": "Kills",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -3932,6 +3934,7 @@
             "display_name": "Rounds",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "general",
                 "type": "int",
                 "initial": 0,
@@ -3954,6 +3957,7 @@
             "display_name": "Suicides",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -3976,6 +3980,7 @@
             "display_name": "Headshots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -3998,6 +4003,7 @@
             "display_name": "Bombs planted",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "objectives",
                 "type": "int",
                 "initial": 0,
@@ -4015,6 +4021,7 @@
             "display_name": "Bombs defused",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "objectives",
                 "type": "int",
                 "initial": 0,
@@ -4032,6 +4039,7 @@
             "display_name": "Counter-Terrorist round wins",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -4059,6 +4067,7 @@
             "display_name": "Terrorist round wins",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -4086,6 +4095,7 @@
             "display_name": "Map rounds",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4108,6 +4118,7 @@
             "display_name": "Map Counter-Terrorist wins",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4135,6 +4146,7 @@
             "display_name": "Map Terrorist wins",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4162,6 +4174,7 @@
             "display_name": "Maps started",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4179,6 +4192,7 @@
             "display_name": "Map changes",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4201,6 +4215,7 @@
             "display_name": "Counter-Terrorist shots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -4223,6 +4238,7 @@
             "display_name": "Map Counter-Terrorist shots",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4245,6 +4261,7 @@
             "display_name": "Counter-Terrorist hits",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -4267,6 +4284,7 @@
             "display_name": "Map Counter-Terrorist hits",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4289,6 +4307,7 @@
             "display_name": "Terrorist shots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -4311,6 +4330,7 @@
             "display_name": "Map Terrorist shots",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -4333,6 +4353,7 @@
             "display_name": "Terrorist hits",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -4355,6 +4376,7 @@
             "display_name": "Map Terrorist hits",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,

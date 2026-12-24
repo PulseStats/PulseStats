@@ -1275,6 +1275,7 @@
             "stat_key": "rounds_played",
             "display_name": "Rounds played",
             "value_config": {
+                "period_tracked": true,
                 "section": "general",
                 "type": "int",
                 "initial": 0,
@@ -1865,6 +1866,7 @@
             "display_name": "Kills",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -1887,6 +1889,7 @@
             "display_name": "Rounds",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "general",
                 "type": "int",
                 "initial": 0,
@@ -1909,6 +1912,7 @@
             "display_name": "Suicides",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -1931,6 +1935,7 @@
             "display_name": "Headshots",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -1953,6 +1958,7 @@
             "display_name": "Map rounds",
             "description": "Cumulative server-wide sum of this counter across maps.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -1975,6 +1981,7 @@
             "display_name": "Maps started",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -1992,6 +1999,7 @@
             "display_name": "Map changes",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "this_map",
                 "type": "int",
                 "initial": 0,
@@ -2014,6 +2022,7 @@
             "display_name": "Shots",
             "description": "Server-wide cumulative counter (the games that have weapon_fire).",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -2031,6 +2040,7 @@
             "display_name": "Hits",
             "description": "Server-wide cumulative counter.",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,

@@ -756,6 +756,11 @@ export default function ServerPage() {
             <IconTrash /> Delete
           </button>
         </Can>
+        <Can permission="players.view">
+          <Link className="button ghost small" to={`/servers/${serverRef}/summary`} title="A summary of the server to print, or to save as a PDF or a CSV">
+            Export
+          </Link>
+        </Can>
         <button type="button" className="button ghost small" onClick={server.reload}>
           <IconRefresh /> Refresh
         </button>

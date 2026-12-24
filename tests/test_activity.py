@@ -87,6 +87,21 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
                "participants": {"player": {"entity_id": 1, "target_name": BOB, "name": "Bob", **extra}}}
         return activity.tell(self.server, row, activity.sentences(self.server)["player_changename"][1], set(), False)
 
+    async def test_a_maps_summary_has_the_servers_numbers(self):
+        """The Export page (routes/summary.py): the packs track the server's own stats in the periods."""
+        await self.push("map_start", map="ze_test")
+        await self.push("map_nominated", player=BOB, map="ze_mako")
+        await self.server.flush()
+        period = self.server.period_manager.open["map"].id
+        payload = (await self.web.get("/api/servers/test1/summary", period=period)).json()
+        self.assertEqual({one["stat_key"]: one["value"] for one in payload["numbers"]}["nominations"], 1)
+
+    async def test_a_profile_leads_with_what_the_game_is_about(self):
+        """Skill first, then the zombie game's stats: not the first ranked ones of the pack, a weapon's kills each."""
+        page = (await self.web.get(f"/api/servers/test1/players/{ALICE}")).json()
+        self.assertEqual([tile["key"] for tile in page["tiles"]],
+                         ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "playtime", "activity", "last_seen"])
+
     async def test_a_server_words_or_hides_an_event(self):
         await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
         self.server.config.set_override("activity.kills.player_death", "{attacker} got {victim}")

@@ -1359,6 +1359,22 @@ export interface AwardPeriodEntry {
   awards: AwardGiven[];
 }
 
+/** A server on one sheet: `GET .../summary`, of all time or of what one period counted. */
+export interface ServerSummarySheet {
+  server: ServerSummary;
+  period: Period | null;
+  generated_at: string;
+  numbers: { stat_key: string; display_name: string; type: string; value: number }[];
+  sections: {
+    entity_type: string;
+    display_name: string;
+    ranked_by: string;
+    total: number;
+    stats: { stat_key: string; display_name: string; type: string }[];
+    items: { rank: number; target_name: string; name: string; stats: Record<string, unknown> }[];
+  }[];
+}
+
 /** One thing that happened on a server, as a sentence: `GET .../activity-log`. A part with a target is an entity to link to. */
 export interface ActivityItem {
   id: number;

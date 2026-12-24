@@ -4205,6 +4205,134 @@ a + .dot-label {
   background: var(--text-muted);
 }
 
+/* the Export page: one sheet of light paper in every theme, and the only thing that is printed */
+.summary-sheet {
+  background: #ffffff;
+  border-radius: var(--radius);
+  color: #1c2230;
+  margin: 0 auto;
+  max-width: 900px;
+  padding: 32px;
+}
+
+.summary-head {
+  align-items: flex-start;
+  border-bottom: 2px solid #1c2230;
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding-bottom: 12px;
+}
+
+.summary-head p {
+  margin: 4px 0 0;
+}
+
+.summary-head > p {
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+.summary-sheet h2 {
+  break-after: avoid;
+  font-size: 1.05rem;
+  margin: 22px 0 6px;
+}
+
+.summary-sheet h2 .muted {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.summary-numbers {
+  display: grid;
+  gap: 12px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  margin: 18px 0 0;
+}
+
+.summary-numbers dt {
+  color: #596273;
+  font-size: 0.78rem;
+}
+
+.summary-numbers dd {
+  font-size: 1.2rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.summary-awards {
+  columns: 2;
+  font-size: 0.85rem;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.summary-awards li {
+  break-inside: avoid;
+}
+
+.summary-sheet table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  width: 100%;
+}
+
+.summary-sheet th,
+.summary-sheet td {
+  border-bottom: 1px solid #dfe3ea;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.summary-sheet th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.summary-sheet td {
+  overflow-wrap: anywhere;
+}
+
+.summary-sheet .numeric {
+  text-align: right;
+}
+
+.summary-sheet tr {
+  break-inside: avoid;
+}
+
+@media print {
+  body:has(.summary-sheet) :is(.sidebar, .topbar, .site-foot, .no-print, .notice, .rail-tip) {
+    display: none;
+  }
+
+  html:has(.summary-sheet),
+  body:has(.summary-sheet),
+  body:has(.summary-sheet) :is(.app, .layout, .content, .page-enter) {
+    animation: none;
+    background: #ffffff !important;
+    display: block;
+    height: auto;
+    margin: 0;
+    max-width: none;
+    overflow: visible;
+    padding: 0;
+  }
+
+  /* the root's own colours: the page's margins are painted with them, whatever the theme */
+  html:has(.summary-sheet) {
+    color-scheme: light !important;
+  }
+
+  .summary-sheet {
+    border-radius: 0;
+    max-width: none;
+    padding: 0;
+  }
+}
+
 /* the server page's Activity tab: a time and a sentence a line, under the day it happened */
 .activity-log {
   list-style: none;
