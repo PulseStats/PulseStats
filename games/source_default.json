@@ -566,9 +566,30 @@
             "listeners": [
                 {
                     "description": "While MinPlayers holds (stats paused), tell everybody at every round start how many players it takes. Who counts: MinPlayersActive, MinPlayersBot.",
-                    "enabled": "not server.counting.counted and not server.counting.paused",
+                    "enabled": "server.counting.reason == 'min_players'",
                     "notification": {
                         "broadcast": {"key": "notify.round_start.broadcast"}
+                    }
+                },
+                {
+                    "description": "While the ranking is paused for an event, tell everybody at every round start.",
+                    "enabled": "server.counting.reason == 'event'",
+                    "notification": {
+                        "broadcast": {"key": "notify.round_start.event.broadcast"}
+                    }
+                },
+                {
+                    "description": "While a stat pause of the website holds, tell everybody at every round start, with its name.",
+                    "enabled": "server.counting.reason == 'stat_pause'",
+                    "notification": {
+                        "broadcast": {"key": "notify.round_start.stat_pause.broadcast"}
+                    }
+                },
+                {
+                    "description": "During the warmup, tell everybody at every round start.",
+                    "enabled": "server.counting.reason == 'warmup'",
+                    "notification": {
+                        "broadcast": {"key": "notify.round_start.warmup.broadcast"}
                     }
                 }
             ]
@@ -2587,6 +2608,9 @@
         "notify.info.badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_badge_new.infos.name or variables.this_badge_new.target_name}{default} badge! ({format_num(this.stats.skill)} points)",
         "notify.info.playtime_badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_playtime_badge_new.infos.name or variables.this_playtime_badge_new.target_name}{default} playtime badge! ({format_duration(this.stats.playtime)} played)",
         "notify.round_start.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks.",
+        "notify.round_start.event.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: the ranking is paused for an event. Nothing played counts for points, ranks or awards.",
+        "notify.round_start.stat_pause.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.pause_name}{default}. Nothing played counts for points, ranks or awards.",
+        "notify.round_start.warmup.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: warmup. Points count when it ends.",
         "notify.ranking_paused.broadcast": "{config.ChatTag} {red}Ranking paused for an event{default}: nothing played from now on counts for points, ranks or awards.",
         "notify.ranking_resumed.broadcast": "{config.ChatTag} {green}Ranking resumed{default}: points and ranks count again.",
         "notify.player_connect.player": "{config.ChatTag} {red}The ranking is paused for an event{default}: nothing you play counts for points or ranks until it resumes.",
@@ -3362,6 +3386,9 @@
         "notify.info.badge.broadcast": {"display_name": "Badge → everyone", "category": "Badge"},
         "notify.info.playtime_badge.broadcast": {"display_name": "Playtime badge → everyone", "category": "Badge"},
         "notify.round_start.broadcast": {"display_name": "Round start (listener) → everyone", "category": "Events"},
+        "notify.round_start.event.broadcast": {"display_name": "Round start while paused for an event → everyone", "category": "Events"},
+        "notify.round_start.stat_pause.broadcast": {"display_name": "Round start during a stat pause → everyone", "category": "Events"},
+        "notify.round_start.warmup.broadcast": {"display_name": "Round start during the warmup → everyone", "category": "Events"},
         "notify.ranking_paused.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
         "notify.ranking_resumed.broadcast": {"display_name": "Ranking pause (listener) → everyone", "category": "Events"},
         "notify.player_connect.player": {"display_name": "Player connect (listener) → the player", "category": "Events"},

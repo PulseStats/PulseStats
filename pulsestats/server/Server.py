@@ -157,6 +157,9 @@ class Server:
         self._pause_confirmed: bool = False           # this connection's plugin has said whether it is paused
         # a stat pause of the panel holds the server (PeriodManager.active_pause, sync_stats_hold): nothing counts
         self.stats_held: bool = False
+        # the last event was played during the game server's warmup (#384), which holds the point events back there: the
+        # daemon counts nothing differently, it can only say so (`server.counting.warmup`)
+        self.warmup: bool = False
 
     # ----------------------------------------------------------------------------------
     # Namespaces: this server's managers, callable from a rule
@@ -557,6 +560,35 @@ class Server:
         """Nothing counts now: the ranking pause of an event (#753) or a stat pause of the panel."""
         return self.pause_in_effect() or self.stats_held
 
+    def pause_reason(self) -> tuple[str, str]:
+        """
+        Why nothing counts right now, and the name of the pause when it has one: "event" (the ranking pause, #753),
+        "stat_pause" (one of the panel's, by its name), "warmup" or "min_players"; "" while the stats are counted.
+        """
+        if self.pause_in_effect():
+            return "event", ""
+        held = self.period_manager.active_pause()
+        if held is not None:
+            return "stat_pause", held[0].name
+        if self.warmup:
+            return "warmup", ""
+        return ("", "") if self.min_players_state()[0] else ("min_players", "")
+
+    def counting_context(self) -> dict[str, Any]:
+        """
+        `server.counting` in expressions, and what `get counting` answers. MinPlayers: `counted` is false below it,
+        `players` is who it counts (MinPlayersActive, MinPlayersBot) and `needed` how many more it takes. `paused` is
+        an event's or a stat pause's, and `reason` which of them all it is (pause_reason).
+        """
+        counted, players, minimum = self.min_players_state()
+        reason, name = self.pause_reason()
+        return {
+            "counted": counted, "players": players, "min_players": minimum, "needed": max(0, minimum - players),
+            "active_only": bool(self.config.get("MinPlayersActive", True)),
+            "bots": bool(self.config.get("MinPlayersBot", False)),
+            "paused": self.stats_paused(), "warmup": self.warmup, "reason": reason, "pause_name": name,
+        }
+
     def follow_pushed_pause(self, session: Any) -> None:
         """
         A player push (a state, a disconnect) under a pause the daemon has not got to yet, or after a resume it
@@ -826,17 +858,8 @@ class Server:
             # the config groups that are on now: `"christmas" in server.config_groups` (server/ConfigGroups.py)
             "config_groups": self.config_groups.names(),
         }
-        # MinPlayers: `server.counting.counted` is false while the stats are paused, so a pack can say so (the
-        # round_start notice of the shipped packs) - `players` is who MinPlayers counts (MinPlayersActive,
-        # MinPlayersBot), `needed` how many more it takes
-        counted, players, minimum = self.min_players_state()
-        context["counting"] = {
-            "counted": counted, "players": players, "min_players": minimum, "needed": max(0, minimum - players),
-            "active_only": bool(self.config.get("MinPlayersActive", True)),
-            "bots": bool(self.config.get("MinPlayersBot", False)),
-            # the ranking pause of an event (#753), or a stat pause of the panel: nothing counts, whatever MinPlayers says
-            "paused": self.stats_paused(),
-        }
+        # whether the stats are counted and why not: the round_start notices of the shipped packs
+        context["counting"] = self.counting_context()
         if self.entity is not None:
             entity_context = self.entity.to_context()
             context["stats"] = entity_context["stats"]

@@ -1761,6 +1761,13 @@ class CommandPluginTests(unittest.TestCase):
         self.assertLessEqual(title + 1 + 2 * (int(defines["PS_MENU_LINE_BYTES"]) + 6) + 2 * 5
                              + int(defines["PS_MENU_CONTROLS"]), 511)
 
+    def test_a_command_says_whether_the_stats_are_paused(self):
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn('get.SetString("type", "counting")', commands["Command_Counting"][1])
+        self.assertIn("PulseStats_IsWarmup()", commands["Command_Counting"][1])
+        for reason in ("event", "stat_pause", "warmup"):
+            self.assertIn(f'StrEqual(reason, "{reason}")', commands["OnCounting"][1])
+
     def test_ps_session_is_session(self):
         """!ps_settings is written with an underscore, so a player tries !ps_session: it is !session too."""
         source = read(SCRIPTING / "pulsestats_commands.sp")

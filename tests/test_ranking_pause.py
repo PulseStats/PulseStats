@@ -15,6 +15,7 @@ was on (`"paused": true`). So:
 """
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 
 from pulsestats.player.PlayerManager import PlayerSession
 from pulsestats.utils.common import from_unix
@@ -114,6 +115,44 @@ class PauseStreamTests(PauseBase):
         self.assertIn("Ranking paused for an event", said[0])
         self.assertIn("Ranking resumed", said[1])
 
+    async def test_every_round_start_says_why_nothing_counts(self):
+        """One message, for the reason that holds: an event, a stat pause by its name, the warmup, MinPlayers."""
+        seq = iter(range(1, 99))
+
+        async def said(**item):
+            self.c.notified.clear()
+            await self.c.push_events({"name": "round_start", "seq": next(seq), "data": {}, **item})
+            answer = (await self.c.request({"method": "get", "get": {"type": "counting"}}))["data"]
+            return self.broadcasts("round_start"), answer["reason"]
+
+        self.assertEqual(await said(), ([], ""))
+        messages, reason = await said(warmup=True)
+        self.assertEqual((len(messages), reason), (1, "warmup"))
+        self.assertIn("warmup", messages[0])
+        self.assertEqual(await said(), ([], ""))                       # it ended with the first event after it
+
+        self.server.config.set_override("MinPlayers", 10)
+        messages, reason = await said()
+        self.assertEqual((len(messages), reason), (1, "min_players"))
+        self.assertIn("/10", messages[0])
+
+        manager = self.server.period_manager
+        real, manager.active_pause = manager.active_pause, lambda: (SimpleNamespace(name="Mako night"), None)
+        messages, reason = await said(warmup=True)
+        self.assertEqual((len(messages), reason), (1, "stat_pause"))
+        self.assertIn("Mako night", messages[0])
+
+        await self.c.push_events(marker(next(seq)))
+        messages, reason = await said(paused=True)
+        self.assertEqual((len(messages), reason), (1, "event"))
+        self.assertIn("paused for an event", messages[0])
+        manager.active_pause = real
+
+    async def test_the_command_says_the_warmup_itself(self):
+        async def reason(**get):
+            return (await self.c.request({"method": "get", "get": {"type": "counting", **get}}))["data"]["reason"]
+        self.assertEqual([await reason(warmup=True), await reason(), await reason(warmup=False)], ["warmup", "warmup", ""])
+
     async def test_the_min_players_notice_does_not_repeat_the_pause(self):
         self.server.config.set_override("MinPlayers", 10)
         await self.c.push_events({"name": "round_start", "seq": 1, "data": {}})
@@ -122,7 +161,9 @@ class PauseStreamTests(PauseBase):
         self.c.notified.clear()
         await self.c.push_events(marker(2), paused({"name": "round_start", "seq": 3, "data": {}}))
         await self.c.request({"method": "ping"})
-        self.assertEqual(self.broadcasts("round_start"), [])
+        said = self.broadcasts("round_start")
+        self.assertEqual(len(said), 1)                                 # the pause, and not MinPlayers on top
+        self.assertNotIn("more needed", said[0])
 
     async def test_a_trigger_and_a_direct_stat_push_change_nothing_while_paused(self):
         await self.c.push_events(marker(1))
