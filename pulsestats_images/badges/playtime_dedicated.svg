@@ -1,15 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Dedicated">
 <title>Dedicated</title>
 <defs>
-<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eab308"/><stop offset="1" stop-color="#a16207"/></linearGradient>
-<linearGradient id="mark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fde68a"/></linearGradient>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0a106"/><stop offset="1" stop-color="#8a4b06"/></linearGradient>
+<linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="50"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fef08a"/></linearGradient>
 <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
 </defs>
-<circle cx="32" cy="32" r="27.5" fill="url(#body)" stroke="#fde68a" stroke-width="2.2"/>
-<circle cx="32" cy="32" r="23.6" fill="none" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"/>
-<circle cx="32" cy="32" r="23.6" fill="url(#sheen)"/>
-<circle cx="32" cy="36" r="12.5" fill="none" stroke="url(#mark)" stroke-width="3"/>
-<path d="M32 36 V28.5 M32 36 L37.5 39.5" stroke="url(#mark)" stroke-width="2.8" stroke-linecap="round" fill="none"/>
-<circle cx="32" cy="36" r="1.8" fill="url(#mark)"/>
-<circle cx="11.95" cy="21.79" r="1.9" fill="url(#mark)"/><circle cx="23.94" cy="10.99" r="1.9" fill="url(#mark)"/><circle cx="40.06" cy="10.99" r="1.9" fill="url(#mark)"/><circle cx="52.05" cy="21.79" r="1.9" fill="url(#mark)"/>
+<path d="M4.5 32 a27.5 27.5 0 1 0 55.0 0 a27.5 27.5 0 1 0 -55.0 0 Z" fill="url(#body)" stroke="#fde047" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="32" cy="32" r="23.6" fill="url(#sheen)" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"/>
+<path d="M33.2 16.5 C35 23 43.5 26.2 43.5 35 C43.5 41.8 38.4 46.5 32 46.5 C25.6 46.5 20.5 41.8 20.5 35.4 C20.5 30.6 23.4 27.8 25 24.6 C26.2 26.2 26.8 27.6 27 29.4 C30.4 26.4 32.8 22 33.2 16.5 Z" fill="url(#mark)"/><path d="M32.4 32 C33.4 35.4 37 36.6 37 40.4 C37 43.2 34.8 45 32 45 C29.2 45 27 43 27 40.4 C27 37.4 31.6 36 32.4 32 Z" fill="#b45309"/>
 </svg>

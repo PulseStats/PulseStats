@@ -115,11 +115,11 @@
         {
             "code": "playtime_badge",
             "display_name": "Playtime badges",
-            "_comment": "the ladder of a player's time on the server, apart from the skill badges: a player wears one of each. Each playtime badge is a group of the players who wear it (the player's playtime_badge info, worked out from their playtime by value_config.from_stats), with its own page, members and ranking. Playtime is counted when a session ends, so a playtime badge is earned then",
+            "_comment": "the ladder of a player's time on the server, apart from the skill badges: a player wears one of each. Each playtime badge is a group of the players who wear it (the player's playtime_badge info, worked out from their active playtime by value_config.from_stats), with its own page, members and ranking. Playtime is counted when a session ends, so a playtime badge is earned then",
             "data": {
                 "type_image": "/api/images/types/playtime_badge.svg",
                 "subtype": {"of": "player", "rule": "infos.playtime_badge.target_name == entity.target_name"},
-                "overview_tiles": ["@players", "info:needed", "playtime", "skill"]
+                "overview_tiles": ["@players", "info:needed", "active_playtime", "skill"]
             }
         },
         {
@@ -247,8 +247,8 @@
             "value_config": {"section": "general", "type": "int", "initial": 0}
         },
         {"entity_type": "playtime_badge", "info_key": "name", "display_name": "Name", "description": "The playtime badge's name", "value_config": {"section": "general", "type": "string", "initial": ""}},
-        {"entity_type": "playtime_badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about: playtime (every second on the server) by default, or active_playtime (only the time playing). A ladder of its own, apart from the skill badges", "value_config": {"section": "general", "type": "string", "initial": "playtime"}},
-        {"entity_type": "playtime_badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it, in seconds: 36000 is ten hours. Edit it to move the badge; players' playtime badges follow when their next session ends", "value_config": {"section": "general", "type": "float", "initial": 0, "ranking": true}},
+        {"entity_type": "playtime_badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about: active_playtime (only the time playing, not AFK and not spectating) by default, or playtime (every second on the server). A ladder of its own, apart from the skill badges", "value_config": {"section": "general", "type": "string", "initial": "active_playtime"}},
+        {"entity_type": "playtime_badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it, in seconds: 36000 is ten hours. Edit it to move the badge; players' playtime badges follow when their next session ends", "value_config": {"section": "general", "type": "duration", "initial": 0, "ranking": true}},
         {"entity_type": "playtime_badge", "info_key": "order", "display_name": "Order", "description": "Its place on the ladder, 1 for the first playtime badge", "value_config": {"section": "general", "type": "int", "initial": 0}},
         {
             "entity_type": "player",
@@ -2623,7 +2623,7 @@
             }
         ],
         "notify.info.badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_badge_new.infos.name or variables.this_badge_new.target_name}{default} badge! ({format_num(this.stats.skill)} points)",
-        "notify.info.playtime_badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_playtime_badge_new.infos.name or variables.this_playtime_badge_new.target_name}{default} playtime badge! ({format_duration(this.stats.playtime)} played)",
+        "notify.info.playtime_badge.broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just earned the {olive}{variables.this_playtime_badge_new.infos.name or variables.this_playtime_badge_new.target_name}{default} playtime badge! ({format_duration(this.stats.active_playtime)} played)",
         "notify.round_start.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {'active players' if server.counting.active_only else 'players'}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks.",
         "notify.round_start.event.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: the ranking is paused for an event. Nothing played counts for points, ranks or awards.",
         "notify.round_start.stat_pause.broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.pause_name}{default}. Nothing played counts for points, ranks or awards.",
@@ -2806,63 +2806,63 @@
             "target_name": "visitor",
             "display_name": "Visitor",
             "data": {"image": "/api/images/badges/playtime_visitor.svg"},
-            "infos": {"name": "Visitor", "stat": "playtime", "needed": 3600, "order": 1}
+            "infos": {"name": "Visitor", "stat": "active_playtime", "needed": 3600, "order": 1}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "regular",
             "display_name": "Regular",
             "data": {"image": "/api/images/badges/playtime_regular.svg"},
-            "infos": {"name": "Regular", "stat": "playtime", "needed": 36000, "order": 2}
+            "infos": {"name": "Regular", "stat": "active_playtime", "needed": 36000, "order": 2}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "frequent",
             "display_name": "Frequent",
             "data": {"image": "/api/images/badges/playtime_frequent.svg"},
-            "infos": {"name": "Frequent", "stat": "playtime", "needed": 90000, "order": 3}
+            "infos": {"name": "Frequent", "stat": "active_playtime", "needed": 90000, "order": 3}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "dedicated",
             "display_name": "Dedicated",
             "data": {"image": "/api/images/badges/playtime_dedicated.svg"},
-            "infos": {"name": "Dedicated", "stat": "playtime", "needed": 180000, "order": 4}
+            "infos": {"name": "Dedicated", "stat": "active_playtime", "needed": 180000, "order": 4}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "devoted",
             "display_name": "Devoted",
             "data": {"image": "/api/images/badges/playtime_devoted.svg"},
-            "infos": {"name": "Devoted", "stat": "playtime", "needed": 360000, "order": 5}
+            "infos": {"name": "Devoted", "stat": "active_playtime", "needed": 360000, "order": 5}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "resident",
             "display_name": "Resident",
             "data": {"image": "/api/images/badges/playtime_resident.svg"},
-            "infos": {"name": "Resident", "stat": "playtime", "needed": 900000, "order": 6}
+            "infos": {"name": "Resident", "stat": "active_playtime", "needed": 900000, "order": 6}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "stalwart",
             "display_name": "Stalwart",
             "data": {"image": "/api/images/badges/playtime_stalwart.svg"},
-            "infos": {"name": "Stalwart", "stat": "playtime", "needed": 1800000, "order": 7}
+            "infos": {"name": "Stalwart", "stat": "active_playtime", "needed": 1800000, "order": 7}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "lifer",
             "display_name": "Lifer",
             "data": {"image": "/api/images/badges/playtime_lifer.svg"},
-            "infos": {"name": "Lifer", "stat": "playtime", "needed": 3600000, "order": 8}
+            "infos": {"name": "Lifer", "stat": "active_playtime", "needed": 3600000, "order": 8}
         },
         {
             "entity_type": "playtime_badge",
             "target_name": "eternal",
             "display_name": "Eternal",
             "data": {"image": "/api/images/badges/playtime_eternal.svg"},
-            "infos": {"name": "Eternal", "stat": "playtime", "needed": 9000000, "order": 9}
+            "infos": {"name": "Eternal", "stat": "active_playtime", "needed": 9000000, "order": 9}
         },
         {
             "entity_type": "team",
