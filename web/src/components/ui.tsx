@@ -1384,6 +1384,14 @@ export function Thumb({
   );
 }
 
+/** A picture beside a text that already says what it is: one that does not load (a map nobody made one for) is not drawn. */
+export function SoftImage({ src, className }: { src?: string | null; className?: string }) {
+  const [broken, setBroken] = useState<string | undefined>();
+  const href = imageSource(src);
+  if (!href || broken === href) return null;
+  return <img className={className} src={href} alt="" onError={() => setBroken(href)} />;
+}
+
 /**
  * The wide image at the top of a server's or a game's page. Without one it is a plain bordered header, so the
  * page keeps its shape whether or not anybody set an image.

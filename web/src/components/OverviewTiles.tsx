@@ -13,7 +13,7 @@ import { serverPath } from "../api/client";
 import type { BarSpec, EntityDetail, EntityTypeDetail } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { ChoiceEditor, ColumnBar, columnKey, decodeColumn } from "./RankingColumns";
-import { ErrorBox, Modal, Spinner, Stat, flagOf, formatTypedValue, imageSource } from "./ui";
+import { ErrorBox, Modal, Spinner, Stat, SoftImage, flagOf, formatTypedValue } from "./ui";
 
 import { IconTrophy } from "./icons";
 type Info = EntityDetail["infos"][number];
@@ -92,7 +92,7 @@ export function InfoTile({ info, serverRef }: { info: Info; serverRef: string })
       value={
         <span className="info-link">
           {/* an info that names an entity shows its picture: a player's badge */}
-          {!flag && info.image && <img className="info-icon tile" src={imageSource(info.image)} alt="" />}
+          {!flag && <SoftImage className="info-icon tile" src={info.image} />}
           {flag && <span aria-hidden="true">{flag} </span>}
           <InfoValue info={info} serverRef={serverRef} />
         </span>

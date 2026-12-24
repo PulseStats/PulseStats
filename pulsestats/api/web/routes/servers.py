@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import countdowns as cd
+from pulsestats.api.web import listings
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
@@ -96,6 +97,9 @@ async def get_server_detail(
     # the background once there is one to answer with (seconds on millions of events)
     payload["totals"] = await context.refreshed(("server_totals", server.id), 60.0, repository.server_totals, server.id,
                                                 player_type.id if player_type else None)
+    if server.entity is not None:
+        # the infos that name an entity (the next map) say which, so the page links to it
+        await listings.name_entity_infos(context, repository, server.entity.type, payload["entity"].get("infos") or [])
     return payload
 
 
