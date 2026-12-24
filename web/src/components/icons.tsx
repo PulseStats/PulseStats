@@ -543,3 +543,51 @@ export function IconFormula(props: IconProps) {
     </Icon>
   );
 }
+
+/** A kill: a crosshair. */
+export function IconKill(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="6.5" />
+      <path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5" />
+    </Icon>
+  );
+}
+
+/** An infection: a cell with its spikes. */
+export function IconInfection(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="5" />
+      <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.9 2.9M15.5 15.5l2.9 2.9M18.4 5.6l-2.9 2.9M8.5 15.5l-2.9 2.9" />
+    </Icon>
+  );
+}
+
+/** A boss: a skull. */
+export function IconBoss(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 12a7 7 0 1 1 14 0c0 2.4-1.2 4-3 5v3H8v-3c-1.8-1-3-2.6-3-5Z" />
+      <path d="M9 11.5h.01M15 11.5h.01M11 20v-2.5M13 20v-2.5" />
+    </Icon>
+  );
+}
+
+/** A map: a folded one. */
+export function IconMap(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m3 6 6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5V6ZM9 3.5V18M15 6v14.5" />
+    </Icon>
+  );
+}
+
+/** A round, an objective: a flag. */
+export function IconFlag(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 21.5V3.5M5 4.5h13l-2.5 4 2.5 4H5" />
+    </Icon>
+  );
+}

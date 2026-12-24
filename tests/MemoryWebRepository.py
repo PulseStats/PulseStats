@@ -1600,8 +1600,10 @@ class MemoryWebRepository:
 
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0, since: Any = None,
-                    until: Any = None, event_type_ids: Any = None) -> tuple[list[dict], int]:
+                    until: Any = None, event_type_ids: Any = None, involving: Any = ()) -> tuple[list[dict], int]:
         rows = []
+        groups = [{event_id for event_id, _role, entity_id in self.repository.participants if entity_id in ids}
+                  for ids in involving]
         wanted_types = {int(one) for one in event_type_ids} if event_type_ids is not None else None
         involved = ({event_id for event_id, _role, eid in self.repository.participants if eid == int(entity_id)}
                     if entity_id is not None else None)
@@ -1611,6 +1613,8 @@ class MemoryWebRepository:
             if event_type_id is not None and event["event_type_id"] != int(event_type_id):
                 continue
             if involved is not None and event.get("id") not in involved:
+                continue
+            if any(event.get("id") not in group for group in groups):
                 continue
             if wanted_types is not None and event["event_type_id"] not in wanted_types:
                 continue
@@ -1627,6 +1631,26 @@ class MemoryWebRepository:
         for row in rows:
             row["participants"] = participants.get(row["id"], {})
         return rows[offset:offset + limit], len(rows)
+
+    def get_event(self, server_id: int, event_id: int) -> dict | None:
+        rows, _total = self.list_events(server_id, limit=10 ** 9)
+        return next((row for row in rows if row["id"] == int(event_id)), None)
+
+    def period_at(self, server_id: int, kind: str, moment: Any, closed: bool) -> int | None:
+        found = [period["id"] for period in self.repository.periods.values() if period["kind"] == kind
+                 and (at := period["ended_at" if closed else "started_at"]) is not None
+                 and abs((at - moment).total_seconds()) <= 2]
+        return max(found, default=None)
+
+    def find_participants(self, type_ids: Collection[int], text: str, hidden: bool = False, limit: int = 50) -> list[int]:
+        found = []
+        for entity_id, (type_id, target_name) in self._entity_ids().items():
+            profile = self.repository.players.get(entity_id) or {}
+            names = (target_name, profile.get("current_name"), (self._data_of(entity_id) or {}).get("display_name"))
+            if type_id in type_ids and (hidden or not profile.get("hide_profile")) and (
+                    target_name == search_steam64(text) or any(text.lower() in str(name or "").lower() for name in names)):
+                found.append((len(names[1] or target_name), entity_id))
+        return [entity_id for _length, entity_id in sorted(found)][:limit]
 
     def event_participants(self, event_ids: Collection[int]) -> dict[int, dict]:
         names = self._entity_ids()

@@ -14,6 +14,16 @@ or hides them (an empty one) on its Configuration page:
 * `||` separates versions: the first one whose roles all took part is used, and one that names the same entity twice (a
   suicide told as a kill) is passed over. None that fits: the event is not told.
 
+What "View more" opens under a sentence is told the same way:
+
+    "activity_more.boss_dead": "Lasted: {format_duration(event.duration)} | Health: {event.max_health or ''}"
+    "activity_list.boss_dead": "boss_fight_end: {attacker}: {event.hits} hits"
+
+`activity_more.<event>` is its facts, `label: value` with `|` between them, a value that is empty or cannot be read left
+out. `activity_list.<event>` is a line for every event of another kind logged with it (within LIST_SECONDS) about the
+same things: the hitters of a boss fight. An event that opens or closes a period (a map, a round) has that period's
+numbers and best players besides (routes/events.py).
+
 The group is the filter it is under (kills, joins, maps...). The daemon's own events have a sentence here; an event of a
 pack that says nothing about it is left out.
 """
@@ -27,6 +37,16 @@ from pulsestats.Constants import HIDDEN_PLAYER_NAME, SERVER_ENTITY_TYPE
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 
 PREFIX = "activity."
+MORE = "activity_more."
+LIST = "activity_list."
+LIST_SECONDS = 10
+MORE_DEFAULTS = {
+    "player_disconnect": "Played: {format_duration(event.playtime) if event.playtime else ''} | "
+                         "AFK: {format_duration(event.afk_time) if event.afk_time else ''} | "
+                         "Spectating: {format_duration(event.spec_time) if event.spec_time else ''} | "
+                         "Rank: {concat('#', event.rank) if event.rank else ''}",
+    "player_connect": "Rank: {concat('#', event.rank) if event.rank else ''}",
+}
 DEFAULTS = {
     "activity.joins.player_connect": "{player} joined",
     "activity.joins.player_disconnect": "{player} left{concat(' after ', format_duration(event.session_time)) if event.session_time else ''}",
@@ -48,6 +68,48 @@ def sentences(server: Any) -> dict[str, tuple[str, str]]:
         group, _, name = key[len(PREFIX):].partition(".")
         if name in known and isinstance(value, str) and value.strip():
             told[name] = (group, value)
+    return told
+
+
+def more_of(server: Any, event_name: str) -> str:
+    """The facts template of an event, "" when it has none."""
+    value = server.config.get(MORE + event_name, MORE_DEFAULTS.get(event_name, ""))
+    return value if isinstance(value, str) else ""
+
+
+def list_of(server: Any, event_name: str) -> tuple[Any, str] | None:
+    """(the other event, its line) of an event's list, None when it has none."""
+    value = server.config.get(LIST + event_name, "")
+    name, _, line = value.partition(":") if isinstance(value, str) else ("", "", "")
+    event = server.event_manager.get_event_by_name(name.strip()) if name.strip() else None
+    return (event, line.strip()) if event is not None and line.strip() else None
+
+
+def periods_of(server: Any, event_name: str) -> list[tuple[Any, bool]]:
+    """The period types an event closes (True) or opens (False)."""
+    return [(ptype, ptype.close_event == event_name) for ptype in server.period_manager.types.values()
+            if event_name in (ptype.close_event, ptype.open_event)]
+
+
+def has_more(server: Any, row: Mapping[str, Any], unseen: frozenset[str] | set[str], sensitive: bool, periods: bool) -> bool:
+    """Whether "View more" has something to open: a nomination of a map anybody may nominate has no facts."""
+    name = server.event_manager.events[int(row["event_type_id"])].event_name
+    return bool((periods and periods_of(server, name)) or list_of(server, name) or facts(server, row, unseen, sensitive))
+
+
+def facts(server: Any, row: Mapping[str, Any], unseen: frozenset[str] | set[str], sensitive: bool) -> list[dict[str, Any]]:
+    """[{"label", "parts"}] of an event's activity_more, without the ones that say nothing."""
+    event = server.event_manager.events[int(row["event_type_id"])]
+    told = []
+    for fact in more_of(server, event.event_name).split("|"):
+        label, _, value = fact.strip().partition(":")
+        # the text around a value is no value: a fact all of whose {...} came to nothing is left out
+        if not value.strip() or not tell(server, row, "".join(f"{{{one}}}" for one in _TOKEN.findall(value)) or value,
+                                         unseen, sensitive):
+            continue
+        parts = tell(server, row, value.strip(), unseen, sensitive)
+        if parts:
+            told.append({"label": label.strip(), "parts": parts})
     return told
 
 

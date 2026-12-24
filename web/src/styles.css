@@ -4333,7 +4333,28 @@ a + .dot-label {
   }
 }
 
-/* the server page's Activity tab: a time and a sentence a line, under the day it happened */
+/* the server page's Activity tab: what kind of thing, the sentence, its details, and when, under the day it happened */
+.activity-tools {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.activity-live {
+  align-items: center;
+  color: var(--online);
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  gap: 6px;
+}
+
+.activity-live::before {
+  background: currentColor;
+  border-radius: 50%;
+  content: "";
+  height: 7px;
+  width: 7px;
+}
+
 .activity-log {
   list-style: none;
   margin: var(--space-3) 0;
@@ -4341,47 +4362,211 @@ a + .dot-label {
 }
 
 .activity-day {
-  border-bottom: 1px solid var(--border);
-  font-size: 0.9rem;
-  margin: var(--space-3) 0 var(--space-2);
-  padding-bottom: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.activity-item:first-child .activity-day {
+  margin-top: 0;
 }
 
 .activity-line {
-  border-left: 3px solid var(--border-strong);
+  --mark: var(--text-muted);
+  align-items: center;
+  border-radius: var(--radius);
   display: flex;
   gap: var(--space-3);
-  padding: 4px var(--space-3);
+  min-height: 40px;
+  overflow: hidden;
+  padding: 5px var(--space-3);
+  position: relative;
 }
 
-.activity-line time {
-  flex: none;
-  font-size: 0.85em;
-}
-
-.activity-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.activity-line:hover,
+.activity-line.open {
+  background: color-mix(in srgb, var(--mark) 8%, transparent);
 }
 
 .activity-line.joins {
-  border-left-color: var(--online);
+  --mark: var(--online);
 }
 
 .activity-line.kills,
-.activity-line.infections,
 .activity-line.bosses {
-  border-left-color: var(--danger);
+  --mark: var(--danger);
+}
+
+.activity-line.infections,
+.activity-line.rounds,
+.activity-line.objectives {
+  --mark: var(--warn);
 }
 
 .activity-line.maps,
 .activity-line.nominations {
-  border-left-color: var(--accent);
+  --mark: var(--accent);
 }
 
-.activity-line.rounds,
-.activity-line.objectives {
-  border-left-color: var(--warn);
+.activity-mark {
+  align-items: center;
+  background: color-mix(in srgb, var(--mark) 16%, transparent);
+  border-radius: 50%;
+  color: var(--mark);
+  display: inline-flex;
+  flex: none;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.activity-mark svg {
+  height: 15px;
+  width: 15px;
+}
+
+.activity-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-entity {
+  font-weight: 600;
+}
+
+.activity-entity .thumb {
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.activity-picture {
+  height: 18px;
+  margin-right: 5px;
+  max-width: 44px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+
+.activity-line time {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.activity-more {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+.activity-more:hover {
+  color: var(--accent);
+}
+
+.activity-more svg {
+  height: 14px;
+  width: 14px;
+}
+
+.activity-more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+/* a map begins: a banner between what happened on it and on the one before */
+.activity-line.banner {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  margin: var(--space-2) 0 var(--space-3);
+  min-height: 52px;
+}
+
+.activity-line.banner > :not(.activity-backdrop) {
+  position: relative;
+}
+
+.activity-line.banner .activity-picture {
+  display: none;
+}
+
+.activity-backdrop {
+  background-position: center;
+  background-size: cover;
+  inset: 0;
+  opacity: 0.22;
+  position: absolute;
+}
+
+.activity-details {
+  border-left: 2px solid var(--border-strong);
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin: var(--space-2) 0 var(--space-4) 26px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.activity-details h4,
+.activity-facts,
+.activity-list {
+  margin: 0;
+}
+
+.activity-facts {
+  display: grid;
+  gap: var(--space-3) var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  width: 100%;
+}
+
+.activity-facts:empty {
+  display: none;
+}
+
+.activity-facts dt {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.activity-facts dd {
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.6em;
+}
+
+@media (max-width: 640px) {
+  .activity-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .activity-text {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .activity-line time {
+    margin-left: auto;
+  }
+
+  .activity-details {
+    margin-left: 0;
+  }
 }
 
 /* the server page's Latest awards: one block per kind of period, its name and when it ended over its awards */

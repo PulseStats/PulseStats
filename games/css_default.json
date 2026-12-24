@@ -5521,6 +5521,9 @@
         }
     ],
     "server_config": {
+        "activity.rounds.round_start": "A new round began",
+        "activity.maps.map_end": "{map} ended",
+        "activity_more.round_end": "Won by: {event.winner if event.winner != 'none' else ''} | Lasted: {format_duration(event.duration) if event.duration else ''}",
         "activity.kills.player_death": "{attacker} killed {victim} with {weapon}{' (headshot)' if event.headshot else ''} || {attacker} killed {victim} || {victim} died",
         "activity.kills.team_kill": "{attacker} killed their teammate {victim}",
         "activity.maps.map_start": "The map changed to {map}",
@@ -5666,6 +5669,9 @@
         "notify.team.team_points.terrorists_win.broadcast": "{config.ChatTag} Terrorists earned {olive}{variables.team_team_points_change} team {'point' if abs(variables.team_team_points_change) == 1 else 'points'}{default} ({format_num(team.stats.team_points)}) for winning the round."
     },
     "server_config_descriptions": {
+        "activity.rounds.round_start": "What the Activity tab says when a round starts. Empty: not shown.",
+        "activity.maps.map_end": "What the Activity tab says when a map ends. Empty: not shown.",
+        "activity_more.round_end": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
         "activity.kills.player_death": "What the Activity tab says of a kill. {role} is a link, {...} an expression, || the next version when one does not fit. Empty: not shown.",
         "activity.kills.team_kill": "What the Activity tab says of a team kill. Empty: not shown.",
         "activity.maps.map_start": "What the Activity tab says when a map starts. Empty: not shown.",

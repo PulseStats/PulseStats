@@ -24,6 +24,7 @@ router = APIRouter(prefix="/api/servers", tags=["summary"])
 COLUMNS = 6             # the stats of a type's table: more do not fit a printed page
 CANDIDATES = 12         # and how many it picks them from: a stat nobody of the table has is no column
 SERVER_NUMBERS = 12
+DIGEST_NUMBERS = 6      # under a line of the Activity tab: the essential
 
 
 @router.get("/{server_ref}/summary")
@@ -112,6 +113,38 @@ async def _server_numbers(context: WebContext, repository: WebRepository, server
         values = (await _gained(context, repository, entity_type, period, definitions, rows))[0]
     return [{**_column(definition), "value": values[definition.stat_key]} for definition in definitions
             if isinstance(values.get(definition.stat_key), (int, float)) and values[definition.stat_key]][:SERVER_NUMBERS]
+
+
+async def period_digest(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer, period_id: int,
+                        top: int = 5) -> dict[str, Any]:
+    """One period in a few lines, for the Activity tab: its row, the server's numbers and the best players of it."""
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    row = await context.run(repository.get_period, period_id)
+    kind = server.period_manager.types.get(row["kind"])
+    digest = ser.period_row(row, getattr(kind, "display_name", None))
+    current = next((one for one in server.period_manager.open.values() if one.id == period_id), None)
+    if current is not None:
+        digest["players_count"] = len(current.players)
+        digest["duration_seconds"] = int((utcnow() - current.started_at).total_seconds())
+    elif digest["duration_seconds"] is None and row.get("ended_at") is not None:
+        digest["duration_seconds"] = int((row["ended_at"] - row["started_at"]).total_seconds())
+    server_type = server.entity.type if server.entity is not None else None
+    seen = server_type is not None and ser.type_visible(server_type, include_hidden)
+    digest["numbers"] = (await _server_numbers(context, repository, server, server_type, period_id, include_hidden)
+                         if seen else [])[:DIGEST_NUMBERS]
+    digest["stat"], digest["top"] = None, []
+    player_type = server.entity_manager.player_entity_type
+    ranked = next((definition for definition in ser.main_stat_definitions(player_type, server, include_hidden)
+                   if not definition.is_derived), None)
+    if ranked is not None:
+        rows, _total = await context.run(repository.period_ranking, [period_id], ranked.id, player_type.id, top, 0,
+                                         not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
+                                         rules=RankingRules(hide_bots=server.ranking_rules().hide_bots))
+        digest["stat"] = _column(ranked)
+        digest["top"] = [{"player": {"text": one.get("current_name") or one["target_name"], "entity_type": player_type.code,
+                                     "target_name": one["target_name"]}, "value": one["value"]}
+                         for one in rows if one.get("value")]
+    return digest
 
 
 async def _section(context: WebContext, repository: WebRepository, server: Any, entity_type: Any, period: int | None,
