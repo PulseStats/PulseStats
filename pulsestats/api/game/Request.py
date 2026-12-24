@@ -1219,7 +1219,7 @@ class GetRequest(Request):
             result["favourites"] = {
                 row["group"]: {"entity_type": row["entity_type"], "target_name": row["target_name"],
                                "name": self._category_name(em, row["entity_type"], row["target_name"]),
-                               "value": row["value"]}
+                               "label": self._favourite_label(em, row), "value": row["value"]}
                 for row in entity_type.favourites(lambda d: all_values.get(d.stat_key))
             }
         if entity_type.is_player:
@@ -1252,7 +1252,7 @@ class GetRequest(Request):
             row = breakdown.favourite(scope_type, totals, spec, player_type)
             favourites[row["group"]] = {"entity_type": row["entity_type"], "target_name": row["target_name"],
                                         "name": self._category_name(em, row["entity_type"], row["target_name"]),
-                                        "value": row["value"]}
+                                        "label": self._favourite_label(em, row), "value": row["value"]}
         if favourites:
             # in the order the pack declared them (data.favourites), so a plugin listing them reads them that way
             order = [row["group"] for row in breakdown.order_favourites(
@@ -1301,11 +1301,22 @@ class GetRequest(Request):
                   if category_type is not None and isinstance(target_name, str) else None)
         return entity.display_name if entity is not None else target_name
 
+    @staticmethod
+    def _favourite_label(entity_manager: Any, row: dict[str, Any]) -> str:
+        """What a favourite is one of ("Weapons"): the pack's own name for it, else its type's, else its group."""
+        category_type = entity_manager.get_entity_type(code=row["entity_type"])
+        return row.get("display_name") or (category_type.display_name if category_type is not None else row["group"])
+
     async def _get_leaderboard(self, get: dict[str, Any]) -> Response:
         """
         The best entities of a type by one stat. `entity_type` defaults to player; without `stat_key` the type's main
         stat is used (Server.main_stat: the server's main_player_stat for players).
+
+        With `group` ({"entity_type": "clan", "target_name": ...}) only the members of that clan or country are
+        ranked, by any stat its page shows that is stored (`rankable` in `get group`), not only the leaderboard ones.
         """
+        if get.get("group") is not None:
+            return await self._get_group_top(get)
         em = self.server.entity_manager
         type_code, stat_key = get.get("entity_type", PLAYER_ENTITY_TYPE), get.get("stat_key")
         entity_type = em.get_entity_type(code=type_code) if isinstance(type_code, str) else None
@@ -1496,6 +1507,42 @@ class GetRequest(Request):
         return {"members_stat": {"stat_key": main.stat_key, "display_name": main.display_name},
                 "members_list": listed}
 
+    async def _get_group_top(self, get: dict[str, Any]) -> Response:
+        """The members of one clan or country by one stat: `get leaderboard` with a `group`."""
+        em = self.server.entity_manager
+        group = get["group"]
+        code, target = (group.get("entity_type"), group.get("target_name")) if isinstance(group, dict) else (None, None)
+        group_type = em.get_entity_type(code=code) if isinstance(code, str) else None
+        if group_type is None or group_type not in em.group_types():
+            raise RequestError(f"'{code}' is not a group type")
+        if not isinstance(target, str) or not target:
+            raise RequestError("Name the group's 'target_name'")
+        members_type, link = em.subtype_link(group_type)
+        stat_key = get.get("stat_key")
+        definition = (self.server.main_stat(members_type) if stat_key is None
+                      else members_type.stats.get(stat_key) if isinstance(stat_key, str) else None)
+        if definition is None or not _group_rankable(definition):
+            raise RequestError("Unknown stat, or its members cannot be ranked by it")
+        limit = get.get("limit", 10)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 0 <= limit <= 100:
+            raise RequestError("limit must be 0-100")
+        viewer_id, viewer_is_admin = self._viewer(get)
+        await self.server.flush()
+        rows = await asyncio.to_thread(
+            self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, 0, viewer_id,
+            members_type.is_player and not viewer_is_admin, (link.id, target), None,
+            self.server.ranking_rules() if members_type.is_player else None)
+        for row in rows:
+            if not row.get("name"):
+                cached = members_type.get_entity_by_targetname(row["target_name"])
+                row["name"] = cached.display_name if cached is not None else row["target_name"]
+            row["text"] = _plain(definition.stat_type, row["value"])
+        return self.ok({"entity_type": members_type.code, "type_name": members_type.display_name,
+                        "stat_key": definition.stat_key, "display_name": definition.display_name,
+                        "members_of": {"entity_type": group_type.code, "target_name": target,
+                                       "name": self._category_name(em, group_type.code, target)},
+                        "rows": rows})
+
     async def _group_favourites(self, group_type: Any, target: str, members: int) -> list[dict[str, Any]]:
         """
         What the members prefer together (#385): their favourite team and weapon from their categorised stats added
@@ -1526,10 +1573,7 @@ class GetRequest(Request):
         for row in rows:
             if row.get("target_name") is None:
                 continue                                 # nothing yet: no favourite rather than an arbitrary one
-            category_type = em.get_entity_type(code=row["entity_type"])
-            label = row.get("display_name") or (category_type.display_name if category_type is not None
-                                                 else row["group"])
-            result.append({"group": row["group"], "label": label, "entity_type": row["entity_type"],
+            result.append({"group": row["group"], "label": self._favourite_label(em, row), "entity_type": row["entity_type"],
                            "target_name": row["target_name"],
                            "name": self._category_name(em, row["entity_type"], row["target_name"])})
         return result
@@ -1577,6 +1621,8 @@ class GetRequest(Request):
             group = definition.category.group if definition.category is not None else None
             result.append({"stat_key": row["stat_key"], "display_name": row["display_name"],
                            "category": group.replace("_", " ").title() if group else None,
+                           # its members can be ranked by it: `get leaderboard` with this `group`
+                           "rankable": _group_rankable(definition),
                            "value": row["value"], "average": row["average"],
                            "text": _plain(value_type, row["value"]),
                            "average_text": _plain(value_type, row["average"]) if row["average"] is not None else None})
@@ -1613,6 +1659,11 @@ def _display(value_type: Any, value: Any) -> dict[str, str]:
     """{"display": "2h 06m"} for a duration or a time, {} otherwise (see Constants.display_value)."""
     text = display_value(value_type, value) if value is not None else None
     return {"display": text} if text is not None else {}
+
+
+def _group_rankable(definition: Any) -> bool:
+    """Whether a group's members can be ranked by this stat: one its page shows, and stored (a formula is not)."""
+    return not definition.is_hidden and not definition.is_derived and combined.combined_aggregate(definition) is not None
 
 
 def _plain(value_type: Any, value: Any) -> str:

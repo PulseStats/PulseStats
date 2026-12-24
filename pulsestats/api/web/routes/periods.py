@@ -726,6 +726,36 @@ async def awards_by_period(
     unseen = unseen_types(server, viewer)
     periods = await context.run(repository.award_periods, server.id, kind, limit, latest_per_scope,
                                 [one.id for one in unseen])
+    items = await _periods_given(context, server, viewer, repository, periods, unseen)
+    return {"kind": kind, "period_kinds": kinds, "limit": limit,
+            "latest_per_scope": latest_per_scope, "items": items}
+
+
+@router.get("/{server_ref}/awards/latest")
+async def latest_awards(
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    What the last period of **every** kind gave out - the last round, map, day, week - finest first: the server page's
+    Latest awards. Each item is one of `/awards/periods`, with its kind's `kind_name`; a kind that has given nothing
+    yet has none.
+    """
+    unseen = unseen_types(server, viewer)
+    names, periods = {}, []
+    for entry in ser.period_kinds(server):
+        names[entry["kind"]] = entry["display_name"]
+        periods += await context.run(repository.award_periods, server.id, entry["kind"], 1, False,
+                                     [one.id for one in unseen])
+    items = await _periods_given(context, server, viewer, repository, periods, unseen) if periods else []
+    return {"items": [{**item, "kind_name": names.get(item["kind"], item["kind"])} for item in items]}
+
+
+async def _periods_given(context: WebContext, server: Any, viewer: Viewer, repository: WebRepository,
+                         periods: list[dict[str, Any]], unseen: Any) -> list[dict[str, Any]]:
+    """These periods (`award_periods` rows), each with what it was about and every award it gave with its podium."""
     rows = _seen_awards(await context.run(repository.awards_of_periods, [row["id"] for row in periods]), unseen,
                         not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
     definitions = {definition.award_key: definition
@@ -767,8 +797,7 @@ async def awards_by_period(
             "awards_count": int(period.get("awards_count") or 0),
             "awards": list(awards.values()),
         })
-    return {"kind": kind, "period_kinds": kinds, "limit": limit,
-            "latest_per_scope": latest_per_scope, "items": items}
+    return items
 
 
 @router.get("/{server_ref}/awards/{award_key}/history")

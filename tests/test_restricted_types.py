@@ -141,7 +141,7 @@ class RestrictedTypeTests(WebBase):
 SECRET_NAME = "Nobody's business rifle"
 # the routes that need a query to say anything
 QUERIES = {"/players/compare": {"players": f"{A},{B}"}, "/players/search": {"q": "Ali"},
-           "/awards/periods": {"kind": "map"}, "/stat-change-ranking": {"reason": "player_death"}}
+           "/awards/periods": {"kind": "map"}, "/awards/latest": {}, "/stat-change-ranking": {"reason": "player_death"}}
 
 
 class UnseenTypeSweepTests(test_web_api.AwardShowcaseTests):

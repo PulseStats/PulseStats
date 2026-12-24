@@ -146,6 +146,7 @@ class FavouriteMapTests(BreakdownBase):
         reply = await self.c.get_entity("player", A)
         self.assertTrue(reply["success"], reply)
         favourite = reply["data"]["favourites"]["map"]
+        self.assertTrue(favourite["label"])                           # what !stats writes before it
         self.assertEqual((favourite["target_name"], favourite["value"]), ("ze_a", 2.0))
 
     async def test_get_entity_answers_one_map_and_by_default_the_one_being_played(self):

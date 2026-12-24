@@ -1798,6 +1798,19 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn('"members_list"', source)
         self.assertIn('"average_text"', source)
 
+    def test_a_stat_of_a_group_opens_the_best_of_its_members(self):
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn('get.SetObject("group", group)', commands["RequestGroupTop"][1])
+        self.assertIn("AddViewer(get, client)", commands["RequestGroupTop"][1])
+        self.assertIn('"rankable"', commands["ShowGroup"][1])
+        self.assertIn("RequestGroupTop(client, parts[1], parts[2], pieces[2], section)", commands["MenuHandler_Group"][1])
+
+    def test_stats_has_the_players_favourites(self):
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn("AddFavourites(menu, 0, result)", commands["ShowSectionedMenu"][1])
+        self.assertIn("AddFavourites(null, client, result, true)", commands["OnEntity"][1])
+        self.assertIn("PS_MENU_ENTITY", commands["MenuHandler_Stats"][1])
+
     def test_the_console_is_an_admin_and_entity_infos_show_their_target(self):
         commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
         self.assertIn('get.SetBool("admin", IsStatsAdmin(client));', commands["AddViewer"][1])

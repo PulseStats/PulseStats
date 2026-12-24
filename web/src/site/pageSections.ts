@@ -57,6 +57,7 @@ export const SECTIONS: Record<SectionPage, readonly SectionDefinition[]> = {
     { id: "ladder", label: "Badges", description: "The ladder of badges: each one's emblem, the skill it takes and how many wear it." },
     { teaser: "How many maps, weapons, clans and the rest it knows.", id: "type_counts", label: "Counts per type", description: "“3 Maps · 29 Weapons”, each a link.", numbers: true },
     { teaser: "Rounds, kills and the rest, counted server-wide.", id: "own_stats", label: "What the server counts", description: "The server's own stats, by category.", numbers: true },
+    { teaser: "What the last round, map, day and week gave out.", id: "latest_awards", label: "Latest awards", description: "Who won the awards of the last round, map, day and week." },
   ],
 };
 
@@ -81,7 +82,7 @@ export const GUIDED: Preset = {
   }),
   server: ordered(
     ["countdowns", "live", "online", "best", "periods", "ladder", "charts", "totals", "type_counts", "own_stats",
-      "events", "status"],
+      "events", "status", "latest_awards"],
     {
       charts: "folded",
       totals: "folded",
@@ -99,7 +100,7 @@ export const ORIGINAL: Preset = {
   dashboard: ordered(["notice", "summary", "now", "today", "servers", "charts", "games"]),
   server: ordered(
     ["countdowns", "totals", "ladder", "type_counts", "status", "own_stats", "charts", "online", "best", "periods",
-      "events", "live"],
+      "events", "live", "latest_awards"],
     { live: "hidden" },
   ),
 };
@@ -125,6 +126,7 @@ export const COMPACT: Preset = {
     { id: "own_stats", mode: "folded" },
     { id: "status", mode: "hidden" },
     { id: "type_counts", mode: "hidden" },
+    { id: "latest_awards", mode: "shown" },
   ],
 };
 
