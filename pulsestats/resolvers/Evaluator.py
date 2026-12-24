@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import math
 import operator
+import re
 from collections import deque
 from contextvars import ContextVar
 from functools import lru_cache
@@ -143,6 +144,16 @@ def _milestone(old: Any, new: Any, steps: Any) -> Any:
     return _whole(reached) if old < reached and reached > 0 else 0
 
 
+def _has_word(text: Any, word: Any) -> bool:
+    """
+    has_word(text, word): whether `text` says `word`, in any letter case and as a word of its own: "MG" is in "Fun MG
+    map", "mg_course" and "MG2", not in "omg". `contains` finds it anywhere, in the case it is written in.
+    """
+    if text is None or not isinstance(word, str) or not word:
+        return False
+    return re.search(rf"(?<![^\W\d_]){re.escape(word)}(?![^\W\d_])", str(text), re.IGNORECASE) is not None
+
+
 def _divide(op: Any, left: Any, right: Any) -> Any:
     """
     `/`, `//` and `%` with a zero divisor, which in a stats system is a ratio nobody has played yet.
@@ -245,6 +256,7 @@ class Evaluator:
         "endswith": lambda x, suffix: str(x).endswith(str(suffix)) if x is not None and suffix is not None else False,
         "contains": lambda x, sub: str(sub) in str(x) if x is not None and sub is not None else False,
         # (every string a function returns is held to MAX_SEQUENCE_LENGTH too, see _build: concat(), str()...)
+        "has_word": _has_word,
         "replace": _replace,
         "concat": lambda *args: "".join(str(arg) for arg in args if arg is not None),
         # Durations and points in time (ValueType.DURATION / ValueType.TIME). `format_duration` is what a chat
@@ -277,7 +289,7 @@ class Evaluator:
     NAMESPACE_FUNCTIONS: dict[str, frozenset[str]] = {
         "entity_manager": frozenset({
             "set_entity_stat", "set_entity_info", "get_entity_stat", "get_entity_info", "entity_exists",
-            "highest_reached", "highest_earned",
+            "highest_reached", "highest_earned", "entity_rank",
         }),
         "player_manager": frozenset({"is_online", "players_online", "send_notification"}),
     }
