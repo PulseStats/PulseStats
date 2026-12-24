@@ -16,7 +16,7 @@ import { Link } from "react-router-dom";
 
 import type { Award, AwardGiven, AwardWinner, ImageFit, PeriodKind } from "../api/types";
 import { IconChevronDown, IconCrown, IconTrophy } from "./icons";
-import { Thumb, formatAgo, formatValue, imageSource } from "./ui";
+import { Thumb, formatAgo, formatTypedValue, imageSource } from "./ui";
 
 /** One section of awards: everything given by periods of one kind. `kind` is null for awards from no period. */
 export interface AwardPeriodGroup<T> {
@@ -236,7 +236,7 @@ export function AwardTile({ award, serverRef }: { award: Award; serverRef: strin
       </div>
       <div className="award-tile-end">
         <Medal rank={award.rank} />
-        <span className="award-tile-value">{formatValue(award.value)}</span>
+        <span className="award-tile-value">{formatTypedValue(award.value, award.value_type)}</span>
       </div>
     </article>
   );
@@ -303,7 +303,7 @@ export function AwardsByKind({ awards, serverRef }: { awards: Award[]; serverRef
             {/* one medal per win, newest first: the shape of somebody's record in a single line */}
             <ul className="award-kind-medals">
               {won.slice(0, 8).map((award, index) => (
-                <li key={`${award.period_id ?? index}`} title={`${formatValue(award.value)} · ${formatAgo(award.period_ended_at)}`}>
+                <li key={`${award.period_id ?? index}`} title={`${formatTypedValue(award.value, award.value_type)} · ${formatAgo(award.period_ended_at)}`}>
                   <Medal rank={award.rank} />
                 </li>
               ))}
@@ -432,7 +432,7 @@ export function AwardGivenCard({ given, serverRef }: { given: AwardGiven; server
                 <span className="truncate">{winner.name ?? "—"}</span>
               )}
               <span className="spacer" />
-              <span className="award-given-value">{formatValue(winner.value)}</span>
+              <span className="award-given-value">{formatTypedValue(winner.value, winner.value_type)}</span>
             </li>
           );
         })}
@@ -466,6 +466,7 @@ export function groupGivenAwards(awards: AwardGivenInput[]): AwardGiven[] {
     entry.winners.push({
       rank: award.rank,
       value: award.value,
+      value_type: award.value_type,
       target_name: award.target_name ?? null,
       name: award.name ?? null,
       image: award.image ?? null,
@@ -486,6 +487,7 @@ export type AwardGivenInput = {
   award_image?: string | null;
   rank: number;
   value: number;
+  value_type?: string | null;
   target_name?: string | null;
   name?: string | null;
   image?: string | null;

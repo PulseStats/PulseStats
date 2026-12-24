@@ -140,6 +140,7 @@ class AwardDef:
     stat_ids: dict[str, int]                      # stat key -> definition id (every stat key the expressions read)
     description: str | None = None
     image: str | None = None                      # a path or a URL the website draws; the daemon stores no files
+    value_type: str | None = None                 # the type of the stat it ranks by (a duration), None when it is worked out
 
 
 @dataclass
@@ -450,7 +451,8 @@ class PeriodManager:
             raise ValueError(f"top_n must be between 1 and {MAX_AWARD_RANKS}")
         return AwardDef(row["period_kind"], row["award_key"], row["display_name"], entity_type.code, value, variables,
                         row["sort_order"], float(row["min_value"]), int(row["top_n"]), row["scope_target"] or "",
-                        stat_ids, row.get("description") or None, row.get("image") or None)
+                        stat_ids, row.get("description") or None, row.get("image") or None,
+                        entity_type.stats[value].stat_type.value if isinstance(value, str) and value in stat_ids else None)
 
     # ----------------------------------------------------------------------------------------------
     # Definitions changed while the daemon runs (the panel's period and award editor)

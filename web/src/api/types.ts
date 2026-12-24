@@ -1315,6 +1315,8 @@ export interface AwardWinner {
   /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
   image_fit?: ImageFit;
   value: number;
+  /** The type of the stat it was won by (a duration), null when the value is worked out. */
+  value_type?: string | null;
   entity_type: string | null;
 }
 
@@ -1535,6 +1537,8 @@ export interface PeriodDetail extends Period {
     entity_type?: string | null;
     rank: number;
     value: number;
+    /** The type of the stat it was won by (a duration), null when the value is worked out. */
+    value_type?: string | null;
     target_name: string | null;
     name?: string | null;
     /** The winner's picture, as on a stored award (#200). */
@@ -1548,6 +1552,8 @@ export interface Award {
   display_name: string;
   rank: number;
   value: number;
+  /** The type of the stat it was won by (a duration), null when the value is worked out. */
+  value_type?: string | null;
   target_name: string | null;
   name: string | null;
   description: string | null;

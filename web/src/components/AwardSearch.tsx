@@ -44,7 +44,7 @@ import {
   Thumb,
   formatAgo,
   formatDate,
-  formatValue,
+  formatTypedValue,
 } from "./ui";
 
 /** The awards page's log (or another of its tabs), narrowed by `filters`: what every "see them all" links to. */
@@ -127,7 +127,7 @@ export function AwardRows({
                 </span>
               </td>
             )}
-            <td className="numeric">{formatValue(award.value)}</td>
+            <td className="numeric">{formatTypedValue(award.value, award.value_type)}</td>
             <td className="muted">
               {award.period_id ? (
                 <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>

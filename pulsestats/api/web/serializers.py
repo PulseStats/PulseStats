@@ -1649,6 +1649,8 @@ def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = No
         "award_image": getattr(definition, "image", None),
         "rank": int(row["rank_position"]),
         "value": row["value"],
+        # what the value is, so a time played reads as one and not as its seconds
+        "value_type": getattr(definition, "value_type", None),
         "entity_id": int(row["entity_id"]) if row.get("entity_id") is not None else None,
         "entity_type": entity_type.code if entity_type is not None else None,
         "target_name": row.get("target_name"),
