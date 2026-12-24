@@ -348,6 +348,15 @@ class PlainKillTests(ZeServer):
         await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
         self.assertEqual(self.points()[0], 5)
 
+    async def test_a_zombie_killing_a_human_is_worth_less_than_an_infection(self):
+        await self.start()
+        await self.push("player_infect", attacker=ALICE, victim=BOB, killed=True)               # a Nemesis zombie
+        self.assertEqual((self.stat("player", ALICE, "skill"), self.stat("player", ALICE, "humans_killed")), (1001, 1))
+        self.assertEqual(await self.told("got 1 point for killing"), 2)                         # both of them are told
+        await self.push("player_infect", attacker=ALICE, victim=CARL)
+        self.assertEqual(self.stat("player", ALICE, "skill"), 1003)
+        self.assertEqual(self.points()[:2], (0, 0))                                             # their victims lose nothing
+
     async def test_the_weapons_are_ranked_by_defending_damage(self):
         await self.start()
         weapon = self.entities.get_entity_type(code="weapon")
