@@ -15,7 +15,8 @@
  * And what happens to the maps, as events of the same pack, from the forwards of Mapchooser Extended and Nominations
  * Extended:
  *   next_map          the next map was set, by the vote or an admin
- *   map_nominated     a player nominated a map; map_unnominated: they took it back, or nominated another one instead
+ *   map_nominated     a player nominated a map; map_unnominated: it was taken back, by them, by an admin, for another
+ *                     map, or because they left. One that made it to the vote stays counted
  *   map_vote_won      the map that won the end-of-map vote; map_extended: the vote extended the one being played
  *
  * A tier is an entity of its own (`map_tier`), named after the tier's `_name`.
@@ -32,6 +33,8 @@
 #define SECONDS_BETWEEN  0.5
 // Mapchooser Extended reads its config in OnConfigsExecuted, and the map's own entity comes with map_start
 #define START_DELAY      10.0
+// a SteamID64, or "BOT_" and a name
+#define MAX_ID           (MAX_NAME_LENGTH + 8)
 
 // Mapchooser Extended (sm-plugin-mapchooser-extended), optional: declared here rather than through its include, so
 // this plugin builds without it, and marked optional in AskPluginLoad2.
@@ -73,6 +76,9 @@ ConVar g_cvNames;
 ArrayList g_aMaps;                        // the maps still to send
 Handle g_hTimer;
 char g_sNominated[MAXPLAYERS + 1][PLATFORM_MAX_PATH];     // what each player has nominated on this map
+char g_sNominatorId[MAXPLAYERS + 1][MAX_ID];              // and who they are, for when they are gone
+int g_iNominator[MAXPLAYERS + 1];                         // their userid
+bool g_bRemoved[MAXPLAYERS + 1];                          // Mapchooser Extended removed it this very frame
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -90,12 +96,13 @@ public void OnPluginStart()
 		"Name the maps on the website after their DisplayName (a name given in the panel is kept).", _, true, 0.0, true, 1.0);
 	AutoExecConfig(true, "pulsestats_mce");
 	g_aMaps = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
 }
 
 public void OnMapStart()
 {
 	for (int client = 1; client <= MaxClients; client++)
-		g_sNominated[client][0] = '\0';
+		Forget(client);
 	Restart();
 }
 
@@ -103,11 +110,6 @@ public void OnMapEnd()
 {
 	g_hTimer = null;                      // TIMER_FLAG_NO_MAPCHANGE closes it
 	g_aMaps.Clear();
-}
-
-public void OnClientDisconnect(int client)
-{
-	g_sNominated[client][0] = '\0';
 }
 
 // ==================================================================================================
@@ -142,31 +144,87 @@ public void NE_OnPublicMapReplaced(int client, char[] mapname, bool IsVIP, bool 
 	Nominated(client, mapname, IsVIP, IsLeader, IsAdmin);
 }
 
-public void NE_OnMapNominationRemove(int client, char[] mapname)
+/**
+ * Mapchooser Extended: a nomination is no longer there, whoever took it away: its player, an admin, a nomination ban, a
+ * restriction, another map in its place. It counts for nothing then, or nominating and taking it back would be a way to
+ * a high count. The ones a vote uses, and the ones a map change clears, come here too and stay counted, which only what
+ * follows in the same frame tells (OnMapVoteStarted, OnNominationDisconnect): the answer waits for the next one.
+ */
+public void OnNominationRemoved(const char[] map, int owner)
 {
-	// an admin may remove somebody else's: only one's own is taken back
-	if (client < 1 || client > MaxClients || !StrEqual(g_sNominated[client], mapname, false))
+	if (owner < 1 || owner > MaxClients || !StrEqual(g_sNominated[owner], map, false))
 		return;
-	SendMapEvent("map_unnominated", mapname, client);
+	g_bRemoved[owner] = true;
+	RequestFrame(Frame_Removed, owner);
+}
+
+public void Frame_Removed(any owner)
+{
+	if (g_bRemoved[owner])
+		TakeBack(owner);
+}
+
+/** The nominations removed just before are in the vote: they count. */
+public void OnMapVoteStarted()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_bRemoved[client])
+			Forget(client);
+	}
+}
+
+/** Right after OnNominationRemoved: the player left, or the map changes. Only a real leave is a player_disconnect. */
+public void OnNominationDisconnect(char[] oldmap, int owner)
+{
+	if (owner > 0 && owner <= MaxClients)
+		g_bRemoved[owner] = false;
+}
+
+/** Nominating, leaving, and nominating again after coming back is one nomination. */
+public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int userid = event.GetInt("userid");
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_iNominator[client] == userid)
+			TakeBack(client);
+	}
+}
+
+void Forget(int client)
+{
 	g_sNominated[client][0] = '\0';
+	g_sNominatorId[client][0] = '\0';
+	g_iNominator[client] = 0;
+	g_bRemoved[client] = false;
+}
+
+/** One nomination less, for the map, the player and the server. By the id: the player may be gone already. */
+void TakeBack(int client)
+{
+	if (g_sNominated[client][0] != '\0')
+		SendMapEvent("map_unnominated", g_sNominated[client], g_sNominatorId[client]);
+	Forget(client);
 }
 
 void Nominated(int client, const char[] map, bool vip, bool leader, bool admin)
 {
-	if (client < 1 || client > MaxClients || StrEqual(g_sNominated[client], map, false))
+	if (client < 1 || client > MaxClients || (StrEqual(g_sNominated[client], map, false) && !g_bRemoved[client]))
 		return;
-	if (g_sNominated[client][0] != '\0')
-		SendMapEvent("map_unnominated", g_sNominated[client], client);      // the one it replaces
-	strcopy(g_sNominated[client], sizeof(g_sNominated[]), map);
+	TakeBack(client);                     // the one it replaces
 	if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") != FeatureStatus_Available)
 		return;
 
-	PulseStatsEvent event = new PulseStatsEvent("map_nominated");
-	if (!event.SetClient("player", client))
-	{
-		event.Cancel();
+	char id[MAX_ID];
+	if (!PulseStats_GetClientId(client, id, sizeof(id)))
 		return;
-	}
+	strcopy(g_sNominated[client], sizeof(g_sNominated[]), map);
+	strcopy(g_sNominatorId[client], sizeof(g_sNominatorId[]), id);
+	g_iNominator[client] = GetClientUserId(client);
+
+	PulseStatsEvent event = new PulseStatsEvent("map_nominated");
+	event.SetString("player", id);
 	event.SetString("map", map);
 	event.SetBool("vip", vip);
 	event.SetBool("leader", leader);
@@ -174,16 +232,13 @@ void Nominated(int client, const char[] map, bool vip, bool leader, bool admin)
 	event.Send();
 }
 
-void SendMapEvent(const char[] name, const char[] map, int client = 0)
+void SendMapEvent(const char[] name, const char[] map, const char[] player = "")
 {
 	if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") != FeatureStatus_Available)
 		return;
 	PulseStatsEvent event = new PulseStatsEvent(name);
-	if (client > 0 && !event.SetClient("player", client))
-	{
-		event.Cancel();
-		return;
-	}
+	if (player[0] != '\0')
+		event.SetString("player", player);
 	event.SetString("map", map);
 	event.Send();
 }
