@@ -3159,6 +3159,37 @@ class DailyRankingTests(WebBase):
         self.assertEqual(payload["items"][0]["value"], 3.0)
 
 
+    async def test_the_summary_of_all_time_and_of_a_day(self):
+        async def sheet(client=None, **params):
+            response = await (client or self.web).get("/api/servers/test1/summary", **params)
+            self.assertEqual(response.status, 200, response.text)
+            payload = response.json()
+            return payload, {section["entity_type"]: section for section in payload["sections"]}
+
+        whole, sections = await sheet()
+        self.assertIsNone(whole["period"])
+        names = [item["target_name"] for item in sections["player"]["items"]]
+        self.assertIn(A, names)
+        self.assertEqual([item["rank"] for item in sections["player"]["items"]], list(range(1, len(names) + 1)))
+
+        day = (await self.ranking())["days"][0]["period_ids"][0]
+        today, sections = await sheet(period=day, top=1)
+        self.assertEqual((today["period"]["id"], today["period"]["kind"]), (day, "today"))
+        self.assertEqual(len(sections["player"]["items"]), 1)
+        self.assertEqual(set(sections["player"]["items"][0]["stats"]),
+                         {column["stat_key"] for column in sections["player"]["stats"]})
+        self.assertEqual((await self.web.get("/api/servers/test1/summary", period=99999)).status, 404)
+
+        self.repo.players[self.entity_id(A)]["hide_rank"] = True
+        for params in ({}, {"period": day}):
+            _payload, seen = await sheet(**params)
+            self.assertNotIn(A, [item["target_name"] for item in seen.get("player", {}).get("items", [])])
+        admin = await self.as_admin()
+        for params in ({}, {"period": day}):
+            _payload, seen = await sheet(admin, **params)
+            self.assertIn(A, [item["target_name"] for item in seen["player"]["items"]])
+
+
 class DailyRankingWithoutADayTests(WebBase):
     """A pack with no one-day window has no day to rank."""
 

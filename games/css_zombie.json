@@ -864,6 +864,7 @@
                 "sections": {"infection": {"name": "Infection", "order": 15}, "defense": {"name": "Defense", "order": 16}},
                 "dashboard": ["zombie_kills", "infections"],
                 "_comment_ranking_columns_zombie": "the zombie game's own columns rather than css_default's kills and KPD (or, with none chosen, the first stats of the pack - a weapon's kills): what a zombie and a human do",
+                "overview_tiles": ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "@playtime", "@activity", "@last_seen"],
                 "ranking_columns": ["@rank", "@image", "@name", "info:badge", "skill", "@active_playtime", "@activity", "infections", "zombie_kills", "deaths", "survive_rate", "@last_seen"],
                 "favourites": {
                     "team": {
@@ -2527,6 +2528,7 @@
             "display_name": "Total defending damage",
             "description": "Every player's player_hurt damage, added up for the server",
             "value_config": {
+                "period_tracked": true,
                 "section": "combat",
                 "type": "int",
                 "initial": 0,
@@ -2544,6 +2546,7 @@
             "display_name": "Map sessions played",
             "description": "How many times a map was started on this server",
             "value_config": {
+                "period_tracked": true,
                 "section": "general",
                 "type": "int",
                 "initial": 0,
@@ -2559,6 +2562,7 @@
             "entity_type": "server",
             "stat_key": "rounds_played",
             "value_config": {
+                "period_tracked": true,
                 "events": {
                     "round_end": {
                         "role": "srv"
@@ -2572,6 +2576,7 @@
             "display_name": "Rounds counted for the players",
             "description": "At round_end, ONE loop over the online players gives everybody on a side (humans or zombies) a rounds_played - what their survive_rate is out of. Not for a round shorter than MinRoundSeconds.",
             "value_config": {
+                "period_tracked": true,
                 "section": "general",
                 "type": "int",
                 "initial": 0,
@@ -2602,6 +2607,7 @@
             "display_name": "Round wins given",
             "description": "Round wins given at round_end: ONE loop over the online players gives everyone alive on the winning side their human_wins or zombie_wins, instead of one event per winner (#215). Winner 'none', dead or on the other side: nothing.",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,
@@ -2641,6 +2647,7 @@
             "display_name": "Solo, duo and trio wins given",
             "description": "Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their <side>_solo/duo/trio_wins (#215).",
             "value_config": {
+                "period_tracked": true,
                 "section": "teams",
                 "type": "int",
                 "initial": 0,

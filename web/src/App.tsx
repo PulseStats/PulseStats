@@ -72,6 +72,7 @@ const SchedulesPage = page(() => import("./pages/SchedulesPage"));
 const ServerPage = page(() => import("./pages/ServerPage"));
 const SettingsPage = page(() => import("./pages/SettingsPage"));
 const StatChangeRankingPage = page(() => import("./pages/StatChangeRankingPage"));
+const SummaryPage = page(() => import("./pages/SummaryPage"));
 const UsersPage = page(() => import("./pages/UsersPage"));
 const WebsitePage = page(() => import("./pages/WebsitePage"));
 
@@ -93,6 +94,7 @@ export default function App() {
         <Route path="search" element={guarded(["players.view"], <SearchPage />)} />
 
         <Route path="servers/:serverRef" element={guarded(["servers.view"], <ServerPage />)} />
+        <Route path="servers/:serverRef/summary" element={guarded(["players.view"], <SummaryPage />)} />
         <Route path="servers/:serverRef/players" element={guarded(["players.view"], <PlayersPage />)} />
         <Route path="servers/:serverRef/players/:targetName" element={guarded(["players.view"], <PlayerPage />)} />
         <Route path="servers/:serverRef/compare" element={guarded(["players.view"], <ComparePage />)} />

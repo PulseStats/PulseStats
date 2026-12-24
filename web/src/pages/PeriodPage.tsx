@@ -104,6 +104,15 @@ export default function PeriodPage() {
               {entityType.display_name} during it
             </Link>
           ))}
+          {can("players.view") && (
+            <Link
+              className="button ghost small"
+              to={`/servers/${serverRef}/summary?period=${data.id}`}
+              title="A summary of it to print, or to save as a PDF or a CSV"
+            >
+              Export
+            </Link>
+          )}
           <button type="button" className="button ghost small" onClick={reload}>
             Refresh
           </button>
