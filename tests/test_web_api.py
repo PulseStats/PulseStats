@@ -3040,6 +3040,43 @@ class DailyRankingTests(WebBase):
         self.assertEqual(payload["items"][0]["value"], 1.0)
         self.assertNotIn(B, [item["target_name"] for item in payload["items"]])   # Bob killed nobody today
 
+    async def test_who_gained_nothing_can_be_shown_too(self):
+        names = {}
+        for who in ("moved", "all", "unchanged"):
+            payload = await self.ranking(stat="kills", who=who)
+            names[who] = [(item["target_name"], item["value"]) for item in payload["items"]]
+            self.assertEqual(payload["total"], len(names[who]))
+        self.assertEqual(names["moved"], [(A, 1.0)])
+        self.assertEqual(names["all"][0], (A, 1.0))
+        self.assertIn((B, 0.0), names["all"])                        # he played, and killed nobody
+        self.assertEqual(names["unchanged"], names["all"][1:])
+        self.assertEqual((await self.web.get("/api/servers/test1/players/daily", who="x")).status, 422)
+
+    async def test_each_session_says_what_it_gained(self):
+        """The Daily tab's table with a visit for a day: the one going on, one that ended, one from before 038."""
+        async def sessions():
+            response = await self.web.get(f"/api/servers/test1/players/{A}/sessions")
+            self.assertEqual(response.status, 200, response.text)
+            return response.json()
+
+        live = await sessions()
+        self.assertEqual(live["items"][0]["stats"]["kills"], {"gained": 1, "total": 1})
+        self.assertFalse(live["items"][0]["estimated"])
+        self.assertIn("kills", [column["stat_key"] for column in live["stats"]])
+        self.assertEqual(live["totals"]["kills"], 1)
+
+        await self.server.player_manager.remove_player(A)
+        ended = await sessions()
+        self.assertIsNotNone(ended["items"][0]["disconnected_at"])
+        self.assertEqual(ended["items"][0]["stats"]["kills"], {"gained": 1, "total": 1})
+
+        await self.server.flush()
+        for row in self.repo.sessions.values():
+            row["session_stats"] = None
+        old = await sessions()
+        self.assertTrue(old["items"][0]["estimated"])
+        self.assertEqual(old["items"][0]["stats"]["kills"], {"gained": 1.0, "total": None})
+
     async def test_the_other_columns_are_what_each_player_gained_too(self):
         payload = await self.ranking(stat="kills")
         keys = [column["stat_key"] for column in payload["stats"]]

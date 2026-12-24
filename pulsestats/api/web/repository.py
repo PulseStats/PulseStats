@@ -1525,13 +1525,37 @@ class WebRepository:
 
     def player_sessions(self, player_id: int, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds, identified_by "
+            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds, session_stats, "
+            "identified_by "
             "FROM pulsestats_player_sessions WHERE player_id = %s ORDER BY connected_at DESC LIMIT %s OFFSET %s",
             (player_id, int(limit), int(offset)),
         )
         for row in rows:
             row["session_seconds"] = json_loads_maybe(row["session_seconds"], {})
+            row["session_stats"] = json_loads_maybe(row["session_stats"], None)
         return rows
+
+    def sessions_period_gains(self, session_ids: Collection[int], kind: str) -> dict[int, dict[int, float]]:
+        """
+        session id -> stat id -> what the player gained in the periods of `kind` that overlap it: what a visit did when
+        its own row does not say (session_stats is NULL). A period two visits fell in counts in both.
+        """
+        if not session_ids:
+            return {}
+        rows = self.db.fetch_all(
+            # the join order of session_stat_trends, for the reason given there
+            f"SELECT STRAIGHT_JOIN s.id, ps.stat_id, SUM(ps.value) AS value FROM pulsestats_player_sessions s "
+            f"JOIN pulsestats_periods p ON p.server_id = s.server_id AND p.kind = %s "
+            f"  AND (p.ended_at IS NULL OR p.ended_at >= s.connected_at) "
+            f"  AND p.started_at <= COALESCE(s.disconnected_at, UTC_TIMESTAMP()) "
+            f"JOIN pulsestats_period_stats ps ON ps.period_id = p.id AND ps.entity_id = s.player_id "
+            f"WHERE s.id IN ({_placeholders(session_ids)}) GROUP BY s.id, ps.stat_id",
+            (kind, *(int(one) for one in session_ids)),
+        )
+        gains: dict[int, dict[int, float]] = {}
+        for row in rows:
+            gains.setdefault(int(row["id"]), {})[int(row["stat_id"])] = float(row["value"] or 0.0)
+        return gains
 
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
                             reason: str | None = None, with_total: bool = True, *, since: datetime | None = None,
@@ -3319,7 +3343,7 @@ class WebRepository:
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
                        info_value: str | None = None,
-                       rules: RankingRules | None = None) -> tuple[list[dict[str, Any]], int]:
+                       rules: RankingRules | None = None, who: str = "moved") -> tuple[list[dict[str, Any]], int]:
         """
         One page of a type ranked by what one stat GAINED over those periods - the leaderboard of a day.
 
@@ -3329,7 +3353,8 @@ class WebRepository:
 
         The sum is taken first and joined afterwards, so the JSON `data` column is never part of a GROUP BY.
         Somebody who played that day but never moved this stat has no row and is not ranked: they gained
-        nothing on it, and the page says who did.
+        nothing on it, and the page says who did. `who` asks for them too: "all" is everybody who played in those
+        periods, 0 when they never moved it, and "unchanged" only the ones it came to nothing for.
 
         `info_id` + `info_value` is the exact match on one info that list_players() has, and for the same
         reason: a country's page IS the players page narrowed to its people, so the day it ranks has to be
@@ -3355,6 +3380,15 @@ class WebRepository:
         gained = (f"SELECT ps.entity_id, SUM(ps.value) AS value FROM pulsestats_period_stats ps "
                   f"WHERE ps.stat_id = %s AND ps.period_id IN ({_placeholders(period_ids)}) GROUP BY ps.entity_id")
         gained_params = [int(stat_id), *(int(period_id) for period_id in period_ids)]
+        if who != "moved":
+            gained = (f"SELECT played.entity_id, COALESCE(moved.value, 0) AS value FROM ("
+                      f"SELECT player_id AS entity_id FROM pulsestats_period_players "
+                      f"WHERE period_id IN ({_placeholders(period_ids)}) "
+                      f"UNION SELECT entity_id FROM ({gained}) gainers) played "
+                      f"LEFT JOIN ({gained}) moved ON moved.entity_id = played.entity_id")
+            gained_params = [*(int(period_id) for period_id in period_ids), *gained_params, *gained_params]
+        if who == "unchanged":
+            conditions.append("t.value = 0")
         source = (f"FROM ({gained}) t JOIN pulsestats_entities e ON e.id = t.entity_id "
                   f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
                   f"WHERE {' AND '.join(conditions)} {visibility}")

@@ -403,6 +403,9 @@ async def daily_ranking(
     group: str | None = Query(None, max_length=128, description="The group's target name (with ?group_type=)"),
     clan: str | None = Query(None, max_length=128,
                              description="Only the members of this clan (its Steam group's SteamID64, #304)"),
+    who: Literal["moved", "all", "unchanged"] = Query(
+        "moved", description="moved: who gained or lost the stat that day; all: everybody who played; unchanged: who "
+                             "played and ended the day where they began it"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -484,7 +487,7 @@ async def daily_ranking(
     rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
                                     paging.limit, paging.offset, not _sensitive(viewer), search,
                                     group_id, group_value,
-                                    RankingRules(hide_bots=server.ranking_rules().hide_bots))
+                                    RankingRules(hide_bots=server.ranking_rules().hide_bots), who)
     entity_ids = [int(row["id"]) for row in rows]
     # a formula column (a KPD) is worked out from the day's own gains, so every stored stat it could read is asked for
     derived = any(definition.is_derived for definition in definitions)
@@ -593,7 +596,13 @@ async def list_player_sessions(
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
-    """Every session of a player, newest first, a page at a time (#299): the profile only carries the last few."""
+    """
+    Every session of a player, newest first, a page at a time (#299), with what each one gained: the Daily tab's table
+    with a visit for a day. `stats` at the top are the columns (every stat that moved in a session of the page), each
+    item's `stats` is stat_key -> {gained, total}, and `totals` is the page's. A session from before the daemon kept
+    its gains is `estimated`, from the periods it overlaps: a map two visits fell in counts in both, and there is no
+    `total`.
+    """
     player_type = server.entity_manager.player_entity_type
     row = await context.run(repository.get_entity_row, player_type.id, target_name)
     if row is None:
@@ -605,8 +614,20 @@ async def list_player_sessions(
     live_seconds = live.totals(time.monotonic()) if live is not None else None
     rows = await context.run(repository.player_sessions, int(row["id"]), paging.limit, paging.offset)
     total = await context.run(repository.count_player_sessions, int(row["id"]))
+    shown = {definition.stat_key: definition for definition in player_type.stats.values()
+             if not definition.is_derived and (viewer.can(perms.PERM_HIDDEN_VIEW) or not definition.is_hidden)}
+    gains, estimated = await _session_gains(context, repository, server, player_type, rows, live)
+    gains = {session_id: {key: entry for key, entry in moved.items() if key in shown}
+             for session_id, moved in gains.items()}
+    totals: dict[str, float] = {}
+    for moved in gains.values():
+        for key, entry in moved.items():
+            totals[key] = totals.get(key, 0) + entry["gained"]
     items = [
         {
+            "id": int(session["id"]),
+            "stats": gains.get(int(session["id"])) or {},
+            "estimated": int(session["id"]) in estimated,
             "connected_at": ser.iso(session["connected_at"]),
             "disconnected_at": ser.iso(session["disconnected_at"]),
             "state": session["state"],
@@ -617,7 +638,32 @@ async def list_player_sessions(
         }
         for session in rows
     ]
-    return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset}
+    return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset,
+            "stats": [{"stat_key": key, "display_name": definition.display_name, "type": definition.stat_type.value,
+                       "is_main": definition.is_main} for key, definition in shown.items() if key in totals],
+            "totals": totals}
+
+
+async def _session_gains(context: WebContext, repository: WebRepository, server: Any, player_type: Any,
+                         rows: list[dict[str, Any]], live: Any) -> tuple[dict[int, dict[str, Any]], set[int]]:
+    """({session id: {stat_key: {gained, total}}}, the ids that are an estimate) of a page of sessions."""
+    gains: dict[int, dict[str, Any]] = {}
+    unknown = []
+    for session in rows:
+        moved = session.get("session_stats")
+        if moved is None and live is not None and session["id"] == live.db_id:
+            moved = live.moved_stats()                        # the visit going on: its row is written when it ends
+        if moved is None:
+            unknown.append(int(session["id"]))
+        else:
+            gains[int(session["id"])] = moved
+    kind = listings.trend_kind(server)
+    if unknown and kind is not None:
+        keys = {definition.id: definition.stat_key for definition in player_type.stats.values()}
+        for session_id, found in (await context.run(repository.sessions_period_gains, unknown, kind)).items():
+            gains[session_id] = {keys[stat_id]: {"gained": value, "total": None}
+                                 for stat_id, value in found.items() if stat_id in keys and value}
+    return gains, set(unknown)
 
 
 # a period filter (#500): a period's id, or <kind>:<what it was about> for every period of that kind about it -

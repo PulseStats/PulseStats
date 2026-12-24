@@ -751,6 +751,20 @@ class MemoryWebRepository:
         rows.sort(key=lambda session: session["connected_at"], reverse=True)
         return rows[offset:offset + limit]
 
+    def sessions_period_gains(self, session_ids: Collection[int], kind: str) -> dict[int, dict[int, float]]:
+        gains: dict[int, dict[int, float]] = {}
+        for session in self.repository.sessions.values():
+            if session["id"] not in session_ids:
+                continue
+            for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
+                period = self.repository.periods[period_id]
+                if (entity_id == session["player_id"] and period["kind"] == kind
+                        and (period["ended_at"] is None or period["ended_at"] >= session["connected_at"])
+                        and (session["disconnected_at"] is None or period["started_at"] <= session["disconnected_at"])):
+                    one = gains.setdefault(session["id"], {})
+                    one[stat_id] = one.get(stat_id, 0.0) + float(value)
+        return gains
+
     def _stat_changes(self, server_id: int, player_id: Any, stat_id: int) -> list[dict]:
         ids = _ids(player_id)
         return [row for row in self.repository.stat_changes
@@ -1085,15 +1099,21 @@ class MemoryWebRepository:
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
-                       info_value: str | None = None, rules: Any = None) -> tuple[list[dict], int]:
+                       info_value: str | None = None, rules: Any = None, who: str = "moved") -> tuple[list[dict], int]:
         wanted = {int(period_id) for period_id in period_ids}
         names = self._entity_ids()
         gained: dict[int, float] = {}
         for (period_id, entity_id, row_stat), value in self.repository.period_stats.items():
             if period_id in wanted and row_stat == int(stat_id):
                 gained[entity_id] = gained.get(entity_id, 0.0) + float(value)
+        if who != "moved":
+            for period_id, player_id in self.repository.period_players:
+                if period_id in wanted:
+                    gained.setdefault(player_id, 0.0)
         rows = []
         for entity_id, value in gained.items():
+            if who == "unchanged" and value:
+                continue
             row_type, target_name = names.get(entity_id, (None, None))
             if row_type != int(type_id) or self._ruled_out(entity_id, rules):
                 continue

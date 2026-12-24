@@ -99,6 +99,8 @@ const PLAYERS_SEARCH = {
   sort: "stat",
   stat: "",
   day: "",
+  /** of a day: "" who gained or lost the stat, "all" everybody who played, "unchanged" who did neither */
+  who: "",
   online: "",
   bots: "",
   sessions: "",
@@ -225,10 +227,10 @@ export default function PlayersPage({
     group: group?.target,
     search: debounced || undefined,
     stat: statKey || undefined,
+    who: url.who || undefined,
     limit: 50,
     offset,
   });
-
 
   const { data, error, loading, reload } = useApi<PlayersPayload>(day ? null : serverPath(serverRef, "/players"), {
     // a group's own page (#319): a country's, a clan's, any type whose rule groups players
@@ -702,6 +704,21 @@ export default function PlayersPage({
                 {dayLabel(entry.day)}
               </option>
             ))}
+          </select>
+        )}
+        {day && (
+          <select
+            className="input input-narrow"
+            aria-label="Who to show"
+            value={url.who}
+            onChange={(event) => {
+              setUrl({ who: event.target.value });
+              setOffset(0);
+            }}
+          >
+            <option value="">Gained or lost</option>
+            <option value="all">Everyone who played</option>
+            <option value="unchanged">No change</option>
           </select>
         )}
         {!day && (
