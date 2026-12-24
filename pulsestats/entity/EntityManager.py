@@ -505,7 +505,7 @@ class EntityManager:
             entity.set_info_value(key, value)
         # an info worked out from the others (a map's category from its description) follows them now, not at the
         # entity's next event: a map nobody has played has none. A player's (their badge) follow their events.
-        if new_infos and not entity_type.is_player:
+        if not entity_type.is_player:
             await self.info_manager.apply_from_stats([entity])
         return entity
 
@@ -786,11 +786,14 @@ class EntityManager:
                 best, best_key = entity.target_name, key
         return best
 
-    def entity_rank(self, entity_type_code: Any, target_name: Any, stat_key: Any) -> int:
+    def entity_rank(self, entity_type_code: Any, target_name: Any, stat_key: Any, among: Any = None) -> int:
         """
         The place of one entity among its type by a stat, 1 for the highest, ties sharing it: the most played map is
         `entity_rank('map', map, 'played')` == 1. 0 when it has none: the entity is not held, or its value is not
         above 0. Read-only, over the entities the daemon holds, so not for players (only the online ones are).
+
+        `among` is an info: only the entities that hold the same value of it are ranked, so
+        `entity_rank('map', map, 'played', 'category')` is a Nemesis map's place among the Nemesis maps.
         """
         entity_type, entity = self._namespace_entity(entity_type_code, target_name)
         if entity_type.is_player:
@@ -798,11 +801,17 @@ class EntityManager:
         definition = entity_type.stats.get(stat_key) if isinstance(stat_key, str) else None
         if definition is None or definition.is_derived:
             raise ValueError(f"unknown (or derived) stat '{stat_key}' of '{entity_type.code}'")
+        if among is not None and (not isinstance(among, str) or among not in entity_type.infos):
+            raise ValueError(f"unknown info '{among}' of '{entity_type.code}'")
 
         own = entity.get_stat_value(stat_key) if entity is not None else 0
         if isinstance(own, bool) or not isinstance(own, (int, float)) or own <= 0:
             return 0
-        return 1 + sum(1 for other in list(entity_type.entities.values()) if (other.get_stat_value(stat_key) or 0) > own)
+        others = list(entity_type.entities.values())
+        if among is not None:
+            group = entity.get_info_value(among)
+            others = [other for other in others if other.get_info_value(among) == group]
+        return 1 + sum(1 for other in others if (other.get_stat_value(stat_key) or 0) > own)
 
     def get_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any) -> Any:
         """One info of one entity; `null` when the entity is not held."""

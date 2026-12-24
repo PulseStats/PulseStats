@@ -4084,7 +4084,7 @@
             "stat_key": "worth",
             "display_name": "Points multiplier",
             "is_leaderboard": true,
-            "description": "The part of the points a win on this map pays, by how often it is played (css_zescape.map_multiplier): 0.1 is 10%. Worked out when the map starts and kept until it ends.",
+            "description": "The part of the points a win on this map pays, by how often it is played next to the maps of its category (css_zescape.map_multiplier): 0.1 is 10%. Worked out when the map starts and kept until it ends.",
             "value_config": {
                 "section": "points",
                 "type": "float",
@@ -4093,7 +4093,7 @@
                     "map_start": {
                         "role": "map",
                         "variables": {
-                            "map_rank": "entity_manager.entity_rank('map', map, 'played')"
+                            "map_rank": "entity_manager.entity_rank('map', map, 'played', 'category')"
                         },
                         "absolute": "config.css_zescape.map_multiplier"
                     }
@@ -4104,7 +4104,7 @@
             "entity_type": "map",
             "stat_key": "popularity_rank",
             "display_name": "Popularity rank",
-            "description": "1 is the map played the most times, 0 a map played for the first time. Worked out when the map starts.",
+            "description": "Among the maps of its category: 1 is the one played the most times, 0 a map played for the first time. Worked out when the map starts.",
             "value_config": {
                 "section": "points",
                 "type": "int",
@@ -4112,7 +4112,7 @@
                 "events": {
                     "map_start": {
                         "role": "map",
-                        "absolute": "entity_manager.entity_rank('map', map, 'played')"
+                        "absolute": "entity_manager.entity_rank('map', map, 'played', 'category')"
                     }
                 }
             }
@@ -4606,7 +4606,7 @@
             {"else": "min(100, config.css_zescape.map_first_percent + (variables.map_rank - 1) * config.css_zescape.map_step_percent) / 100"}
         ],
         "css_zescape.map_win_payout": "int(config.css_zescape.map_win_points * map.stats.worth + 0.5)",
-        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({round(map.stats.worth * 100)}%{concat(', #', map.stats.popularity_rank, ' most played') if map.stats.popularity_rank else ''}){default}",
+        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({round(map.stats.worth * 100)}%{concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else ''}){default}",
         "css_zescape.map_first_percent": 10,
         "css_zescape.map_step_percent": 1
     },
@@ -4643,9 +4643,9 @@
         "css_zescape.boss_multiplier": "What a boss's points are multiplied by, worked out when the fight starts.",
         "css_zescape.boss_helper_points": "What a player who helped take down a boss gets: the same for every helper, and the top hitter's bonus.",
         "css_zescape.map_win_points": "Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing.",
-        "css_zescape.map_multiplier": "The part of the points a map pays, by its place among the most played maps: 10% for the first, 11% for the second, 100% from the 91st on.",
+        "css_zescape.map_multiplier": "The part of the points a map pays, by its place among the most played maps of its category: 10% for the first, 11% for the second, 100% from the 91st on.",
         "css_zescape.map_win_payout": "What each winner of a round gets, to the nearest point.",
-        "css_zescape.map_first_percent": "What the most played map pays, in percent of map_win_points.",
+        "css_zescape.map_first_percent": "What the most played map of a category (Nemesis, Knife, MG, Normal) pays, in percent of map_win_points.",
         "css_zescape.map_step_percent": "How much more each next map of the ranking pays, in percent, up to 100%."
     },
     "formulas": {
