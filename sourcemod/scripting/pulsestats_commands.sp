@@ -93,6 +93,10 @@ float g_fNextMenuStep[MAXPLAYERS + 1];
 // a category of a !session menu, and the "Player info" category of !stats and !session (no pack's key starts with '#')
 #define PS_MENU_SESSION_SECTION "#ssection"
 #define PS_INFO_SECTION "#info"
+// ...and "Favourites": the team, weapon, map... they play the most
+#define PS_FAVOURITES_SECTION "#favourites"
+// an entity to open from a stats menu (a favourite), "<this>\t<type>\t<target>"
+#define PS_MENU_ENTITY "#entity"
 // a !compare menu's "Every stat" / "Leading stats" switch: "#compare\t<1 every stat, 0 not>\t<id,id,...>"
 #define PS_MENU_COMPARE "#compare"
 // as many players as the daemon (and the website's Compare page) puts side by side
@@ -623,6 +627,28 @@ void RequestGroup(int client, const char[] type, const char[] player, const char
 	Send(client, get, OnGroup, pack);
 }
 
+/**
+ * get leaderboard with a group: the best of one clan's or country's members by one stat, whatever stat its page shows.
+ * `section` is the part of the group's menu Back returns to.
+ */
+void RequestGroupTop(int client, const char[] type, const char[] target, const char[] stat, const char[] section)
+{
+	if (!CanRun(client, false))
+		return;
+	PulseStatsJson group = new PulseStatsJson();
+	group.SetString("entity_type", type);
+	group.SetString("target_name", target);
+	PulseStatsJson get = new PulseStatsJson();
+	get.SetString("type", "leaderboard");
+	get.SetString("stat_key", stat);
+	get.SetInt("limit", g_cvTopCount.IntValue);
+	get.SetObject("group", group);
+	AddViewer(get, client);
+	DataPack pack = NewReply(client);
+	pack.WriteString(section);
+	Send(client, get, OnGroupTop, pack);
+}
+
 /** get groups: the best clans or countries, in the shape of a leaderboard (entries open the group). */
 void RequestGroups(int client, const char[] type)
 {
@@ -895,6 +921,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 		{
 			Reply(client, "Stats of %s:", title);
 			PrintPlayerInfo(client, result);
+			AddFavourites(null, client, result, true);
 			int shown = PrintValues(client, result.GetObject("stats"), names != null ? names.GetObject("stats") : null);
 			shown += PrintValues(client, result.GetObject("infos"), names != null ? names.GetObject("infos") : null);
 			if (shown == 0)
@@ -1082,6 +1109,83 @@ public void OnGroup(int request_id, bool success, const char[] response, any dat
 	SetCmdReplySource(previous);
 }
 
+/** The best members of a clan or a country by one stat; one opens them, Back is the category the stat is in. */
+public void OnGroupTop(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char section[32];
+	pack.ReadString(section, sizeof(section));
+	delete pack;
+	if (client < 1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson group = result != null ? result.GetObject("members_of") : null;
+	if (group == null)
+		ReplyError(client, reply);
+	else
+	{
+		char type[64];
+		char target[128];
+		char name[MAX_NAME_LENGTH * 2];
+		char memberType[64];
+		char members[64];
+		char stat[128];
+		char title[PS_MENU_ITEM_LENGTH];
+		char line[PS_MENU_ITEM_LENGTH];
+		char info[PS_MENU_ITEM_LENGTH];
+		GetJsonString(group, "entity_type", type, sizeof(type));
+		GetJsonString(group, "target_name", target, sizeof(target));
+		GetJsonString(group, "name", name, sizeof(name));
+		GetJsonString(result, "entity_type", memberType, sizeof(memberType));
+		GetJsonString(result, "type_name", members, sizeof(members));
+		GetJsonString(result, "display_name", stat, sizeof(stat));
+		FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
+
+		Menu menu = new Menu(MenuHandler_Group);
+		FormatEx(info, sizeof(info), "back\t%s\t%s\t%s", section, type, target);
+		menu.AddItem(info, "", ITEMDRAW_IGNORE);
+		menu.ExitBackButton = true;
+		FormatEx(title, sizeof(title), "Top %s of %s", members, name);
+		FormatEx(line, sizeof(line), "Ranked by %s", stat);
+		MenuTitle(menu, title, line);
+		AddMembersToMenu(menu, memberType, view_as<PulseStatsJsonArray>(result.GetObject("rows")));
+		DisplayPulseMenu(client, menu);
+	}
+	if (reply != null)
+		PulseStats_CloseJson(reply);
+	SetCmdReplySource(previous);
+}
+
+/** "#1  Alice — 1,234" for each member, a choice that opens them. */
+void AddMembersToMenu(Menu menu, const char[] type, PulseStatsJsonArray rows)
+{
+	char name[MAX_NAME_LENGTH];
+	char target[128];
+	char value[64];
+	char info[PS_MENU_ITEM_LENGTH];
+	char line[PS_MENU_ITEM_LENGTH];
+	for (int i = 0; rows != null && i < rows.Length; i++)
+	{
+		PulseStatsJson row = rows.GetObject(i);
+		if (row == null)
+			continue;
+		GetJsonString(row, "name", name, sizeof(name));
+		GetJsonString(row, "target_name", target, sizeof(target));
+		GetJsonString(row, "text", value, sizeof(value));
+		FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
+		FormatEx(info, sizeof(info), "%s\t%s", type, target);
+		FormatEx(line, sizeof(line), "#%d  %s — %s", i + 1, name[0] != '\0' ? name : target, value);
+		menu.AddItem(info, line);
+	}
+	if (rows == null || rows.Length == 0)
+		MenuLine(menu, "Nobody is ranked yet.");
+}
+
 /** A `get group` / `get groups` reply: its entries are groups of players, not entities with stats of their own. */
 bool IsGroup(PulseStatsJson result)
 {
@@ -1157,7 +1261,8 @@ ArrayList GroupCategories(PulseStatsJsonArray stats)
  *
  *   ""            Members (N) / Their stats / Favourites / About
  *   "members"     the members, best first by their own main stat; one opens them
- *   "stats"       the stats' categories (straight to the lines when there is one); "stats:N" one category
+ *   "stats"       the stats' categories (straight to the lines when there is one); "stats:N" one category, each
+ *                 stat a choice: the best of the members by it ("top:N:<stat>", RequestGroupTop)
  *   "favourites"  their favourite team, weapon, map... together; one opens it
  *   "about"       its place, how many members, its link, its infos
  *
@@ -1233,26 +1338,9 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 		if (memberType != null)
 			memberType.GetString("code", code, sizeof(code));
 		PulseStatsJsonArray listed = view_as<PulseStatsJsonArray>(result.GetObject("members_list"));
-		char memberName[MAX_NAME_LENGTH];
-		char memberTarget[128];
-		char value[64];
-		for (int i = 0; listed != null && i < listed.Length; i++)
-		{
-			PulseStatsJson row = listed.GetObject(i);
-			if (row == null)
-				continue;
-			GetJsonString(row, "name", memberName, sizeof(memberName));
-			GetJsonString(row, "target_name", memberTarget, sizeof(memberTarget));
-			GetJsonString(row, "text", value, sizeof(value));
-			FitText(memberName, sizeof(memberName), PS_MENU_NAME_BYTES);
-			FormatEx(info, sizeof(info), "%s\t%s", code, memberTarget);
-			FormatEx(line, sizeof(line), "#%d  %s — %s", i + 1, memberName[0] != '\0' ? memberName : memberTarget, value);
-			menu.AddItem(info, line);
-		}
+		AddMembersToMenu(menu, code, listed);
 		int hidden = count - (listed != null ? listed.Length : 0);
-		if (listed == null || listed.Length == 0)
-			MenuLine(menu, "Nobody is ranked yet.");
-		else if (hidden > 0)
+		if (listed != null && listed.Length > 0 && hidden > 0)
 		{
 			FormatEx(line, sizeof(line), "…and %d more", hidden);
 			MenuLine(menu, line);
@@ -1282,6 +1370,7 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 			FormatEx(line, sizeof(line), "Their stats » %s", category);
 			MenuTitle(menu, title, line);
 			char rowCategory[64];
+			char statKey[64];
 			char text[PS_MENU_ITEM_LENGTH];
 			for (int i = 0; stats != null && i < stats.Length; i++)
 			{
@@ -1292,7 +1381,17 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 				if (!StrEqual(rowCategory, category))
 					continue;
 				GroupStatLine(row, text, sizeof(text));
-				MenuLine(menu, text);
+				// a stat its members can be ranked by is a choice: who of them is the best at it
+				if (row.GetType("rankable") == PulseStatsJson_Bool && row.GetBool("rankable")
+					&& row.GetString("stat_key", statKey, sizeof(statKey)))
+				{
+					FitText(text, sizeof(text), PS_MENU_LINE_BYTES - 4);
+					StrCat(text, sizeof(text), "  »");
+					FormatEx(info, sizeof(info), "top:%d:%s\t%s\t%s", chosen, statKey, type, target);
+					menu.AddItem(info, text);
+				}
+				else
+					MenuLine(menu, text);
 			}
 		}
 		delete categories;
@@ -1460,7 +1559,16 @@ public int MenuHandler_Group(Menu menu, MenuAction action, int client, int item)
 	if (style == ITEMDRAW_DISABLED || info[0] == '\0')
 		return 0;
 	int found = ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[]));
-	if (found == 3)
+	if (found == 3 && StrContains(parts[0], "top:") == 0)
+	{
+		char pieces[3][64];                                // "top", the category's number, the stat
+		char section[32];
+		if (ExplodeString(parts[0], ":", pieces, sizeof(pieces), sizeof(pieces[])) != 3)
+			return 0;
+		FormatEx(section, sizeof(section), "stats:%s", pieces[1]);
+		RequestGroupTop(client, parts[1], parts[2], pieces[2], section);
+	}
+	else if (found == 3)
 		RequestGroup(client, parts[1], "", parts[2], "", false, parts[0]);
 	else if (found == 2)
 		RequestEntity(client, parts[0], parts[1], title, false);
@@ -2332,6 +2440,58 @@ bool IsInfoSection(const char[] section)
 		|| StrEqual(section, "player info", false) || StrEqual(section, "playerinfo", false);
 }
 
+/** "favourites", "favorites" or the start of one, or the menu's own key: the Favourites category, asked for by name. */
+bool IsFavouritesSection(const char[] section)
+{
+	return StrEqual(section, PS_FAVOURITES_SECTION)
+		|| (strlen(section) >= 3 && (StrContains("favourites", section, false) == 0 || StrContains("favorites", section, false) == 0));
+}
+
+/**
+ * "Weapons:  AK-47  »" for each thing the player has a favourite of (`favourites`): in the menu, each a choice that
+ * opens it; in the console with `print`; only counted without either. Returns how many there are.
+ */
+int AddFavourites(Menu menu, int client, PulseStatsJson result, bool print = false)
+{
+	PulseStatsJson favourites = result.GetObject("favourites");
+	char group[64];
+	char label[128];
+	char name[128];
+	char type[64];
+	char target[96];
+	char info[192];
+	char line[PS_MENU_ITEM_LENGTH];
+	int shown = 0;
+	for (int i = 0; favourites != null && i < favourites.Length; i++)
+	{
+		if (!favourites.GetKey(i, group, sizeof(group)))
+			continue;
+		PulseStatsJson row = favourites.GetObject(group);
+		// no target yet: they have played none of them
+		if (row == null || row.GetType("target_name") != PulseStatsJson_String
+			|| !row.GetString("target_name", target, sizeof(target)) || target[0] == '\0')
+			continue;
+		shown++;
+		if (menu == null && !print)
+			continue;
+		if (row.GetType("label") != PulseStatsJson_String || !row.GetString("label", label, sizeof(label)))
+			strcopy(label, sizeof(label), group);            // an older daemon
+		if (row.GetType("name") != PulseStatsJson_String || !row.GetString("name", name, sizeof(name)))
+			strcopy(name, sizeof(name), target);
+		if (print)
+		{
+			Reply(client, "Favourite - %s: %s", label, name);
+			continue;
+		}
+		GetJsonString(row, "entity_type", type, sizeof(type));
+		FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
+		FormatEx(info, sizeof(info), "%s\t%s\t%s", PS_MENU_ENTITY, type, target);
+		FormatEx(line, sizeof(line), "%s:  %s  »", label, name);
+		menu.AddItem(info, line);
+	}
+	return shown;
+}
+
 void PrintSession(int client, const char[] title, PulseStatsJson result)
 {
 	char line[PS_MENU_ITEM_LENGTH];
@@ -2523,25 +2683,30 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 
 	// a player's "Player info" (their rank, badge, clan, country): a category of its own, for every reader
 	int infoCount = isPlayer ? PlayerInfoCount(result) : 0;
+	// ...and their "Favourites": their team, weapon, map..., as many as they have one of
+	int favouriteCount = isPlayer ? AddFavourites(null, 0, result) : 0;
 	bool infoPicked = false;
+	bool favouritesPicked = false;
 	int picked = -1;
 	if (section[0] != '\0')
 	{
-		picked = StrEqual(section, PS_INFO_SECTION) ? -1 : FindSection(sections, section);
+		picked = section[0] == '#' ? -1 : FindSection(sections, section);
 		infoPicked = picked == -1 && infoCount > 0 && IsInfoSection(section);
-		if (picked == -1 && !infoPicked)
+		favouritesPicked = picked == -1 && favouriteCount > 0 && IsFavouritesSection(section);
+		if (picked == -1 && !infoPicked && !favouritesPicked)
 			Reply(client, "No category \"%s\" - pick one from the list.", section);
 	}
-	else if (CountShownSections(sections, showInfos) == 1 && infoCount == 0)
+	else if (CountShownSections(sections, showInfos) == 1 && infoCount == 0 && favouriteCount == 0)
 		picked = FirstShownSection(sections, showInfos);
-	int categories = CountShownSections(sections, showInfos) + (infoCount > 0 ? 1 : 0);
+	int categories = CountShownSections(sections, showInfos) + (infoCount > 0 ? 1 : 0) + (favouriteCount > 0 ? 1 : 0);
+	bool extraPicked = infoPicked || favouritesPicked;
 
 	char item[192];
 	char sectionName[64];
 	char sectionKey[64];
 	Menu menu = new Menu(MenuHandler_Stats);
-	if (infoPicked)
-		MenuTitle(menu, title, "Player info");
+	if (extraPicked)
+		MenuTitle(menu, title, infoPicked ? "Player info" : "Favourites");
 	else if (picked != -1)
 	{
 		PulseStatsJson chosen = sections.GetObject(picked);
@@ -2556,7 +2721,7 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 	PulseStatsJson main = result.GetObject("main_stat");
 	char mainKey[64];
 	// on the list of categories, or when there is only one (no list to show it on)
-	bool listed = (picked == -1 && !infoPicked) || categories <= 1;
+	bool listed = (picked == -1 && !extraPicked) || categories <= 1;
 	if (listed && main != null && main.GetString("key", mainKey, sizeof(mainKey)) && stats != null
 		&& stats.GetType(mainKey) != PulseStatsJson_Invalid)
 	{
@@ -2566,14 +2731,17 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 		one.Close();
 	}
 
-	if (infoPicked)
+	if (extraPicked)
 	{
 		if (categories > 1)
 		{
 			FormatEx(item, sizeof(item), "%s\t%s\t%s\t", PS_MENU_SECTION, type, target);
 			menu.AddItem(item, "« All categories");
 		}
-		AddPlayerInfoLines(menu, result);
+		if (infoPicked)
+			AddPlayerInfoLines(menu, result);
+		else
+			AddFavourites(menu, 0, result);
 	}
 	else if (picked == -1)
 	{
@@ -2582,6 +2750,11 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 		{
 			FormatEx(item, sizeof(item), "%s\t%s\t%s\t%s", PS_MENU_SECTION, type, target, PS_INFO_SECTION);
 			menu.AddItem(item, "Player info  »");
+		}
+		if (favouriteCount > 0)
+		{
+			FormatEx(item, sizeof(item), "%s\t%s\t%s\t%s", PS_MENU_SECTION, type, target, PS_FAVOURITES_SECTION);
+			menu.AddItem(item, "Favourites  »");
 		}
 		for (int i = 0; i < sections.Length; i++)
 		{
@@ -2619,7 +2792,7 @@ void ShowSectionedMenu(int client, const char[] title, const char[] type, const 
 			MenuLine(menu, "Nothing in this category yet.");
 	}
 
-	if (isPlayer && target[0] != '\0' && picked == -1 && !infoPicked)
+	if (isPlayer && target[0] != '\0' && picked == -1 && !extraPicked)
 	{
 		MenuSection(menu, "More");
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target);
@@ -2981,6 +3154,14 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 		if (ExplodeString(info, "\t", sectionParts, sizeof(sectionParts), sizeof(sectionParts[])) < 3)
 			return 0;
 		RequestEntity(client, sectionParts[1], sectionParts[2], sectionParts[2], false, sectionParts[3]);
+		return 0;
+	}
+	// a favourite: that weapon, map, team
+	if (StrContains(info, PS_MENU_ENTITY) == 0)
+	{
+		char entityParts[3][96];
+		if (ExplodeString(info, "\t", entityParts, sizeof(entityParts), sizeof(entityParts[])) == 3)
+			RequestEntity(client, entityParts[1], entityParts[2], entityParts[2], false);
 		return 0;
 	}
 	char parts[2][96];

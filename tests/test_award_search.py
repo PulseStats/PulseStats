@@ -244,6 +244,21 @@ class HiddenWinnerTests(AwardSearchBase):
         self.assertEqual(response.status, 200, response.text)
         return response.json()
 
+    async def test_the_latest_awards_are_the_last_period_of_each_kind(self):
+        """The server page's Latest awards: ze_b, the last map that closed - not ze_a before it, nor the one played now."""
+        await self.start()
+        items = (await self.get(self.visitor, "awards/latest"))["items"]
+        self.assertEqual(len({item["kind"] for item in items}), len(items))
+        of_map = next(item for item in items if item["kind"] == "map")
+        self.assertEqual(of_map["scope_target_name"], "ze_b")
+        self.assertTrue(of_map["kind_name"])
+        periods = (await self.get(self.visitor, "awards/periods", kind="map", limit=1))["items"]
+        self.assertEqual({key: value for key, value in of_map.items() if key != "kind_name"}, periods[0])
+        # a hidden winner is hidden here too
+        await self.hide(B, hide_rank=True)
+        shown = str((await self.get(self.visitor, "awards/latest"))["items"])
+        self.assertNotIn(B, shown)
+
     async def podiums(self, client) -> dict:
         """page -> the (rank, value, name, target_name) of best_killer on ze_a, wherever a podium is shown."""
         def rows(winners):
