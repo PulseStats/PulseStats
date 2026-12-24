@@ -84,6 +84,13 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.points(), (13, 8, 0))
         self.assertEqual([self.stat("player", one, "bosses_beaten") for one in (BOB, CARL, DAVE)], [1, 1, 0])
 
+    async def test_a_bosss_fights_are_the_ones_it_lost_and_won(self):
+        await self.start()
+        for won in (True, True, False):
+            await self.fight({BOB: 3000}, won=won)
+        self.assertEqual([self.stat("boss", "ze_test_Bahamut", key) for key in ("fights", "fights_count", "wins")], [3, 2, 1])
+        self.assertAlmostEqual(self.stat("boss", "ze_test_Bahamut", "win_rate"), 33.3)
+
     async def test_a_stray_bullet_is_no_help(self):
         await self.start()
         await self.fight({BOB: 3000, CARL: 3000, DAVE: 20})
