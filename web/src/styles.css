@@ -4166,6 +4166,25 @@ a + .dot-label {
   margin-top: var(--space-3);
 }
 
+/* the server page's Latest awards: one block per kind of period, its name and when it ended over its awards */
+.latest-awards + .latest-awards {
+  margin-top: var(--space-4);
+}
+
+.latest-awards-head {
+  align-items: baseline;
+  display: flex;
+  font-size: 1rem;
+  gap: var(--space-3);
+  justify-content: space-between;
+  margin: 0 0 var(--space-2);
+}
+
+.latest-awards-head a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* the awards of one period, side by side: each is a trophy and a podium of at most three lines */
 .award-given-grid {
   display: grid;

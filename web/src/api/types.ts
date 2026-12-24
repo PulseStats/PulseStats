@@ -1357,6 +1357,11 @@ export interface AwardPeriodEntry {
   awards: AwardGiven[];
 }
 
+/** The last period of every kind that gave awards, finest first: `GET .../awards/latest`. */
+export interface LatestAwardsPayload {
+  items: (AwardPeriodEntry & { kind_name: string })[];
+}
+
 export interface AwardPeriodsPayload {
   kind: string | null;
   period_kinds: PeriodKind[];

@@ -32,6 +32,7 @@ import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
 import { CountdownRow } from "../components/Countdowns";
 import GeneratePackDialog from "../components/GeneratePackDialog";
+import LatestAwards from "../components/LatestAwards";
 import ServerBest from "../components/ServerBest";
 import PageSections from "../components/PageSections";
 import PackDialog from "../components/PackDialog";
@@ -539,6 +540,7 @@ export default function ServerPage() {
       </>
     ),
     best: <ServerBest serverRef={serverRef} />,
+    latest_awards: <LatestAwards serverRef={serverRef} />,
     periods: (
       <>
         <Card

@@ -215,6 +215,33 @@ class ClanTests(WebBase):
             "type": "group", "entity_type": "clan", "player": A, "members_limit": 1}})
         self.assertEqual(len(few["data"]["members_list"]), 1)
 
+    async def test_the_top_of_every_stat_of_a_clan(self):
+        """`get leaderboard` with a `group`: its members only, by any stored stat its page shows."""
+        async def top(**get):
+            return await self.game_client.request({"method": "get", "get": {
+                "type": "leaderboard", "group": {"entity_type": "clan", "target_name": GID}, **get}})
+
+        stats = (await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "target_name": GID}}))["data"]["stats"]
+        rankable = {row["stat_key"]: row["rankable"] for row in stats}
+        self.assertTrue(rankable["kills"])
+        definitions = self.server.entity_manager.player_entity_type.stats
+        for key, can in rankable.items():
+            with self.subTest(stat=key):
+                self.assertEqual(can, not definitions[key].is_derived)
+                self.assertEqual((await top(stat_key=key))["success"], can)
+        data = (await top(stat_key="kills"))["data"]
+        self.assertEqual([row["target_name"] for row in data["rows"]][0], A)
+        self.assertLessEqual({row["target_name"] for row in data["rows"]}, {A, B})      # never Carol, of the other clan
+        self.assertEqual((data["entity_type"], data["rows"][0]["name"], data["rows"][0]["text"]), ("player", "Alice", "2"))
+        self.assertEqual(data["members_of"], {"entity_type": "clan", "target_name": GID, "name": f"Group {GID[-4:]}"})
+        self.assertEqual(len((await top(stat_key="kills", limit=1))["data"]["rows"]), 1)
+        self.assertTrue((await top())["success"])                     # their main stat
+        for wrong in ({"stat_key": "nothing"}, {"limit": 1000}, {"group": "x"}, {"group": {"entity_type": "map", "target_name": "x"}},
+                      {"group": {"entity_type": "clan"}}):
+            with self.subTest(wrong=wrong):
+                self.assertFalse((await top(**wrong))["success"])
+
     async def test_a_reason_leaderboard_of_a_clan_names_the_clan(self):
         """Its Steam group's name, not its SteamID64."""
         payload = (await self.web.get("/api/servers/test1/entity-types/player/stat-change-ranking",
