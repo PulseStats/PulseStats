@@ -366,6 +366,26 @@ class PlainKillTests(ZeServer):
         await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
         self.assertEqual(self.points()[0], 5)
 
+    async def test_a_knife_kill_pays_on_a_knife_map_only(self):
+        await self.start()
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="knife")             # a Normal map
+        self.assertEqual(self.points(), (0, 0, 0))
+        reply = await self.client.request({"method": "push", "push": {"type": "entity", "entity_type": "map", "entities": [
+            {"target_name": "ze_knife", "infos": {"description": "Winter|Knife Mode"}}]}})
+        self.assertTrue(reply["success"], reply)
+        await self.push("map_start", map="ze_knife")
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        self.assertEqual(self.points(), (0, 0, 0))
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="knife")
+        self.assertEqual(self.points(), (2, 0, 0))
+        self.assertEqual(await self.told("got 2 points for killing"), 2)
+        self.server.config.set_override("css_zescape.knife_map_knife_kill_points", 7)
+        await self.push("player_death", attacker=CARL, victim=ALICE, weapon="knife")
+        self.assertEqual(self.points(), (2, 7, 0))
+        await self.push("map_start", map="ze_test")
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="knife")
+        self.assertEqual(self.points(), (2, 7, 0))
+
     async def test_a_zombie_killing_a_human_is_worth_less_than_an_infection(self):
         await self.start()
         await self.push("player_infect", attacker=ALICE, victim=BOB, killed=True)               # a Nemesis zombie

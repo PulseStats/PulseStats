@@ -2040,7 +2040,7 @@
                         "role": "attacker",
                         "increment": {
                             "variable": "attacker_skill_change",
-                            "value": "config.css_zescape.zombie_kill_skill_points"
+                            "value": "config.css_zescape.zombie_kill_payout"
                         },
                         "notification": {
                             "attacker": {"key": "notify.skill.zombie_killed.attacker", "enabled": "variables.attacker_skill_change > 0"},
@@ -4852,6 +4852,11 @@
         "PauseStatsWhen": "scope.type == 'map' and scope.infos.category == 'MG'",
         "PauseStatsName": "MG maps do not count",
         "css_zescape.zombie_kill_skill_points": 0,
+        "css_zescape.zombie_kill_payout": [
+            {"if": "event.weapon == 'knife' and server.infos.current_map and server.infos.current_map.infos.category == 'Knife'", "then": "config.css_zescape.knife_map_knife_kill_points", "label": "With a knife, on a Knife map"},
+            {"else": "config.css_zescape.zombie_kill_skill_points"}
+        ],
+        "css_zescape.knife_map_knife_kill_points": 2,
         "css_zescape.boss_fight_skill_points": 3,
         "css_zescape.human_damage_required": 1000,
         "css_zescape.human_damage_points": 1,
@@ -4941,6 +4946,8 @@
         "PauseStatsWhen": "No stat counts while a period this is true for is open. It reads `scope`, what the period is about (`scope.type`, `scope.target_name`, `scope.infos.<key>`), and `kind`. The default pauses the MG maps. Empty: never.",
         "PauseStatsName": "What the pause of PauseStatsWhen is called: in chat at every round start, and in !ps_status.",
         "css_zescape.zombie_kill_skill_points": "Skill a human gets for killing a zombie. 0: nothing, and nothing is said: a human earns points by defending, bosses and round wins.",
+        "css_zescape.zombie_kill_payout": "What a human gets for a zombie they killed.",
+        "css_zescape.knife_map_knife_kill_points": "Skill a human gets for killing a zombie with a knife on a Knife map (the maps with Knife in their Description). Any other weapon, and any other map: zombie_kill_skill_points.",
         "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
         "css_zescape.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_required.",
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
@@ -4987,6 +4994,8 @@
         "css_zescape.human_kill_skill_points": {"display_name": "Points for a zombie killing a human", "category": "Player"},
         "css_zescape.super_infect_skill_points": {"display_name": "Points for the infection a super zombie started", "category": "Player"},
         "css_zescape.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
+        "css_zescape.zombie_kill_payout": {"display_name": "Points of a zombie kill", "category": "Player"},
+        "css_zescape.knife_map_knife_kill_points": {"display_name": "Points for a knife kill on a Knife map", "category": "Player"},
         "css_zescape.boss_fight_skill_points": {"display_name": "Points for a boss fight", "category": "Boss"},
         "css_zescape.human_damage_points": {"display_name": "Points for damage to zombies", "category": "Player"},
         "css_zescape.boss_kill_skill_points": {"display_name": "Points for taking down a boss", "category": "Boss"},

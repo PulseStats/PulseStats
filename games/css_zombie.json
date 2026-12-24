@@ -1177,7 +1177,7 @@
                         "role": "attacker",
                         "increment": {
                             "variable": "attacker_skill_change",
-                            "value": "config.css_zombie.zombie_kill_skill_points"
+                            "value": "config.css_zombie.zombie_kill_payout"
                         },
                         "notification": {
                             "attacker": {"key": "notify.skill.zombie_killed.attacker", "enabled": "variables.attacker_skill_change > 0"},
@@ -2976,6 +2976,7 @@
         "css_zombie.human_kill_skill_points": 2,
         "css_zombie.super_infect_skill_points": 2,
         "css_zombie.zombie_kill_skill_points": 5,
+        "css_zombie.zombie_kill_payout": "config.css_zombie.zombie_kill_skill_points",
         "css_zombie.human_damage_required": 1000,
         "css_zombie.human_damage_points": 1,
         "ConnectAnnounce": true,
@@ -3004,6 +3005,7 @@
         "css_zombie.human_kill_skill_points": "Skill a zombie gets for killing a human instead of infecting them (the Nemesis zombies).",
         "css_zombie.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
         "css_zombie.zombie_kill_skill_points": "Skill a human gets for killing a zombie.",
+        "css_zombie.zombie_kill_payout": "What a human gets for a zombie they killed.",
         "css_zombie.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
         "css_zombie.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_required.",
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
@@ -3020,6 +3022,7 @@
         "css_zombie.human_kill_skill_points": {"display_name": "Points for a zombie killing a human", "category": "Player"},
         "css_zombie.super_infect_skill_points": {"display_name": "Points for the infection a super zombie started", "category": "Player"},
         "css_zombie.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
+        "css_zombie.zombie_kill_payout": {"display_name": "Points of a zombie kill", "category": "Player"},
         "css_zombie.human_damage_points": {"display_name": "Points for damage to zombies", "category": "Player"},
         "css_zombie.top_defender_skill_points": {"display_name": "Points for the top defender of a round", "category": "Round"},
         "css_zombie.top_defender_podium_points": {"display_name": "Points for the podium of top defenders", "category": "Round"},
