@@ -1889,7 +1889,8 @@
             "event_name": "map_unnominated",
             "event_displayname": "Nomination removed",
             "event_entity_type": "map",
-            "description": "A player took their nomination back, or nominated another map instead (pulsestats_mce).",
+            "description": "A nomination was taken back before the vote: by its player (or they left), by an admin, or for another map (pulsestats_mce). One nomination less, also under MinPlayers.",
+            "ignore_min_players": true,
             "roles": {
                 "player": "player",
                 "map": "map",

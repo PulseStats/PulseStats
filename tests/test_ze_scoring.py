@@ -247,6 +247,16 @@ class ScoringTests(ZeServer):
         self.assertEqual([self.stat("map", name, "nominations") for name in ("ze_a", "ze_b")], [1, 1])
         self.assertEqual([self.stat("player", one, "nominations") for one in (BOB, CARL)], [1, 1])
         self.assertEqual(self.entities.get_entity_stat("server", None, "nominations"), 2)
+        # nominating, leaving, coming back and nominating again is one nomination: taken off once they are gone too
+        await self.server.player_manager.remove_player(CARL)
+        await self.push("map_unnominated", player=CARL, map="ze_b")
+        self.assertEqual((self.stat("map", "ze_b", "nominations"), self.stat("player", CARL, "nominations"),
+                          self.entities.get_entity_stat("server", None, "nominations")), (0, 0, 1))
+        self.server.config.set_override("MinPlayers", 50)                          # too few to count, but it still goes
+        await self.push("map_unnominated", player=BOB, map="ze_a")
+        self.assertEqual(self.stat("map", "ze_a", "nominations"), 0)
+        self.server.config.set_override("MinPlayers", 0)
+        await self.push("map_nominated", player=BOB, map="ze_a")
         await self.push("map_vote_won", map="ze_a")
         await self.push("map_extended", map="ze_test")
         self.assertEqual((self.stat("map", "ze_a", "votes_won"), self.stat("map", "ze_a", "vote_rate"),
