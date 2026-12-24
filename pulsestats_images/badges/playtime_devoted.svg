@@ -1,15 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Devoted">
 <title>Devoted</title>
 <defs>
-<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#065f46"/></linearGradient>
-<linearGradient id="mark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#6ee7b7"/></linearGradient>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e11d5f"/><stop offset="1" stop-color="#6d0b34"/></linearGradient>
+<linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="50"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fecdd3"/></linearGradient>
 <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
 </defs>
-<circle cx="32" cy="32" r="27.5" fill="url(#body)" stroke="#6ee7b7" stroke-width="2.2"/>
-<circle cx="32" cy="32" r="23.6" fill="none" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"/>
-<circle cx="32" cy="32" r="23.6" fill="url(#sheen)"/>
-<circle cx="32" cy="36" r="12.5" fill="none" stroke="url(#mark)" stroke-width="3"/>
-<path d="M32 36 V28.5 M32 36 L37.5 39.5" stroke="url(#mark)" stroke-width="2.8" stroke-linecap="round" fill="none"/>
-<circle cx="32" cy="36" r="1.8" fill="url(#mark)"/>
-<circle cx="11.95" cy="21.79" r="1.9" fill="url(#mark)"/><circle cx="20.24" cy="12.82" r="1.9" fill="url(#mark)"/><circle cx="32.00" cy="9.50" r="1.9" fill="url(#mark)"/><circle cx="43.76" cy="12.82" r="1.9" fill="url(#mark)"/><circle cx="52.05" cy="21.79" r="1.9" fill="url(#mark)"/>
+<path d="M4.5 32 a27.5 27.5 0 1 0 55.0 0 a27.5 27.5 0 1 0 -55.0 0 Z" fill="url(#body)" stroke="#fda4af" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="32" cy="32" r="23.6" fill="url(#sheen)" stroke="#000000" stroke-opacity="0.22" stroke-width="1.2"/>
+<g transform="translate(0 .6)"><path d="M32 43.5 C20.5 35.8 18.2 30.2 19.6 25.6 C21.4 20.2 28.6 19.6 32 25.4 C35.4 19.6 42.6 20.2 44.4 25.6 C45.8 30.2 43.5 35.8 32 43.5 Z" fill="url(#mark)"/><path d="M32 27.6 V33 L35.6 35.2" fill="none" stroke="#9f1239" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
 </svg>

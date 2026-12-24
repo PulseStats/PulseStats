@@ -216,7 +216,7 @@ class PlaytimeLadderTests(PackBase):
         declared = [item for item in self.pack["entities"] if item["entity_type"] == "playtime_badge"]
         self.assertEqual([item["target_name"] for item in declared], PLAYTIME_LADDER)
         for order, item in enumerate(declared, start=1):
-            self.assertEqual(item["infos"]["stat"], "playtime")
+            self.assertEqual(item["infos"]["stat"], "active_playtime")
             self.assertEqual(item["infos"]["order"], order)
             self.assertTrue((ROOT / "pulsestats_images" / "badges" / f"playtime_{item['target_name']}.svg").is_file())
         needs = [item["infos"]["needed"] for item in declared]
@@ -229,7 +229,7 @@ class PlaytimeLadderTests(PackBase):
         await self.join(B, "t")
         self.assertEqual((self.badge(A), self.playtime_badge(A)), ("recruit", ""))     # no hour played yet
         player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
-        player.set_stat_value("playtime", 40000)                                     # 11 hours
+        player.set_stat_value("active_playtime", 40000)                                     # 11 hours
         player.set_stat_value("skill", 1600)
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         self.assertEqual((self.badge(A), self.playtime_badge(A)), ("soldier", "regular"))
@@ -238,14 +238,14 @@ class PlaytimeLadderTests(PackBase):
         await self.join(A, "ct")
         await self.join(B, "t")
         player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
-        player.set_stat_value("playtime", 40000)
+        player.set_stat_value("active_playtime", 40000)
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         data = await self.get("badge")
         self.assertEqual(data["badge"]["target_name"], "recruit")         # the first ladder, as before
         self.assertEqual([ladder["info_key"] for ladder in data["ladders"]], ["badge", "playtime_badge"])
         playtime = data["ladders"][1]
         self.assertEqual((playtime["badge"]["target_name"], playtime["badge"]["place"]), ("regular", 2))
-        self.assertEqual((playtime["next"]["target_name"], playtime["next"]["stat_key"]), ("frequent", "playtime"))
+        self.assertEqual((playtime["next"]["target_name"], playtime["next"]["stat_key"]), ("frequent", "active_playtime"))
         self.assertEqual(playtime["badges"], len(PLAYTIME_LADDER))
         # the Player info category of !stats names both
         entity = await self.c.request({"method": "get", "get": {"type": "entity", "entity_type": "player",
@@ -258,4 +258,4 @@ class PlaytimeLadderTests(PackBase):
         from pulsestats.api.web.serializers import badges_summary
         summary = badges_summary(self.server)
         self.assertEqual([ladder["entity_type"] for ladder in summary["ladders"]], ["badge", "playtime_badge"])
-        self.assertIn("playtime", summary["stats"])
+        self.assertIn("active_playtime", summary["stats"])

@@ -88,10 +88,11 @@ class BadgeAnnouncementTests(unittest.IsolatedAsyncioTestCase):
             em.set_entity_info("playtime_badge", target, "name", "absolute", name)
             em.set_entity_info("playtime_badge", target, "order", "absolute", order)
             em.set_entity_info("playtime_badge", target, "needed", "absolute", needed)
-            em.set_entity_info("playtime_badge", target, "stat", "absolute", "playtime")
+            em.set_entity_info("playtime_badge", target, "stat", "absolute", "active_playtime")
         # what she wore of the bare rungs at her connect: none, as a player who has not played an hour has
         em.player_entity_type.get_entity_by_targetname(ALICE).set_info_value("playtime_badge", "")
-        em.set_entity_stat("player", ALICE, "playtime", "absolute", 4000)
+        em.set_entity_stat("player", ALICE, "playtime", "absolute", 10 ** 6)           # AFK for most of it: no matter
+        em.set_entity_stat("player", ALICE, "active_playtime", "absolute", 4000)
         await self.kill(ALICE, BOB)
         alice = em.player_entity_type.get_entity_by_targetname(ALICE)
         self.assertEqual(alice.get_info_value("playtime_badge"), "visitor")
@@ -120,8 +121,11 @@ class ZombieBadgeAnnouncementTests(BadgeAnnouncementTests):
     """css_ze is built on css_default, which declares its own badge: the same announcement."""
     PACK = "css_ze.json"
 
+    async def start(self, **config):
+        await super().start(**{"css_zescape.zombie_kill_skill_points": 5, **config})      # nothing by default
+
     async def kill(self, attacker, victim):
-        # a zombie killed by a human is points on the zombie packs
+        # a zombie killed by a human is points here
         for name, data in (("player_team", {"player": victim, "team": "zombies", "oldteam": "none"}),
                            ("player_team", {"player": attacker, "team": "humans", "oldteam": "none"}),
                            ("player_death", {"attacker": attacker, "victim": victim, "weapon": "p90"})):
