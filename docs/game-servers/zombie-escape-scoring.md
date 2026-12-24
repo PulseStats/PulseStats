@@ -39,6 +39,19 @@ on 100%. A map played for the first time pays 100%. The place is worked out when
 The points are rounded to the nearest one: with 25, the first two maps pay 3. A round shorter than `MinRoundSeconds` pays
 nothing.
 
+## What the round's podiums pay
+
+The top defender and the top infector of a round (srcdslab's TopDefenders and TopInfectors) are paid like a win:
+
+| | Normal map | Nemesis | Knife |
+|---|---|---|---|
+| Top defender | `top_defender_skill_points` (25) x the map's part | `fixed_top_defender_points` (5) | `knife_top_defender_points` (0) |
+| Top infector | `top_infector_skill_points` (25) x the map's part | `fixed_top_infector_points` (5) | the same (5) |
+| The other places | `top_defender_podium_points`, `top_infector_podium_points` (8) x the map's part | `fixed_podium_points` (3) | 3 for the infectors, 0 for the defenders |
+
+The map's part is the win's: 10% for the most played map, 1% more for each next one. A kind of map set to pay like a Normal
+one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
+
 ## What a boss pays
 
 ```text
