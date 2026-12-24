@@ -6,7 +6,7 @@
  * It is searched by name (a player, a map, a weapon, a boss) and narrowed to one kind of thing, both kept in the
  * address. A line that has details opens them: how long a map or a round was and who was best in it, who hit a boss.
  */
-import { useId, useState, type ComponentType, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
@@ -25,10 +25,13 @@ import {
   IconPulse,
   IconTrophy,
 } from "./icons";
+import PeriodFilter from "./PeriodFilter";
 import {
+  AdvancedSearch,
   Card,
   Empty,
   ErrorBox,
+  Field,
   SearchInput,
   SoftImage,
   Spinner,
@@ -58,35 +61,103 @@ function title(group: string): string {
   return group.charAt(0).toUpperCase() + group.slice(1).replace(/_/g, " ");
 }
 
+/** The advanced search, in the address with the rest. A day and a time are the reader's own. */
+const FILTERS = { by: "", to: "", event: "", period: "", since: "", until: "" };
+
+function asMoment(value: string): string | undefined {
+  const moment = value ? new Date(value) : null;
+  return moment && !Number.isNaN(moment.getTime()) ? moment.toISOString() : undefined;
+}
+
 export default function ActivityLog({ serverRef }: { serverRef: string }) {
-  const [url, setUrl] = useUrlState({ q: "", group: "" });
+  const { can } = useAuth();
+  const [url, setUrl] = useUrlState({ q: "", group: "", ...FILTERS });
   const [page, setPage] = useState(0);
-  const q = useDebounced(url.q).trim();
-  const log = useApi<ActivityPage>(
-    serverPath(serverRef, "/activity-log"),
-    { group: url.group || undefined, q: q || undefined, limit: PAGE, offset: page * PAGE },
-    { refreshMs: page === 0 ? 10000 : undefined },
-  );
+  const search = (changes: Partial<typeof url>) => {
+    setUrl(changes);
+    setPage(0);
+  };
+  const [q, by, to] = [useDebounced(url.q).trim(), useDebounced(url.by).trim(), useDebounced(url.to).trim()];
+  const query = {
+    group: url.group || undefined,
+    q: q || undefined,
+    by: by || undefined,
+    to: to || undefined,
+    event: url.event || undefined,
+    period: url.period || undefined,
+    since: asMoment(url.since),
+    until: asMoment(url.until),
+    limit: PAGE,
+    offset: page * PAGE,
+  };
+  const log = useApi<ActivityPage>(serverPath(serverRef, "/activity-log"), query, { refreshMs: page === 0 ? 10000 : undefined });
   const items = log.data?.items ?? [];
+  const active = Object.keys(FILTERS).filter((key) => url[key as keyof typeof FILTERS]).length;
+
+  // The list comes in again when what is asked for changed and its answer is here - not while the old one is still on
+  // screen, and not at a refresh, where only the new lines do (their own .activity-item animation).
+  const asked = JSON.stringify(query);
+  const shown = useRef({ asked: "", data: undefined as unknown, turn: 0 });
+  if (log.data && log.data !== shown.current.data) {
+    shown.current = { asked, data: log.data, turn: shown.current.turn + (shown.current.asked === asked ? 0 : 1) };
+  }
+  const waiting = log.loading && shown.current.asked !== asked;
 
   return (
-    <Card title="Activity" action={page === 0 && !q ? <span className="activity-live">live</span> : undefined} className="spaced">
+    <Card title="Activity" action={page === 0 && !q && !active ? <span className="activity-live">live</span> : undefined} className="spaced">
       <div className="activity-tools">
-        <SearchInput
-          value={url.q}
-          onChange={(next) => {
-            setUrl({ q: next });
-            setPage(0);
-          }}
-          placeholder="Player, SteamID, map, weapon, boss…"
-          label="Search the activity"
-        />
+        <div className="activity-search">
+          <SearchInput
+            value={url.q}
+            onChange={(next) => search({ q: next })}
+            placeholder="Player, SteamID, map, weapon, boss…"
+            label="Search the activity"
+          />
+          <AdvancedSearch activeCount={active} onClear={() => search(FILTERS)}>
+            <Field label="Who did it">
+              <input className="input" value={url.by} placeholder="The killer, the nominator…" onChange={(event) => search({ by: event.target.value })} />
+            </Field>
+            <Field label="To whom">
+              <input className="input" value={url.to} placeholder="The one killed, infected…" onChange={(event) => search({ to: event.target.value })} />
+            </Field>
+            <Field label="What happened">
+              <select className="input" value={url.event} onChange={(event) => search({ event: event.target.value, group: "" })}>
+                <option value="">Anything</option>
+                {(log.data?.groups ?? []).map((group) => (
+                  <optgroup key={group} label={title(group)}>
+                    {(log.data?.events ?? [])
+                      .filter((one) => one.group === group)
+                      .map((one) => (
+                        <option key={one.event} value={one.event}>
+                          {one.display_name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            {can("periods.view") && (
+              <Field label="On a map, a round, a day…">
+                <PeriodFilter
+                  serverRef={serverRef}
+                  value={url.period}
+                  onChange={(next) => search({ period: next })}
+                  since={asMoment(url.since)}
+                  until={asMoment(url.until)}
+                />
+              </Field>
+            )}
+            <Field label="From">
+              <input className="input" type="datetime-local" value={url.since} onChange={(event) => search({ since: event.target.value })} />
+            </Field>
+            <Field label="Until">
+              <input className="input" type="datetime-local" value={url.until} onChange={(event) => search({ until: event.target.value })} />
+            </Field>
+          </AdvancedSearch>
+        </div>
         <Tabs
           value={url.group}
-          onChange={(next) => {
-            setUrl({ group: next });
-            setPage(0);
-          }}
+          onChange={(next) => search({ group: next, event: "" })}
           options={[
             { value: "", label: "Everything" },
             ...(log.data?.groups ?? (url.group ? [url.group] : [])).map((one) => ({ value: one, label: title(one) })),
@@ -101,14 +172,16 @@ export default function ActivityLog({ serverRef }: { serverRef: string }) {
       ) : !log.data ? (
         <Spinner />
       ) : items.length === 0 ? (
-        <Empty>{q ? `Nothing with “${q}” in it.` : "Nothing here yet."}</Empty>
+        <Empty>{q || active ? "Nothing matches that search." : "Nothing here yet."}</Empty>
       ) : (
-        <ol className="activity-log">
+        <ol key={shown.current.turn} className={waiting ? "activity-log waiting" : "activity-log"}>
           {items.map((item, index) => (
             <ActivityRow
               key={item.id}
               item={item}
+              index={index}
               serverRef={serverRef}
+              onPeriod={(period) => search({ ...FILTERS, q: "", group: "", period: String(period) })}
               // the day over the first line of each
               day={index === 0 || dayOf(items[index - 1]) !== dayOf(item) ? dayOf(item) : null}
             />
@@ -163,7 +236,19 @@ function Parts({ parts, serverRef }: { parts: ActivityPart[]; serverRef: string 
   );
 }
 
-function ActivityRow({ item, serverRef, day }: { item: ActivityItem; serverRef: string; day: string | null }) {
+function ActivityRow({
+  item,
+  index,
+  serverRef,
+  day,
+  onPeriod,
+}: {
+  item: ActivityItem;
+  index: number;
+  serverRef: string;
+  day: string | null;
+  onPeriod: (period: number) => void;
+}) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   const Mark = ICONS[item.group] ?? IconPulse;
@@ -171,7 +256,7 @@ function ActivityRow({ item, serverRef, day }: { item: ActivityItem; serverRef: 
   const banner = item.event === "map_start";
   const picture = banner ? imageSource(item.parts.find((part) => part.image)?.image) : undefined;
   return (
-    <li className="activity-item">
+    <li className="activity-item" style={{ "--row": Math.min(index, 14) } as CSSProperties}>
       {day && <h3 className="activity-day">{day}</h3>}
       <div className={`activity-line ${item.group}${banner ? " banner" : ""}${open ? " open" : ""}`}>
         {picture && <span className="activity-backdrop" style={{ backgroundImage: `url("${encodeURI(picture)}")` }} aria-hidden="true" />}
@@ -198,7 +283,7 @@ function ActivityRow({ item, serverRef, day }: { item: ActivityItem; serverRef: 
       </div>
       {open && (
         <div className="activity-details" id={panel}>
-          <Details id={item.id} serverRef={serverRef} />
+          <Details id={item.id} serverRef={serverRef} onPeriod={onPeriod} />
         </div>
       )}
     </li>
@@ -214,7 +299,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Details({ id, serverRef }: { id: number; serverRef: string }) {
+function Details({ id, serverRef, onPeriod }: { id: number; serverRef: string; onPeriod: (period: number) => void }) {
   const { can } = useAuth();
   const { data, error, reload } = useApi<ActivityDetails>(serverPath(serverRef, `/activity-log/${id}`));
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -270,9 +355,14 @@ function Details({ id, serverRef }: { id: number; serverRef: string }) {
         </>
       )}
       {period && can("periods.view") && (
-        <Link className="button ghost small" to={`/servers/${serverRef}/periods/${period.id}`}>
-          Everything of this {period.display_name.toLowerCase()}
-        </Link>
+        <div className="row">
+          <button type="button" className="button ghost small" onClick={() => onPeriod(period.id)}>
+            What happened in this {period.display_name.toLowerCase()}
+          </button>
+          <Link className="button ghost small" to={`/servers/${serverRef}/periods/${period.id}`}>
+            Its stats
+          </Link>
+        </div>
       )}
     </>
   );

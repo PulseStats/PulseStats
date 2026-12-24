@@ -4339,6 +4339,56 @@ a + .dot-label {
   gap: var(--space-3);
 }
 
+.activity-search {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.activity-search .advanced-panel {
+  flex-basis: 100%;
+}
+
+/* another tab, search or page: the old lines dim while the answer is on its way, the new ones come in one after the
+   other. A line that arrives by itself, live, comes in the same way */
+.activity-log {
+  transition: opacity 0.15s;
+}
+
+.activity-log.waiting {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-item {
+    animation: activity-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--row, 0) * 22ms);
+  }
+
+  .activity-details {
+    animation: activity-open 0.22s ease-out;
+  }
+
+  .activity-more svg {
+    transition: transform 0.2s;
+  }
+}
+
+@keyframes activity-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes activity-open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
 .activity-live {
   align-items: center;
   color: var(--online);

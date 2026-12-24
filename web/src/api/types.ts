@@ -1412,6 +1412,7 @@ export interface ActivityItem {
 export interface ActivityPage {
   items: ActivityItem[];
   groups: string[];
+  events?: { event: string; display_name: string; group: string }[];
   has_more: boolean;
 }
 

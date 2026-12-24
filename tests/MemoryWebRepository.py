@@ -1600,10 +1600,11 @@ class MemoryWebRepository:
 
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0, since: Any = None,
-                    until: Any = None, event_type_ids: Any = None, involving: Any = ()) -> tuple[list[dict], int]:
+                    until: Any = None, event_type_ids: Any = None, involving: Any = (),
+                    windows: Any = None) -> tuple[list[dict], int]:
         rows = []
-        groups = [{event_id for event_id, _role, entity_id in self.repository.participants if entity_id in ids}
-                  for ids in involving]
+        groups = [{event_id for event_id, role, entity_id in self.repository.participants
+                   if entity_id in ids and (not roles or role in roles)} for ids, roles in involving]
         wanted_types = {int(one) for one in event_type_ids} if event_type_ids is not None else None
         involved = ({event_id for event_id, _role, eid in self.repository.participants if eid == int(entity_id)}
                     if entity_id is not None else None)
@@ -1622,6 +1623,8 @@ class MemoryWebRepository:
             if since is not None and occurred is not None and occurred < since:
                 continue
             if until is not None and occurred is not None and occurred > until:
+                continue
+            if windows is not None and not any(start <= occurred and (end is None or occurred <= end) for start, end in windows):
                 continue
             rows.append({"id": event.get("id", index), "event_type_id": event["event_type_id"],
                          "server_seq": event.get("server_seq"), "event_data": event.get("event_data") or {},

@@ -4,6 +4,7 @@ The Activity tab (api/web/activity.py): the event log of a server told as senten
 from __future__ import annotations
 
 import unittest
+from datetime import timedelta
 
 from pulsestats.api.web import activity
 from pulsestats.api.web.API import create_app
@@ -85,6 +86,35 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.told(q="bob p90"), ["Bob killed Alice with p90"])      # both of them
         self.assertEqual(await self.told(q="nobody"), [])
         self.assertEqual(await self.told(q="z%o"), [])                                     # what was typed, no pattern
+
+    async def test_the_advanced_search(self):
+        for name, killer in (("ze_a", BOB), ("ze_b", CARL)):
+            await self.push("map_start", map=name)
+            await self.push("round_start", map=name)
+            await self.push("player_death", attacker=killer, victim=ALICE, weapon="p90")
+            await self.push("round_end", winner="humans", map=name, duration=60)
+            await self.push("map_end", map=name)
+            # a map a minute: the periods are kept to the second
+            for row in [*self.repo.periods.values()]:
+                row["started_at"] -= timedelta(minutes=1)
+                row["ended_at"] = row["ended_at"] and row["ended_at"] - timedelta(minutes=1)
+            await self.server.flush()
+            for row in self.repo.events:
+                row["occurred_at"] -= timedelta(minutes=1)
+        await self.push("player_death", attacker=ALICE, victim=BOB, weapon="p90")
+        kills = {"group": "kills"}
+        self.assertEqual(await self.told(**kills, period="map:ze_a"), ["Bob killed Alice with p90"])
+        self.assertEqual(await self.told(**kills, period="map:ze_nowhere"), [])
+        rounds = sorted(one["id"] for one in self.repo.periods.values() if one["kind"] == "round")
+        self.assertEqual(await self.told(**kills, period=str(rounds[1])), ["Carl killed Alice with p90"])
+        self.assertEqual(await self.told(by="bob"), ["Bob killed Alice with p90", "Bob joined"])
+        self.assertEqual(await self.told(to="bob"), ["Alice killed Bob with p90"])
+        self.assertEqual(await self.told(by="carl", to="alice", q="p90"), ["Carl killed Alice with p90"])
+        self.assertEqual(await self.told(event="round_end", period="map:ze_b"), ["Round won by humans"])
+        self.assertIn({"event": "round_end", "display_name": "Round end", "group": "rounds"},
+                      [{**one, "display_name": "Round end"} for one in self.page["events"]])
+        self.assertEqual((await self.web.get("/api/servers/test1/activity-log", period="999999")).status, 404)
+        self.assertEqual((await self.web.get("/api/servers/test1/activity-log", period="nokind:x")).status, 400)
 
     async def test_a_hidden_player_is_not_found(self):
         await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
