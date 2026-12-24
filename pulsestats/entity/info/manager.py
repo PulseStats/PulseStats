@@ -274,6 +274,15 @@ class EntityInfoManager:
                     self._warn_once(event_name or "from_stats", definition.info_key, str(e))
             entity.from_stats_key = _from_stats_key(entity, reads_infos)    # after its own writes: nothing to redo
 
+    async def refresh_worked_out(self) -> None:
+        """
+        Work the `from_stats` infos of every held entity out again, but the players' (theirs follow their events and
+        their connection): a pack just loaded may define one, and a map nobody plays has no event to get it from.
+        """
+        for entity_type in list(self.entity_manager.entity_types.values()):
+            if not entity_type.is_player and any(one.from_stats is not None for one in entity_type.infos.values()):
+                await self.apply_from_stats(list(entity_type.entities.values()), recheck=True)
+
     def _warn_once(self, event_name: str, info_key: str, message: str) -> None:
         key = (event_name, info_key, message)
         if key in self._warned:

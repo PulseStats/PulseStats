@@ -186,7 +186,6 @@ class Server:
                 "highest_reached": entity_manager.highest_reached,
                 "highest_earned": entity_manager.highest_earned,
                 "entity_rank": entity_manager.entity_rank,
-                "ranked_count": entity_manager.ranked_count,
             },
             "player_manager": {
                 "is_online": self.player_manager.is_online,
@@ -244,6 +243,7 @@ class Server:
                         errors.append(f"{key}[{label}]: {e}")
         # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
         await em.ensure_builtin_infos()
+        await em.info_manager.refresh_worked_out()
         loose = unsectioned(em.entity_types.values(), self.main_stat)
         if loose:
             self.logger.warning("%d stat(s) / info(s) name no category (section) of their type and are shown in "

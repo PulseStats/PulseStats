@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import math
 import operator
+import re
 from collections import deque
 from contextvars import ContextVar
 from functools import lru_cache
@@ -143,20 +144,14 @@ def _milestone(old: Any, new: Any, steps: Any) -> Any:
     return _whole(reached) if old < reached and reached > 0 else 0
 
 
-def decay(value: Any, seconds: Any, half_life: Any) -> float:
+def _has_word(text: Any, word: Any) -> bool:
     """
-    decay(value, seconds, half_life): what is left of `value` after `seconds`, halved every `half_life` seconds.
-
-    How a pack keeps a "lately" score in one stat, with no job that ages it: a rule stores the score and when it was
-    last touched, and adds to `decay(map.stats.popularity, now - map.stats.popularity_at, 30 * 86400)`.
-    A half-life of 0 (or less) never decays, and time that ran backwards (a corrected clock) changes nothing.
+    has_word(text, word): whether `text` says `word`, in any letter case and as a word of its own: "MG" is in "Fun MG
+    map", "mg_course" and "MG2", not in "omg". `contains` finds it anywhere, in the case it is written in.
     """
-    for number in (value, seconds, half_life):
-        if not isinstance(number, (int, float)) or isinstance(number, bool):
-            raise EvaluationError("decay(value, seconds, half_life) takes numbers")
-    if half_life <= 0 or seconds <= 0:
-        return float(value)
-    return float(value) * 0.5 ** (seconds / half_life)
+    if text is None or not isinstance(word, str) or not word:
+        return False
+    return re.search(rf"(?<![^\W\d_]){re.escape(word)}(?![^\W\d_])", str(text), re.IGNORECASE) is not None
 
 
 def _divide(op: Any, left: Any, right: Any) -> Any:
@@ -261,6 +256,7 @@ class Evaluator:
         "endswith": lambda x, suffix: str(x).endswith(str(suffix)) if x is not None and suffix is not None else False,
         "contains": lambda x, sub: str(sub) in str(x) if x is not None and sub is not None else False,
         # (every string a function returns is held to MAX_SEQUENCE_LENGTH too, see _build: concat(), str()...)
+        "has_word": _has_word,
         "replace": _replace,
         "concat": lambda *args: "".join(str(arg) for arg in args if arg is not None),
         # Durations and points in time (ValueType.DURATION / ValueType.TIME). `format_duration` is what a chat
@@ -271,8 +267,6 @@ class Evaluator:
         "timestamp": parse_time_value,
         # milestone(old, new, steps): the line a value went over, 0 when none - a milestone announcement's enabled
         "milestone": _milestone,
-        # decay(value, seconds, half_life): a score that fades with time, halved every half_life seconds
-        "decay": decay,
     }
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}
@@ -295,7 +289,7 @@ class Evaluator:
     NAMESPACE_FUNCTIONS: dict[str, frozenset[str]] = {
         "entity_manager": frozenset({
             "set_entity_stat", "set_entity_info", "get_entity_stat", "get_entity_info", "entity_exists",
-            "highest_reached", "highest_earned", "entity_rank", "ranked_count",
+            "highest_reached", "highest_earned", "entity_rank",
         }),
         "player_manager": frozenset({"is_online", "players_online", "send_notification"}),
     }

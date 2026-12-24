@@ -12,8 +12,8 @@
  *                              since PulseStats is there, and every map's cooldown up to date
  *   sm_pulsestats_mce_names 1  the website calls a map by its DisplayName, unless somebody renamed it in the panel
  *
- * A tier is an entity of its own (`map_tier`, named after the tier's `_name`): the difficulty an admin types on its
- * page is what the maps of that tier pay (css_zescape.map_difficulty_factor).
+ * The description is what the pack splits the maps by (Nemesis, Knife, MG, Normal), so every map's is sent by default.
+ * A tier is an entity of its own (`map_tier`), named after the tier's `_name`.
  */
 
 #pragma semicolon 1
@@ -77,7 +77,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 public void OnPluginStart()
 {
-	g_cvMaps = CreateConVar("sm_pulsestats_mce", "1",
+	g_cvMaps = CreateConVar("sm_pulsestats_mce", "2",
 		"Maps whose Mapchooser Extended infos are sent: 0 = none, 1 = the map being played, 2 = every map of the map list.",
 		_, true, 0.0, true, 2.0);
 	g_cvNames = CreateConVar("sm_pulsestats_mce_names", "0",
@@ -207,7 +207,7 @@ PulseStatsJson MapEntity(const char[] sMap)
 	PulseStatsJson entity = new PulseStatsJson();
 	entity.SetString("target_name", sMap);
 
-	char sText[192];
+	char sText[256];                      // the daemon keeps 255 characters of a text
 	if (g_cvNames.BoolValue && MCE_GetMapDisplayName(sMap, sText, sizeof(sText)))
 		entity.SetString("display_name", sText);
 

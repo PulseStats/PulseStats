@@ -32,7 +32,6 @@ from pulsestats.entity.EntityType import PACK_DEFAULTS, EntityType, stored_pack_
 from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
-from pulsestats.resolvers.Evaluator import decay
 from pulsestats.utils.common import is_anonymous_id, valid_target_name, validate_data
 
 # a player info that is a ladder's rung: `from_stats: entity_manager.highest_earned('<the ladder's type>', stats)`
@@ -504,6 +503,10 @@ class EntityManager:
             entity.set_stat_value(key, value)
         for key, value in new_infos.items():
             entity.set_info_value(key, value)
+        # an info worked out from the others (a map's category from its description) follows them now, not at the
+        # entity's next event: a map nobody has played has none. A player's (their badge) follow their events.
+        if new_infos and not entity_type.is_player:
+            await self.info_manager.apply_from_stats([entity])
         return entity
 
     # ----------------------------------------------------------------------------------
@@ -783,53 +786,23 @@ class EntityManager:
                 best, best_key = entity.target_name, key
         return best
 
-    def _ranked_values(self, entity_type_code: Any, stat_key: Any, time_stat: Any, half_life: Any) -> dict[str, float]:
-        """target name -> its value of `stat_key`, faded by `time_stat` / `half_life`, of the entities above 0."""
-        entity_type = self.get_entity_type(code=entity_type_code) if isinstance(entity_type_code, str) else None
-        if entity_type is None:
-            raise ValueError(f"unknown entity type '{entity_type_code}'")
-        if entity_type.is_player:
-            # only the players online are held: a rank among them would not be the player's rank
-            raise ValueError("entity_rank() and ranked_count() are not for players, only the online ones are held")
-        for key in (stat_key,) if time_stat is None else (stat_key, time_stat):
-            definition = entity_type.stats.get(key) if isinstance(key, str) else None
-            if definition is None:
-                raise ValueError(f"unknown stat '{key}' of '{entity_type.code}'")
-            if definition.is_derived:
-                raise ValueError(f"'{key}' is computed from other stats, it cannot rank here")
-
-        now = time.time()
-        values: dict[str, float] = {}
-        for entity in list(entity_type.entities.values()):
-            value = entity.get_stat_value(stat_key)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-                continue
-            if time_stat is not None:
-                value = decay(value, now - (entity.get_stat_value(time_stat) or 0), half_life)
-            values[entity.target_name] = value
-        return values
-
-    def entity_rank(self, entity_type_code: Any, target_name: Any, stat_key: Any, time_stat: Any = None,
-                    half_life: Any = 0) -> int:
+    def entity_rank(self, entity_type_code: Any, target_name: Any, stat_key: Any) -> int:
         """
         The place of one entity among its type by a stat, 1 for the highest, ties sharing it: the most played map is
         `entity_rank('map', map, 'played')` == 1. 0 when it has none: the entity is not held, or its value is not
-        above 0.
-
-        With `time_stat` (the stat holding when the value was last touched) and `half_life` (seconds), every value is
-        first faded by its own age, as `decay()` does: a map nobody has played for months falls down the ranking
-        although nothing has written to it since. Read-only, over the entities the daemon holds, so not for players.
+        above 0. Read-only, over the entities the daemon holds, so not for players (only the online ones are).
         """
-        _entity_type, entity = self._namespace_entity(entity_type_code, target_name)
-        values = self._ranked_values(entity_type_code, stat_key, time_stat, half_life)
-        if entity is None or entity.target_name not in values:
-            return 0
-        own = values[entity.target_name]
-        return 1 + sum(1 for value in values.values() if value > own)
+        entity_type, entity = self._namespace_entity(entity_type_code, target_name)
+        if entity_type.is_player:
+            raise ValueError("entity_rank() is not for players: only the online ones are held")
+        definition = entity_type.stats.get(stat_key) if isinstance(stat_key, str) else None
+        if definition is None or definition.is_derived:
+            raise ValueError(f"unknown (or derived) stat '{stat_key}' of '{entity_type.code}'")
 
-    def ranked_count(self, entity_type_code: Any, stat_key: Any) -> int:
-        """How many entities of a type `entity_rank` gives a place by that stat: the ones whose value is above 0."""
-        return len(self._ranked_values(entity_type_code, stat_key, None, 0))
+        own = entity.get_stat_value(stat_key) if entity is not None else 0
+        if isinstance(own, bool) or not isinstance(own, (int, float)) or own <= 0:
+            return 0
+        return 1 + sum(1 for other in list(entity_type.entities.values()) if (other.get_stat_value(stat_key) or 0) > own)
 
     def get_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any) -> Any:
         """One info of one entity; `null` when the entity is not held."""

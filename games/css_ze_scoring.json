@@ -1,5 +1,5 @@
 {
-    "_comment": "css_ze.json with points that depend on how hard a boss and a map are: a boss pays the players who helped take it down, a round win pays by the map. Everything is a css_zescape.* key of the Formulas and Configuration pages. docs/game-servers/zombie-escape-scoring.md",
+    "_comment": "css_ze.json with other points: a boss pays the players who helped take it down by how often it wins, a round win pays by how often the map is played (10% for the most played, 1% more per place), and the maps are split into Nemesis, Knife, MG and Normal. docs/game-servers/zombie-escape-scoring.md",
     "extends": "css_ze.json",
     "entity_types": [
         {
@@ -31,10 +31,58 @@
         {
             "code": "map_tier",
             "display_name": "Map tiers",
-            "_comment": "Mapchooser Extended's tiers, declared by pulsestats_mce. The difficulty typed on a tier's page is what its maps pay",
+            "_comment": "Mapchooser Extended's tiers, declared by pulsestats_mce",
             "data": {
                 "auto_create": false,
                 "type_image": "/api/images/types/map_tier.svg"
+            }
+        },
+        {
+            "code": "nemesis_maps",
+            "display_name": "Nemesis maps",
+            "data": {
+                "auto_create": false,
+                "type_image": "/api/images/types/map.svg",
+                "subtype": {
+                    "of": "map",
+                    "rule": "infos.category == 'Nemesis'"
+                }
+            }
+        },
+        {
+            "code": "knife_maps",
+            "display_name": "Knife maps",
+            "data": {
+                "auto_create": false,
+                "type_image": "/api/images/types/map.svg",
+                "subtype": {
+                    "of": "map",
+                    "rule": "infos.category == 'Knife'"
+                }
+            }
+        },
+        {
+            "code": "mg_maps",
+            "display_name": "MG maps",
+            "data": {
+                "auto_create": false,
+                "type_image": "/api/images/types/map.svg",
+                "subtype": {
+                    "of": "map",
+                    "rule": "infos.category == 'MG'"
+                }
+            }
+        },
+        {
+            "code": "normal_maps",
+            "display_name": "Normal maps",
+            "data": {
+                "auto_create": false,
+                "type_image": "/api/images/types/map.svg",
+                "subtype": {
+                    "of": "map",
+                    "rule": "infos.category == 'Normal'"
+                }
             }
         }
     ],
@@ -43,7 +91,7 @@
             "entity_type": "boss",
             "info_key": "multiplier",
             "display_name": "Points multiplier (set by hand)",
-            "description": "What this boss's points are multiplied by, typed by an admin: 1 is a normal boss, 2 pays double, 0 pays nothing (a small NPC). -1: worked out from its fights (css_zescape.boss_difficulty).",
+            "description": "What this boss's points are multiplied by, typed by an admin: 1 is a normal boss, 2 pays double, 0 pays nothing (a small NPC). -1: worked out from how often it wins (css_zescape.boss_record_factor).",
             "value_config": {
                 "section": "points",
                 "type": "float",
@@ -149,13 +197,31 @@
         },
         {
             "entity_type": "map",
-            "info_key": "difficulty",
-            "display_name": "Difficulty (set by hand)",
-            "description": "What a win on this map is multiplied by for its difficulty, typed by an admin: 1 is a normal map, 0 pays nothing. -1: worked out from how often the humans lose it (css_zescape.map_difficulty).",
+            "info_key": "category",
+            "display_name": "Category",
+            "description": "Nemesis, Knife or MG when its Description contains it, in any letter case, checked in that order (MG as a word of its own). Normal when it has none of them, or no Description.",
             "value_config": {
-                "section": "points",
-                "type": "float",
-                "initial": -1.0
+                "section": "general",
+                "type": "string",
+                "initial": "",
+                "ranking": true,
+                "from_stats": [
+                    {
+                        "if": "contains(to_lower(infos.description), 'nemesis')",
+                        "then": "'Nemesis'"
+                    },
+                    {
+                        "elif": "contains(to_lower(infos.description), 'knife')",
+                        "then": "'Knife'"
+                    },
+                    {
+                        "elif": "has_word(infos.description, 'MG')",
+                        "then": "'MG'"
+                    },
+                    {
+                        "else": "'Normal'"
+                    }
+                ]
             }
         },
         {
@@ -266,18 +332,6 @@
                 "section": "nomination",
                 "type": "int",
                 "initial": 0
-            }
-        },
-        {
-            "entity_type": "map_tier",
-            "info_key": "difficulty",
-            "display_name": "Difficulty",
-            "description": "What a win on the maps of this tier is multiplied by, typed by an admin: 1 is a normal map. -1: each map's own record says it (css_zescape.map_difficulty).",
-            "value_config": {
-                "section": "general",
-                "type": "float",
-                "initial": -1.0,
-                "ranking": true
             }
         }
     ],
@@ -528,7 +582,7 @@
             "entity_type": "map",
             "stat_key": "human_win_rate",
             "display_name": "Humans win (%)",
-            "description": "DERIVED: the share of this map's rounds the humans won. What its learned difficulty comes from.",
+            "description": "DERIVED: the share of this map's rounds the humans won.",
             "value_config": {
                 "section": "general",
                 "type": "float",
@@ -538,54 +592,10 @@
         },
         {
             "entity_type": "map",
-            "stat_key": "popularity",
-            "display_name": "Played lately",
-            "description": "How much this map was played lately, in hours of a full server: every counted round adds its length times how full the server was, and the score halves every css_zescape.map_popularity_days. As of its last round.",
-            "value_config": {
-                "section": "points",
-                "type": "float",
-                "initial": 0.0,
-                "events": {
-                    "round_end": {
-                        "role": "map",
-                        "absolute": [
-                            {
-                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
-                                "then": "round(decay(map.stats.popularity, now - map.stats.popularity_at, config.css_zescape.map_popularity_days * 86400) + (event.duration or 300) / 3600 * config.css_zescape.map_crowd_factor, 4)"
-                            }
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "map",
-            "stat_key": "popularity_at",
-            "display_name": "Last counted round",
-            "description": "When popularity was last worked out.",
-            "value_config": {
-                "section": "points",
-                "type": "time",
-                "initial": "never",
-                "events": {
-                    "round_end": {
-                        "role": "map",
-                        "absolute": [
-                            {
-                                "if": "event.duration == 0 or event.duration >= config.MinRoundSeconds",
-                                "then": "now"
-                            }
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "map",
             "stat_key": "worth",
             "display_name": "Points multiplier",
             "is_leaderboard": true,
-            "description": "What a win on this map is multiplied by: its difficulty times how rarely it is played (css_zescape.map_multiplier). Worked out when the map starts and kept until it ends.",
+            "description": "The part of the points a win on this map pays, by how often it is played (css_zescape.map_multiplier): 0.1 is 10%. Worked out when the map starts and kept until it ends.",
             "value_config": {
                 "section": "points",
                 "type": "float",
@@ -594,26 +604,9 @@
                     "map_start": {
                         "role": "map",
                         "variables": {
-                            "map_rank": [
-                                {
-                                    "if": "config.css_zescape.map_popularity == 'all_time'",
-                                    "then": "entity_manager.entity_rank('map', map, 'played')"
-                                },
-                                {
-                                    "else": "entity_manager.entity_rank('map', map, 'popularity', 'popularity_at', config.css_zescape.map_popularity_days * 86400)"
-                                }
-                            ],
-                            "maps_ranked": [
-                                {
-                                    "if": "config.css_zescape.map_popularity == 'all_time'",
-                                    "then": "entity_manager.ranked_count('map', 'played')"
-                                },
-                                {
-                                    "else": "entity_manager.ranked_count('map', 'popularity')"
-                                }
-                            ]
+                            "map_rank": "entity_manager.entity_rank('map', map, 'played')"
                         },
-                        "absolute": "round(config.css_zescape.map_multiplier, 2)"
+                        "absolute": "config.css_zescape.map_multiplier"
                     }
                 }
             }
@@ -622,7 +615,7 @@
             "entity_type": "map",
             "stat_key": "popularity_rank",
             "display_name": "Popularity rank",
-            "description": "1 is the map played the most (css_zescape.map_popularity), 0 a map without a place yet. Worked out when the map starts.",
+            "description": "1 is the map played the most times, 0 a map played for the first time. Worked out when the map starts.",
             "value_config": {
                 "section": "points",
                 "type": "int",
@@ -630,59 +623,7 @@
                 "events": {
                     "map_start": {
                         "role": "map",
-                        "absolute": [
-                            {
-                                "if": "config.css_zescape.map_popularity == 'all_time'",
-                                "then": "entity_manager.entity_rank('map', map, 'played')"
-                            },
-                            {
-                                "else": "entity_manager.entity_rank('map', map, 'popularity', 'popularity_at', config.css_zescape.map_popularity_days * 86400)"
-                            }
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "server",
-            "stat_key": "boss_fight_hits",
-            "display_name": "Hits of the bosses taken down",
-            "description": "Every hit of the fights the humans won. With boss_fight_humans, the hits a human puts in an average boss: what a boss's health is compared to.",
-            "value_config": {
-                "section": "bosses",
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "boss_dead": {
-                        "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.total_hits > 0 and event.humans_count > 0",
-                                "then": "event.total_hits"
-                            }
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "server",
-            "stat_key": "boss_fight_humans",
-            "display_name": "Humans in the bosses taken down",
-            "description": "How many humans the fights they won began with, added up.",
-            "value_config": {
-                "section": "bosses",
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "boss_dead": {
-                        "role": "srv",
-                        "increment": [
-                            {
-                                "if": "event.total_hits > 0 and event.humans_count > 0",
-                                "then": "event.humans_count"
-                            }
-                        ]
+                        "absolute": "entity_manager.entity_rank('map', map, 'played')"
                     }
                 }
             }
@@ -718,7 +659,7 @@
                                     "do": [
                                         {
                                             "if": "player.infos.current_team.target_name == 'humans' and (player.is_alive or config.css_zescape.map_win_who == 'team')",
-                                            "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' points{default} {grey}(', format_num(player.stats.skill + variables.map_win_payout), '){default} for winning the round on a {lightgreen}x', str(map.stats.worth), '{default} map')) or True)"
+                                            "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' points{default} {grey}(', format_num(player.stats.skill + variables.map_win_payout), '){default} for winning the round')) or True)"
                                         }
                                     ]
                                 }
@@ -810,7 +751,7 @@
                 "events": {
                     "boss_dead": {
                         "variables": {
-                            "boss_team_points": "round(config.css_zescape.boss_kill_skill_points * boss.stats.worth) if config.css_zescape.boss_beaten else 0"
+                            "boss_team_points": "int(config.css_zescape.boss_kill_skill_points * boss.stats.worth + 0.5) if config.css_zescape.boss_beaten else 0"
                         },
                         "increment": {
                             "do": [
@@ -829,36 +770,13 @@
         "css_zescape.boss_reward_who": "helpers",
         "css_zescape.boss_helper_min_percent": 10,
         "css_zescape.boss_max_health_left": 50,
-        "css_zescape.boss_split": "share",
-        "css_zescape.boss_split_min": 0.5,
-        "css_zescape.boss_split_max": 1.5,
-        "css_zescape.boss_difficulty": "both",
         "css_zescape.boss_multiplier_min": 0.25,
         "css_zescape.boss_multiplier_max": 2.5,
         "css_zescape.map_win_who": "alive",
-        "css_zescape.map_difficulty": "record",
-        "css_zescape.map_difficulty_min": 0.5,
-        "css_zescape.map_difficulty_max": 2,
-        "css_zescape.map_popularity": "recent",
-        "css_zescape.map_popularity_days": 30,
-        "css_zescape.map_popularity_floor": 40,
-        "css_zescape.map_popularity_ranks": 90,
-        "css_zescape.map_popularity_min_maps": 10,
-        "css_zescape.map_full_server": 40,
         "css_zescape.map_announce_seconds": 240,
         "css_zescape.boss_beaten": "event.health_left * 100 <= config.css_zescape.boss_max_health_left * event.max_health",
         "css_zescape.boss_helped": "config.css_zescape.boss_beaten and (event.hitters == 0 or event.share * event.hitters * 100 >= config.css_zescape.boss_helper_min_percent)",
         "css_zescape.boss_record_factor": "2 * (boss.stats.wins + 2) / (boss.stats.wins + boss.stats.fights_count + 4)",
-        "css_zescape.boss_health_factor": [
-            {
-                "if": "server.stats.boss_fight_hits <= 0",
-                "then": 1,
-                "label": "No boss taken down yet"
-            },
-            {
-                "else": "max(0.5, min(2, (boss.stats.fight_hits * server.stats.boss_fight_humans / server.stats.boss_fight_hits + 20) / (boss.stats.fight_humans + 20)))"
-            }
-        ],
         "css_zescape.boss_multiplier": [
             {
                 "if": "boss.infos.multiplier >= 0",
@@ -866,62 +784,26 @@
                 "label": "Typed on the boss's page"
             },
             {
-                "elif": "config.css_zescape.boss_difficulty == 'off'",
-                "then": 1,
-                "label": "Difficulty off"
-            },
-            {
-                "else": "max(config.css_zescape.boss_multiplier_min, min(config.css_zescape.boss_multiplier_max, (1 if config.css_zescape.boss_difficulty == 'health' else config.css_zescape.boss_record_factor) * (1 if config.css_zescape.boss_difficulty == 'record' else config.css_zescape.boss_health_factor)))"
+                "else": "max(config.css_zescape.boss_multiplier_min, min(config.css_zescape.boss_multiplier_max, config.css_zescape.boss_record_factor))"
             }
         ],
-        "css_zescape.boss_split_factor": [
+        "css_zescape.boss_helper_points": "int(boss.stats.worth * (config.css_zescape.boss_fight_skill_points + (0 if config.css_zescape.boss_reward_who == 'team' else config.css_zescape.boss_kill_skill_points) + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0)) + 0.5)",
+        "css_zescape.map_win_points": 25,
+        "css_zescape.map_multiplier": [
             {
-                "if": "config.css_zescape.boss_split != 'share' or event.hitters == 0",
+                "if": "variables.map_rank == 0",
                 "then": 1,
-                "label": "The same for everybody"
+                "label": "Never played before"
             },
             {
-                "else": "max(config.css_zescape.boss_split_min, min(config.css_zescape.boss_split_max, event.share * event.hitters))"
+                "else": "min(100, config.css_zescape.map_first_percent + (variables.map_rank - 1) * config.css_zescape.map_step_percent) / 100"
             }
         ],
-        "css_zescape.boss_helper_points": "round(boss.stats.worth * ((config.css_zescape.boss_fight_skill_points + (0 if config.css_zescape.boss_reward_who == 'team' else config.css_zescape.boss_kill_skill_points)) * config.css_zescape.boss_split_factor + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0)))",
-        "css_zescape.map_win_points": 10,
-        "css_zescape.map_record_factor": "max(config.css_zescape.map_difficulty_min, min(config.css_zescape.map_difficulty_max, 2 * (map.stats.zombie_wins + 2) / (map.stats.human_wins + map.stats.zombie_wins + 4)))",
-        "css_zescape.map_difficulty_factor": [
-            {
-                "if": "map.infos.difficulty >= 0",
-                "then": "map.infos.difficulty",
-                "label": "Typed on the map's page"
-            },
-            {
-                "elif": "'infos' in map.infos.tier and map.infos.tier.infos.difficulty >= 0",
-                "then": "map.infos.tier.infos.difficulty",
-                "label": "Typed on its tier's page"
-            },
-            {
-                "elif": "config.css_zescape.map_difficulty == 'off'",
-                "then": 1,
-                "label": "Difficulty off"
-            },
-            {
-                "else": "config.css_zescape.map_record_factor"
-            }
-        ],
-        "css_zescape.map_popularity_factor": [
-            {
-                "if": "config.css_zescape.map_popularity == 'off' or variables.map_rank == 0 or variables.maps_ranked < config.css_zescape.map_popularity_min_maps",
-                "then": 1,
-                "label": "Off, or not ranked yet"
-            },
-            {
-                "else": "min(1, (config.css_zescape.map_popularity_floor + (100 - config.css_zescape.map_popularity_floor) * (variables.map_rank - 1) / max(1, min(config.css_zescape.map_popularity_ranks, variables.maps_ranked) - 1)) / 100)"
-            }
-        ],
-        "css_zescape.map_multiplier": "config.css_zescape.map_difficulty_factor * config.css_zescape.map_popularity_factor",
-        "css_zescape.map_crowd_factor": "min(1, server.players / config.css_zescape.map_full_server) if config.css_zescape.map_full_server > 0 else 1",
-        "css_zescape.map_win_payout": "round(config.css_zescape.map_win_points * map.stats.worth * config.css_zescape.map_crowd_factor)",
-        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}x{map.stats.worth}{default}: humans win {olive}{map.stats.human_win_rate}%{default} of its rounds{concat(', popularity #', map.stats.popularity_rank) if map.stats.popularity_rank else ''}",
-        "notify.boss.points.boss_win.broadcast": "{config.ChatTag} {purple}{boss.name}{default} wiped the humans {grey}({event.humans_count} of them){default}{concat(' with ', round(event.health_left * 100 / event.max_health), '% health left') if event.max_health else ''} and took {yellow}{variables.boss_points_change} {'point' if abs(variables.boss_points_change) == 1 else 'points'}{default} {grey}({format_num(boss.stats.points)}){default}"
+        "css_zescape.map_win_payout": "int(config.css_zescape.map_win_points * map.stats.worth + 0.5)",
+        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({round(map.stats.worth * 100)}%{concat(', #', map.stats.popularity_rank, ' most played') if map.stats.popularity_rank else ''}){default}",
+        "notify.boss.points.boss_win.broadcast": "{config.ChatTag} {purple}{boss.name}{default} wiped the humans {grey}({event.humans_count} of them){default}{concat(' with ', round(event.health_left * 100 / event.max_health), '% health left') if event.max_health else ''} and took {yellow}{variables.boss_points_change} {'point' if abs(variables.boss_points_change) == 1 else 'points'}{default} {grey}({format_num(boss.stats.points)}){default}",
+        "css_zescape.map_first_percent": 10,
+        "css_zescape.map_step_percent": 1
     },
     "server_config_descriptions": {
         "css_zescape.boss_fight_skill_points": "Skill of fighting a boss that was taken down, on top, for the players who helped (BossHP), before its multiplier.",
@@ -930,37 +812,20 @@
         "css_zescape.boss_reward_who": "Who a boss that is taken down pays. helpers: only the players who helped (boss_helper_min_percent). team: every human on the server gets boss_kill_skill_points, and the helpers boss_fight_skill_points on top.",
         "css_zescape.boss_helper_min_percent": "How much of an average hitter's damage (or hits) a player must have done to have helped, in percent. 0: one hit is enough.",
         "css_zescape.boss_max_health_left": "A fight BossHP calls won pays nothing when the boss still had more than this percent of its health: the map removed it, nobody took it down. 100: always pays.",
-        "css_zescape.boss_split": "How the points of a boss are shared. share: more for who did more, between boss_split_min and boss_split_max of the points. flat: the same for every helper.",
-        "css_zescape.boss_split_min": "boss_split share: the smallest part of the points a helper gets.",
-        "css_zescape.boss_split_max": "boss_split share: the biggest part of the points a helper gets.",
-        "css_zescape.boss_difficulty": "What makes a boss pay more. record: how often it wins. health: the hits it takes per human, against the average boss. both: the two multiplied. off: all pay the same. A multiplier typed on the boss's page wins.",
         "css_zescape.boss_multiplier_min": "The least a worked out boss multiplier can be.",
         "css_zescape.boss_multiplier_max": "The most a worked out boss multiplier can be.",
         "css_zescape.map_win_who": "Who a round the humans win pays. alive: the humans who escaped. team: every human, dead or alive.",
-        "css_zescape.map_difficulty": "What makes a map pay more. record: how often the humans lose it. off: difficulty does not count. A difficulty typed on the map's page, or its tier's, always wins.",
-        "css_zescape.map_difficulty_min": "The least a worked out map difficulty can be.",
-        "css_zescape.map_difficulty_max": "The most a worked out map difficulty can be.",
-        "css_zescape.map_popularity": "Which maps pay less for being played a lot. recent: by the hours played lately, a full server counting more. all_time: by every time they were played. off: popularity does not count.",
-        "css_zescape.map_popularity_days": "map_popularity recent: days after which a round counts half.",
-        "css_zescape.map_popularity_floor": "What the most played map pays, in percent.",
-        "css_zescape.map_popularity_ranks": "The maps from this popularity rank on pay 100% (or from the last ranked map on, when fewer are ranked).",
-        "css_zescape.map_popularity_min_maps": "Popularity does not count until this many maps are ranked.",
-        "css_zescape.map_full_server": "Players a win needs to pay in full: with half of them it pays half. 0: the player count does not matter.",
         "css_zescape.map_announce_seconds": "Tell everybody what a win pays at the round starts of the first seconds of a map. 0: never.",
         "css_zescape.boss_beaten": "Whether the boss was really taken down (true or false).",
         "css_zescape.boss_helped": "Whether a hitter helped take down the boss, and is paid (true or false).",
         "css_zescape.boss_record_factor": "A boss's difficulty by its record: 1 when it wins half of its fights (or is new), 2 when it always wins, near 0 when it never does.",
-        "css_zescape.boss_health_factor": "A boss's difficulty by its health: the hits a human puts in it, against the server's average boss. Between 0.5 and 2, and close to 1 until it has been taken down a few times.",
         "css_zescape.boss_multiplier": "What a boss's points are multiplied by, worked out when the fight starts.",
-        "css_zescape.boss_split_factor": "A helper's part of the points: 1 for an average hitter.",
-        "css_zescape.boss_helper_points": "What a player who helped take down a boss gets.",
-        "css_zescape.map_win_points": "Skill of a round win on a normal map with a full server, before the map's multiplier. 0: a win pays nothing.",
-        "css_zescape.map_record_factor": "A map's difficulty by its record: 1 when the humans win half of its rounds (or it is new), more when they lose more.",
-        "css_zescape.map_difficulty_factor": "How hard a map is, as a multiplier.",
-        "css_zescape.map_popularity_factor": "The part of its points a map pays for how much it is played: map_popularity_floor for the most played, 100% from map_popularity_ranks on.",
-        "css_zescape.map_multiplier": "What a map's win points are multiplied by, worked out when the map starts.",
-        "css_zescape.map_crowd_factor": "How full the server is, from 0 to 1: a win and a map's popularity count that much.",
-        "css_zescape.map_win_payout": "What each winner of a round gets."
+        "css_zescape.boss_helper_points": "What a player who helped take down a boss gets: the same for every helper, and the top hitter's bonus.",
+        "css_zescape.map_win_points": "Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing.",
+        "css_zescape.map_multiplier": "The part of the points a map pays, by its place among the most played maps: 10% for the first, 11% for the second, 100% from the 91st on.",
+        "css_zescape.map_win_payout": "What each winner of a round gets, to the nearest point.",
+        "css_zescape.map_first_percent": "What the most played map pays, in percent of map_win_points.",
+        "css_zescape.map_step_percent": "How much more each next map of the ranking pays, in percent, up to 100%."
     },
     "formulas": {
         "css_zescape.boss_beaten": {
@@ -975,16 +840,8 @@
             "display_name": "Boss difficulty by its record",
             "category": "Boss"
         },
-        "css_zescape.boss_health_factor": {
-            "display_name": "Boss difficulty by its health",
-            "category": "Boss"
-        },
         "css_zescape.boss_multiplier": {
             "display_name": "Boss points multiplier",
-            "category": "Boss"
-        },
-        "css_zescape.boss_split_factor": {
-            "display_name": "Boss points by what a helper did",
             "category": "Boss"
         },
         "css_zescape.boss_helper_points": {
@@ -995,24 +852,8 @@
             "display_name": "Points for winning a round",
             "category": "Round"
         },
-        "css_zescape.map_record_factor": {
-            "display_name": "Map difficulty by its record",
-            "category": "Round"
-        },
-        "css_zescape.map_difficulty_factor": {
-            "display_name": "Map difficulty",
-            "category": "Round"
-        },
-        "css_zescape.map_popularity_factor": {
-            "display_name": "Map popularity discount",
-            "category": "Round"
-        },
         "css_zescape.map_multiplier": {
             "display_name": "Map points multiplier",
-            "category": "Round"
-        },
-        "css_zescape.map_crowd_factor": {
-            "display_name": "How full the server is",
             "category": "Round"
         },
         "css_zescape.map_win_payout": {

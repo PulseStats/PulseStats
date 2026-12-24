@@ -65,7 +65,7 @@ Syntax: numbers, strings, `true` / `false` / `null`, `+ - * / // % **` (`%` on n
 lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil format_num`,
 `format_duration duration timestamp` ([durations and points in time](rules-time-and-notifications.md#durations-and-points-in-time)),
 `milestone` ([milestones](rules-time-and-notifications.md#a-stats-own-notification-milestones)),
-`decay(value, seconds, half_life)` (what is left of a score that halves every `half_life` seconds) and the string
+`has_word(text, word)` (a whole word, in any letter case: "MG" is in "Fun mg map", not in "omg") and the string
 helpers `to_upper to_lower startswith endswith contains replace concat`. Names and attributes
 starting with `_` are refused, an expression is at most 512 characters and nests at most 100 levels deep, powers and
 products are size-limited (a product of strings or lists at 10,000 characters or items, nested lists included), the
