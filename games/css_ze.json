@@ -1586,7 +1586,7 @@
                 },
                 {
                     "description": "What a win on this map pays, told at the round starts of the map's first css_zescape.map_announce_seconds.",
-                    "enabled": "server.counting.counted and map and now - map.stats.last_played < config.css_zescape.map_announce_seconds and config.css_zescape.map_win_points > 0",
+                    "enabled": "server.counting.counted and map and now - map.stats.last_played < config.css_zescape.map_announce_seconds and config.css_zescape.map_win_payout > 0",
                     "notification": {
                         "broadcast": {
                             "key": "notify.map_worth.round_start.broadcast"
@@ -4369,7 +4369,7 @@
             "entity_type": "server",
             "stat_key": "map_winners_rewarded",
             "display_name": "Map win points given",
-            "description": "At round_end, when the humans win, ONE loop gives the winners css_zescape.map_win_payout and tells them. Who: css_zescape.map_win_who.",
+            "description": "At round_end, ONE loop gives the winners css_zescape.map_win_payout (the humans) or css_zescape.zombie_win_payout (the zombies) and tells them. Who: css_zescape.map_win_who.",
             "value_config": {
                 "period_tracked": true,
                 "section": "teams",
@@ -4385,6 +4385,10 @@
                                     "then": "config.css_zescape.map_win_payout"
                                 },
                                 {
+                                    "elif": "(event.duration == 0 or event.duration >= config.MinRoundSeconds) and event.winner == 'zombies' and map",
+                                    "then": "config.css_zescape.zombie_win_payout"
+                                },
+                                {
                                     "else": 0
                                 }
                             ]
@@ -4396,7 +4400,7 @@
                                     "for": "player in server.online_players",
                                     "do": [
                                         {
-                                            "if": "player.infos.current_team.target_name == 'humans' and (player.is_alive or config.css_zescape.map_win_who == 'team')",
+                                            "if": "player.infos.current_team.target_name == event.winner and (player.is_alive or config.css_zescape.map_win_who == 'team')",
                                             "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' points{default} {grey}(', format_num(player.stats.skill + variables.map_win_payout), '){default} for winning the round')) or True)"
                                         }
                                     ]
@@ -4845,8 +4849,8 @@
         "css_zescape.infect_skill_points": 2,
         "css_zescape.human_kill_skill_points": 1,
         "css_zescape.super_infect_skill_points": 2,
-        "PauseStatsWhen": "scope.type == 'map' and scope.infos.category == 'MG'",
-        "PauseStatsName": "MG maps do not count",
+        "PauseStatsWhen": "",
+        "PauseStatsName": "this map does not count",
         "css_zescape.zombie_kill_skill_points": 0,
         "css_zescape.boss_fight_skill_points": 3,
         "css_zescape.human_damage_required": 1000,
@@ -4895,8 +4899,21 @@
             {"if": "variables.map_rank == 0", "then": 1, "label": "Never played before"},
             {"else": "min(100, config.css_zescape.map_first_percent + (variables.map_rank - 1) * config.css_zescape.map_step_percent) / 100"}
         ],
-        "css_zescape.map_win_payout": "int(config.css_zescape.map_win_points * map.stats.worth + 0.5)",
-        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({round(map.stats.worth * 100)}%{concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else ''}){default}",
+        "css_zescape.nemesis_fixed_win": true,
+        "css_zescape.knife_fixed_win": true,
+        "css_zescape.mg_fixed_win": true,
+        "css_zescape.fixed_human_win_points": 5,
+        "css_zescape.fixed_zombie_win_points": 2,
+        "css_zescape.win_is_fixed": "(map.infos.category == 'Nemesis' and config.css_zescape.nemesis_fixed_win) or (map.infos.category == 'Knife' and config.css_zescape.knife_fixed_win) or (map.infos.category == 'MG' and config.css_zescape.mg_fixed_win)",
+        "css_zescape.map_win_payout": [
+            {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_human_win_points", "label": "Nemesis, Knife and MG maps"},
+            {"else": "int(config.css_zescape.map_win_points * map.stats.worth + 0.5)"}
+        ],
+        "css_zescape.zombie_win_payout": [
+            {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_zombie_win_points", "label": "Nemesis, Knife and MG maps"},
+            {"else": 0}
+        ],
+        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}){default}",
         "css_zescape.map_first_percent": 10,
         "css_zescape.map_step_percent": 1
     },
@@ -4921,7 +4938,7 @@
         "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human.",
         "css_zescape.human_kill_skill_points": "Skill a zombie gets for killing a human instead of infecting them (the Nemesis zombies).",
         "css_zescape.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
-        "PauseStatsWhen": "No stat counts while a period this is true for is open. It reads `scope`, what the period is about (`scope.type`, `scope.target_name`, `scope.infos.<key>`), and `kind`. The default pauses the MG maps. Empty: never.",
+        "PauseStatsWhen": "No stat counts while a period this is true for is open. It reads `scope`, what the period is about (`scope.type`, `scope.target_name`, `scope.infos.<key>`), and `kind`. The MG maps: scope.type == 'map' and scope.infos.category == 'MG'. Empty: never.",
         "PauseStatsName": "What the pause of PauseStatsWhen is called: in chat at every round start, and in !ps_status.",
         "css_zescape.zombie_kill_skill_points": "Skill a human gets for killing a zombie. 0: nothing, and nothing is said: a human earns points by defending, bosses and round wins.",
         "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
@@ -4945,7 +4962,7 @@
         "css_zescape.boss_max_health_left": "A fight BossHP calls won pays nothing when the boss still had more than this percent of its health: the map removed it, nobody took it down. 100: always pays.",
         "css_zescape.boss_multiplier_min": "The least a worked out boss multiplier can be.",
         "css_zescape.boss_multiplier_max": "The most a worked out boss multiplier can be.",
-        "css_zescape.map_win_who": "Who a round the humans win pays. alive: the humans who escaped. team: every human, dead or alive.",
+        "css_zescape.map_win_who": "Who a won round pays. alive: the winners still alive, the humans who escaped. team: the whole side, dead or alive.",
         "css_zescape.map_announce_seconds": "Tell everybody what a win pays at the round starts of the first seconds of a map. 0: never.",
         "css_zescape.boss_beaten": "Whether the boss was really taken down (true or false).",
         "css_zescape.boss_helped": "Whether a hitter helped take down the boss, and is paid (true or false).",
@@ -4954,7 +4971,14 @@
         "css_zescape.boss_helper_points": "What a player who helped take down a boss gets: the same for every helper, and the top hitter's bonus.",
         "css_zescape.map_win_points": "Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing.",
         "css_zescape.map_multiplier": "The part of the points a map pays, by its place among the most played maps of its category: 10% for the first, 11% for the second, 100% from the 91st on.",
-        "css_zescape.map_win_payout": "What each winner of a round gets, to the nearest point.",
+        "css_zescape.map_win_payout": "What each human who won a round gets, to the nearest point.",
+        "css_zescape.zombie_win_payout": "What each zombie of a round the zombies win gets.",
+        "css_zescape.nemesis_fixed_win": "Whether a win on a Nemesis map pays the fixed points. false: like a Normal map, by how often it is played.",
+        "css_zescape.knife_fixed_win": "Whether a win on a Knife map pays the fixed points. false: like a Normal map, by how often it is played.",
+        "css_zescape.mg_fixed_win": "Whether a win on an MG map pays the fixed points. false: like a Normal map, by how often it is played.",
+        "css_zescape.fixed_human_win_points": "Skill of a round the humans win on a map that pays the fixed points.",
+        "css_zescape.fixed_zombie_win_points": "Skill of a round the zombies win on a map that pays the fixed points.",
+        "css_zescape.win_is_fixed": "Whether the map being played pays the fixed points (true or false).",
         "css_zescape.map_first_percent": "What the most played map of a category (Nemesis, Knife, MG, Normal) pays, in percent of map_win_points.",
         "css_zescape.map_step_percent": "How much more each next map of the ranking pays, in percent, up to 100%."
     },
@@ -4981,7 +5005,11 @@
         "css_zescape.boss_helper_points": {"display_name": "Points of a boss helper", "category": "Boss"},
         "css_zescape.map_win_points": {"display_name": "Points for winning a round", "category": "Round"},
         "css_zescape.map_multiplier": {"display_name": "Map points multiplier", "category": "Round"},
-        "css_zescape.map_win_payout": {"display_name": "Points of a round winner", "category": "Round"}
+        "css_zescape.map_win_payout": {"display_name": "Points of a human who won a round", "category": "Round"},
+        "css_zescape.zombie_win_payout": {"display_name": "Points of a zombie who won a round", "category": "Round"},
+        "css_zescape.win_is_fixed": {"display_name": "Does this map pay fixed points", "category": "Round"},
+        "css_zescape.fixed_human_win_points": {"display_name": "Human win points on Nemesis, Knife and MG maps", "category": "Round"},
+        "css_zescape.fixed_zombie_win_points": {"display_name": "Zombie win points on Nemesis, Knife and MG maps", "category": "Round"}
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
