@@ -5499,6 +5499,13 @@
         }
     ],
     "server_config": {
+        "activity.kills.player_death": "{attacker} killed {victim} with {weapon}{' (headshot)' if event.headshot else ''} || {attacker} killed {victim} || {victim} died",
+        "activity.kills.team_kill": "{attacker} killed their teammate {victim}",
+        "activity.maps.map_start": "The map changed to {map}",
+        "activity.rounds.round_end": "{concat('Round won by ', event.winner)} || Round over",
+        "activity.objectives.planted_the_bomb": "{attacker} planted the bomb",
+        "activity.objectives.defused_the_bomb": "{attacker} defused the bomb",
+        "activity.objectives.rescued_a_hostage": "{attacker} rescued a hostage",
         "MinRoundSeconds": 120,
         "MainPlayerStat": "skill",
         "SkillMinChange": 2,
@@ -5637,6 +5644,13 @@
         "notify.team.team_points.terrorists_win.broadcast": "{config.ChatTag} Terrorists earned {olive}{variables.team_team_points_change} team {'point' if abs(variables.team_team_points_change) == 1 else 'points'}{default} ({format_num(team.stats.team_points)}) for winning the round."
     },
     "server_config_descriptions": {
+        "activity.kills.player_death": "What the Activity tab says of a kill. {role} is a link, {...} an expression, || the next version when one does not fit. Empty: not shown.",
+        "activity.kills.team_kill": "What the Activity tab says of a team kill. Empty: not shown.",
+        "activity.maps.map_start": "What the Activity tab says when a map starts. Empty: not shown.",
+        "activity.rounds.round_end": "What the Activity tab says at a round's end. Empty: not shown.",
+        "activity.objectives.planted_the_bomb": "What the Activity tab says of a planted bomb. Empty: not shown.",
+        "activity.objectives.defused_the_bomb": "What the Activity tab says of a defused bomb. Empty: not shown.",
+        "activity.objectives.rescued_a_hostage": "What the Activity tab says of a rescued hostage. Empty: not shown.",
         "MinRoundSeconds": "A round shorter than this many seconds counts nothing: every round_end rule checks the round's duration (sent by the plugin), and the chat is told. 0 counts every round.",
         "MainPlayerStat": "The stat the game's servers rank players by when nobody names one (the leaderboard, the rank of a connect, !top).",
         "SkillMinChange": "The smallest skill change of a kill. Kept for packs of your own: the shipped rules do not read it.",

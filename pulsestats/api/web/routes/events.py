@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from pulsestats.api.web import activity
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
@@ -74,6 +75,46 @@ def without_unseen_types(server: Any, rows: list[dict[str, Any]], viewer: Viewer
         for column in ("participants", "event_data") if hidden else ():
             row[column] = {key: value for key, value in (row.get(column) or {}).items() if key not in hidden}
     return rows
+
+
+@router.get("/{server_ref}/activity-log")
+async def server_activity(
+    group: str | None = Query(None, max_length=64, description="Only this group (kills, joins, maps...)"),
+    since: Annotated[datetime | None, NAIVE_UTC, Query(description="Only what happened at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC, Query(description="Only what happened at or before this moment")] = None,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    What happened on the server, newest first, as sentences (api/web/activity.py): who joined and left, who killed
+    whom, the maps, the nominations. Each item has its `parts`: a text, or an entity to link to. `groups` are the
+    filters there are. A player who hid their profile is not named, except to staff; what was played while the stats
+    were paused is not in the log, so it is not here either.
+    """
+    told = activity.sentences(server)
+    wanted = {name for name, (one, _sentence) in told.items() if group is None or one == group}
+    ids = [event.id for event in server.event_manager.events.values() if event.event_name in wanted]
+    rows, total = await context.run(repository.list_events, server.id, None, None, paging.limit, paging.offset,
+                                    since, until, ids)
+    unseen = {entity_type.code for entity_type in unseen_types(server, viewer)}
+    items = []
+    for row in rows:
+        event = server.event_manager.events.get(int(row.get("event_type_id") or 0))
+        if event is None or event.event_name not in told:
+            continue
+        one, sentence = told[event.event_name]
+        parts = activity.tell(server, row, sentence, unseen, viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
+        if parts is not None:
+            items.append({"id": int(row["id"]), "event": event.event_name, "group": one, "at": ser.iso(row["occurred_at"]),
+                          "parts": parts})
+    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload["groups"] = sorted({one for one, _sentence in told.values()})
+    # rows read, not told: a page of events nobody is told about is not the last page
+    payload["has_more"] = len(rows) >= paging.limit
+    return payload
 
 
 @router.get("/{server_ref}/events")

@@ -1359,6 +1359,21 @@ export interface AwardPeriodEntry {
   awards: AwardGiven[];
 }
 
+/** One thing that happened on a server, as a sentence: `GET .../activity-log`. A part with a target is an entity to link to. */
+export interface ActivityItem {
+  id: number;
+  event: string;
+  group: string;
+  at: string;
+  parts: { text: string; entity_type?: string; target_name?: string }[];
+}
+
+export interface ActivityPage {
+  items: ActivityItem[];
+  groups: string[];
+  has_more: boolean;
+}
+
 /** The last period of every kind that gave awards, finest first: `GET .../awards/latest`. */
 export interface LatestAwardsPayload {
   items: (AwardPeriodEntry & { kind_name: string })[];

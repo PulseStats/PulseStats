@@ -12,7 +12,7 @@
  * operator switched on (#232). A server with none shows nothing at all rather than an empty card.
  */
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type {
@@ -32,6 +32,7 @@ import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
 import { CountdownRow } from "../components/Countdowns";
 import GeneratePackDialog from "../components/GeneratePackDialog";
+import ActivityLog from "../components/ActivityLog";
 import LatestAwards from "../components/LatestAwards";
 import CurrentMap from "../components/CurrentMap";
 import { InfoValue } from "../components/OverviewTiles";
@@ -112,6 +113,8 @@ const CHART_MODE_CAPTION: Record<ChartMode, string> = {
 export default function ServerPage() {
   const { serverRef = "" } = useParams();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "activity" ? "activity" : "overview";
   const server = useApi<ServerDetail>(serverPath(serverRef), undefined, { refreshMs: 15000 });
   const { can } = useAuth();
   // the online list is a players.view endpoint: without it, do not poll a 403 every ten seconds
@@ -758,7 +761,24 @@ export default function ServerPage() {
         </button>
       </ServerHeader>
 
-      <PageSections page="server" numbersHeading="All-time numbers" render={(id) => sections[id]} />
+      {canSeePlayers && (
+        <div className="toolbar">
+          <Tabs
+            value={tab}
+            onChange={(next) => setParams(next === "overview" ? {} : { tab: next }, { replace: true })}
+            options={[
+              { value: "overview", label: "Overview" },
+              { value: "activity", label: "Activity" },
+            ]}
+            label="Server page"
+          />
+        </div>
+      )}
+      {tab === "activity" && canSeePlayers ? (
+        <ActivityLog serverRef={serverRef} />
+      ) : (
+        <PageSections page="server" numbersHeading="All-time numbers" render={(id) => sections[id]} />
+      )}
 
       {confirmDialog}
       {deleting && (

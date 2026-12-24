@@ -2504,7 +2504,7 @@ class WebRepository:
         if not event_ids:
             return {}
         rows = self.db.fetch_all(
-            f"SELECT ep.event_id, ep.role_key, ep.entity_id, e.target_name, e.type_id, p.current_name "
+            f"SELECT ep.event_id, ep.role_key, ep.entity_id, e.target_name, e.type_id, p.current_name, p.hide_profile "
             f"FROM pulsestats_event_participants ep "
             f"JOIN pulsestats_entities e ON e.id = ep.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
@@ -2517,6 +2517,8 @@ class WebRepository:
                 "entity_id": int(row["entity_id"]),
                 "target_name": row["target_name"],
                 "name": row["current_name"] or row["target_name"],
+                # the Activity tab says what happened without saying who (api/web/activity.py)
+                **({"hidden": True} if row.get("hide_profile") else {}),
             }
         return by_event
 

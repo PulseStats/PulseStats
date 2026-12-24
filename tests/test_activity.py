@@ -1,0 +1,101 @@
+"""
+The Activity tab (api/web/activity.py): the event log of a server told as sentences, by what each pack says of its events.
+"""
+from __future__ import annotations
+
+import unittest
+
+from pulsestats.api.web import activity
+from pulsestats.api.web.API import create_app
+from pulsestats.api.web.context import WebContext
+from pulsestats.core.Config import Config
+from tests.MemoryWebRepository import MemoryWebRepository
+from tests.WebClient import WebClient
+from tests.packs import load_pack, start_pack_server
+from tests.test_integration import FakeGameServer
+
+ADMIN_PASSWORD = "a-long-test-password"
+ALICE, BOB, CARL = (f"7656119800000000{n}" for n in range(1, 4))
+
+
+class ActivityTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"))
+        self.addAsyncCleanup(self.handler.shutdown)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        self.game = await FakeGameServer.connect(self.handler.server.bound_port)
+        self.addAsyncCleanup(self.game.close)
+        for userid, (steam, name) in enumerate(((ALICE, "Alice"), (BOB, "Bob"), (CARL, "Carl")), start=11):
+            await self.game.connect_player(steam, name, userid=userid)
+        self.repo.settings.update(Config.flat_defaults())
+        app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        app.state.context = WebContext(self.handler, MemoryWebRepository(self.repo))
+        self.web = WebClient(app)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+        self.seq = 0
+
+    async def push(self, name, **data):
+        self.seq += 1
+        reply = await self.game.push_events({"name": name, "seq": self.seq, "data": data})
+        self.assertEqual(reply["data"]["errors"], [], name)
+
+    async def told(self, **query):
+        await self.server.flush()
+        response = await self.web.get("/api/servers/test1/activity-log", **query)
+        self.assertEqual(response.status, 200, response.text)
+        self.page = response.json()
+        return ["".join(part["text"] for part in item["parts"]) for item in self.page["items"]]
+
+    async def test_it_tells_what_happened_newest_first(self):
+        await self.push("map_start", map="ze_test")
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90", headshot=True)
+        await self.push("player_death", victim=ALICE, weapon="p90")
+        await self.push("player_infect", attacker=ALICE, victim=CARL, mother=False)
+        await self.push("player_infect", victim=ALICE, mother=True)
+        await self.push("map_nominated", player=BOB, map="ze_mako")
+        await self.push("next_map", map="ze_mako")
+        await self.push("round_end", winner="humans", map="ze_test", duration=300)
+        self.assertEqual((await self.told())[:8], [
+            "Round won by humans", "The next map is ze_mako", "Bob nominated ze_mako", "Alice became the Mother Zombie",
+            "Alice infected Carl", "Alice died", "Bob killed Alice with p90 (headshot)", "The map changed to ze_test"])
+        self.assertIn("Alice joined", await self.told(group="joins"))
+        self.assertEqual(await self.told(group="nominations"), ["Bob nominated ze_mako"])
+        self.assertEqual(self.page["items"][0]["parts"], [
+            {"text": "Bob", "entity_type": "player", "target_name": BOB}, {"text": " nominated "},
+            {"text": "ze_mako", "entity_type": "map", "target_name": "ze_mako"}])
+        self.assertLessEqual({"joins", "kills", "infections", "maps", "nominations", "rounds", "bosses"}, set(self.page["groups"]))
+
+    async def test_a_suicide_is_no_kill(self):
+        await self.push("player_death", attacker=ALICE, victim=ALICE, weapon="p90")
+        self.assertEqual(await self.told(group="kills"), ["Alice died"])
+
+    async def test_a_hidden_profile_is_not_named(self):
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        bob = self.server.entity_manager.player_entity_type.get_entity_by_targetname(BOB)
+        await self.server.flush()
+        self.repo.players[bob.id]["hide_profile"] = True
+        said = await self.told(group="kills")
+        self.assertEqual(said, ["Hidden player killed Alice with p90"])
+        self.assertNotIn(BOB, str(self.page))
+        self.assertIsNone(self.renamed({"hidden": True}))              # the names of a rename would say who
+        self.assertEqual(self.renamed({})[-1], {"text": "Old Bob"})
+
+    def renamed(self, extra):
+        event = self.server.event_manager.get_event_by_name("player_changename")
+        row = {"event_type_id": event.id, "event_data": {"oldname": "Old Bob", "newname": "Bob"},
+               "participants": {"player": {"entity_id": 1, "target_name": BOB, "name": "Bob", **extra}}}
+        return activity.tell(self.server, row, activity.sentences(self.server)["player_changename"][1], set(), False)
+
+    async def test_a_server_words_or_hides_an_event(self):
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        self.server.config.set_override("activity.kills.player_death", "{attacker} got {victim}")
+        self.assertEqual(await self.told(group="kills"), ["Bob got Alice"])
+        self.server.config.set_override("activity.kills.player_death", "")
+        self.assertEqual(await self.told(group="kills"), [])
+        self.server.config.set_override("activity.kills.player_death", "{no_such_name.x} || {victim} is down")
+        self.assertEqual(await self.told(group="kills"), ["Alice is down"])
+
+
+if __name__ == "__main__":
+    unittest.main()
