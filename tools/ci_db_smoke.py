@@ -42,6 +42,7 @@ spec.loader.exec_module(imp)
 players_walk_bound = web_repository_module.players_walk_bound
 TOKEN = "smoke-token-2"                       # belongs to the server 'css1' that the clone script fills
 A, B = "76561198000000001", "76561198000000002"
+BADGES_MIGRATION = Path(__file__).resolve().parent.parent / "migrations" / "039_playtime_badges_active.sql"
 failures: list[str] = []
 
 
@@ -360,12 +361,14 @@ async def main() -> int:
           and {int(row["id"]) for row in unchanged} == {alice, bob} - {int(row["id"]) for row in moved if row["value"]}
           and moved_total <= 2, (moved, everybody, unchanged))
     visit = repo.open_player_session(srv, alice, span["started_at"])
-    estimate = web.sessions_period_gains([visit], "map").get(visit) or {}
     repo.close_player_session(visit, span["ended_at"], {"total": 60}, {"kills": {"gained": 3, "total": 3}})
     kept = next(row for row in web.player_sessions(alice, 100) if int(row["id"]) == visit)
+    # asked of a session that ended, as it is of the ones from before 038: this whole game lasts less than a second, and
+    # a period's start is kept to the second, rounded, which may be later than now
+    estimate = web.sessions_period_gains([visit], "map").get(visit) or {}
     db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (visit,))
     check("a session keeps what it gained (038), and an older one is estimated from its maps",
-          kept["session_stats"] == {"kills": {"gained": 3, "total": 3}} and estimate.get(kills.id) == 3.0, (kept, estimate))
+          kept["session_stats"] == {"kills": {"gained": 3, "total": 3}} and estimate.get(kills.id) == 3.0, (kept, estimate, span, utcnow()))
     # migration 039 again, on a badge as a server had it before
     db.execute("INSERT IGNORE INTO pulsestats_entity_types (server_id, code, display_name, data) "
                "VALUES (%s, 'playtime_badge', 'Playtime badges', '{}')", (srv,))
@@ -380,13 +383,13 @@ async def main() -> int:
     for badge, stat_key in zip(old_badges, ("playtime", "kills"), strict=True):
         db.execute("INSERT INTO pulsestats_info_values (entity_id, info_id, info_value) VALUES (%s, %s, %s)",
                    (badge, stat_info, json.dumps(stat_key)))
-    text = (Path(__file__).resolve().parent.parent / "migrations" / "039_playtime_badges_active.sql").read_text(encoding="utf8")
-    db.execute("\n".join(line for line in text.splitlines() if not line.startswith("--")).strip().rstrip(";"))
+    for statement in split_sql_statements(BADGES_MIGRATION.read_text(encoding="utf8")):
+        db.execute(statement)
     stats_now = [json.loads(one(db, "SELECT info_value FROM pulsestats_info_values WHERE entity_id = %s AND info_id = %s",
                                 (badge, stat_info))) for badge in old_badges]
     db.execute("DELETE FROM pulsestats_entities WHERE id IN (%s, %s)", tuple(old_badges))
-    check("a playtime badge moves to the active playtime (039), one on another stat stays", stats_now == ["active_playtime", "kills"],
-          stats_now)
+    check("a playtime badge moves to the active playtime (039), one on another stat stays",
+          stats_now == ["active_playtime", "kills"], stats_now)
     # the award log and the medal table choose their page before reading names: against the awards themselves, in every
     # order, page after page and filter by filter
     given = db.fetch_all("SELECT a.id, a.award_key, a.rank_position AS place, a.value, a.entity_id, pe.kind, pe.ended_at, "
