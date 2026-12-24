@@ -286,6 +286,7 @@ class ScoringTests(ZeServer):
 
     async def test_nemesis_knife_and_mg_maps_pay_fixed_points(self):
         await self.start()
+        self.server.config.set_override("PauseStatsWhen", "")                      # MG maps are paused by default
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode", ze_mg="MG")
         for number, name in enumerate(("ze_nem", "ze_knife", "ze_mg"), start=1):
             await self.push("map_start", map=name)
@@ -301,10 +302,8 @@ class ScoringTests(ZeServer):
         await self.win(winner="zombies", alive=(ALICE,), map_name="ze_mg")
         self.assertEqual((self.points()[0], self.stat("player", ALICE, "skill")), (15 + 25, 1006))
 
-    async def test_a_server_may_pause_the_mg_maps(self):
+    async def test_an_mg_map_counts_nothing(self):
         await self.start()
-        self.server.config.set_override("PauseStatsWhen", "scope.type == 'map' and scope.infos.category == 'MG'")
-        self.server.config.set_override("PauseStatsName", "MG maps do not count")
         await self.describe(ze_mg="Fun MG map", ze_next="4 stages")
         await self.push("map_end", map="ze_test")
         await self.push("map_start", map="ze_mg")
