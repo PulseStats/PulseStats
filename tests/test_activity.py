@@ -62,8 +62,9 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Alice joined", await self.told(group="joins"))
         self.assertEqual(await self.told(group="nominations"), ["Bob nominated ze_mako"])
         self.assertEqual(self.page["items"][0]["parts"], [
-            {"text": "Bob", "entity_type": "player", "target_name": BOB}, {"text": " nominated "},
-            {"text": "ze_mako", "entity_type": "map", "target_name": "ze_mako"}])
+            {"text": "Bob", "entity_type": "player", "target_name": BOB, "image": None}, {"text": " nominated "},
+            {"text": "ze_mako", "entity_type": "map", "target_name": "ze_mako",
+             "image": "/api/images/games/css/maps/ze_mako.jpg"}])
         self.assertLessEqual({"joins", "kills", "infections", "maps", "nominations", "rounds", "bosses"}, set(self.page["groups"]))
 
     async def test_the_servers_page_links_to_its_next_map(self):
@@ -71,6 +72,73 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         page = (await self.web.get("/api/servers/test1")).json()
         info = next(one for one in page["entity"]["infos"] if one["info_key"] == "next_map")
         self.assertEqual((info["value"], info["entity_type"]), ("ze_mako", "map"))
+
+    async def test_a_search_by_player_map_or_weapon(self):
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="ak47")
+        await self.push("player_death", attacker=CARL, victim=ALICE, weapon="p90")
+        await self.push("map_nominated", player=BOB, map="ze_mako")
+        self.assertEqual(await self.told(q="mako"), ["Bob nominated ze_mako"])
+        self.assertEqual(await self.told(q="bob"), ["Bob nominated ze_mako", "Bob killed Alice with ak47",
+                                                    "Bob killed Alice with p90", "Bob joined"])
+        self.assertEqual(await self.told(q=CARL, group="kills"), ["Carl killed Alice with p90"])
+        self.assertEqual(await self.told(q="bob p90"), ["Bob killed Alice with p90"])      # both of them
+        self.assertEqual(await self.told(q="nobody"), [])
+        self.assertEqual(await self.told(q="z%o"), [])                                     # what was typed, no pattern
+
+    async def test_a_hidden_player_is_not_found(self):
+        await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
+        await self.server.flush()
+        bob = self.server.entity_manager.player_entity_type.get_entity_by_targetname(BOB)
+        self.repo.players[bob.id]["hide_profile"] = True
+        for asked in ("bob", BOB):
+            self.assertEqual(await self.told(q=asked), [])
+        self.assertEqual(await self.told(q="alice", group="kills"), ["Hidden player killed Alice with p90"])
+
+    async def more(self, index=0):
+        item = self.page["items"][index]
+        response = await self.web.get(f"/api/servers/test1/activity-log/{item['id']}")
+        self.assertEqual(response.status, 200, response.text)
+        return item, response.json()
+
+    async def test_view_more_of_a_boss_fight(self):
+        await self.push("map_start", map="ze_test")
+        base = {"boss": "Bahamut", "map": "ze_test", "humans_count": 2, "zombies_count": 1}
+        end = {"max_health": 5000, "dealt": 5000, "hitters": 2, "duration": 65}
+        await self.push("boss_start", **base, max_health=5000)
+        await self.push("boss_dead", **base, **end, team="humans")
+        for rank, (one, hits) in enumerate(((BOB, 40), (CARL, 10)), 1):
+            await self.push("boss_fight_end", attacker=one, **base, **end, rank=rank, hits=hits, share=hits / 50)
+        self.assertEqual(await self.told(group="bosses"), ["The humans took down Bahamut", "The fight against Bahamut began"])
+        item, more = await self.more()
+        self.assertTrue(item["more"])
+        self.assertEqual({fact["label"]: "".join(part["text"] for part in fact["parts"]) for fact in more["facts"]},
+                         {"Lasted": "1m 05s", "Health": "5000", "Damage dealt": "5000", "Players who hit it": "2",
+                          "Humans": "2", "Zombies": "1", "Map": "ze_test"})
+        self.assertEqual(["".join(part["text"] for part in line) for line in more["list"]],
+                         ["Bob 40 hits (80% of the damage)", "Carl 10 hits (20% of the damage)"])
+        self.assertIsNone(more["period"])
+
+    async def test_view_more_of_a_map_and_a_round(self):
+        await self.push("map_start", map="ze_test")
+        await self.push("round_start", map="ze_test")
+        await self.push("player_infect", attacker=ALICE, victim=CARL, mother=False)
+        await self.push("round_end", winner="zombies", map="ze_test", duration=300)
+        await self.push("map_end", map="ze_test")
+        self.assertEqual((await self.told())[:5], ["ze_test ended", "Round won by zombies", "Alice infected Carl",
+                                                   "A new round began", "The map changed to ze_test"])
+        for index, kind in ((0, "map"), (1, "round"), (3, "round"), (4, "map")):
+            _item, more = await self.more(index)
+            self.assertEqual(more["period"]["kind"], kind)
+            self.assertEqual([(one["player"]["text"], one["value"] > 0) for one in more["period"]["top"]], [("Alice", True)])
+        self.assertEqual(more["period"]["scope_target_name"], "ze_test")
+        self.assertIn("rounds_played", {one["stat_key"] for one in more["period"]["numbers"]})
+        self.assertFalse(self.page["items"][2]["more"])
+        await self.push("map_nominated", player=BOB, map="ze_mako")
+        await self.push("map_nominated", player=CARL, map="ze_vip", vip=True)
+        await self.told(group="nominations")
+        self.assertEqual([item["more"] for item in self.page["items"]], [True, False])     # "Reserved to: VIP", nothing
+        self.assertEqual((await self.web.get("/api/servers/test1/activity-log/999999")).status, 404)
 
     async def test_a_suicide_is_no_kill(self):
         await self.push("player_death", attacker=ALICE, victim=ALICE, weapon="p90")

@@ -96,8 +96,19 @@ A server's page has an **Activity** tab: its event log as sentences. Each event'
 ```
 
 `{attacker}`, a role of the event, is a link to that entity; any other `{...}` is an expression on `event` and the roles.
-`||` separates versions, and the first one whose roles all took part, each somebody else, is used. A server changes one,
-or hides it with an empty text, on its *Configuration* page. An event that is not saved (`dont_save`) cannot be told, nor
+`||` separates versions, and the first one whose roles all took part, each somebody else, is used. 
+
+*View more* under a sentence opens its details, two more keys: `activity_more.<event>`, facts as `label: value` with `|`
+between them (one with nothing to say is left out), and `activity_list.<event>`, a line for every event of another kind
+logged with it about the same things. An event that opens or closes a period, a map or a round, shows that period's
+numbers and best players by itself.
+
+```json
+"activity_more.boss_dead": "Lasted: {format_duration(event.duration)} | Health: {event.max_health or ''}",
+"activity_list.boss_dead": "boss_fight_end: {attacker} {event.hits} hits"
+```
+
+A server changes one, or hides it with an empty text, on its *Configuration* page. An event that is not saved (`dont_save`) cannot be told, nor
 what was played while the stats were paused.
 
 ### Categories (sections)

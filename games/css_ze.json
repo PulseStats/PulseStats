@@ -4808,6 +4808,11 @@
         }
     ],
     "server_config": {
+        "activity_more.boss_start": "Humans: {event.humans_count or ''} | Zombies: {event.zombies_count or ''} | Health: {event.max_health or ''} | Map: {map}",
+        "activity_more.boss_dead": "Lasted: {format_duration(event.duration) if event.duration else ''} | Health: {event.max_health or ''} | Damage dealt: {event.dealt or ''} | Players who hit it: {event.hitters or ''} | Humans: {event.humans_count or ''} | Zombies: {event.zombies_count or ''} | Map: {map}",
+        "activity_more.boss_win": "Lasted: {format_duration(event.duration) if event.duration else ''} | Health: {event.max_health or ''} | Health left: {event.health_left or ''} | Players who hit it: {event.hitters or ''} | Humans: {event.humans_count or ''} | Zombies: {event.zombies_count or ''} | Map: {map}",
+        "activity_list.boss_dead": "boss_fight_end: {attacker} {event.hits} hits{concat(' (', round(event.share * 100), '% of the damage)') if event.share else ''}",
+        "activity_more.map_nominated": "Reserved to: {'VIP' if event.vip else ''}{' Leader' if event.leader else ''}{' Admin' if event.admin else ''}",
         "activity.infections.player_infect": "{attacker} {'killed' if event.killed else 'infected'} {victim} || {victim} {'became the Mother Zombie' if event.mother else 'was infected'}",
         "activity.rounds.round_top_defender": "{player} was #{event.rank} of the round's defenders",
         "activity.rounds.round_top_infector": "{player} was #{event.rank} of the round's infectors",
@@ -4878,6 +4883,11 @@
         "css_zescape.map_step_percent": 1
     },
     "server_config_descriptions": {
+        "activity_more.boss_start": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
+        "activity_more.boss_dead": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
+        "activity_more.boss_win": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
+        "activity_list.boss_dead": "The lines View more lists under a boss that was taken down: <event>: <sentence>. Empty: none.",
+        "activity_more.map_nominated": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
         "activity.infections.player_infect": "What the Activity tab says of an infection. Empty: not shown.",
         "activity.rounds.round_top_defender": "What the Activity tab says of the round's defenders. Empty: not shown.",
         "activity.rounds.round_top_infector": "What the Activity tab says of the round's infectors. Empty: not shown.",

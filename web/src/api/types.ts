@@ -1375,13 +1375,38 @@ export interface ServerSummarySheet {
   }[];
 }
 
+/** A piece of an activity's sentence: a text, or an entity to link to. */
+export interface ActivityPart {
+  text: string;
+  entity_type?: string;
+  target_name?: string;
+  image?: string | null;
+}
+
+/** What "View more" opens under an activity: `GET .../activity-log/{id}`. */
+export interface ActivityDetails {
+  id: number;
+  facts: { label: string; parts: ActivityPart[] }[];
+  list: ActivityPart[][];
+  /** The map or the round it began or ended. */
+  period:
+    | (Period & {
+        numbers: { stat_key: string; display_name: string; type: string; value: number }[];
+        stat: { stat_key: string; display_name: string; type: string } | null;
+        top: { player: ActivityPart; value: number }[];
+      })
+    | null;
+}
+
 /** One thing that happened on a server, as a sentence: `GET .../activity-log`. A part with a target is an entity to link to. */
 export interface ActivityItem {
   id: number;
   event: string;
   group: string;
   at: string;
-  parts: { text: string; entity_type?: string; target_name?: string }[];
+  parts: ActivityPart[];
+  /** It has details: `ActivityDetails`. */
+  more?: boolean;
 }
 
 export interface ActivityPage {

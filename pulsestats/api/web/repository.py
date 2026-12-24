@@ -2475,7 +2475,9 @@ class WebRepository:
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0, since: datetime | None = None,
                     until: datetime | None = None,
-                    event_type_ids: Collection[int] | None = None) -> tuple[list[dict[str, Any]], int]:
+                    event_type_ids: Collection[int] | None = None,
+                    involving: Sequence[Collection[int]] = ()) -> tuple[list[dict[str, Any]], int]:
+        """`involving`: groups of entity ids, and somebody of EACH took part (the Activity tab's search)."""
         conditions: list[str] = ["ev.server_id = %s"]
         where_params: list[Any] = [server_id]
         if event_type_id is not None:
@@ -2495,6 +2497,12 @@ class WebRepository:
         if until is not None:
             conditions.append("ev.occurred_at <= %s")
             where_params.append(until)
+        for ids in involving:
+            if not ids:
+                return [], 0
+            conditions.append("ev.id IN (SELECT found.event_id FROM pulsestats_event_participants found "
+                              f"WHERE found.entity_id IN ({_placeholders(ids)}))")
+            where_params += [int(one) for one in ids]
         # "every event this entity took part in": the participants join comes first, so does its placeholder
         join, join_params = "", []
         if entity_id is not None:
@@ -2523,6 +2531,51 @@ class WebRepository:
             for row in rows:
                 row["participants"] = participants.get(int(row["id"]), {})
         return rows, int(total["total"]) if total else 0
+
+    def get_event(self, server_id: int, event_id: int) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            "SELECT id, event_type_id, event_data, occurred_at FROM pulsestats_events WHERE id = %s AND server_id = %s",
+            (int(event_id), int(server_id)),
+        )
+        if row:
+            row["event_data"] = json_loads_maybe(row["event_data"], {})
+            row["participants"] = self.event_participants([int(row["id"])]).get(int(row["id"]), {})
+        return row
+
+    def period_at(self, server_id: int, kind: str, moment: datetime, closed: bool) -> int | None:
+        """The period of `kind` that closed (or opened) at that moment, by the event that did it: the clocks are one."""
+        near = (moment - timedelta(seconds=2), moment + timedelta(seconds=2))
+        if closed:
+            condition, params = "p.ended_at BETWEEN %s AND %s", near
+        else:
+            # ended_at is what the index has: a period that opened then ended after it, or not yet
+            condition = "(p.ended_at IS NULL OR p.ended_at BETWEEN %s AND %s) AND p.started_at BETWEEN %s AND %s"
+            params = (near[0], moment + timedelta(days=2), *near)
+        row = self.db.fetch_one(
+            f"SELECT p.id FROM pulsestats_periods p WHERE p.server_id = %s AND p.kind = %s AND {condition} "
+            f"ORDER BY p.id DESC LIMIT 1", (int(server_id), kind, *params))
+        return int(row["id"]) if row else None
+
+    def find_participants(self, type_ids: Collection[int], text: str, hidden: bool = False, limit: int = 50) -> list[int]:
+        """
+        The entities of those types whose name (a player's, a given one, the target name) has `text` in it, or whose
+        SteamID it is, the shortest names first: a whole name typed comes before the longer ones it is part of. Without
+        `hidden`, a player who hid their profile is not found: the search would say who they are.
+        """
+        if not type_ids or not text:
+            return []
+        steam, steam_params = _steam_match(text)
+        like = _like_anywhere(text)
+        rows = self.db.fetch_all(
+            f"SELECT e.id FROM pulsestats_entities e LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE e.type_id IN ({_placeholders(type_ids)}) AND (p.current_name LIKE %s ESCAPE '!' "
+            f"OR e.target_name LIKE %s ESCAPE '!' "
+            f"OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s ESCAPE '!'{steam}) "
+            f"{'' if hidden else 'AND COALESCE(p.hide_profile, 0) = 0 '}"
+            f"ORDER BY CHAR_LENGTH(COALESCE(p.current_name, e.target_name)), e.id LIMIT %s",
+            (*(int(one) for one in type_ids), like, like, like, *steam_params, int(limit)),
+        )
+        return [int(row["id"]) for row in rows]
 
     def event_participants(self, event_ids: Collection[int]) -> dict[int, dict[str, Any]]:
         if not event_ids:
