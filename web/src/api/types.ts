@@ -1372,6 +1372,8 @@ export interface ServerSummarySheet {
     display_name: string;
     ranked_by: string;
     total: number;
+    /** The best by one stat each, for the players, the maps and the bosses. */
+    charts?: { stat_key: string; display_name: string; type: string; items: { target_name: string; name: string; value: number }[] }[];
     stats: { stat_key: string; display_name: string; type: string }[];
     items: { rank: number; target_name: string; name: string; stats: Record<string, unknown> }[];
   }[];

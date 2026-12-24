@@ -4,13 +4,14 @@
  * "Save as PDF" is the browser's own print dialog (its "Save as PDF" destination), which prints the sheet and nothing
  * of the panel around it. The same tables come as a CSV for a spreadsheet.
  */
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { Page, Period, PeriodDetail, PeriodKind, ServerSummarySheet } from "../api/types";
+import type { NewPlayersChart, Page, Period, PeriodDetail, PeriodKind, PlayersChart, ServerSummarySheet } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { groupGivenAwards } from "../components/Awards";
+import { SheetBars, SheetColumns, type SheetPoint } from "../components/SheetCharts";
 import {
   Empty,
   ErrorBox,
@@ -54,6 +55,7 @@ export default function SummaryPage() {
   // "" is the website's own, as this visitor sees it (their choice, the site's, or the system's Dark or Light)
   const { site, theme: siteTheme, themes } = useSite();
   const [picked, setPicked] = useState("");
+  const [charts, setCharts] = useState(true);
   const system = window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
   const theme = picked === PAPER ? "light" : picked || siteTheme || system;
   const definition = findTheme(theme, themes);
@@ -122,6 +124,9 @@ export default function SummaryPage() {
             </optgroup>
           ))}
         </select>
+        <label className="row">
+          <input type="checkbox" checked={charts} onChange={(event) => setCharts(event.target.checked)} /> Charts
+        </label>
         <button type="button" className="button" disabled={!data} onClick={() => window.print()}>
           Save as PDF
         </button>
@@ -188,6 +193,8 @@ export default function SummaryPage() {
             </dl>
           )}
 
+          {charts && <TimeCharts serverRef={serverRef} period={data.period} />}
+
           {given.length > 0 && (
             <section>
               <h2>{data.period?.is_open ? "Awards if it closed now" : "Awards"}</h2>
@@ -211,6 +218,18 @@ export default function SummaryPage() {
                   {section.total > section.items.length ? `top ${section.items.length} of ${section.total.toLocaleString()}` : ""}
                 </span>
               </h2>
+              {charts && (section.charts?.length ?? 0) > 0 && (
+                <div className="sheet-charts">
+                  {section.charts!.map((chart) => (
+                    <SheetBars
+                      key={chart.stat_key}
+                      title={chart.display_name}
+                      points={chart.items.map((item) => ({ key: item.target_name, label: item.name, value: item.value }))}
+                      format={(value) => formatTypedValue(value, chart.type)}
+                    />
+                  ))}
+                </div>
+              )}
               <table>
                 <thead>
                   <tr>
@@ -243,6 +262,95 @@ export default function SummaryPage() {
         </article>
       )}
     </>
+  );
+}
+
+const DAYS = 30;
+
+function dayName(value: string): string {
+  // a day comes as its date or its first moment, both in UTC
+  return new Date(value.length === 10 ? `${value}T00:00:00Z` : value).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/**
+ * How many people came: day by day and map by map for all time, and for one period in each of its parts - the days of a
+ * week, the maps of a day, the rounds of a map.
+ */
+function TimeCharts({ serverRef, period }: { serverRef: string; period: Period | null }) {
+  const { can } = useAuth();
+  const whole = period === null;
+  const days = useApi<{ items: { day: string; players: number }[] }>(whole ? serverPath(serverRef, "/activity") : null, { days: DAYS });
+  const joins = useApi<NewPlayersChart>(whole ? serverPath(serverRef, "/charts/new-players") : null, { days: DAYS });
+  const plays = useApi<PlayersChart>(whole ? serverPath(serverRef, "/charts/players") : null, { limit: DAYS });
+  const parts = useApi<Page<Period> & { kinds: PeriodKind[] }>(
+    !whole && can("periods.view") ? serverPath(serverRef, "/periods") : null,
+    { parent_id: period?.id, limit: 100 },
+  );
+
+  if (whole) {
+    const kind = plays.data?.kinds.find((one) => one.kind === plays.data?.kind)?.display_name.toLowerCase() ?? "period";
+    return (
+      <Charts title="Players over time">
+        <SheetColumns
+          title="Players a day"
+          note={`last ${DAYS} days`}
+          points={(days.data?.items ?? []).map((one) => ({ key: one.day, label: dayName(one.day), value: one.players }))}
+        />
+        <SheetColumns
+          title="New players a day"
+          note={`last ${DAYS} days`}
+          points={(joins.data?.points ?? []).map((one) => ({ key: one.hour, label: dayName(one.hour), value: one.players }))}
+        />
+        <SheetColumns
+          title={`Players in each ${kind}`}
+          note={`last ${plays.data?.points.length ?? 0}`}
+          points={(plays.data?.points ?? []).map((one) => ({
+            key: one.period_id,
+            label: one.started_at ? dayName(one.started_at) : one.label,
+            hint: one.label,
+            value: one.players,
+          }))}
+        />
+      </Charts>
+    );
+  }
+
+  // the widest kind right under it: what a day has is its maps, and the rounds are theirs
+  const inside = (parts.data?.items ?? []).filter((one) => one.kind === parts.data?.items[0]?.kind).reverse();
+  if (inside.length === 0) return null;
+  const points: SheetPoint[] = inside.map((one) => ({
+    key: one.id,
+    label: one.kind === "round" || !one.scope_target_name ? clock(one, period) : one.scope_target_name,
+    hint: formatDate(one.started_at),
+    value: one.players_count,
+  }));
+  const title = `Players in each ${inside[0].display_name.toLowerCase()}`;
+  const lengths = inside.map((one, index) => ({ ...points[index], value: Math.round((one.duration_seconds ?? 0) / 60) }));
+  return (
+    <Charts title={`${inside[0].display_name} by ${inside[0].display_name.toLowerCase()}`}>
+      {inside.length <= 12 ? <SheetBars title={title} points={points} /> : <SheetColumns title={title} points={points} />}
+      {inside.length <= 12 ? (
+        <SheetBars title="Length" note="minutes" points={lengths} />
+      ) : (
+        <SheetColumns title="Length" note="minutes" points={lengths} />
+      )}
+    </Charts>
+  );
+}
+
+/** When a part began: its day in a week, its time in a day or a map. */
+function clock(part: Period, whole: Period): string {
+  const long = Date.parse(whole.ended_at ?? new Date().toISOString()) - Date.parse(whole.started_at) > 36 * 3600 * 1000;
+  return long ? dayName(part.started_at) : new Date(part.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** The charts that have something to draw, under one title: nothing at all when none has. */
+function Charts({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="sheet-over-time">
+      <h2>{title}</h2>
+      <div className="sheet-charts">{children}</div>
+    </section>
   );
 }
 

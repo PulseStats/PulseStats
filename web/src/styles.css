@@ -4297,6 +4297,141 @@ a + .dot-label {
   --bg-elevated: #ffffff;
 }
 
+/* its charts (SheetCharts.tsx): boxes and percentages, which a printed page lays out again at its own width */
+.sheet-charts {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  margin-bottom: 12px;
+}
+
+/* every chart of it had nothing to draw */
+.sheet-over-time:not(:has(.sheet-chart)) {
+  display: none;
+}
+
+.sheet-chart {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  break-inside: avoid;
+  margin: 0;
+  min-width: 0;
+  padding: 10px 14px 12px;
+}
+
+.sheet-chart figcaption {
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.sheet-chart figcaption .muted {
+  font-weight: 400;
+}
+
+.sheet-bars {
+  display: grid;
+  gap: 5px 8px;
+  grid-template-columns: fit-content(62%) minmax(50px, 1fr) auto;
+}
+
+.sheet-bar {
+  align-items: center;
+  display: grid;
+  font-size: 0.78rem;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.sheet-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-bar-track > span {
+  background: var(--accent);
+  border-radius: 0 4px 4px 0;
+  display: block;
+  height: 10px;
+  min-width: 1px;
+}
+
+.sheet-bar-value {
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-columns {
+  height: 110px;
+  margin: 6px 0 0 34px;
+  position: relative;
+}
+
+.sheet-grid {
+  border-top: 1px solid var(--border);
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+
+.sheet-grid i {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-style: normal;
+  line-height: 1;
+  position: absolute;
+  right: calc(100% + 6px);
+  top: -0.5em;
+}
+
+.sheet-plot {
+  align-items: flex-end;
+  display: flex;
+  gap: 2px;
+  height: 100%;
+  position: relative;
+}
+
+.sheet-column {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  justify-content: center;
+  min-width: 0;
+}
+
+.sheet-column::before {
+  align-self: flex-end;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+  content: "";
+  height: var(--height);
+  max-width: 24px;
+  width: 100%;
+}
+
+.sheet-column:hover::before,
+.sheet-bar:hover .sheet-bar-track > span {
+  filter: brightness(1.2);
+}
+
+.sheet-axis {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  height: 1.3em;
+  margin: 4px 0 0 34px;
+  position: relative;
+}
+
+.sheet-axis span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
 .summary-awards {
   columns: 2;
   font-size: 0.85rem;

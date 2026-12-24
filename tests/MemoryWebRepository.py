@@ -952,7 +952,12 @@ class MemoryWebRepository:
                 if session["server_id"] == int(server_id) and session.get("disconnected_at") is None]
 
     def activity(self, server_id: int, days: int = 14) -> list[dict]:
-        return []
+        since = (utcnow() - timedelta(days=int(days))).date()
+        by_day: dict[Any, list[int]] = {}
+        for session in self.repository.sessions.values():
+            if session["connected_at"].date() >= since:
+                by_day.setdefault(session["connected_at"].date(), []).append(session["player_id"])
+        return [{"day": day, "sessions": len(players), "players": len(set(players))} for day, players in sorted(by_day.items())]
 
     # ---- listing values, trends and charts ---------------------------------------------------
     def stat_values_for(self, entity_ids: Collection[int], stat_ids: Collection[int]) -> dict[int, dict[int, dict]]:
