@@ -325,6 +325,68 @@ async def main() -> int:
     check("one award period per map, the last one played on it",
           [r["id"] for r in per_scope] == [period["id"]] and per_scope[0]["scope_target_name"] is not None,
           per_scope)
+    # the Activity tab: what somebody of a name took part in, in one of its roles, while a map was played
+    player_type_row = int(one(db, "SELECT type_id FROM pulsestats_entities WHERE id = %s", (alice,)))
+    map_type_row = int(one(db, "SELECT type_id FROM pulsestats_entities WHERE target_name = 'ze_smoke'"))
+    check("the activity search finds a player by name and by SteamID, and a map",
+          web.find_participants([player_type_row], "alic") == [alice] == web.find_participants([player_type_row], A)
+          and len(web.find_participants([player_type_row, map_type_row], "ze_smo")) == 1
+          and web.find_participants([player_type_row], "%") == [], web.find_participants([player_type_row], "alic"))
+    logged, logged_total = web.list_events(srv, None, None, 500)
+    killed = [row for row in logged if (row["participants"].get("attacker") or {}).get("entity_id") == alice]
+    found, found_total = web.list_events(srv, None, None, 500, 0, None, None, None, [([alice], ("attacker",))])
+    check("the activity of one player in one role", killed and [row["id"] for row in found] == [row["id"] for row in killed]
+          and found_total == len(killed), (len(killed), found_total))
+    both, _total = web.list_events(srv, None, None, 500, 0, None, None, None, [([alice], ()), ([bob], ())])
+    check("the activity two players share", both and all({alice, bob} <= {one["entity_id"] for one in row["participants"].values()}
+                                                         for row in both), both[:2])
+    second = timedelta(seconds=1)
+    span = db.fetch_one("SELECT started_at, ended_at FROM pulsestats_periods WHERE id = %s", (period["id"],))
+    inside, _total = web.list_events(srv, None, None, 500, 0, None, None, None, (),
+                                     [(span["started_at"] - second, span["ended_at"] + second)])
+    check("the activity of one map", inside and all(span["started_at"] - second <= row["occurred_at"] <= span["ended_at"] + second
+                                                    for row in inside) and len(inside) <= logged_total, len(inside))
+    check("no window is no activity", web.list_events(srv, None, None, 500, 0, None, None, None, (), []) == ([], 0))
+    check("one logged event", (web.get_event(srv, int(logged[0]["id"])) or {}).get("participants") == logged[0]["participants"])
+    check("the period an event opened and the one it closed",
+          web.period_at(srv, "map", span["started_at"], False) == web.period_at(srv, "map", span["ended_at"], True) == period["id"],
+          (web.period_at(srv, "map", span["started_at"], False), web.period_at(srv, "map", span["ended_at"], True)))
+    # a day's ranking with who it did not change for, and what a session gained
+    moved, moved_total = web.period_ranking([period["id"]], kills.id, player_type_row, 50, 0, False)
+    everybody, everybody_total = web.period_ranking([period["id"]], kills.id, player_type_row, 50, 0, False, who="all")
+    unchanged, _total = web.period_ranking([period["id"]], kills.id, player_type_row, 50, 0, False, who="unchanged")
+    check("a period's players, the ones it changed nothing for too",
+          {int(row["id"]) for row in everybody} == {alice, bob} and everybody_total == 2
+          and {int(row["id"]) for row in unchanged} == {alice, bob} - {int(row["id"]) for row in moved if row["value"]}
+          and moved_total <= 2, (moved, everybody, unchanged))
+    visit = repo.open_player_session(srv, alice, span["started_at"])
+    estimate = web.sessions_period_gains([visit], "map").get(visit) or {}
+    repo.close_player_session(visit, span["ended_at"], {"total": 60}, {"kills": {"gained": 3, "total": 3}})
+    kept = next(row for row in web.player_sessions(alice, 100) if int(row["id"]) == visit)
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (visit,))
+    check("a session keeps what it gained (038), and an older one is estimated from its maps",
+          kept["session_stats"] == {"kills": {"gained": 3, "total": 3}} and estimate.get(kills.id) == 3.0, (kept, estimate))
+    # migration 039 again, on a badge as a server had it before
+    db.execute("INSERT IGNORE INTO pulsestats_entity_types (server_id, code, display_name, data) "
+               "VALUES (%s, 'playtime_badge', 'Playtime badges', '{}')", (srv,))
+    badge_type = int(one(db, "SELECT id FROM pulsestats_entity_types WHERE server_id = %s AND code = 'playtime_badge'", (srv,)))
+    db.execute("INSERT IGNORE INTO pulsestats_info_definitions (server_id, entity_type_id, info_key, display_name, value_type, "
+               "default_value) VALUES (%s, %s, 'stat', 'Stat', 'string', '\"\"')", (srv, badge_type))
+    db.execute("INSERT IGNORE INTO pulsestats_stat_definitions (server_id, entity_type_id, stat_key, display_name, value_config) "
+               "VALUES (%s, %s, 'active_playtime', 'Active play time', '{\"type\": \"duration\", \"initial\": 0}')",
+               (srv, player_type_row))
+    stat_info = int(one(db, "SELECT id FROM pulsestats_info_definitions WHERE entity_type_id = %s AND info_key = 'stat'", (badge_type,)))
+    old_badges = [int(repo.get_or_create_entity(srv, badge_type, name)) for name in ("smoke_old", "smoke_own")]
+    for badge, stat_key in zip(old_badges, ("playtime", "kills"), strict=True):
+        db.execute("INSERT INTO pulsestats_info_values (entity_id, info_id, info_value) VALUES (%s, %s, %s)",
+                   (badge, stat_info, json.dumps(stat_key)))
+    text = (Path(__file__).resolve().parent.parent / "migrations" / "039_playtime_badges_active.sql").read_text(encoding="utf8")
+    db.execute("\n".join(line for line in text.splitlines() if not line.startswith("--")).strip().rstrip(";"))
+    stats_now = [json.loads(one(db, "SELECT info_value FROM pulsestats_info_values WHERE entity_id = %s AND info_id = %s",
+                                (badge, stat_info))) for badge in old_badges]
+    db.execute("DELETE FROM pulsestats_entities WHERE id IN (%s, %s)", tuple(old_badges))
+    check("a playtime badge moves to the active playtime (039), one on another stat stays", stats_now == ["active_playtime", "kills"],
+          stats_now)
     # the award log and the medal table choose their page before reading names: against the awards themselves, in every
     # order, page after page and filter by filter
     given = db.fetch_all("SELECT a.id, a.award_key, a.rank_position AS place, a.value, a.entity_id, pe.kind, pe.ended_at, "
