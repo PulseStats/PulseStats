@@ -19,6 +19,7 @@
  *   sm_clans                           the best clans, by what their members did together in the main stat
  *   sm_country [player]                their country: its players, what they did together and per player, its place
  *   sm_countries                       the best countries, the same way
+ *   sm_ps_help                         every command here, in a menu that runs the one picked
  *   sm_ps_status                       whether the stats are counted right now, and why not when they are paused
  *                                      (sm_statspaused is the same)
  *   sm_ps_settings                     manage your public rank and profile visibility
@@ -69,6 +70,35 @@
 // clans of that were a 761-byte page.
 #define PS_MENU_NAME_BYTES 64
 #define PS_MENU_LINE_BYTES 96
+
+// What !ps_help lists: a command without its "sm_", and what it is for. The aliases are not in it. Picking one runs it
+// as it is, and one that needs a name says how to use it.
+char g_sHelp[][][] =
+{
+	{ "stats", "your stats, rank and favourites" },
+	{ "badge", "your badge and the next one" },
+	{ "session", "what you did since you joined" },
+	{ "awards", "the awards you have won" },
+	{ "top", "the best players" },
+	{ "compare", "you and other players side by side" },
+	{ "getsession", "another player's visit" },
+	{ "periods", "this map, day, week and their awards" },
+	{ "clan", "your clan and its players" },
+	{ "clans", "the best clans" },
+	{ "country", "your country and its players" },
+	{ "countries", "the best countries" },
+	{ "getstats", "any map, weapon, boss..." },
+	{ "getserver", "this server's stats" },
+	{ "ps_status", "are the stats counting now" },
+	{ "ps_settings", "hide your rank or profile" }
+};
+// ...and what an admin who may use them sees after those
+char g_sAdminHelp[][][] =
+{
+	{ "pulsestats_status", "the connection to the daemon" },
+	{ "pulsestats_pause", "the ranking pause: 1 or 0 sets it" },
+	{ "pulsestats_reconnect", "connect to the daemon again" }
+};
 
 public Plugin myinfo =
 {
@@ -126,6 +156,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_clans", Command_Clans, "sm_clans - the best clans");
 	RegConsoleCmd("sm_country", Command_Country, "sm_country [player] - their country, what its players did together (yours by default)");
 	RegConsoleCmd("sm_countries", Command_Countries, "sm_countries - the best countries");
+	RegConsoleCmd("sm_ps_help", Command_Help, "sm_ps_help - every PulseStats command, in a menu");
+	RegConsoleCmd("sm_pshelp", Command_Help, "sm_pshelp - sm_ps_help");
 	RegConsoleCmd("sm_ps_status", Command_Counting, "sm_ps_status - whether the stats are counted right now, and why not");
 	RegConsoleCmd("sm_statspaused", Command_Counting, "sm_statspaused - sm_ps_status");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
@@ -475,6 +507,58 @@ public Action Command_Periods(int client, int args)
 {
 	RequestPeriod(client, "", "", "");
 	return Plugin_Handled;
+}
+
+/** sm_ps_help: the commands, in a menu; lines in the server console. It asks the daemon nothing, so it has no cooldown. */
+public Action Command_Help(int client, int args)
+{
+	if (client == 0)
+	{
+		for (int i = 0; i < sizeof(g_sHelp); i++)
+			ReplyToCommand(client, "sm_%s - %s", g_sHelp[i][0], g_sHelp[i][1]);
+		for (int i = 0; i < sizeof(g_sAdminHelp); i++)
+			ReplyToCommand(client, "sm_%s - %s", g_sAdminHelp[i][0], g_sAdminHelp[i][1]);
+		return Plugin_Handled;
+	}
+
+	Menu menu = new Menu(MenuHandler_Help);
+	MenuTitle(menu, "Commands", "Pick one to use it");
+	char command[64];
+	char line[PS_MENU_ITEM_LENGTH];
+	for (int i = 0; i < sizeof(g_sHelp); i++)
+	{
+		FormatEx(command, sizeof(command), "sm_%s", g_sHelp[i][0]);
+		FormatEx(line, sizeof(line), "!%s - %s", g_sHelp[i][0], g_sHelp[i][1]);
+		menu.AddItem(command, line);
+	}
+	for (int i = 0; i < sizeof(g_sAdminHelp); i++)
+	{
+		FormatEx(command, sizeof(command), "sm_%s", g_sAdminHelp[i][0]);
+		// the core's own flags, or what admin_overrides.cfg says; no access without the command (an older core)
+		if (!CheckCommandAccess(client, command, ADMFLAG_ROOT))
+			continue;
+		FormatEx(line, sizeof(line), "!%s - %s", g_sAdminHelp[i][0], g_sAdminHelp[i][1]);
+		// dropping the connection is not for a slip of the finger in a menu: it is typed
+		menu.AddItem(command, line, StrEqual(command, "sm_pulsestats_reconnect") ? ITEMDRAW_DISABLED : ITEMDRAW_DEFAULT);
+	}
+	DisplayPulseMenu(client, menu);
+	return Plugin_Handled;
+}
+
+public int MenuHandler_Help(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+		delete menu;
+	else if (action == MenuAction_Select)
+	{
+		char command[64];
+		menu.GetItem(item, command, sizeof(command));
+		// as typed in chat: one that answers in a line (!badge) says it there, not in the player's console
+		ReplySource previous = SetCmdReplySource(SM_REPLY_TO_CHAT);
+		FakeClientCommand(client, "%s", command);
+		SetCmdReplySource(previous);
+	}
+	return 0;
 }
 
 /** sm_ps_status: get counting. The warmup is the plugin's to say: the daemon only hears of it with an event. */
