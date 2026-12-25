@@ -4872,7 +4872,7 @@
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000",
         "notify.skill.player_infect.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
         "notify.skill.player_infect.victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
-        "notify.skill.player_infect.super": "{config.ChatTag} {olive}{attacker.current_name}{default} carried your infection to {lightgreen}{victim.current_name if victim else 'a human'}{default}: you got {yellow}{variables.super_skill_change} {'point' if abs(variables.super_skill_change) == 1 else 'points'}{default} {grey}({format_num(super.stats.skill)}){default}",
+        "notify.skill.player_infect.super": "{config.ChatTag} {olive}{attacker.current_name if attacker else 'A zombie'}{default} carried your infection to {lightgreen}{victim.current_name if victim else 'a human'}{default}: you got {yellow}{variables.super_skill_change} {'point' if abs(variables.super_skill_change) == 1 else 'points'}{default} {grey}({format_num(super.stats.skill)}){default}",
         "notify.skill.player_hurt.attacker": "{config.ChatTag} Your defending damage earned you {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} {grey}({format_num(attacker.stats.skill)}){default}",
         "notify.skill.zombie_killed.attacker": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
         "notify.skill.zombie_killed.victim": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
@@ -5067,6 +5067,41 @@
                 "expect": [
                     {"entity_type": "player", "target_name": "$B", "stat": "human_wins", "equals": 0},
                     {"notified": "This round lasted 30s: shorter than 120s, it does not count.", "equals": 1}
+                ]
+            },
+            {
+                "name": "a chain infection by a zombie nobody could identify still reads as a sentence",
+                "_comment": "pulsestats_zombie leaves `attacker` out when that client has no SteamID yet, and still sends `super`",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "super": "$A",
+                            "victim": "$B",
+                            "mother": false,
+                            "killed": false
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "greater_than": 1000
+                    },
+                    {
+                        "notified": "A zombie carried your infection to Bob",
+                        "equals": 1
+                    },
+                    {
+                        "notified": "attacker.current_name",
+                        "equals": 0
+                    }
                 ]
             },
             {
