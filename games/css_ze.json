@@ -5025,7 +5025,11 @@
         "css_zescape.zombie_win_payout": {"display_name": "Points of a zombie who won a round", "category": "Round"},
         "css_zescape.win_is_fixed": {"display_name": "Does this map pay fixed points", "category": "Round"},
         "css_zescape.fixed_human_win_points": {"display_name": "Human win points on Nemesis, Knife and MG maps", "category": "Round"},
-        "css_zescape.fixed_zombie_win_points": {"display_name": "Zombie win points on Nemesis, Knife and MG maps", "category": "Round"}
+        "css_zescape.fixed_zombie_win_points": {"display_name": "Zombie win points on Nemesis, Knife and MG maps", "category": "Round"},
+        "css_zescape.fixed_top_defender_points": {"display_name": "Top defender points on Nemesis and MG maps", "category": "Round"},
+        "css_zescape.knife_top_defender_points": {"display_name": "Top defender points on Knife maps", "category": "Round"},
+        "css_zescape.fixed_top_infector_points": {"display_name": "Top infector points on Nemesis, Knife and MG maps", "category": "Round"},
+        "css_zescape.fixed_podium_points": {"display_name": "Podium points on Nemesis, Knife and MG maps", "category": "Round"}
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",

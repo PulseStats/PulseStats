@@ -212,11 +212,13 @@ class IgnoreMinPlayersTests(IntegrationBase):
 
 
 class PackTests(unittest.TestCase):
-    def test_the_ze_pack_exempts_the_fight_and_nothing_else(self):
+    def test_the_ze_pack_exempts_the_fight_and_the_map_choice_and_nothing_else(self):
         bundle = load_pack("css_ze.json")
         exempt = {event["event_name"] for event in bundle["events"] if event.get("ignore_min_players")}
+        # the next map and a nomination taken back (#829) are about the map, whoever is on the server
         # boss_win, the fight's other outcome, is counted like boss_dead since #370
-        self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win", "map_start", "map_end"})
+        self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win", "map_start", "map_end",
+                                  "next_map", "map_unnominated"})
 
     def test_the_other_packs_exempt_only_the_map_events(self):
         """
