@@ -50,7 +50,7 @@ class MapBossesTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_maps_page_lists_its_bosses(self):
         page = (await self.web.get("/api/servers/test1/entities/map/ze_test")).json()
         tab = next(link for link in page["links"] if link["entity_type"] == "boss")
-        self.assertEqual((tab["display_name"], tab["info"], tab["stat_key"]), ("Bosses of ze_test", "map", "fights_started"))
+        self.assertEqual((tab["display_name"], tab["info"], tab["stat_key"]), ("Its bosses", "map", "fights_started"))
 
         blocks = (await self.web.get("/api/servers/test1/entities/map/ze_test/links")).json()["items"]
         block = next(one for one in blocks if one["entity_type"] == "boss")
