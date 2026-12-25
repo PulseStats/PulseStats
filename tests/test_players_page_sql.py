@@ -29,8 +29,9 @@ class PlayersPageSqlTests(unittest.TestCase):
         self.assertIn("LIMIT %s OFFSET %s", chosen)
         self.assertNotIn("pulsestats_player_sessions", chosen)
         self.assertIn("COUNT(*) FROM pulsestats_player_sessions", sql.replace(chosen, ""))
+        # the search is three: the current name, the SteamID and the names used before (#778)
         # the filters and the page are the inner query's; the order is asked again for the page itself
-        self.assertEqual(params, (9, 1, 3, "%do%", "%do%", 50, 100, 9))
+        self.assertEqual(params, (9, 1, 3, "%do%", "%do%", "%do%", 50, 100, 9))
         self.assertTrue(sql.endswith("ORDER BY sv.value_int IS NULL, sv.value_int DESC, e.id"), sql)
 
     def test_the_trend_is_read_from_the_latest_sessions_on(self):

@@ -14,7 +14,14 @@ from pulsestats.api.web import listings
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import get_context, get_server, require, unseen_types, web_repository
+from pulsestats.api.web.dependencies import (
+    get_context,
+    get_server,
+    require,
+    restricted_allowed,
+    unseen_types,
+    web_repository,
+)
 from pulsestats.api.web.repository import RankingRules, WebRepository
 from pulsestats.Constants import SERVER_ENTITY_TYPE
 from pulsestats.utils.common import utcnow
@@ -59,7 +66,7 @@ async def server_summary(
     unseen = {entity_type.code for entity_type in unseen_types(server, viewer)}
     numbers: list[dict[str, Any]] = []
     sections = []
-    for entity_type in ser.sorted_types(server, include_hidden):
+    for entity_type in ser.sorted_types(server, include_hidden, restricted_allowed(viewer)):
         if entity_type.code in unseen or entity_type.is_log:
             continue
         if entity_type.code == SERVER_ENTITY_TYPE:

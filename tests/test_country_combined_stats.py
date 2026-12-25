@@ -238,7 +238,7 @@ class CountryCombinedStatsTests(WebBase):
         """The head count is what the players with no row are counted from, even when the page did not rank by it."""
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/entity-types/country/stats", {
-            "stat_key": "visits", "display_name": "Visits", "value_config": {"type": "int", "initial": 0}})
+            "stat_key": "visits", "display_name": "Visits", "value_config": {"type": "int", "initial": 0, "section": "general"}})
         self.assertEqual(created.status, 201, created.text)
         payload = (await self.web.get(COUNTRIES, stat="visits")).json()
         rows = {row["target_name"]: row for row in payload["items"]}
@@ -253,7 +253,7 @@ class CountryCombinedStatsTests(WebBase):
         admin = await self.as_admin()
         derived = await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "kdr", "display_name": "K/D", "value_config": {
-                "type": "float", "initial": 0.0, "formula": "stats.kills / stats.deaths"}})
+                "type": "float", "initial": 0.0, "formula": "stats.kills / stats.deaths", "section": "combat"}})
         self.assertEqual(derived.status, 201, derived.text)
         for params in ({"players_stat": "nope"}, {"players_stat": "kdr"},
                        {"players_stat": "kills", "stat": "kills"}):
@@ -287,7 +287,7 @@ class CountryCombinedStatsTests(WebBase):
         admin = await self.as_admin()
         derived = await admin.post("/api/servers/test1/entity-types/player/stats", {
             "stat_key": "kdr", "display_name": "K/D", "value_config": {
-                "type": "float", "initial": 0.0, "formula": "stats.kills / stats.deaths"}})
+                "type": "float", "initial": 0.0, "formula": "stats.kills / stats.deaths", "section": "combat"}})
         self.assertEqual(derived.status, 201, derived.text)
 
         payload = (await self.web.get("/api/servers/test1/entities/country/FR")).json()

@@ -95,7 +95,7 @@ class ScoreboardTests(WebBase):
         admin = await self.as_admin()
         registered = await admin.post("/api/servers/test1/entity-types/player/infos", {
             "info_key": "round_mz", "display_name": "Mother Zombie",
-            "value_config": {"type": "bool", "initial": False, "scoreboard": True},
+            "value_config": {"type": "bool", "initial": False, "scoreboard": True, "section": "rounds"},
         })
         self.assertEqual(registered.status, 201, registered.text)
         self.assertIs(registered.json()["scoreboard"], True)

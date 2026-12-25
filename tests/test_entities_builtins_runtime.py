@@ -274,9 +274,18 @@ class RuntimeTests(IntegrationBase):
     async def test_invalid_entity_info_target_is_rejected(self):
         await self.register_entity_info()
         c = await self.client()
-        for value in ("", "   ", "x" * 129, None):
+        for value in ("   ", "x" * 129, None):
             reply = await self.push_server_info(c, "active_region", value)
             self.assertFalse(reply["success"], reply)
+        self.assertEqual(self.server.entity.get_info_value("active_region"), "")
+
+    async def test_an_empty_entity_info_names_nobody_again(self):
+        """Its default is "": the next map, once it is the one being played (#829)."""
+        await self.register_entity_info()
+        c = await self.client()
+        self.assertTrue((await self.push_server_info(c, "active_region", "west"))["success"])
+        reply = await self.push_server_info(c, "active_region", "")
+        self.assertTrue(reply["success"], reply)
         self.assertEqual(self.server.entity.get_info_value("active_region"), "")
 
     async def test_push_info_uses_the_declared_info_value_type(self):
