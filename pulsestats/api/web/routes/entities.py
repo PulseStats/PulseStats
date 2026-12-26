@@ -58,6 +58,7 @@ from pulsestats.api.web.repository import (
     INFO_VALUE_OPS,
     TEXT_MAX_WORDS,
     InfoFilter,
+    RankingSearch,
     WebRepository,
 )
 from pulsestats.api.web.routes import breakdowns, players as player_routes
@@ -241,6 +242,37 @@ async def _info_filters(context: WebContext, repository: WebRepository, entity_t
             op = {"has": "is", "lacks": "not"}.get(op, op)
         filters.append(InfoFilter(definition.id, op, values, definition.default_value, numeric))
     return filters
+
+
+async def _search_targets(context: WebContext, repository: WebRepository, info_definitions: Any,
+                          search: str | None) -> dict[int, list[str]]:
+    """
+    "search the chat for Alice": info id -> the target names of the entities it may point at whose name matches. A
+    message row holds the sender's SteamID and not their name, so without this a type whose subject is another entity
+    could only ever match somebody who typed a full SteamID.
+    """
+    targets: dict[int, list[str]] = {}
+    for definition in info_definitions if search else ():
+        if definition.value_entity_type is not None:
+            matches = await context.run(repository.entity_ids_named, definition.value_entity_type.id, search)
+            if matches:
+                targets[definition.id] = matches
+    return targets
+
+
+async def _ranking_search(context: WebContext, repository: WebRepository, entity_type: Any, viewer: Viewer, search: str | None,
+                          info_filter: list[str] | None, min_value: float | None, max_value: float | None,
+                          created_since: datetime | None, created_before: datetime | None) -> RankingSearch:
+    """What a ranking is searched by, read as the listing of the entities reads the same parameters."""
+    search = (search or "").strip()
+    definitions = ser.listed_info_definitions(entity_type, _hidden_allowed(viewer)) if search else []
+    targets = await _search_targets(context, repository, definitions, search)
+    return RankingSearch(
+        search=search,
+        search_info_ids=tuple(one.id for one in definitions if one.value_type in (ValueType.STRING, ValueType.ENTITY)),
+        search_info_targets=tuple((key, tuple(names)) for key, names in targets.items()),
+        info_filters=tuple(await _info_filters(context, repository, entity_type, info_filter, viewer)),
+        min_value=min_value, max_value=max_value, created_since=created_since, created_before=created_before)
 
 
 @router.get("/{server_ref}/entity-types/{code}/infos/{info_key}/choices")
@@ -442,18 +474,7 @@ async def list_entities(
                             f"A search for every word takes at most {TEXT_MAX_WORDS} of them: search the "
                             "phrase instead")
 
-    # "search the chat for Alice". A message row holds the sender's SteamID and not their name, so the senders
-    # whose name matches are resolved first and their target names become the filter - without this, searching a
-    # type whose subject is another entity could only ever match somebody who typed a full SteamID.
-    search_info_targets: dict[int, list[str]] = {}
-    if search:
-        for definition in info_definitions:
-            target_type = definition.value_entity_type
-            if target_type is None:
-                continue
-            matches = await context.run(repository.entity_ids_named, target_type.id, search)
-            if matches:
-                search_info_targets[definition.id] = matches
+    search_info_targets = await _search_targets(context, repository, info_definitions, search)
 
     sort_stat_id, sort_column = None, None
     derived_sort = None
@@ -682,6 +703,16 @@ async def leaderboard(
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     order: str = Query("desc", pattern="^(desc|asc)$",
                        description="desc: the highest first (the ranking), asc: the lowest first"),
+    search: str | None = Query(None, max_length=128, description="Only the ones this finds: a name, a target name, a text "
+                                                                "info. Each keeps its `rank` in the whole ranking"),
+    info_filter: Annotated[list[str] | None, Query(
+        description="A condition on any info of the type, key:op:value, as the listing of the entities takes it")] = None,
+    min_value: float | None = Query(None, description="Only the ones whose ranked stat is at least this"),
+    max_value: float | None = Query(None, description="Only the ones whose ranked stat is at most this"),
+    created_since: Annotated[datetime | None, NAIVE_UTC,
+                             Query(description="Only the ones first seen at or after this moment")] = None,
+    created_before: Annotated[datetime | None, NAIVE_UTC,
+                              Query(description="Only the ones first seen at or before this moment")] = None,
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -691,6 +722,8 @@ async def leaderboard(
     """
     The ranking of a type by one stat. Without `?stat=` it is the stat the daemon itself ranks by
     (`Server.main_stat`), which is what `!top` in game and the website's default leaderboard show.
+    It takes the search and the filters of the listing of the entities; what they find keeps its place in the whole
+    ranking.
     """
     entity_type = get_entity_type(server, code, viewer)
     # a filter sub-type's own ranking (#347) is its super type's, narrowed by its rule
@@ -723,7 +756,13 @@ async def leaderboard(
     server_rules = server.ranking_rules()
     rules = (RankingRules(hide_bots=bots is None and server_rules.hide_bots, active_since=server_rules.active_since)
              if entity_type.is_player else None)
+    searched = await _ranking_search(context, repository, entity_type, viewer, search, info_filter, min_value, max_value,
+                                     created_since, created_before)
+    places: dict[int, int] = {}
     if definition.is_derived:
+        if min_value is not None or max_value is not None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{definition.stat_key}' is computed from other stats: it has no stored value to narrow by")
         # a computed stat (a KPD) has no column to rank by: the order is worked out apart from the listing
         if entity_type.is_player:
             if by_info or by_stat:
@@ -738,19 +777,31 @@ async def leaderboard(
                                         exclude_hidden_profiles=hide_privately,
                                         info_id=by_info[0] if by_info else None,
                                         info_value=by_info[1] if by_info else None, stat_filter=by_stat)
+        whole = listing
+        if searched.active:
+            found, _count = await context.run(functools.partial(
+                repository.list_entities, entity_type.id, searched.search or None, ids_only=True,
+                exclude_hidden_profiles=hide_privately, search_info_ids=searched.search_info_ids,
+                search_info_targets=dict(searched.search_info_targets), info_filters=searched.info_filters,
+                created_since=created_since, created_before=created_before))
+            listing = functools.partial(listing, entity_ids=[int(row["id"]) for row in found])
         rows, total = await listings.page_by_formula(context, repository, entity_type, definition, listing,
                                                      order == "desc", paging.offset, paging.limit)
+        if searched.active and rows:
+            places = await listings.formula_places(context, repository, entity_type, definition, whole, order == "desc")
     else:
         ranked = (definition.id, definition.stat_type.column, hide_privately, by_info[0] if by_info else None,
                   by_info[1] if by_info else None, by_stat, bot_filter)
         # the rules' active_since moves with the clock: the same minute is the same total
         since = rules.active_since.replace(second=0, microsecond=0) if rules and rules.active_since else None
-        total = await context.cached(("leaderboard_total", repr(ranked), rules and rules.hide_bots, since),
-                                     LEADERBOARD_TOTAL_SECONDS, repository.leaderboard_total, *ranked, rules)
+        # a search's is counted with it: every text typed would be a key of its own in the cache
+        total = None if searched.active else await context.cached(
+            ("leaderboard_total", repr(ranked), rules and rules.hide_bots, since),
+            LEADERBOARD_TOTAL_SECONDS, repository.leaderboard_total, *ranked, rules)
         rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                         paging.limit, paging.offset, hide_privately,
                                         by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
-                                        bot_filter, order == "desc", rules, total)
+                                        bot_filter, order == "desc", rules, total, searched)
         # a total kept from a minute ago can be behind the rows read now
         total = max(total, paging.offset + len(rows))
     items = []
@@ -759,7 +810,7 @@ async def leaderboard(
         value = (row["value"] if definition.is_derived or cached is None
                  else cached.get_stat_value(definition.stat_key))
         items.append({
-            "rank": paging.offset + index + 1,
+            "rank": row.get("place") or places.get(int(row["id"])) or paging.offset + index + 1,
             "target_name": row["target_name"],
             "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
             "image": ser.entity_image(row.get("data"), entity_type, row["target_name"]),
@@ -846,7 +897,8 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 payload = await leaderboard(code=entity_type.code, stat=None, subtype=None,
                                             # the server's best player is a person: not a bot topping the ranking
                                             bots="without" if entity_type.is_player else "with", trend_days=7,
-                                            order="desc", context=context, server=server, viewer=viewer, repository=repository,
+                                            order="desc", search=None, info_filter=None, min_value=None, max_value=None, created_since=None, created_before=None,
+                                            context=context, server=server, viewer=viewer, repository=repository,
                                             paging=first)
                 row = (payload.get("items") or [None])[0]
                 if row is None:
@@ -1076,7 +1128,8 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
         # the route itself, every argument spelled out: a Query() default is not a value outside a request
         payload = await leaderboard(code=link.entity_type.code, stat=link.stat_key, subtype=None,
                                     bots="without" if link.entity_type.is_player else "with", trend_days=7,
-                                    order=spec.order, context=context, server=server, viewer=viewer,
+                                    order=spec.order, search=None, info_filter=None, min_value=None, max_value=None, created_since=None, created_before=None,
+                                    context=context, server=server, viewer=viewer,
                                     repository=repository, paging=ask)
         position = "rank"
     rows = [{"position": item[position], "target_name": item["target_name"], "name": item["name"],

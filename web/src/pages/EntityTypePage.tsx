@@ -265,9 +265,14 @@ export default function EntityTypePage() {
    */
   // a computed stat ranks too (the API computes it for every candidate): a type ranked only by a KPD has a tab
   const canRank = (type.data?.stats ?? []).some((definition) => definition.is_leaderboard);
-  // a link to a search of the entities (#271) opens on the entities, where that search is
-  const linkedSearch = Boolean(
-    url.q || url.min || url.max || url.since || url.before || url.info_value || url.infos || url.period || url.subtype || around,
+  // a link to a search (#271) opens on the entities, which has the ones no ranking has: a map nobody played. Only what
+  // the page was opened with: a search typed on the Ranking tab stays there
+  const linkedSearch = useMemo(
+    () =>
+      Boolean(
+        url.q || url.min || url.max || url.since || url.before || url.info_value || url.infos || url.period || url.subtype || around,
+      ),
+    [routeCode],
   );
   // A group of players - a clan, a badge, a country - is ranked by its members' stats rather than by a stat of its
   // own: its Ranking tab is that listing, best first under a podium, so it reads like every other ranking.
@@ -296,7 +301,23 @@ export default function EntityTypePage() {
     }
   >(
     tab === "ranking" && !groupRanks ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
-    { stat: stat || undefined, subtype: subtypeFilter || undefined, order: filters.order, limit: 50, offset },
+    {
+      stat: stat || undefined,
+      subtype: subtypeFilter || undefined,
+      order: filters.order,
+      // the search and the filters of the Entities tab; what they find keeps its place in the whole ranking
+      search: debounced || undefined,
+      min_value: stat ? filters.minValue || undefined : undefined,
+      max_value: stat ? filters.maxValue || undefined : undefined,
+      created_since: asMoment(filters.createdSince),
+      created_before: asMoment(filters.createdBefore),
+      info_filter: [
+        ...debouncedInfoFilters,
+        ...(filters.infoKey && debouncedInfoValue.trim() ? [`${filters.infoKey}:is:${debouncedInfoValue.trim()}`] : []),
+      ],
+      limit: 50,
+      offset,
+    },
   );
   const entities = useApi<
     Page<EntityRow> & {
@@ -316,8 +337,7 @@ export default function EntityTypePage() {
   >(
     listing ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
     {
-      // a group's Ranking is the whole ranking: the Entities tab's search does not narrow it
-      search: tab === "entities" ? debounced || undefined : undefined,
+      search: debounced || undefined,
       stat: stat || undefined,
       players_stat: playersStat || undefined,
       by_players_count: byPlayersCount || undefined,
@@ -328,9 +348,9 @@ export default function EntityTypePage() {
       created_since: asMoment(filters.createdSince),
       created_before: asMoment(filters.createdBefore),
       // "only the ones this entity is attached to" — the messages one player sent
-      info: tab === "entities" ? filters.infoKey || undefined : undefined,
-      info_value: tab === "entities" && filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
-      info_filter: tab === "entities" ? debouncedInfoFilters : undefined,
+      info: filters.infoKey || undefined,
+      info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
+      info_filter: debouncedInfoFilters,
       // what was said during one period (#273): the API turns it into that period's window of time
       period: tab === "entities" ? filters.period || undefined : undefined,
       subtype: subtypeFilter || undefined,
@@ -910,7 +930,7 @@ export default function EntityTypePage() {
           />
         )}
 
-        {tab === "entities" && (
+        {(tab === "entities" || tab === "ranking") && (
           <SearchInput
             value={search}
             onChange={(next) => {
@@ -953,7 +973,7 @@ export default function EntityTypePage() {
           </select>
         )}
 
-        {tab === "entities" && (
+        {(tab === "entities" || tab === "ranking") && (
           <AdvancedSearch
             activeCount={activeFilters}
             onClear={() => {
@@ -1062,6 +1082,7 @@ export default function EntityTypePage() {
                 }}
               />
             </Field>
+            {tab === "entities" && (
             <Field label="Order" hint="Applies while a stat is being sorted by.">
               <select
                 className="input"
@@ -1075,6 +1096,7 @@ export default function EntityTypePage() {
                 <option value="asc">Lowest first</option>
               </select>
             </Field>
+            )}
           </AdvancedSearch>
         )}
       </div>
@@ -1095,7 +1117,7 @@ export default function EntityTypePage() {
             ) : (
               <>
                 {/* the first three, best first, on a podium over the table - as on the players page */}
-                {offset === 0 && filters.order !== "asc" && (ranking.data?.items ?? []).length >= 3 && (
+                {offset === 0 && filters.order !== "asc" && !searchNarrowed && (ranking.data?.items ?? []).length >= 3 && (
                   <Podium
                     className="podium-in-card"
                     label={`The top three by ${ranking.data?.stat.display_name ?? "value"}`}
@@ -1326,7 +1348,7 @@ export default function EntityTypePage() {
                     after its stats. Which one a type is comes from the daemon (`is_log`), so the panel cannot
                     mistake a team for a feed. */}
                 {/* a group's Ranking: its first three on a podium over the table, as every other ranking */}
-                {tab === "ranking" && !isLog && offset === 0 && filters.order !== "asc" &&
+                {tab === "ranking" && !isLog && offset === 0 && filters.order !== "asc" && !searchNarrowed &&
                   (entities.data?.items ?? []).length >= 3 && (
                   <Podium
                     className="podium-in-card"

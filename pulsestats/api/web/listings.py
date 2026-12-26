@@ -367,6 +367,15 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     return sorted(rows, key=lambda row: page.index(int(row["id"]))), total
 
 
+async def formula_places(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                         listing: Callable[..., tuple[list[dict[str, Any]], int]], descending: bool) -> dict[int, int]:
+    """entity id -> its place in the whole ranking by a derived stat, of everybody `listing` keeps: what a search shows."""
+    order = await _formula_order(context, repository, entity_type, definition, descending)
+    kept, _total = await context.run(listing, ids_only=True)
+    ids = await context.run(_page_of, order, [int(row["id"]) for row in kept], 0, len(kept))
+    return {entity_id: place for place, entity_id in enumerate(ids, start=1)}
+
+
 async def name_entity_infos(context: WebContext, repository: WebRepository, entity_type: Any,
                             infos: Sequence[dict[str, Any]]) -> None:
     """

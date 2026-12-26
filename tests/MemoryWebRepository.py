@@ -245,7 +245,7 @@ class MemoryWebRepository:
             if exclude_hidden_profiles and (profile.get("hide_profile") or profile.get("hide_rank")):
                 continue
             if search:
-                haystacks = [name, str(profile.get("current_name", ""))]
+                haystacks = [name, str(profile.get("current_name", "")), str(self._data_of(entity_id).get("display_name") or "")]
                 # like the SQL: a free-text search also looks inside the text infos it was given
                 haystacks += [str(value) for (eid, iid), value in self.repository.info_values.items()
                               if eid == entity_id and iid in wanted_search_infos]
@@ -481,7 +481,7 @@ class MemoryWebRepository:
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None, stat_filter: Any = None,
                     bots: bool | None = None, descending: bool = True, rules: Any = None,
-                    total: int | None = None) -> tuple[list[dict], int]:
+                    total: int | None = None, searched: Any = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
@@ -501,6 +501,14 @@ class MemoryWebRepository:
                          "value": row[column], "updated_at": None, "created_at": None,
                          "entity_updated_at": None})
         rows.sort(key=lambda r: (-r["value"] if descending else r["value"], r["id"]))
+        if searched is not None and searched.active and rows:
+            found, _total = self.list_entities(
+                names[rows[0]["id"]][0], searched.search or None, sort_stat_id=stat_id, sort_column=column, ids_only=True,
+                min_value=searched.min_value, max_value=searched.max_value, created_since=searched.created_since,
+                created_before=searched.created_before, search_info_ids=searched.search_info_ids,
+                search_info_targets=dict(searched.search_info_targets), info_filters=searched.info_filters)
+            kept = {row["id"] for row in found}
+            rows = [{**row, "place": place} for place, row in enumerate(rows, start=1) if row["id"] in kept]
         return rows[offset:offset + limit], len(rows) if total is None else total
 
     def leaderboard_total(self, stat_id: int, column: str, exclude_hidden_players: bool = True,

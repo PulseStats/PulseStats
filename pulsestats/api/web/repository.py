@@ -274,6 +274,76 @@ def info_filter_clause(wanted: InfoFilter) -> tuple[str, list[Any]]:
             [one for value in wanted.values for one in (*params, _like_anywhere(str(value)))])
 
 
+@dataclass(frozen=True)
+class RankingSearch:
+    """What a ranking is searched by (leaderboard): the same search and filters as a listing's (list_entities)."""
+    search: str = ""
+    search_info_ids: tuple[int, ...] = ()
+    search_info_targets: tuple[tuple[int, tuple[str, ...]], ...] = ()
+    info_filters: tuple[InfoFilter, ...] = ()
+    min_value: float | None = None                 # of the ranked stat
+    max_value: float | None = None
+    created_since: datetime | None = None
+    created_before: datetime | None = None
+
+    @property
+    def active(self) -> bool:
+        return self != RankingSearch()
+
+    def clauses(self, column: str) -> tuple[str, list[Any]]:
+        """The conditions as " AND ..." on `e`, `p` and the ranked value `v`, with its parameters."""
+        conditions, params = [], []
+        if self.search:
+            clause, clause_params = search_clause(self.search, self.search_info_ids, dict(self.search_info_targets))
+            conditions.append(clause)
+            params += clause_params
+        for wanted in self.info_filters:
+            clause, clause_params = info_filter_clause(wanted)
+            conditions.append(clause)
+            params += clause_params
+        for condition, value in ((f"v.{column} >= %s", self.min_value), (f"v.{column} <= %s", self.max_value),
+                                 ("e.created_at >= %s", self.created_since), ("e.created_at <= %s", self.created_before)):
+            if value is not None:
+                conditions.append(condition)
+                params.append(value)
+        return "".join(f" AND {condition} " for condition in conditions), params
+
+
+def search_clause(search: str, search_info_ids: Collection[int] = (),
+                  search_info_targets: Mapping[int, Sequence[str]] | None = None) -> tuple[str, list[Any]]:
+    """
+    "`e` (or its player `p`) is called this", and its parameters: the target name, a player's current name or SteamID,
+    and the stored value of the infos in `search_info_ids`.
+    """
+    steam, steam_params = _steam_match(search)
+    clauses = ["e.target_name LIKE %s" + steam, "p.current_name LIKE %s",
+               "JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s"]
+    params: list[Any] = [f"%{search}%", *steam_params, f"%{search}%", f"%{search}%"]
+    if search_info_ids:
+        # info_value is JSON, so a stored string is quoted in it; LIKE over the JSON text finds it either
+        # way, and JSON_UNQUOTE keeps a value that is exactly the needle matching too
+        clauses.append(
+            f"EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+            f"AND iv.info_id IN ({_placeholders(search_info_ids)}) "
+            f"AND JSON_UNQUOTE(iv.info_value) LIKE %s)"
+        )
+        params += [int(one) for one in search_info_ids]
+        params.append(f"%{search}%")
+    # "the chat of a player called Alice": a message row holds the sender's SteamID, never their name, so the matching
+    # senders were resolved first (`entity_ids_named`) and this matches their target names exactly. Searching the
+    # stored value alone could only ever match a typed SteamID.
+    for info_id_key, targets in (search_info_targets or {}).items():
+        if not targets:
+            continue
+        clauses.append(
+            f"EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+            f"AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) IN ({_placeholders(targets)}))"
+        )
+        params.append(int(info_id_key))
+        params += [str(one) for one in targets]
+    return "(" + " OR ".join(clauses) + ")", params
+
+
 # The head-to-head of a comparison of players (head_to_head) reads at most this many of each player's events, the
 # newest: a bounded index range per player rather than an aggregate over the events table (#410)
 HEAD_TO_HEAD_SCAN_MAX = 20_000
@@ -647,33 +717,9 @@ class WebRepository:
         if exclude_hidden_profiles:
             conditions.append("(p.entity_id IS NULL OR (p.hide_profile = 0 AND p.hide_rank = 0))")
         if search:
-            steam, steam_params = _steam_match(search)
-            clauses = ["e.target_name LIKE %s" + steam, "p.current_name LIKE %s"]
-            where_params += [f"%{search}%", *steam_params, f"%{search}%"]
-            if search_info_ids:
-                # info_value is JSON, so a stored string is quoted in it; LIKE over the JSON text finds it either
-                # way, and JSON_UNQUOTE keeps a value that is exactly the needle matching too
-                clauses.append(
-                    f"EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
-                    f"AND iv.info_id IN ({_placeholders(search_info_ids)}) "
-                    f"AND JSON_UNQUOTE(iv.info_value) LIKE %s)"
-                )
-                where_params += [int(one) for one in search_info_ids]
-                where_params.append(f"%{search}%")
-            if search_info_targets:
-                # "the chat of a player called Alice": a message row holds the sender's SteamID, never their
-                # name, so the matching senders were resolved first (`entity_ids_named`) and this matches their
-                # target names exactly. Searching the stored value alone could only ever match a typed SteamID.
-                for info_id_key, targets in search_info_targets.items():
-                    if not targets:
-                        continue
-                    clauses.append(
-                        f"EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
-                        f"AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) IN ({_placeholders(targets)}))"
-                    )
-                    where_params.append(int(info_id_key))
-                    where_params += [str(one) for one in targets]
-            conditions.append("(" + " OR ".join(clauses) + ")")
+            clause, clause_params = search_clause(search, search_info_ids, search_info_targets)
+            conditions.append(clause)
+            where_params += clause_params
         if info_id is not None and info_value is not None:
             # one value, or (#270) the target names a sender's name resolved to: any of them matches
             wanted = [info_value] if isinstance(info_value, str) else [str(one) for one in info_value]
@@ -985,7 +1031,7 @@ class WebRepository:
 
     def _leaderboard_filter(self, stat_id: int, column: str, exclude_hidden_players: bool, info_id: int | None,
                             info_value: str | None, stat_filter: tuple[int, str, str, Any] | None, bots: bool | None,
-                            rules: RankingRules | None) -> tuple[str, tuple[Any, ...]]:
+                            rules: RankingRules | None, searched: RankingSearch | None = None) -> tuple[str, tuple[Any, ...]]:
         """The FROM and WHERE of leaderboard() and leaderboard_total(), with their parameters."""
         if column not in _VALUE_COLUMNS:
             raise ValueError(f"Cannot rank by {column!r}")
@@ -1007,6 +1053,10 @@ class WebRepository:
         ruled, ruled_params = (rules or RankingRules()).clause()
         visibility += ruled
         params = (*params, *ruled_params)
+        if searched is not None and searched.active:
+            clause, clause_params = searched.clauses(column)
+            visibility += clause
+            params = (*params, *clause_params)
         return (f"FROM pulsestats_stat_values v "
                 f"JOIN pulsestats_entities e ON e.id = v.entity_id "
                 f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
@@ -1015,13 +1065,13 @@ class WebRepository:
     def leaderboard_total(self, stat_id: int, column: str, exclude_hidden_players: bool = True,
                           info_id: int | None = None, info_value: str | None = None,
                           stat_filter: tuple[int, str, str, Any] | None = None, bots: bool | None = None,
-                          rules: RankingRules | None = None) -> int:
+                          rules: RankingRules | None = None, searched: RankingSearch | None = None) -> int:
         """
         How many entities leaderboard() ranks. It reads every ranked row (~130 ms for a stat of 139k players): the
         route keeps it a minute (LEADERBOARD_TOTAL_SECONDS).
         """
         sql, params = self._leaderboard_filter(stat_id, column, exclude_hidden_players, info_id, info_value,
-                                               stat_filter, bots, rules)
+                                               stat_filter, bots, rules, searched)
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total {sql}", params)
         return int(total["total"]) if total else 0
 
@@ -1030,12 +1080,14 @@ class WebRepository:
                     info_value: str | None = None,
                     stat_filter: tuple[int, str, str, Any] | None = None,
                     bots: bool | None = None, descending: bool = True,
-                    rules: RankingRules | None = None, total: int | None = None) -> tuple[list[dict[str, Any]], int]:
+                    rules: RankingRules | None = None, total: int | None = None,
+                    searched: RankingSearch | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
         the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
         whose stat compares to a value (#329): the maps played 50 times. `total` is leaderboard_total() when the
-        caller has it already (a cached one): it is not counted again.
+        caller has it already (a cached one): it is not counted again. `searched` keeps the ones a search and its
+        filters find, each with its `place` in the whole ranking: the third map of all, not the first one found.
 
         The page is read in the order of idx_leaderboard_int/_real (stat, value DESC, entity), the ties by
         v.entity_id - the same number as e.id, but one the index has. STRAIGHT_JOIN makes MariaDB start from that
@@ -1045,11 +1097,12 @@ class WebRepository:
         country: 37 ms -> 336), where left to itself it starts from the filter (17/12/2026).
         """
         sql, params = self._leaderboard_filter(stat_id, column, exclude_hidden_players, info_id, info_value,
-                                               stat_filter, bots, rules)
+                                               stat_filter, bots, rules, searched)
+        searching = searched is not None and searched.active
         if total is None:
             total = self.leaderboard_total(stat_id, column, exclude_hidden_players, info_id, info_value,
-                                           stat_filter, bots, rules)
-        index_first = not bots and info_id is None and stat_filter is None
+                                           stat_filter, bots, rules, searched)
+        index_first = not bots and info_id is None and stat_filter is None and not searching
         rows = self.db.fetch_all(
             f"SELECT {'STRAIGHT_JOIN ' if index_first else ''}e.id, e.target_name, e.data, e.created_at, "
             f"e.updated_at AS entity_updated_at, p.current_name, p.last_seen, v.{column} AS value, v.updated_at "
@@ -1059,6 +1112,16 @@ class WebRepository:
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
+        if searching and rows:
+            whole, whole_params = self._leaderboard_filter(stat_id, column, exclude_hidden_players, info_id, info_value,
+                                                           stat_filter, bots, rules)
+            places = {int(row["entity_id"]): int(row["place"]) for row in self.db.fetch_all(
+                f"SELECT ranked.entity_id, ranked.place FROM (SELECT v.entity_id, ROW_NUMBER() OVER "
+                f"(ORDER BY v.{column} {'DESC' if descending else 'ASC'}, v.entity_id) AS place {whole}) ranked "
+                f"WHERE ranked.entity_id IN ({_placeholders(rows)})",
+                (*whole_params, *(int(row["id"]) for row in rows)))}
+            for row in rows:
+                row["place"] = places.get(int(row["id"]))
         return rows, int(total)
 
     def delete_entity(self, entity_id: int) -> int:

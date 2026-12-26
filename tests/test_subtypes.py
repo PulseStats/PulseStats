@@ -136,6 +136,30 @@ class SubtypeTests(WebBase):
         offered = (await self.web.get("/api/servers/test1/entity-types/map/infos/nominate_only/choices")).json()["items"]
         self.assertEqual({row["value"] for row in offered}, {"Leader", "VIP, Leader", "Admin"})
 
+    async def test_a_ranking_is_searched_and_its_rows_keep_their_place(self):
+        await self.game_client.push_events(death(1, A, C), death(2, A, C), death(3, B, C), death(4, A, B), death(5, B, A), death(6, C, A))
+        await self.server.flush()
+
+        async def ranked(code="player", **asked):
+            response = await self.web.get(f"/api/servers/test1/entity-types/{code}/leaderboard", **{"stat": "kills", **asked})
+            self.assertEqual(response.status, 200, response.text)
+            page = response.json()
+            self.assertEqual(page["total"], len(page["items"]))
+            return [(row["rank"], row["target_name"]) for row in page["items"]]
+
+        self.assertEqual(await ranked(), [(1, A), (2, B), (3, C)])
+        self.assertEqual(await ranked(search="Carol"), [(3, C)])                     # third of all, not the first found
+        self.assertEqual(await ranked(search="bo"), [(2, B)])
+        self.assertEqual(await ranked(info_filter=["country:is:DE"]), [(3, C)])
+        self.assertEqual(await ranked(max_value=2), [(2, B), (3, C)])
+        self.assertEqual(await ranked(search="Carol", order="asc"), [(1, C)])
+        self.assertEqual(await ranked(created_before="2020-01-01T00:00:00Z"), [])
+        self.assertEqual(await ranked(stat="kpd", search="Alice"), [(2, A)])         # a computed stat too: Bob is first
+        self.assertEqual(await ranked("weapon", search="ak47"), [(1, "ak47")])
+        self.assertEqual(await ranked("weapon", search="nothing like it"), [])
+        refused = await self.web.get("/api/servers/test1/entity-types/player/leaderboard", stat="kpd", min_value=1)
+        self.assertEqual(refused.status, 400)
+
     async def test_an_info_that_names_an_entity_is_filtered_by_its_name(self):
         for asked, total in (("country:is:FR", 2), ("country:not:FR", 1), ("country:is:nowhere", 0)):
             page = await self.web.get("/api/servers/test1/entity-types/player/entities", info_filter=asked)
