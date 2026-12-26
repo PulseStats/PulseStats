@@ -187,20 +187,20 @@ def describe(player_type: EntityType, presence: list[dict[str, Any]], stats: lis
     return out
 
 
-# What a breakdown favourite is scored by when the pack does not say: the entity played most (times played).
-DEFAULT_SCORE = {"periods": 1.0}
+# What a breakdown favourite is scored by when the pack does not say: the entity they spent the most time on.
+DEFAULT_SCORE = {"seconds": 1.0}
 
 
 def favourite_specs(player_type: EntityType, entity_manager: Any) -> list[tuple[EntityType, FavouriteSpec]]:
     """
     The breakdown favourites a player has, with the type each one is about: the `breakdown` entries of the
     player type's `data.favourites` (EntityType.favourite_specs) whose type does keep a breakdown, or - when the
-    pack says nothing - one per breakdown type, named after it and scored by times played.
+    pack says nothing - one per breakdown type, named after it and scored by time played.
     """
     types = {scope_type.code: scope_type for scope_type in breakdown_types(entity_manager)}
     specs = player_type.favourite_specs
     if specs is None:
-        # scored by times played, which a breakdown kept by event does not have (has_counts): it is a favourite
+        # scored by time played, which a breakdown kept by event does not have (has_counts): it is a favourite
         # only when the pack names it, with a score
         return [(scope_type, FavouriteSpec(code, breakdown=code)) for code, scope_type in types.items()
                 if has_counts(scope_type)]
@@ -221,8 +221,8 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
     """
     A player's favourite entity of `scope_type` from their breakdown, in the shape of EntityType.favourites()
     rows: the one whose totals score highest by `spec.score` - a weight per column of the breakdown (`periods`,
-    `seconds`, a stat key) - or, without one, the one they played the most periods of (their favourite map is
-    the one they keep coming back to). The longest time played breaks a tie. A player with no breakdown yet has
+    `seconds`, a stat key) - or, without one, the one they spent the most time on. The longest time
+    played breaks a tie, then the times played. A player with no breakdown yet has
     no favourite rather than an arbitrary one, the same rule as the categorised favourites.
 
     `player_type` names the stats in each ranked entry's `stats`; without it they carry only their keys.
@@ -246,8 +246,8 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
         stats = [{"stat_key": key, **column(key), "value": values.get(key, 0), "weight": weight}
                  for key, weight in score.items()]
         total = sum(float(stat["value"]) * stat["weight"] for stat in stats)
-        ranked.append((row["scope_target"], total, float(row["seconds"]), stats))
-    ranked.sort(key=lambda item: (-item[1], -item[2], item[0]))
+        ranked.append((row["scope_target"], total, (float(row["seconds"]), row["periods"]), stats))
+    ranked.sort(key=lambda item: (-item[1], -item[2][0], -item[2][1], item[0]))
     best = ranked[0] if ranked and ranked[0][1] > 0 else None
     return {
         "group": spec.key,
@@ -258,5 +258,5 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
         "target_name": best[0] if best else None,
         "value": best[1] if best else None,
         "stat_keys": [stat["stat_key"] for stat in best[3] if stat["value"]] if best else [],
-        "ranking": [{"target_name": name, "value": total, "stats": stats} for name, total, _seconds, stats in ranked],
+        "ranking": [{"target_name": name, "value": total, "stats": stats} for name, total, _played, stats in ranked],
     }

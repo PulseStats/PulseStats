@@ -141,13 +141,15 @@ class FavouriteMapTests(BreakdownBase):
         for name in ("ze_a", "ze_b", "ze_a"):
             await self.play_a_map(name, kills=((A, C),))
             await self.end_map(name)
+        for row in self.repo.breakdown_player_rows.values():
+            row["seconds"] = 600 * row["periods"]
 
     async def test_the_game_server_gets_the_favourite_map(self):
         reply = await self.c.get_entity("player", A)
         self.assertTrue(reply["success"], reply)
         favourite = reply["data"]["favourites"]["map"]
         self.assertTrue(favourite["label"])                           # what !stats writes before it
-        self.assertEqual((favourite["target_name"], favourite["value"]), ("ze_a", 2.0))
+        self.assertEqual((favourite["target_name"], favourite["value"]), ("ze_a", 1200.0))
 
     async def test_get_entity_answers_one_map_and_by_default_the_one_being_played(self):
         await self.play_a_map("ze_b", kills=((A, C), (A, B)))
@@ -200,6 +202,8 @@ class BreakdownWebTests(BreakdownBase):
         for name, kills in (("ze_a", ((A, C), (A, C), (B, C))), ("ze_b", ((B, C),)), ("ze_a", ((B, A),))):
             await self.play_a_map(name, kills=kills)
             await self.end_map(name)
+        for row in self.repo.breakdown_player_rows.values():
+            row["seconds"] = 600 * row["periods"]
 
     async def test_a_players_table_has_a_row_per_map(self):
         response = await self.web.get(f"/api/servers/test1/players/{A}/breakdowns/map")

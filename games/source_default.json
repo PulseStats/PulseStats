@@ -4,7 +4,7 @@
         {
             "code": "player",
             "display_name": "Players",
-            "_comment": "favourites: what decides each favourite on a profile (#172). hitgroup: where they hit people most; map: the one they have played the most times. A game's pack adds the team (the side they spend their time on, from its <team>_time stats) and the weapon (the one they kill with most, from its kills_<weapon> stats)",
+            "_comment": "favourites: what decides each favourite on a profile (#172). hitgroup: where they hit people most; map: the one they have spent the most time on. A game's pack adds the team (the side they spend their time on, from its <team>_time stats) and the weapon (the one they kill with most, from its kills_<weapon> stats)",
             "data": {
                 "sections": {"combat": {"name": "Combat", "order": 10}, "hitgroups": {"name": "Hit groups", "order": 30}, "actions": {"name": "Actions", "order": 55}, "streaks": {"name": "Kill streaks", "order": 60}, "time": {"name": "Activity", "order": 70}},
                 "type_image": "/api/images/types/player.svg",
@@ -38,7 +38,7 @@
                         "breakdown": "map",
                         "display_name": "Favourite map",
                         "score": {
-                            "periods": 1
+                            "seconds": 1
                         }
                     }
                 }

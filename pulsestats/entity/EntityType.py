@@ -657,10 +657,10 @@ class EntityType:
         - `breakdown` is a type that keeps a breakdown of this type's stats (EntityType.breakdown_period: the
           map): the favourite is the entity of that type whose totals score highest. `score` names the
           breakdown's columns - `periods` (times played), `seconds` (time played) and any stat that adds up -
-          and defaults to times played.
+          and defaults to time played.
 
         None when the pack says nothing: then every category group is a favourite, and every breakdown one scored
-        by times played - #147's answer, unchanged. A stored value of the wrong shape reads as None too (the
+        by time played. A stored value of the wrong shape reads as None too (the
         writes refuse one: check_data).
         """
         raw = self.data.get("favourites")
