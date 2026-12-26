@@ -50,6 +50,23 @@ class RankingRulesTests(WebBase):
         self.server.config.set_override("RankingShowBots", True)
         self.assertIn(BOT, (await self.ranking())[0])
 
+    async def test_who_is_kept_out_of_the_leaderboards_is_not_on_the_players_page(self):
+        self.repo.players[self.entity_id(C)]["hide_rank"] = True                     # Carol, who would be first
+        names, payload = await self.ranking()
+        self.assertEqual((names, payload["total"]), ([A, B], 2))
+        for asked in ({"sort": "last_seen"}, {"sort": "name"}, {"search": "Carol"}, {"online": "true"},
+                      {"sort": "stat", "stat": "kpd"}):
+            page = (await self.web.get(PLAYERS, **asked)).json()
+            self.assertNotIn(C, [row["target_name"] for row in page["items"]], asked)
+        listed = (await self.web.get("/api/servers/test1/entity-types/player/entities")).json()
+        self.assertNotIn(C, [row["target_name"] for row in listed["items"]])
+        found = await self.web.get(PLAYERS, sort="stat", stat="kills", around=C)
+        self.assertEqual(found.status, 404)
+        self.assertEqual((await self.web.get(f"{PLAYERS}/{C}")).status, 200)           # their profile is still public
+        admin = await self.as_admin()                                                  # staff sees them, marked
+        page = (await admin.get(PLAYERS, sort="stat", stat="kills")).json()
+        self.assertEqual([(row["target_name"], row["hide_rank"]) for row in page["items"]][0], (C, True))
+
     async def test_nobody_is_ranked_behind_a_bot(self):
         leaderboard = (await self.web.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
         self.assertNotIn(BOT, [row["target_name"] for row in leaderboard["items"]])

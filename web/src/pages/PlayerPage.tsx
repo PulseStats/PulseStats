@@ -706,7 +706,7 @@ export default function PlayerPage() {
                       checked={Boolean(profile?.hide_rank)}
                       onChange={(event) => setPrivacy("hide_rank", event.target.checked)}
                     />
-                    Keep out of the leaderboards (<code>hide_rank</code>)
+                    Keep out of the leaderboards and the players page (<code>hide_rank</code>)
                   </label>
                   <label className="checkbox">
                     <input
