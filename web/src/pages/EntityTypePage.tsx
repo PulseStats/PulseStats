@@ -161,6 +161,12 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/** Nothing to write in a table: no value, or a moment nothing set (a map with no cooldown), which is no "never". */
+function isBlankInfo(info: { value?: unknown; type?: string } | undefined): boolean {
+  const value = info?.value;
+  return value === null || value === undefined || value === "" || (info?.type === "time" && Number(value) <= 0);
+}
+
 export default function EntityTypePage() {
   const { serverRef = "", code: routeCode = "" } = useParams();
   // the search, its filters and the sort are in the URL, so a link carries them (#271)
@@ -1284,7 +1290,7 @@ export default function EntityTypePage() {
                         const column = ordered.info;
                         const info = (row.infos ?? []).find((one) => one.info_key === column.info_key);
                         const href = infoHref(column, info?.value);
-                        const blank = info?.value === null || info?.value === undefined || info.value === "";
+                        const blank = isBlankInfo(info);
                         return (
                           <td key={`info-${column.info_key}`} className="muted wrap">
                             {blank ? (
@@ -1412,7 +1418,7 @@ export default function EntityTypePage() {
                         {infoColumns.map((column) => {
                           const info = infoOf(row, column.info_key);
                           const href = infoHref(column, info?.value);
-                          const blank = info?.value === null || info?.value === undefined || info.value === "";
+                          const blank = isBlankInfo(info);
                           return (
                             <td key={column.info_key} className={column.entity_type ? "nowrap" : "wrap"}>
                               {blank ? (
@@ -1582,7 +1588,7 @@ export default function EntityTypePage() {
                           const column = ordered.info;
                           const info = infoOf(row, column.info_key);
                           const href = infoHref(column, info?.value);
-                          const blank = info?.value === null || info?.value === undefined || info.value === "";
+                          const blank = isBlankInfo(info);
                           return (
                             <td key={column.info_key} className="muted wrap">
                               {blank ? (

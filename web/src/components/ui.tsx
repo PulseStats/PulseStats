@@ -933,8 +933,10 @@ export function formatAgo(value: string | null | undefined): string {
   if (!value) return "never";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  const seconds = Math.round((Date.now() - date.getTime()) / 1000);
-  if (seconds < 60) return "just now";
+  const past = Math.round((Date.now() - date.getTime()) / 1000);
+  // under a minute either way: the game server's clock and this one never agree to the second
+  if (Math.abs(past) < 60) return "just now";
+  const seconds = Math.abs(past);
   const units: [number, string][] = [
     [60, "minute"],
     [3600, "hour"],
@@ -950,7 +952,9 @@ export function formatAgo(value: string | null | undefined): string {
       unit = name;
     }
   }
-  return `${value_} ${unit}${value_ === 1 ? "" : "s"} ago`;
+  const amount = `${value_} ${unit}${value_ === 1 ? "" : "s"}`;
+  // a moment still to come: the end of a map's cooldown
+  return past > 0 ? `${amount} ago` : `in ${amount}`;
 }
 
 export function formatDuration(seconds: number | null | undefined, withSeconds = false): string {

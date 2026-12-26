@@ -1473,18 +1473,20 @@
             "value_config": {
                 "section": "nomination",
                 "type": "int",
-                "initial": 0
+                "initial": 0,
+                "ranking": true
             }
         },
         {
             "entity_type": "map",
             "info_key": "available_at",
-            "display_name": "Back at",
-            "description": "When its cooldown ends. From Mapchooser Extended (pulsestats_mce).",
+            "display_name": "Cooldown ends",
+            "description": "When its cooldown ends, on a server that gives maps one in time. From Mapchooser Extended (pulsestats_mce).",
             "value_config": {
                 "section": "nomination",
                 "type": "time",
-                "initial": "never"
+                "initial": "never",
+                "ranking": true
             }
         },
         {
