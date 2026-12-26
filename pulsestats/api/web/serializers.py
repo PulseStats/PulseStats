@@ -1004,7 +1004,7 @@ def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None, 
         for ranked in row["ranking"]:
             ranked.update(described(category_type, ranked["target_name"]))
             # the unit of a score that is one stat counted once ("2h 05m"), whatever multiplies it; any other is a number
-            made_of = [stat for stat in ranked.get("stats") or [] if not stat.get("multiplies")]
+            made_of = [stat for stat in ranked.get("stats") or [] if "factor" not in stat]
             ranked["type"] = made_of[0]["type"] if len(made_of) == 1 and made_of[0]["weight"] == 1 else None
             if not with_stats:
                 ranked.pop("stats", None)

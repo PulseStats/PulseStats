@@ -15,6 +15,7 @@ repository call follows (core/Repository.py).
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
@@ -221,16 +222,24 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
     """
     A player's favourite entity of `scope_type` from their breakdown, in the shape of EntityType.favourites()
     rows: the one whose totals score highest by `spec.score` - a weight per column of the breakdown (`periods`,
-    `seconds`, a stat key) - or, without one, the one they spent the most time on - times 1 + value x weight for each
-    column `spec.multiply` names. The longest time
+    `seconds`, a stat key) - or, without one, the one they spent the most time on - times 1 + weight x log2(1 + value) for
+    each column `spec.multiply` names: x2 for one nomination, x3 for three, x4 for seven, so that liking a map weighs a lot
+    and nominating it every day does not outweigh hours of play. A stat the type does not have (any more) is left out,
+    and so is what multiplies nothing for this player: they are scored by the rest. The longest time
     played breaks a tie, then the times played. A player with no breakdown yet has
     no favourite rather than an arbitrary one, the same rule as the categorised favourites.
 
     `player_type` names the stats in each ranked entry's `stats`; without it they carry only their keys.
     """
     spec = spec or FavouriteSpec(scope_type.code, breakdown=scope_type.code)
-    score = dict(spec.score) if spec.score is not None else dict(DEFAULT_SCORE)
     definitions = player_type.stats if player_type is not None else {}
+
+    def known(key: str) -> bool:
+        return player_type is None or key in COUNTS or key in definitions
+
+    score = {key: weight for key, weight in (spec.score or {}).items() if known(key)} or dict(DEFAULT_SCORE)
+    multiply = {key: weight for key, weight in (spec.multiply or {}).items()
+                if known(key) and any(float((row.get("values") or {}).get(key) or 0) > 0 for row in rows.values())}
 
     def column(key: str) -> dict[str, Any]:
         if key in COUNTS:
@@ -247,9 +256,11 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
         stats = [{"stat_key": key, **column(key), "value": values.get(key, 0), "weight": weight}
                  for key, weight in score.items()]
         total = sum(float(stat["value"]) * stat["weight"] for stat in stats)
-        for key, weight in (spec.multiply or {}).items():
-            total *= 1 + float(values.get(key, 0)) * weight
-            stats.append({"stat_key": key, **column(key), "value": values.get(key, 0), "weight": weight, "multiplies": True})
+        for key, weight in multiply.items():
+            factor = 1 + weight * math.log2(1 + max(0.0, float(values.get(key, 0))))
+            total *= factor
+            stats.append({"stat_key": key, **column(key), "value": values.get(key, 0), "weight": weight,
+                          "factor": round(factor, 2)})
         ranked.append((row["scope_target"], total, (float(row["seconds"]), row["periods"]), stats))
     ranked.sort(key=lambda item: (-item[1], -item[2][0], -item[2][1], item[0]))
     best = ranked[0] if ranked and ranked[0][1] > 0 else None
@@ -258,7 +269,7 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
         "display_name": spec.display_name,
         "source": {"breakdown": scope_type.code},
         "score": score,
-        "multiply": dict(spec.multiply or {}),
+        "multiply": multiply,
         "entity_type": scope_type.code,
         "target_name": best[0] if best else None,
         "value": best[1] if best else None,

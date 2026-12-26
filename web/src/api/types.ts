@@ -354,7 +354,8 @@ export interface FavouriteRanked {
   value: number;
   /** The unit of a score that is one stat counted once; null for a sum. */
   type?: string | null;
-  stats?: { stat_key: string; display_name: string; type: string; value: number; weight: number }[];
+  /** `factor`: one that multiplies the score, and by how much ("nominated 3 times: × 3"). */
+  stats?: { stat_key: string; display_name: string; type: string; value: number; weight: number; factor?: number }[];
 }
 
 /** One favourite in full: GET /players/{id}/favourites/{group}, or /entities/{code}/{name}/favourites/{group}. */
