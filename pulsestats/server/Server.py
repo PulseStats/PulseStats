@@ -74,6 +74,7 @@ class Server:
         main_player_stat: str | None = None,
         image: str | None = None,
         thumbnail: str | None = None,
+        name_from_hostname: bool = False,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.pulsestats_handler = pulsestats_handler
@@ -81,6 +82,9 @@ class Server:
         self.id = id
         self.token_hash = token_hash
         self.name = name
+        # the name follows the game server's own `hostname`; what that is now, once its core plugin said it
+        self.name_from_hostname = name_from_hostname
+        self.hostname: str | None = None
         self.short_name = short_name
         self.ip = ip
         self.port = port
@@ -779,6 +783,19 @@ class Server:
         self.logger.warning("[%s] the in-memory buffers are full (%d each, is the database down?): dropped the oldest "
                             "%s since the last warning", self.short_name, MAX_BUFFERED_EVENTS, dropped)
         self._dropped = dict.fromkeys(self._dropped, 0)
+
+    async def set_hostname(self, hostname: Any) -> None:
+        """The game server's `hostname`, as its core plugin says it: the server's name too, when that follows it."""
+        if not isinstance(hostname, str):
+            return
+        # what the column takes, without the control characters some servers put in it to be listed first
+        text = " ".join("".join(c if c.isprintable() else " " for c in hostname).split())[:128].strip()
+        if not text:
+            return
+        self.hostname = text
+        if self.name_from_hostname and self.name != text:
+            self.name = text
+            await asyncio.to_thread(self.repository.update_server_runtime, self.id, name=text)
 
     async def save_runtime(self, **columns: Any) -> None:
         """

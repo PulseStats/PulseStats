@@ -129,6 +129,29 @@ class ConcurrentRemoveTests(IntegrationBase):
         self.assertNotIn(A, pm.sessions)
 
 
+class HostnameTests(IntegrationBase):
+    async def push(self, client, **server):
+        reply = await client.request({"method": "push", "push": {"type": "server", "server": {"max_players": 64, **server}}})
+        self.assertTrue(reply["success"], reply)
+
+    async def test_the_name_follows_the_hostname_only_when_the_admin_asked(self):
+        c = await self.client()
+        fixed = self.server.name
+        await self.push(c, hostname="GFLClan | ZE #1")
+        self.assertEqual((self.server.name, self.server.hostname), (fixed, "GFLClan | ZE #1"))
+        self.assertNotIn("name", self.repo.server_runtime.get(1, {}))
+        self.server.name_from_hostname = True
+        await self.push(c, hostname="  \x01\x02GFLClan |   ZE é #2\n")
+        self.assertEqual(self.server.name, "GFLClan | ZE é #2")
+        self.assertEqual(self.repo.server_runtime[1]["name"], "GFLClan | ZE é #2")
+        for unusable in ("", "  \x01 ", None, 7):                                      # never emptied
+            await self.push(c, hostname=unusable)
+        await self.push(c)                                                             # an older plugin says none
+        self.assertEqual(self.server.name, "GFLClan | ZE é #2")
+        await self.push(c, hostname="x" * 300)
+        self.assertEqual(len(self.server.name), 128)
+
+
 class PlayerCountTests(IntegrationBase):
     def saved_count(self):
         return self.repo.server_runtime.get(1, {}).get("current_players_count")

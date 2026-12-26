@@ -22,7 +22,7 @@ from pulsestats.core.DatabaseHandler import DatabaseHandler, retry_on_lock_confl
 from pulsestats.utils.common import is_bot_id, json_loads_maybe, utcnow
 
 # Columns of pulsestats_servers that update_server_runtime() may write.
-_SERVER_RUNTIME_COLUMNS = {"is_online", "current_players_count", "max_players_count", "last_connected"}
+_SERVER_RUNTIME_COLUMNS = {"is_online", "current_players_count", "max_players_count", "last_connected", "name"}
 
 
 def _db_value(value_type: ValueType, value: Any) -> Any:
@@ -286,7 +286,7 @@ class Repository:
 
     def load_servers(self) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq, "
+            "SELECT id, game_id, token_hash, name, name_from_hostname, short_name, ip, port, hidden, disabled, last_event_seq, "
             "main_player_stat, image, thumbnail FROM pulsestats_servers"
         )
 

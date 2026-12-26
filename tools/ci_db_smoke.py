@@ -114,6 +114,13 @@ async def main() -> int:
     db._run_statements(clone)                            # again: INSERT IGNORE must add nothing
     srv = int(one(db, "SELECT id FROM pulsestats_servers WHERE short_name = 'css1'"))
     db.execute("UPDATE pulsestats_servers SET main_player_stat = 'kills' WHERE id = %s", (srv,))
+    # migration 040 on a table from before it, and again on one that has the column
+    db.execute("ALTER TABLE pulsestats_servers DROP COLUMN name_from_hostname")
+    hostname_migration = split_sql_statements((ROOT / "migrations" / "040_server_name_from_hostname.sql").read_text(encoding="utf-8"))
+    db._run_statements(hostname_migration)
+    db._run_statements(hostname_migration)
+    check("a server from before migration 040 keeps its fixed name",
+          int(one(db, "SELECT name_from_hostname FROM pulsestats_servers WHERE id = %s", (srv,))) == 0)
     n = lambda table: int(one(db, f"SELECT COUNT(*) FROM {table} WHERE server_id = %s", (srv,)))
     check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
     check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))
@@ -790,6 +797,10 @@ async def main() -> int:
     reply = await client.request("get", get={"type": "entity", "entity_type": "player", "target_name": A})
     check("stats reload from MySQL", reply["success"] and reply["data"]["stats"].get("kills") == 3, reply)
     check("main_player_stat read with the server", handler2.server_manager.get_server_by_id(srv).main_player_stat == "kills")
+    handler2.server_manager.get_server_by_id(srv).name_from_hostname = True
+    await client.request("push", push={"type": "server", "server": {"hostname": "Smoke é #1"}})
+    check("the hostname is saved as the server's name",
+          one(db, "SELECT name FROM pulsestats_servers WHERE id = %s", (srv,)) == "Smoke é #1")
     reply = await client.request("get", get={"type": "leaderboard"})
     check("leaderboard by the main stat", reply["success"] and reply["data"]["stat_key"] == "kills"
           and [(r["target_name"], r["name"], r["value"]) for r in reply["data"]["rows"]] == [(A, "Alice", 3)], reply)

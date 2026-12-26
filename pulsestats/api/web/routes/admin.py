@@ -345,6 +345,9 @@ async def create_server(
     game = context.find_game(str(body.game))
     if game is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{body.game}'")
+    if not body.name and not body.name_from_hostname:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Give the server a name, or take it from its hostname (name_from_hostname)")
     if context.find_server(body.short_name) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The server '{body.short_name}' already exists")
     if any(server.ip == body.ip and server.port == body.port
@@ -357,9 +360,9 @@ async def create_server(
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No pack '{body.pack}' in games/")
 
     token, token_hash = new_server_token()
-    server_id = await context.run(repository.create_server, game.id, token_hash, body.name, body.short_name,
+    server_id = await context.run(repository.create_server, game.id, token_hash, body.name or body.short_name, body.short_name,
                                   body.ip, body.port, body.hidden, body.disabled, body.main_player_stat,
-                                  body.image, body.thumbnail)
+                                  body.image, body.thumbnail, body.name_from_hostname)
     await _reload_servers(context)
     await context.audit(viewer, "server.create", f"server:{body.short_name}",
                         {**body.model_dump(), "game": game.short_name}, client_ip(request))
@@ -394,7 +397,7 @@ async def update_server(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
-    Edit the server row (name, address, hidden/disabled, main_player_stat). The in-memory Server is updated too,
+    Edit the server row (name - or `name_from_hostname`, to follow the game server's -, address, hidden/disabled, main_player_stat). The in-memory Server is updated too,
     so `main_player_stat` and `disabled` apply without a restart; a changed ip/port only matters for the next
     connection anyway. Disabling a server also closes its live connection (the next handshake is refused).
     """
@@ -404,6 +407,14 @@ async def update_server(
     fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    if fields.get("name_from_hostname", server.name_from_hostname):
+        # the name is the hostname's: at once when the game server already said it, else when it connects
+        fields.pop("name", None)
+        if server.hostname:
+            fields["name"] = server.hostname
+        if not fields:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "This server's name follows its hostname: turn "
+                                                             "name_from_hostname off to give it a fixed one")
     if "main_player_stat" in fields and fields["main_player_stat"]:
         player_type = server.entity_manager.player_entity_type
         definition = player_type.stats.get(fields["main_player_stat"]) if player_type else None

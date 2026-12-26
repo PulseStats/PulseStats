@@ -1068,6 +1068,26 @@ class WriteRoutesTests(WebBase):
         # the existing server was not rebuilt by the reload
         self.assertIs(self.handler.server_manager.servers[1], self.server)
 
+    async def test_a_servers_name_is_fixed_or_its_hostname(self):
+        admin = await self.as_admin()
+        new = {"game": "css", "short_name": "named", "ip": "203.0.113.12", "port": 27015}
+        self.assertEqual((await admin.post("/api/servers", new)).status, 400)             # neither
+        made = await admin.post("/api/servers", {**new, "name_from_hostname": True})
+        self.assertEqual(made.status, 201, made.text)
+        self.assertEqual((made.json()["name"], made.json()["name_from_hostname"], made.json()["hostname"]),
+                         ("named", True, None))                                          # until it connects
+        server = self.handler.server_manager.servers[made.json()["id"]]
+        await server.set_hostname("My ZE server")
+        settings = "/api/servers/named/settings"
+        self.assertEqual((await self.web.get("/api/servers/named")).json()["name"], "My ZE server")
+        fixed = (await admin.patch(settings, {"name": "Typed", "name_from_hostname": False})).json()
+        self.assertEqual((fixed["name"], fixed["name_from_hostname"], fixed["hostname"]), ("Typed", False, "My ZE server"))
+        await server.set_hostname("Another")
+        self.assertEqual(server.name, "Typed")
+        back = (await admin.patch(settings, {"name_from_hostname": True})).json()
+        self.assertEqual(back["name"], "Another")                                        # at once: it is known
+        self.assertEqual((await admin.patch(settings, {"name": "Typed", "hidden": False})).json()["name"], "Another")
+
     async def test_a_server_created_with_a_pack_has_its_schema_at_once(self):
         """#489: the pack is chosen in the New server dialog and loaded with the server, as Load a pack would."""
         admin = await self.as_admin()

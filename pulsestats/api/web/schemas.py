@@ -108,7 +108,10 @@ class GameUpdateBody(Body):
 
 class ServerCreateBody(Body):
     game: str | int = Field(description="Game short_name or id")
-    name: str = Field(min_length=1, max_length=128)
+    name: str | None = Field(None, min_length=1, max_length=128,
+                             description="Its fixed name. Not needed with name_from_hostname: the short name stands in "
+                                         "until the game server connects")
+    name_from_hostname: bool = Field(False, description="Take the name from the game server's hostname, and follow it")
     short_name: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_]+$")
     ip: str = Field(min_length=1, max_length=45)
     port: int = Field(ge=1, le=65535)
@@ -123,7 +126,9 @@ class ServerCreateBody(Body):
 
 
 class ServerUpdateBody(Body):
-    name: str | None = Field(None, min_length=1, max_length=128)
+    name: str | None = Field(None, min_length=1, max_length=128,
+                             description="A fixed name; ignored while the name follows the hostname")
+    name_from_hostname: bool | None = None
     short_name: str | None = Field(None, min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_]+$")
     ip: str | None = Field(None, min_length=1, max_length=45)
     port: int | None = Field(None, ge=1, le=65535)

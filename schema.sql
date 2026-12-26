@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
     -- sha256(token) as 64 hex chars: the panel generates the token, shows it ONCE, and stores only the hash.
     token_hash            CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
     name                  VARCHAR(128) NOT NULL,
+    name_from_hostname    TINYINT(1) NOT NULL DEFAULT 0,   -- 1: `name` follows the game server's hostname
     short_name            VARCHAR(32) COLLATE utf8mb4_bin NOT NULL UNIQUE,
     ip                    VARCHAR(45) NOT NULL,
     port                  SMALLINT UNSIGNED NOT NULL,
