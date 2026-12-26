@@ -6456,11 +6456,12 @@ th.center .th-sort {
 }
 
 /* one grid per team: the picture, the player, a column per value and the session - every row shares the columns
-   (subgrid), so each is as wide as its widest value or label, and the numbers line up under their labels */
+   (subgrid), and the numbers line up under their labels. A value's column is only as wide as its longest word or
+   number ("Current" over "score"): what the numbers do not need is the player's */
 .team-players {
-  column-gap: 0.9rem;
+  column-gap: 0.75rem;
   display: grid;
-  grid-template-columns: auto minmax(6.5rem, 1fr) repeat(var(--values, 0), auto) auto;
+  grid-template-columns: auto minmax(6.5rem, 1fr) repeat(var(--values, 0), min-content) auto;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -6483,11 +6484,22 @@ th.center .th-sort {
   background: color-mix(in srgb, var(--team, var(--accent)) 8%, transparent);
 }
 
+/* the name and the flag share the first line; a badge (the clan, Mother Zombie) with no room left beside them goes
+   under them, never over the numbers */
 .team-player-who {
   align-items: center;
   display: flex;
-  gap: 0.4rem;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.4rem;
   min-width: 0;
+}
+
+.team-player-who > .team-player-name {
+  max-width: calc(100% - 1.9rem);
+}
+
+.team-player-who .badge {
+  max-width: 100%;
 }
 
 .team-columns-who {
@@ -6625,7 +6637,7 @@ a.team-player-name {
 @media (max-width: 560px) {
   .team-players {
     column-gap: 0.55rem;
-    grid-template-columns: auto minmax(4rem, 1fr) repeat(var(--values, 0), auto) auto;
+    grid-template-columns: auto minmax(4rem, 1fr) repeat(var(--values, 0), min-content) auto;
     overflow-x: auto;
   }
 
@@ -6680,6 +6692,7 @@ a.team-player-name {
 
   .team-player-who .team-player-name {
     line-height: 1.3;
+    max-width: 100%;
     overflow: visible;
     overflow-wrap: anywhere;
     text-overflow: clip;
