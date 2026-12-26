@@ -545,6 +545,8 @@ public void Frame_PushPodiums()
 {
 	if (g_bRoundEndPaused)      // a round of the pause: a resume in between does not make its podiums count (#753)
 		return;
+	// how many people the round was played with, dead or alive: being the best of 60 is not being the best of 4
+	int humans = CountPlayers(TEAM_HUMANS), zombies = CountPlayers(TEAM_ZOMBIES);
 	if (GetFeatureStatus(FeatureType_Native, "TopDefenders_GetClientRank") == FeatureStatus_Available
 		&& PulseStats_ShouldPushPoints("round_top_defender"))
 	{
@@ -556,7 +558,7 @@ public void Frame_PushPodiums()
 				continue;
 			int rank = TopDefenders_GetClientRank(client);
 			if (rank >= 1 && rank <= size)
-				PushPodiumPlace("round_top_defender", client, rank, "humans");
+				PushPodiumPlace("round_top_defender", client, rank, "humans", humans, zombies);
 		}
 	}
 
@@ -570,12 +572,24 @@ public void Frame_PushPodiums()
 				continue;
 			int rank = TopInfectors_GetClientRank(client);
 			if (rank >= 1 && rank <= size)
-				PushPodiumPlace("round_top_infector", client, rank, "zombies");
+				PushPodiumPlace("round_top_infector", client, rank, "zombies", humans, zombies);
 		}
 	}
 }
 
-void PushPodiumPlace(const char[] name, int client, int rank, const char[] team)
+/** The players of a team, dead or alive, without the bots. */
+int CountPlayers(int team)
+{
+	int count;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client) && !IsFakeClient(client) && GetClientTeam(client) == team)
+			count++;
+	}
+	return count;
+}
+
+void PushPodiumPlace(const char[] name, int client, int rank, const char[] team, int humans, int zombies)
 {
 	PulseStatsEvent data = new PulseStatsEvent(name);
 	if (!data.SetClient("player", client))
@@ -586,6 +600,8 @@ void PushPodiumPlace(const char[] name, int client, int rank, const char[] team)
 	data.SetString("team", team);
 	data.SetString("map", g_sMap);
 	data.SetInt("rank", rank);
+	data.SetInt("humans_count", humans);
+	data.SetInt("zombies_count", zombies);
 	data.Send();
 }
 

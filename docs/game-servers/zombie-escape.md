@@ -26,7 +26,7 @@ Load `games/css_ze.json` and every stat below follows. What each thing is worth:
 | The boss wipes the humans | `boss_win` (`team`: the zombies) | the boss's `wins`, `humans_wiped` and `css_zescape.boss_wipe_points`, announced to everybody |
 | The humans win | `round_end` (`winner`: humans) | the humans still alive are paid and told ([how points are given](zombie-escape-scoring.md#what-a-round-win-pays)) |
 | The zombies win | `round_end` (`winner`: zombies) | every Mother Zombie of the round (`round_mz`, alive or not) gets a `mother_zombie_wins` and `css_zescape.mother_zombie_win_points` of skill, and is told |
-| The round ends | `round_top_defender` / `round_top_infector` from `pulsestats_zombie`, one per player of the podium each plugin crowns, with their `rank` | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
+| The round ends | `round_top_defender` / `round_top_infector` from `pulsestats_zombie`, one per player of the podium each plugin crowns, with their `rank` and the players of each side (`humans_count`, `zombies_count`) | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
 
 **Knife damage is not defending damage.** A human's knife hits on a zombie give no defense points and are left out of their (and the server's) *Defending damage*, the total those points are counted from; the knife's own weapon stats still count them.
 
