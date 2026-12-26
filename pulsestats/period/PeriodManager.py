@@ -163,7 +163,7 @@ class Period:
     dirty_players: set[int] = field(default_factory=set)
     offline: bool = False                                                    # closed because its server went offline (data.offline)
     paused: bool = False                                                     # closed because the ranking was paused (data.paused, #753)
-    interrupted: bool = False                                                # a stat pause held it, all of it or a part: no awards
+    interrupted: bool = False                                                # a pause held it, all of it or a part: no awards
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -297,6 +297,8 @@ class PeriodManager:
         # kind -> what scope_pause (PauseStatsWhen) last worked out for it: (what it was about, whether it holds)
         self._scope_pause_seen: dict[str, tuple[tuple[Any, ...], bool]] = {}
         self._scope_pause_warned: set[str] = set()
+        # kind -> scope of what is being played while the ranking is paused (#753): reopened at the resume
+        self._under_pause: dict[str, Entity | None] = {}
 
     # ----------------------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -632,6 +634,7 @@ class PeriodManager:
                 held.update(key[0] for key in store)
             held.update(period.players)
             held.update(period.meta)
+        held.update(scope.id for scope in self._under_pause.values() if scope is not None)
         return held
 
     def forget_entity(self, entity_id: int) -> None:
@@ -649,6 +652,8 @@ class PeriodManager:
             period.players.discard(entity_id)
             period.dirty_players.discard(entity_id)
             period.meta.pop(entity_id, None)
+        self._under_pause = {kind: scope for kind, scope in self._under_pause.items()
+                             if scope is None or scope.id != entity_id}
 
     def collect_dirty(self, batch) -> list[tuple[Period, set, set, set]]:
         """Move what changed into the flush batch. Returns what is needed to undo it if the write fails."""
@@ -1226,6 +1231,7 @@ class PeriodManager:
         grace = float(self.server.pulsestats_handler.config.get("PulseStats.OfflineGraceSeconds", 120) or 0)
         if (now - since).total_seconds() < grace:
             return []
+        self._under_pause.clear()               # nor is what was played during a ranking pause still played
         order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
         kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
         closed = []
@@ -1244,10 +1250,12 @@ class PeriodManager:
         The ranking was paused (#753): close every period an EVENT opened (map, round...), ended at `ended_at`,
         narrowest first, the way close_offline_periods does. What they counted until then is kept, but they give no
         awards (compute_awards): the map was not played to its end. What is played during the pause is no period's.
-        The calendar windows stay open (tick).
+        The calendar windows stay open (tick). What is still being played when the ranking resumes opens again then
+        (reopen_event_periods).
         """
         order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
         kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
+        self._under_pause = {kind: self._scope_of(self.open[kind]) for kind in kinds}
         closed = []
         for kind in sorted(kinds, key=lambda k: order.get(k, -1)):
             period = self.open.get(kind)
@@ -1262,6 +1270,38 @@ class PeriodManager:
                 self.logger.exception("[%s] the ranking pause could not close the '%s' period", self.server.short_name,
                                       kind)
         return [period for period in closed if period is not None]
+
+    def note_paused_event(self, event_name: str, participants: dict[str, Entity]) -> None:
+        """An event of the ranking pause opens and closes no period: remember what it starts and ends (handle_event)."""
+        active = [ptype for ptype in self.types.values() if ptype.is_active]
+        for ptype in active:
+            if ptype.close_event == event_name:
+                self._under_pause.pop(ptype.kind, None)
+        for ptype in widest_first(active):
+            if ptype.open_event == event_name and (not ptype.requires_kind or ptype.requires_kind in self._under_pause):
+                self._under_pause[ptype.kind] = participants.get(ptype.scope_role) if ptype.scope_role else None
+
+    async def reopen_event_periods(self, started_at: datetime) -> list[Period]:
+        """
+        The ranking resumed (#753): the map and the round being played had their open event during the pause, or before
+        it, so no other one is coming for them. Open a period for each, from `started_at` on, widest first. They give no
+        awards, as any map a pause cut (compute_awards).
+        """
+        playing, self._under_pause = self._under_pause, {}
+        opened = []
+        for ptype in widest_first(self.types.values()):
+            if (ptype.kind not in playing or ptype.kind in self.open or not ptype.is_active or ptype.interval_days
+                    or self.requirement_problem(ptype) is not None):
+                continue
+            try:
+                period = await self.open_period(ptype, started_at, playing[ptype.kind])
+            except Exception:       # as handle_event: the next open event starts one
+                self.logger.exception("[%s] the '%s' period could not open again after the ranking pause",
+                                      self.server.short_name, ptype.kind)
+                continue
+            period.interrupted = True
+            opened.append(period)
+        return opened
 
     async def tick(self, now: datetime | None = None, even_paused: bool = False) -> None:
         """

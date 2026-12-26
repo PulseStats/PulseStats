@@ -1258,8 +1258,11 @@ class EventManager:
         # loop) and its listeners' too
         server.count_event_breakdowns(event.event_name, participants, notifications.moved, occurred)
         # not for an event of the pause either: a map or a round played during it is no period of the ranking
-        if not period_event and not paused:     # a period event: fired by the period manager itself, it could loop
-            await server.period_manager.handle_event(event.event_name, participants, occurred)
+        if not period_event:                    # a period event: fired by the period manager itself, it could loop
+            if paused:
+                server.period_manager.note_paused_event(event.event_name, participants)
+            else:
+                await server.period_manager.handle_event(event.event_name, participants, occurred)
         return EventChanges(changes, standins, standin_changes) if standins else changes
 
     def _held_by_stat_pause(self, event: Event, payload: Mapping[str, Any], participants: dict[str, Entity],
