@@ -21,35 +21,29 @@ function formatScore(value: number): string {
   return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
-/**
- * One stat of a score as a header reads it: "Infections", or "Defending damage × 0.001". In a score that is a time, what
- * is not one says how much of it each is worth: "Maps nominated (30m each)".
- */
-function weighted(column: { display_name: string; type: string; weight: number }, timed = false): string {
-  if (timed && column.type !== "duration") return `${column.display_name} (${formatTypedValue(column.weight, "duration")} each)`;
+/** One stat of a score as a header reads it: "Infections", or "Defending damage × 0.001". */
+function weighted(column: { display_name: string; weight: number }): string {
   return column.weight === 1 ? column.display_name : `${column.display_name} × ${column.weight}`;
-}
-
-/** Whether a score is a time: one of its stats is a duration counted as it is, and the others are turned into seconds. */
-function isTimed(columns: { type: string; weight: number }[]): boolean {
-  return columns.some((column) => column.type === "duration" && column.weight === 1);
 }
 
 /**
  * "Time as a human + Time as a zombie", or "Defending damage × 0.001 + Infections + Times played". A group of a
- * stat per weapon is twenty-six names long, and is better said as what it is.
+ * stat per weapon is twenty-six names long, and is better said as what it is. What multiplies it comes after:
+ * "Time played × (1 + Maps nominated)".
  */
 function scoreFormula(data: FavouriteDetail): string {
   if (data.score_columns.length > 4) {
     return `the sum of ${data.score_columns.length} stats, one per ${(data.entity_type_display_name ?? data.entity_type).toLowerCase().replace(/s$/, "")}`;
   }
-  const timed = isTimed(data.score_columns);
-  return data.score_columns.map((column) => weighted(column, timed)).join(" + ");
+  const added = data.score_columns.filter((column) => !column.multiplies).map(weighted);
+  const factors = data.score_columns.filter((column) => column.multiplies).map((column) => `(1 + ${weighted(column)})`);
+  const sum = added.join(" + ");
+  return factors.length === 0 ? sum : [added.length > 1 ? `(${sum})` : sum, ...factors].join(" × ");
 }
 
 /**
  * An entry's score as a reader reads it: when it is one stat counted once, in that stat's own unit (a duration
- * reads "2h 05m", not 7500), or a time others are turned into; otherwise the weighted sum.
+ * reads "2h 05m", not 7500), whatever multiplies it; otherwise the weighted sum.
  */
 function scoreText(entry: FavouriteRanked): string {
   if (entry.type) return formatTypedValue(entry.value, entry.type);
@@ -141,7 +135,7 @@ export default function FavouritePage() {
             data.entity_type_display_name ?? data.entity_type,
             "Score",
             ...(columnar
-              ? data.score_columns.map((column) => weighted(column, isTimed(data.score_columns)))
+              ? data.score_columns.map((column) => weighted(column))
               : ["Made of"]),
           ]}
           empty={data.ranking.length === 0}

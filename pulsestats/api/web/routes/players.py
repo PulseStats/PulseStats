@@ -1725,6 +1725,8 @@ def favourite_page(server: Any, entity_type: Any, counted_type: Any, rows: list[
 
     favourite["score_columns"] = [{"stat_key": key, "weight": weight, **column(key)}
                                   for key, weight in favourite["score"].items() if key not in hidden]
+    favourite["score_columns"] += [{"stat_key": key, "weight": weight, "multiplies": True, **column(key)}
+                                   for key, weight in (favourite.get("multiply") or {}).items() if key not in hidden]
     return favourite
 
 

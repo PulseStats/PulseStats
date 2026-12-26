@@ -37,6 +37,8 @@ interface Spec {
   group?: string;
   breakdown?: string;
   score?: Record<string, number>;
+  /** What the score is multiplied by, each as 1 + value × weight; a breakdown's only. */
+  multiply?: Record<string, number>;
   display_name?: string;
 }
 
@@ -101,6 +103,11 @@ export default function FavouritesEditor({
                     ? ` · scored by ${Object.entries(row.spec.score)
                         .map(([key, weight]) => (weight === 1 ? key : `${key}×${weight}`))
                         .join(", ")}`
+                    : ""}
+                  {row.spec.multiply
+                    ? ` · multiplied by ${Object.entries(row.spec.multiply)
+                        .map(([key, weight]) => `(1 + ${weight === 1 ? key : `${key}×${weight}`})`)
+                        .join(" × ")}`
                     : ""}
                 </span>
               </li>
@@ -187,6 +194,7 @@ function FavouritesDialog({
       if (row.spec.display_name) spec.display_name = row.spec.display_name;
       // an empty score object is not "no score", it is a validation error: leave the key out entirely
       if (row.spec.score && Object.keys(row.spec.score).length) spec.score = row.spec.score;
+      if (spec.breakdown && row.spec.multiply && Object.keys(row.spec.multiply).length) spec.multiply = row.spec.multiply;
       favourites[row.key] = spec;
     }
     // the whole `data` object with `favourites` replaced - and the key REMOVED when there are none, since an
@@ -327,6 +335,7 @@ function FavouritesDialog({
                     group: kind === "group" ? name : undefined,
                     breakdown: kind === "breakdown" ? name : undefined,
                     score: undefined,                    // the keys a score may name are different for each
+                    multiply: undefined,
                   });
                 }}
               >
@@ -350,6 +359,16 @@ function FavouritesDialog({
               score={row.spec.score}
               onChange={(score) => setSpec(index, { score })}
             />
+            {row.spec.breakdown && (
+              <ScoreRows
+                label="Multiply the score"
+                hint="By 1 + each value named below × its weight: nominations at 1 doubles a map nominated once, triples one nominated twice, and leaves the others as they are."
+                keys={["periods", "seconds", ...scorable]}
+                isBreakdown
+                score={row.spec.multiply}
+                onChange={(multiply) => setSpec(index, { multiply })}
+              />
+            )}
           </div>
         ))}
 
@@ -377,14 +396,18 @@ function FavouritesDialog({
  *
  * Off is not "nothing counts" — it is the default, and the two defaults are different, which is why the hint
  * says which one applies. For a category group, every stat of the group counts with the weight its own
- * category gives it; for a breakdown, times played.
+ * category gives it; for a breakdown, time played. The same rows say what a breakdown's score is multiplied by.
  */
 function ScoreRows({
+  label = "Score it myself",
+  hint,
   keys,
   isBreakdown,
   score,
   onChange,
 }: {
+  label?: string;
+  hint?: string;
   keys: string[];
   isBreakdown: boolean;
   score: Record<string, number> | undefined;
@@ -396,10 +419,10 @@ function ScoreRows({
   return (
     <div className="stack tight">
       <SwitchRow
-        label="Score it myself"
+        label={label}
         hint={
-          isBreakdown
-            ? "Off, the favourite is the one played the most times. On, only the values named below count."
+          hint ? hint : isBreakdown
+            ? "Off, the favourite is the one played the longest. On, only the values named below count."
             : "Off, every stat of the group counts with the weight its own category gives it. On, only the stats named below count — which is how a favourite team becomes about time played rather than kills, without retagging a stat."
         }
         checked={score !== undefined}
@@ -443,7 +466,7 @@ function ScoreRows({
             />
           )}
           {entries.length === 0 && (
-            <p className="field-error">A score has to count at least one value, or turn it off.</p>
+            <p className="field-error">It has to count at least one value, or turn it off.</p>
           )}
         </>
       )}
