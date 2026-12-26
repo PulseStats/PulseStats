@@ -455,6 +455,24 @@ export function IconDatabase(props: IconProps) {
   );
 }
 
+export function IconBell(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M6 9.5a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5Z" />
+      <path d="M10 19.5a2.2 2.2 0 0 0 4 0" />
+    </Icon>
+  );
+}
+
+export function IconBellOff(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8.2 4.9A6 6 0 0 1 18 9.5c0 2.2.4 3.7.9 4.7M6.2 8a6 6 0 0 0-.2 1.5c0 5-2 6.5-2 6.5h12" />
+      <path d="M10 19.5a2.2 2.2 0 0 0 4 0M4 4l16 16" />
+    </Icon>
+  );
+}
+
 export function IconPulse(props: IconProps) {
   return (
     <Icon {...props}>

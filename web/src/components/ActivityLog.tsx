@@ -46,7 +46,7 @@ import {
 const PAGE = 50;
 
 /** The icons a pack can give a group (`activity_groups`). */
-const ICONS: Record<string, ComponentType> = {
+export const ACTIVITY_ICONS: Record<string, ComponentType> = {
   players: IconPlayers,
   kill: IconKill,
   infection: IconInfection,
@@ -214,7 +214,7 @@ function dayOf(item: ActivityItem): string {
 }
 
 /** A sentence: its texts, and its entities as links with their pictures. */
-function Parts({ parts, serverRef }: { parts: ActivityPart[]; serverRef: string }) {
+export function Parts({ parts, serverRef }: { parts: ActivityPart[]; serverRef: string }) {
   return (
     <>
       {parts.map((part, index) =>
@@ -260,7 +260,7 @@ function ActivityRow({
 }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
-  const Mark = ICONS[icon] ?? IconPulse;
+  const Mark = ACTIVITY_ICONS[icon] ?? IconPulse;
   // a map that begins is what everything above it happened on: a banner, over its picture when it has one
   const banner = item.banner === true;
   const picture = banner ? imageSource(item.parts.find((part) => part.image)?.image) : undefined;

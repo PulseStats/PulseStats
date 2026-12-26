@@ -142,6 +142,7 @@ async def server_activity(
     by: str | None = Query(None, max_length=128, description="Only what this player did (the killer, the nominator)"),
     to: str | None = Query(None, max_length=128, description="Only what was done to this player (killed, infected)"),
     event: str | None = Query(None, max_length=64, description="Only this event (player_death, boss_dead...)"),
+    notify: bool = Query(False, description="Only the events the overview page notifies of (the pack's activity_notify)"),
     period: str | None = Query(None, max_length=200, pattern=PERIOD_FILTER,
                                description="Only what happened during this period: its id (one round, one day), or "
                                            "<kind>:<scope> for every period of a kind about one thing (map:ze_mako)"),
@@ -160,6 +161,9 @@ async def server_activity(
     told = activity.sentences(server)
     wanted = {name for name, (one, _sentence) in told.items()
               if (group is None or one == group) and (event is None or name == event)}
+    popping = activity.notified(server) & told.keys()
+    if notify:
+        wanted &= popping
     ids = [one.id for one in server.event_manager.events.values() if one.event_name in wanted]
     unseen = {entity_type.code for entity_type in unseen_types(server, viewer)}
     sensitive = viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
@@ -194,6 +198,8 @@ async def server_activity(
     payload = ser.page(items, total, paging.limit, paging.offset)
     # the filters, in the pack's order, with their names and pictures (activity_groups)
     payload["group_tabs"] = activity.groups_of(server, told)
+    # whether the overview has anything to notify of: without, it offers no switch
+    payload["notifies"] = bool(popping)
     payload["groups"] = [tab["group"] for tab in payload["group_tabs"]]
     # what the search can be narrowed to, by group
     payload["events"] = sorted(({"event": one.event_name, "display_name": one.event_displayname,

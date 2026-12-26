@@ -94,6 +94,7 @@ The **Activity** tab of a server's page is written by three kinds of keys:
 | `activity_more.<event>` | What **View more** opens: `label: value`, with `\|` between them. | `Lasted: {format_duration(event.duration)}` |
 | `activity_groups` | The filters, their order, names and icons. | `kills: Kills, kill \| maps: Maps, map` |
 | `activity_banners` | The events drawn as a banner. | `map_start` |
+| `activity_notify` | The events that pop up on the server's overview. Empty: none, for anybody. | `map_start, round_end` |
 
 In a sentence, `{attacker}` is a player, map or weapon and becomes a link, and any other `{...}` is worked out. With `||` between
 two sentences, the first one that fits is used. More: [What the Activity tab says](../guides/game-packs.md#what-the-activity-tab-says).

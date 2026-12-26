@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -1480,16 +1481,18 @@ export function StatCell({ stat, trend }: { stat: ListedStat; trend?: TrendMeta 
 
 interface ToastEntry {
   id: number;
-  tone: "info" | "success" | "error";
-  title: string;
+  tone: "info" | "success" | "error" | "activity";
+  title: ReactNode;
   detail?: string;
+  /** Its picture, for one whose tone has none of its own (something that happened on a server). */
+  icon?: ComponentType;
   /** on its way out: it plays its exit, then it is removed */
   leaving?: boolean;
 }
 
 /** How long a success or an info stays, unless the pointer rests on it (its bar pauses with it). */
 const TOAST_MS = 5000;
-const TOAST_ICONS = { success: IconCheck, info: IconInfo, error: IconAlert };
+const TOAST_ICONS = { success: IconCheck, info: IconInfo, error: IconAlert, activity: IconInfo };
 
 interface ToastApi {
   /** "Saved", "Applied to the running server": what happened, in the past tense. */
@@ -1497,6 +1500,8 @@ interface ToastApi {
   /** Takes the caught value: an ApiError's own message is what the API said went wrong. */
   failure: (title: string, caught?: unknown) => void;
   info: (title: string, detail?: string) => void;
+  /** Something that happened on a server, with its links: what the overview notifies of. */
+  activity: (title: ReactNode, icon: ComponentType) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -1518,17 +1523,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 220);
   }, []);
 
-  const push = useCallback((tone: ToastEntry["tone"], title: string, detail?: string) => {
+  const push = useCallback((tone: ToastEntry["tone"], title: ReactNode, detail?: string, icon?: ComponentType) => {
     const id = next.current;
     next.current += 1;
     // the time a success stays is its bar running out (onAnimationEnd below), so resting on it pauses both
-    setToasts((current) => [...current.slice(-3), { id, tone, title, detail }]);
+    setToasts((current) => [...current.slice(-3), { id, tone, title, detail, icon }]);
   }, []);
 
   const api = useMemo<ToastApi>(
     () => ({
       success: (title, detail) => push("success", title, detail),
       info: (title, detail) => push("info", title, detail),
+      activity: (title, icon) => push("activity", title, undefined, icon),
       failure: (title, caught) => push("error", title, caught === undefined ? undefined : errorText(caught)),
     }),
     [push],
@@ -1541,7 +1547,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div className="toast-host" role="status" aria-live="polite">
             {toasts.map((toast) => {
-              const Icon = TOAST_ICONS[toast.tone];
+              const Icon = toast.icon ?? TOAST_ICONS[toast.tone];
               return (
                 <div
                   key={toast.id}
@@ -1590,7 +1596,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  */
 export function useToast(): ToastApi {
   const value = useContext(ToastContext);
-  return value ?? { success: () => undefined, info: () => undefined, failure: () => undefined };
+  return value ?? { success: () => undefined, info: () => undefined, failure: () => undefined, activity: () => undefined };
 }
 
 /** A button that copies one string: a server token, a SteamID, a rule's JSON. */

@@ -233,6 +233,18 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
             {"group": "bosses", "name": "Bosses", "icon": "bosses"}])                 # what it does not name comes after
         self.assertFalse(any(item["banner"] for item in self.page["items"]))
 
+    async def test_the_pack_chooses_what_the_overview_notifies_of(self):
+        await self.push("map_start", map="ze_test")
+        await self.push("player_infect", victim=ALICE, mother=True)
+        await self.push("map_nominated", player=BOB, map="ze_mako")
+        self.assertEqual(await self.told(notify="true"), ["Bob nominated ze_mako", "The map changed to ze_test"])
+        self.assertTrue(self.page["notifies"])
+        self.server.config.set_override("activity_notify", "player_infect, nothing_like_it")
+        self.assertEqual(await self.told(notify="true"), ["Alice became the Mother Zombie"])
+        self.server.config.set_override("activity_notify", "")
+        self.assertEqual((await self.told(notify="true"), self.page["notifies"]), ([], False))
+        self.assertGreater(len(await self.told()), 2)                               # the tab still tells everything
+
     async def test_every_pack_words_the_joins_itself(self):
         for pack in ("css_default.json", "source_default.json", "css_zombie.json", "css_ze.json"):
             config = load_pack(pack)["server_config"]

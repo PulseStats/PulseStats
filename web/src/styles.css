@@ -2676,6 +2676,20 @@ a + .dot-label {
   --tone: var(--danger);
 }
 
+/* something that happened on the server: a sentence with its links and pictures, not a bold title */
+.toast.activity .toast-body strong {
+  font-weight: 500;
+  line-height: 1.7;
+}
+
+.activity-bell {
+  margin-left: auto;
+}
+
+.activity-bell[aria-pressed="false"] {
+  color: var(--text-muted);
+}
+
 .toast.leaving {
   animation: toast-out 0.22s ease-in both;
 }
@@ -2772,7 +2786,7 @@ a + .dot-label {
   display: block;
 }
 
-.toast-body span {
+.toast-body > span {
   color: var(--text-muted);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
