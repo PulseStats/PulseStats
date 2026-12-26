@@ -1085,7 +1085,7 @@ What is known about a player, a map or a team, next to what is counted.
 | Maps | Hours | `nominate_hours` | The server time it can be nominated at. Empty: always. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Only for | `nominate_only` | Who can nominate it: VIP, Leader, Admin. Empty: everybody. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Cooldown (maps) | `cooldown_maps` | Maps to play before it can come back. From Mapchooser Extended (pulsestats_mce). |
-| Maps | Back at | `available_at` | When its cooldown ends. From Mapchooser Extended (pulsestats_mce). |
+| Maps | Cooldown ends | `available_at` | When its cooldown ends, on a server that gives maps one in time. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Extends | `max_extends` | How many times it can be extended. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Minutes of an extend | `extend_minutes` | What an extend adds. From Mapchooser Extended (pulsestats_mce). |
 

@@ -409,6 +409,11 @@ class ScoringTests(ZeServer):
             with self.assertRaises(ValueError):
                 parse_favourites({"map": wrong})
 
+    async def test_the_maps_ranking_shows_their_cooldown(self):
+        await self.start()
+        maps = self.entities.get_entity_type(code="map")
+        self.assertEqual([key for key, info in maps.infos.items() if info.ranking], ["category", "cooldown_maps", "available_at"])
+
     async def test_nominations_votes_and_the_next_map(self):
         await self.start()
         await self.push("map_nominated", player=BOB, map="ze_a", vip=True)
