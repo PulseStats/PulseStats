@@ -60,13 +60,33 @@ COLUMNS = 4
 # stops being a few hundred bytes, which matters for something a busy thread requests once per reader.
 MAX_STATS = 16
 
+# The card with the player's favourites (their team, weapon, map...) on it is wider: the stats are a list on the left,
+# a label and its figure on a line, and the favourites a panel of pictures on the right.
+WIDE = 680
+FAVOURITES_WIDTH = 236
+LIST_ROW = 24                                # one stat of the list
+FAVOURITE_ROW = 40                           # one favourite: its picture, what it is and its name
+MAX_FAVOURITES = 6
+ONE_COLUMN = 6                               # more stats than this are listed in two columns
+
+
+def list_rows(stat_count: int) -> int:
+    """How many lines the list of a wide card has: two columns of them past ONE_COLUMN stats."""
+    count = min(stat_count, MAX_STATS)
+    return max(1, count if count <= ONE_COLUMN else -(-count // 2))
+
+
+def wide_body(stat_count: int, favourites: int) -> int:
+    """The height of a wide card's two panels: what the longer of them needs."""
+    return max(list_rows(stat_count) * LIST_ROW, min(favourites, MAX_FAVOURITES) * FAVOURITE_ROW) + 12
+
 
 def rows_of(count: int) -> int:
     """How many rows `count` stats take, at COLUMNS per row."""
     return max(1, -(-min(count, MAX_STATS) // COLUMNS))
 
 
-def card_height(stat_count: int, with_activity: bool = False) -> int:
+def card_height(stat_count: int, with_activity: bool = False, favourites: int = 0) -> int:
     """
     The card's height for what it has to hold: the header, its rows of stats, the chart, the footer.
 
@@ -74,7 +94,8 @@ def card_height(stat_count: int, with_activity: bool = False) -> int:
     that nobody has added a stat to is the same picture, to the pixel, as the one in the forum post.
     """
     rows = rows_of(stat_count)
-    height = HEADER + rows * ROW_HEIGHT + (rows - 1) * ROW_GAP + FOOTER
+    height = HEADER + FOOTER + (wide_body(stat_count, favourites) if favourites
+                                else rows * ROW_HEIGHT + (rows - 1) * ROW_GAP)
     return height + (ACTIVITY_HEIGHT + ROW_GAP if with_activity else 0)
 
 
@@ -238,7 +259,7 @@ def _bar_colour(stat: Mapping[str, Any], palette: Mapping[str, str]) -> str:
 
 
 def _activity_bars(activity: Sequence[Mapping[str, Any]], top: float,
-                   palette: Mapping[str, str]) -> list[str]:
+                   palette: Mapping[str, str], card_width: int = WIDTH) -> list[str]:
     """
     One bar per day of `activity`, scaled to its own busiest day (#245).
 
@@ -256,14 +277,14 @@ def _activity_bars(activity: Sequence[Mapping[str, Any]], top: float,
 
     top_y = top + 12                                     # under the little caption
     height = ACTIVITY_HEIGHT - 12
-    span = (WIDTH - 32) / len(activity)
+    span = (card_width - 32) / len(activity)
     width = max(2.0, span - 2)
     busiest = max((float(day.get("seconds") or 0) for day in activity), default=0.0) or 1.0
 
     parts = [
         f'<text x="16" y="{top + 8}" font-family="{FONT}" font-size="9" fill="{palette["muted"]}" '
         f'letter-spacing="0.06em">LAST {len(activity)} DAYS</text>',
-        f'<text x="{WIDTH - 16}" y="{top + 8}" font-family="{FONT_MONO}" font-size="9" '
+        f'<text x="{card_width - 16}" y="{top + 8}" font-family="{FONT_MONO}" font-size="9" '
         f'fill="{palette["muted"]}" text-anchor="end">{_text(format_duration(busiest))} BEST DAY</text>',
     ]
     for index, day in enumerate(activity):
@@ -301,6 +322,81 @@ def _disc(name: str, hue: int, avatar: str | None, palette: Mapping[str, str]) -
     ]
 
 
+def _panel(x: float, top: float, width: float, height: float, palette: Mapping[str, str]) -> str:
+    return (f'<rect x="{x:.1f}" y="{top}" width="{width:.1f}" height="{height}" rx="10" '
+            f'fill="{palette["panel"]}" fill-opacity="0.85" stroke="{palette["border"]}"/>')
+
+
+def _stat_list(cells: Sequence[Mapping[str, Any]], columns: Sequence[tuple[str, str]], top: int, width: int, height: int,
+               palette: Mapping[str, str]) -> list[str]:
+    """
+    The stats of a wide card as a list, the label on the left and its figure on the right: one column of up to
+    ONE_COLUMN, else two. The lines share the panel's height, so a short list is not a clump at its top. A stat with a
+    bar draws it under its line.
+    """
+    parts = [_panel(16, top, width, height, palette)]
+    if not columns:
+        return [*parts, f'<text x="{16 + width / 2}" y="{top + height / 2 + 4}" font-family="{FONT}" font-size="12" '
+                        f'fill="{palette["muted"]}" text-anchor="middle">No stats to show yet</text>']
+    lines = list_rows(len(columns))
+    split = 1 if len(columns) <= ONE_COLUMN else 2
+    line_height = (height - 12) / lines
+    column_width = (width - 24 - (split - 1) * 24) / split
+    for index, (figure, label) in enumerate(columns):
+        column, line = divmod(index, lines)
+        left = 28 + column * (column_width + 24)
+        right, base = left + column_width, top + 6 + line_height * line
+        middle = base + line_height / 2
+        # the figure is whole, always: the label gives way to it
+        room = int((column_width - 9.2 * len(figure) - 10) / 7.2)
+        parts.append(
+            f'<text x="{left:.1f}" y="{middle + 3.5:.1f}" font-family="{FONT}" font-size="10" '
+            f'fill="{palette["muted"]}" letter-spacing="0.05em">{_clip(label.upper(), max(4, room))}</text>')
+        parts.append(
+            f'<text x="{right:.1f}" y="{middle + 5:.1f}" font-family="{FONT_MONO}" font-size="15" font-weight="700" '
+            f'fill="{palette["text"]}" text-anchor="end">{_text(figure)}</text>')
+        bar = cells[index].get("bar")
+        with_bar = isinstance(bar, (int, float)) and not isinstance(bar, bool)
+        if with_bar or line < lines - 1:
+            y, thick = base + line_height - 2, 2 if with_bar else 1
+            parts.append(f'<rect x="{left:.1f}" y="{y:.1f}" width="{column_width:.1f}" height="{thick}" rx="1" '
+                         f'fill="{palette["track"]}"/>')
+            if with_bar and float(bar) > 0:
+                filled = min(100.0, float(bar)) / 100 * column_width
+                parts.append(f'<rect x="{left:.1f}" y="{y:.1f}" width="{max(2.0, filled):.1f}" height="{thick}" rx="1" '
+                             f'fill="{_bar_colour(cells[index], palette)}"/>')
+    return parts
+
+
+def _favourite_list(favourites: Sequence[Mapping[str, Any]], top: int, height: int, palette: Mapping[str, str]) -> list[str]:
+    """
+    The player's favourites, a line each: its picture (embedded, like the avatar), what it is ("FAVOURITE MAP") and its
+    name. One with no picture, or whose picture could not be read, has its initials on a tinted square.
+    """
+    left = WIDE - 16 - FAVOURITES_WIDTH
+    parts = [_panel(left, top, FAVOURITES_WIDTH, height, palette)]
+    line_height = (height - 12) / max(1, len(favourites))
+    for index, favourite in enumerate(favourites):
+        name = str(favourite.get("name") or "")
+        x, y = left + 10, top + 6 + line_height * index + (line_height - 32) / 2
+        image = str(favourite.get("image") or "")
+        if image.startswith("data:"):
+            fit = "slice" if favourite.get("image_fit") == "cover" else "meet"
+            parts.append(f'<rect x="{x}" y="{y:.1f}" width="46" height="32" rx="6" fill="{palette["track"]}"/>')
+            parts.append(f'<clipPath id="ps-fav-{index}"><rect x="{x}" y="{y:.1f}" width="46" height="32" rx="6"/></clipPath>')
+            parts.append(f'<image x="{x}" y="{y:.1f}" width="46" height="32" clip-path="url(#ps-fav-{index})" '
+                         f'preserveAspectRatio="xMidYMid {fit}" href="{_text(image)}"/>')
+        else:
+            parts.append(f'<rect x="{x}" y="{y:.1f}" width="46" height="32" rx="6" fill="hsl({tint_hue(name)} 45% 28%)"/>')
+            parts.append(f'<text x="{x + 23}" y="{y + 16:.1f}" font-family="{FONT}" font-size="12" font-weight="700" '
+                         f'fill="#ffffff" text-anchor="middle" dominant-baseline="central">{_text(initials(name))}</text>')
+        parts.append(f'<text x="{x + 56}" y="{y + 12:.1f}" font-family="{FONT}" font-size="8.5" fill="{palette["muted"]}" '
+                     f'letter-spacing="0.06em">{_clip(str(favourite.get("label") or "").upper(), 24)}</text>')
+        parts.append(f'<text x="{x + 56}" y="{y + 27:.1f}" font-family="{FONT}" font-size="13" font-weight="700" '
+                     f'fill="{palette["text"]}">{_clip(name, 20)}</text>')
+    return parts
+
+
 def render(
     *,
     name: str,
@@ -313,6 +409,7 @@ def render(
     theme: Any = DEFAULT_THEME,
     avatar: str | None = None,
     activity: Sequence[Mapping[str, Any]] | None = None,
+    favourites: Sequence[Mapping[str, Any]] | None = None,
 ) -> str:
     """
     The card, as an SVG document.
@@ -328,22 +425,27 @@ def render(
     `avatar` is a `data:` URI and nothing else. A remote URL would be accepted by the markup and then draw
     nothing, which is the worst of the three outcomes: no picture, no fallback, and no error either. Anything
     that is not a `data:` URI is therefore ignored in favour of the initials.
+
+    `favourites` ({"label", "name", "image", "image_fit"}, the image a `data:` URI too) makes it the wide card: the stats
+    as a list on the left and the favourites on the right. Without one it is the card every signature has been.
     """
     palette = pick_theme(theme)
     cells = list(stats)[:MAX_STATS]
     columns = _stat_columns(cells)
     days = list(activity or [])
-    height = card_height(len(columns), bool(days))
+    liked = list(favourites or [])[:MAX_FAVOURITES]
+    width_ = WIDE if liked else WIDTH
+    height = card_height(len(columns), bool(days), len(liked))
     hue = tint_hue(name)
     safe_name = _clip(name, 22)
     # the width of ONE cell, the same on every row: a last row of two stats keeps the size of the four above
     # it and is centred, rather than becoming two half-card-wide columns that match nothing
-    column_width = (WIDTH - 32) / max(1, min(COLUMNS, len(columns)))
+    column_width = (width_ - 32) / max(1, min(COLUMNS, len(columns)))
     gap = 6
 
     parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" '
-        f'viewBox="0 0 {WIDTH} {height}" role="img" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_}" height="{height}" '
+        f'viewBox="0 0 {width_} {height}" role="img" '
         f'aria-label="{safe_name} on {_clip(server_name, 40)}">',
         # the theme's colours as gradients: the card's light, the stripe, the avatar's ring, the bars
         '<defs>'
@@ -362,20 +464,20 @@ def render(
         f'<linearGradient id="ps-day" x1="0" y1="1" x2="0" y2="0">'
         f'<stop offset="0" stop-color="{palette["accent"]}"/><stop offset="1" stop-color="{palette["glow"]}"/>'
         '</linearGradient>'
-        f'<clipPath id="ps-card"><rect width="{WIDTH}" height="{height}" rx="14"/></clipPath>'
+        f'<clipPath id="ps-card"><rect width="{width_}" height="{height}" rx="14"/></clipPath>'
         '</defs>',
         '<g clip-path="url(#ps-card)">',
-        f'<rect width="{WIDTH}" height="{height}" fill="url(#ps-bg)"/>',
-        f'<rect width="{WIDTH}" height="{height}" fill="url(#ps-light)"/>',
+        f'<rect width="{width_}" height="{height}" fill="url(#ps-bg)"/>',
+        f'<rect width="{width_}" height="{height}" fill="url(#ps-light)"/>',
         f'<rect width="4" height="{height}" fill="url(#ps-ring)"/>',
         '</g>',
-        f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{height - 1}" rx="14" fill="none" '
+        f'<rect x="0.5" y="0.5" width="{width_ - 1}" height="{height - 1}" rx="14" fill="none" '
         f'stroke="{palette["border"]}"/>',
         *_disc(name, hue, avatar, palette),
         f'<text x="76" y="38" font-family="{FONT}" font-size="19" font-weight="700" '
         f'fill="{palette["text"]}">{safe_name}</text>',
         f'<text x="76" y="57" font-family="{FONT}" font-size="11" '
-        f'fill="{palette["muted"]}">{_clip(server_name, 34)}</text>',
+        f'fill="{palette["muted"]}">{_clip(server_name, 56 if liked else 34)}</text>',
     ]
 
     # the right-hand corner: the rank in a badge. A hidden rank simply has nothing here - the privacy flag means
@@ -384,35 +486,39 @@ def render(
         figure = f"#{format_number(rank)}"
         badge = max(46, 14 + 12 * len(figure))
         parts.append(
-            f'<rect x="{WIDTH - 16 - badge}" y="16" width="{badge}" height="28" rx="14" '
+            f'<rect x="{width_ - 16 - badge}" y="16" width="{badge}" height="28" rx="14" '
             f'fill="{palette["accent"]}" fill-opacity="0.16" stroke="{palette["accent"]}" stroke-opacity="0.45"/>'
         )
         parts.append(
-            f'<text x="{WIDTH - 16 - badge / 2:.1f}" y="35" font-family="{FONT_MONO}" font-size="17" '
+            f'<text x="{width_ - 16 - badge / 2:.1f}" y="35" font-family="{FONT_MONO}" font-size="17" '
             f'font-weight="700" fill="{palette["accent"]}" text-anchor="middle">{_text(figure)}</text>'
         )
         if rank_label:
             parts.append(
-                f'<text x="{WIDTH - 16 - badge / 2:.1f}" y="58" font-family="{FONT}" font-size="9" '
+                f'<text x="{width_ - 16 - badge / 2:.1f}" y="58" font-family="{FONT}" font-size="9" '
                 f'fill="{palette["muted"]}" text-anchor="middle" letter-spacing="0.08em">'
                 f'{_clip(rank_label.upper(), 16)}</text>'
             )
     if online:
-        parts.append(f'<circle cx="{WIDTH - 16}" cy="{height - 14}" r="4" fill="{palette["online"]}"/>')
+        parts.append(f'<circle cx="{width_ - 16}" cy="{height - 14}" r="4" fill="{palette["online"]}"/>')
         parts.append(
-            f'<text x="{WIDTH - 26}" y="{height - 10}" font-family="{FONT}" font-size="10" '
+            f'<text x="{width_ - 26}" y="{height - 10}" font-family="{FONT}" font-size="10" '
             f'fill="{palette["online"]}" text-anchor="end">PLAYING NOW</text>'
         )
 
     # The rows of stats: a tile per stat, four to a row, and a last row with fewer centred over the same cell
     # width. A stat with a bar (the one its column has in the Players ranking) draws it along the tile's foot.
-    for row_index in range(rows_of(len(columns))):
+    body = wide_body(len(columns), len(liked)) if liked else 0
+    if liked:
+        parts.extend(_stat_list(cells, columns, HEADER, WIDE - 32 - 8 - FAVOURITES_WIDTH, body, palette))
+        parts.extend(_favourite_list(liked, HEADER, body, palette))
+    for row_index in range(0 if liked else rows_of(len(columns))):
         row = columns[row_index * COLUMNS:(row_index + 1) * COLUMNS]
         if not row:
             break
         top = HEADER + row_index * (ROW_HEIGHT + ROW_GAP)
         band = column_width * len(row)
-        left = 16 + ((WIDTH - 32) - band) / 2
+        left = 16 + ((width_ - 32) - band) / 2
         for index, (figure, label) in enumerate(row):
             cell = cells[row_index * COLUMNS + index]
             x = left + column_width * index + (gap / 2 if len(row) > 1 else 0)
@@ -444,21 +550,21 @@ def render(
                         f'<rect x="{x + 10:.1f}" y="{top + 38}" width="{max(2.0, filled):.1f}" height="4" rx="2" '
                         f'fill="{_bar_colour(cell, palette)}"/>'
                     )
-    if not columns:
+    if not columns and not liked:
         # the empty card still has its one band (rows_of(0) is 1), so this writes inside it
         parts.append(
-            f'<rect x="16" y="{HEADER}" width="{WIDTH - 32}" height="{ROW_HEIGHT}" rx="9" '
+            f'<rect x="16" y="{HEADER}" width="{width_ - 32}" height="{ROW_HEIGHT}" rx="9" '
             f'fill="{palette["panel"]}" stroke="{palette["border"]}"/>'
         )
         parts.append(
-            f'<text x="{WIDTH / 2}" y="{HEADER + 28}" font-family="{FONT}" font-size="12" '
+            f'<text x="{width_ / 2}" y="{HEADER + 28}" font-family="{FONT}" font-size="12" '
             f'fill="{palette["muted"]}" text-anchor="middle">No stats to show yet</text>'
         )
 
     # the chart of their last days, between the stats and the footer line
     if days:
         parts.extend(_activity_bars(
-            days, HEADER + rows_of(len(columns)) * (ROW_HEIGHT + ROW_GAP), palette))
+            days, HEADER + (body + ROW_GAP if liked else rows_of(len(columns)) * (ROW_HEIGHT + ROW_GAP)), palette, width_))
 
     if playtime_seconds is not None:
         parts.append(

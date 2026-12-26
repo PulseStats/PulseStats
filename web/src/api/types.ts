@@ -515,7 +515,9 @@ export interface EntityDetail {
     stats: string[];
     max_stats: number;
     /** What the card draws when its link does not say: a manager's choice (the player type's data.signature). */
-    defaults?: { theme: string; bars: boolean; activity: boolean; activity_days: number };
+    defaults?: { theme: string; bars: boolean; activity: boolean; activity_days: number; favourites?: boolean };
+    /** How many favourites (team, weapon, map...) the card has to draw beside the stats. */
+    favourites?: number;
     /** The website's themes the card can be drawn in. */
     themes?: { value: string; label: string }[];
     /** The ranking's own columns a card can show besides the stats ("@activity"...). */

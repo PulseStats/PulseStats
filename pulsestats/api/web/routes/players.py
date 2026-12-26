@@ -1273,10 +1273,13 @@ async def get_player(
     defaults = signature_defaults(player_type)
     payload["signature"] = {
         "stats": [f"@{column}" if isinstance(column, str) else column.stat_key
-                  for column in _signature_stats(player_type, server, None, include_hidden, defaults["stats"])],
+                  for column in _signature_stats(player_type, server, None, include_hidden, defaults["stats"],
+                                                 defaults["favourites"])],
+        # how many favourites the card has to show: its size is worked out from it
+        "favourites": min(sig.MAX_FAVOURITES, sum(1 for one in payload["favourites"] if one["target_name"])),
         "max_stats": sig.MAX_STATS,
         # what the card draws when its link does not say: the manager's choice (data.signature)
-        "defaults": {key: defaults[key] for key in ("theme", "bars", "activity", "activity_days")},
+        "defaults": {key: defaults[key] for key in ("theme", "bars", "activity", "activity_days", "favourites")},
         "themes": [{"value": key, "label": sig.THEME_LABELS.get(key, key)} for key in sig.THEMES],
         # the ranking's own columns a card can show besides the stats, and the columns that have a bar
         "builtins": [{"key": f"@{key}", "label": label} for key, label in SIGNATURE_BUILTINS.items()],
@@ -1388,19 +1391,20 @@ SIGNATURE_BUILTINS = {"activity": "Activity", "playtime": "Playtime", "active_pl
 def signature_defaults(player_type: Any) -> dict[str, Any]:
     """
     What a signature draws when its link does not say (the player type's data.signature, set by a manager on a
-    profile's share card): its theme, its columns, whether their bars and the last days are drawn. A key nobody set
-    is the card as it always was: dark, the server's own columns, no bars, no chart.
+    profile's share card): its theme, its columns, whether their bars, the last days and the player's favourites are
+    drawn. A key nobody set: dark, the server's own columns, no bars, no chart, with the favourites.
     """
     raw = player_type.data.get("signature") if isinstance(player_type.data.get("signature"), dict) else {}
     theme = raw.get("theme") if raw.get("theme") in sig.THEMES else sig.DEFAULT_THEME
     stats = [key for key in raw.get("stats") or [] if isinstance(key, str)][:sig.MAX_STATS]
     days = raw.get("activity_days")
     return {"theme": theme, "stats": stats, "bars": bool(raw.get("bars")), "activity": bool(raw.get("activity")),
+            "favourites": bool(raw.get("favourites", True)),
             "activity_days": days if isinstance(days, int) and 7 <= days <= 31 else 14}
 
 
 def _signature_stats(player_type: Any, server: Any, requested: str | None, include_hidden: bool,
-                     defaults: list[str] | None = None) -> list[Any]:
+                     defaults: list[str] | None = None, with_favourites: bool = False) -> list[Any]:
     """
     Which columns a signature draws: the ones asked for, else the manager's (data.signature.stats), else the
     ones a listing of players leads with. A column is a stat definition, or the name of one of the ranking's own
@@ -1430,8 +1434,11 @@ def _signature_stats(player_type: Any, server: Any, requested: str | None, inclu
                 break
         return chosen
 
+    # the card with the favourites leads with what the profile does: the tiles the pack or an admin chose for it
+    tiles = [f"@{key}" if kind == "builtin" else key for kind, key in player_type.overview_tiles or []
+             if kind in ("stat", "builtin")] if with_favourites else []
     # server matters to the last fallback: it is what puts the stat this server RANKS by first (Server.main_stat)
-    return (pick((requested or "").split(",")) or pick(defaults or [])
+    return (pick((requested or "").split(",")) or pick(defaults or []) or pick(tiles)
             or ser.main_stat_definitions(player_type, server, include_hidden, limit=sig.MAX_STATS))
 
 
@@ -1448,6 +1455,9 @@ async def player_signature(
     activity_days: int | None = Query(None, ge=7, le=31, description="How many days that chart covers"),
     show_bars: bool | None = Query(None, alias="bars",
                                    description="Draw each column's bar, the one the Players ranking draws for it"),
+    show_favourites: bool | None = Query(None, alias="favourites",
+                                         description="Draw the player's favourites (team, weapon, map...) beside the stats, "
+                                                     "on a wider card; none = the server's default"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -1501,6 +1511,7 @@ async def player_signature(
     activity = defaults["activity"] if activity is None else activity
     activity_days = activity_days or defaults["activity_days"]
     want_bars = defaults["bars"] if show_bars is None else show_bars
+    want_favourites = defaults["favourites"] if show_favourites is None else show_favourites
 
     # hidden stats stay hidden: the viewer here is usually nobody at all, so this is the public set
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
@@ -1509,7 +1520,7 @@ async def player_signature(
                else ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager))
     by_key = {stat["stat_key"]: stat for stat in payload["stats"]}
     # what they chose, else the manager's, else the columns a listing of players leads with
-    chosen_columns = _signature_stats(player_type, server, stats, include_hidden, defaults["stats"])
+    chosen_columns = _signature_stats(player_type, server, stats, include_hidden, defaults["stats"], want_favourites)
 
     # the rank, unless they hid it. A hidden rank draws nothing rather than "unranked": the flag means the
     # position is not public, not that they have none.
@@ -1572,6 +1583,17 @@ async def player_signature(
     # their last days, only when the card asks for them: it is a query of its own, and a signature in a busy
     # thread is loaded once per reader (the minute of Cache-Control is what keeps that bearable either way)
     days = (await context.run(repository.player_activity, int(row["id"]), activity_days)) if activity else None
+    favourites = []
+    if want_favourites:
+        # as the profile lists them: by their stats, and their favourite map from its breakdown
+        rows = breakdown.order_favourites(player_type, payload["favourites"] + await breakdowns.player_favourites(
+            context, server, int(row["id"])))
+        rows = [one for one in ser.visible_favourites(server, rows, include_hidden, restricted_allowed(viewer))
+                if one["target_name"]][:sig.MAX_FAVOURITES]
+        for one in rows:
+            favourites.append({"label": one["display_name"] or one["entity_type_display_name"] or one["group"],
+                               "name": one["name"], "image_fit": one.get("image_fit"),
+                               "image": await context.run(context.avatars.data_uri, one.get("image"))})
     document = sig.render(
         name=(profile or {}).get("current_name") or target_name,
         server_name=server.name,
@@ -1583,6 +1605,7 @@ async def player_signature(
         online=online,
         theme=theme,
         activity=days,
+        favourites=favourites,
     )
     return Response(
         document,
@@ -1605,6 +1628,7 @@ class SignatureDefaultsBody(Body):
     bars: bool = False
     activity: bool = False
     activity_days: int = Field(14, ge=7, le=31)
+    favourites: bool = True
 
 
 @router.put("/{server_ref}/players/signature-defaults")
@@ -1628,7 +1652,7 @@ async def set_signature_defaults(
     if unknown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a column of a signature: {', '.join(unknown)}")
     choice = {"theme": body.theme, "stats": list(dict.fromkeys(body.stats)), "bars": body.bars,
-              "activity": body.activity, "activity_days": body.activity_days}
+              "activity": body.activity, "activity_days": body.activity_days, "favourites": body.favourites}
     data = {**player_type.data, "signature": choice}
     await server.entity_manager.register_entity_type(player_type.code, player_type.display_name, data)
     await context.audit(viewer, "player.signature_defaults", f"server:{server.short_name}", choice,

@@ -51,6 +51,12 @@ const CARD_HEIGHT = 150;
 const ROW_HEIGHT = 52;
 /** What `?activity=1` adds to it. */
 const ACTIVITY_HEIGHT = 50;
+/** The card with the favourites (`signature.py` WIDE): the stats a list of lines, two columns past six of them. */
+const WIDE_WIDTH = 680;
+const HEADER_AND_FOOTER = 104;
+const LIST_ROW = 24;
+const FAVOURITE_ROW = 40;
+const ONE_COLUMN = 6;
 /** The cap the API enforces, used until the profile says what it really is (`signature.max_stats`). */
 const MAX_STATS = 16;
 
@@ -100,7 +106,7 @@ export default function PlayerSignature({
   /** After a manager saved the server's defaults: the profile reloads them. */
   onDefaultsSaved?: () => void;
 }) {
-  const fallback = settings?.defaults ?? { theme: "dark", bars: false, activity: false, activity_days: 14 };
+  const fallback = settings?.defaults ?? { theme: "dark", bars: false, activity: false, activity_days: 14, favourites: true };
   const themes = settings?.themes ?? THEMES;
   /** The theme, bars and chart the reader chose; null follows the server's default, and leaves it out of the link. */
   const [chosenTheme, setTheme] = useState<string | null>(null);
@@ -119,6 +125,10 @@ export default function PlayerSignature({
   /** Their last days as bars under the stats: the server's default until the reader picks. */
   const [chosenActivity, setActivity] = useState<boolean | null>(null);
   const activity = chosenActivity ?? fallback.activity;
+  /** Their team, weapon, map... beside the stats, on a wider card. */
+  const [chosenFavourites, setFavourites] = useState<boolean | null>(null);
+  const defaultFavourites = fallback.favourites ?? true;
+  const favourites = chosenFavourites ?? defaultFavourites;
   const field = useRef<HTMLTextAreaElement>(null);
 
   // what the picker shows as picked: the reader's list, or the defaults it starts from
@@ -134,8 +144,9 @@ export default function PlayerSignature({
     if (chosen && chosen.length) parameters.set("stats", chosen.join(","));
     if (chosenActivity !== null && chosenActivity !== fallback.activity) parameters.set("activity", chosenActivity ? "1" : "0");
     if (chosenBars !== null && chosenBars !== fallback.bars) parameters.set("bars", chosenBars ? "1" : "0");
+    if (chosenFavourites !== null && chosenFavourites !== defaultFavourites) parameters.set("favourites", chosenFavourites ? "1" : "0");
     return parameters.toString();
-  }, [chosenTheme, chosen, chosenActivity, chosenBars, fallback.theme, fallback.activity, fallback.bars]);
+  }, [chosenTheme, chosen, chosenActivity, chosenBars, chosenFavourites, fallback.theme, fallback.activity, fallback.bars, defaultFavourites]);
 
   // the columns to choose from: the ranking's own (activity, playtime) first, then every stat
   const choices = [
@@ -154,11 +165,13 @@ export default function PlayerSignature({
         bars: showBars,
         activity,
         activity_days: fallback.activity_days,
+        favourites,
       });
       toast.success("The server's signature saved", "Every card pasted without its own choice now draws this.");
       setTheme(null);
       setBars(null);
       setActivity(null);
+      setFavourites(null);
       setChosen(null);
       onDefaultsSaved?.();
     } catch (caught) {
@@ -170,8 +183,14 @@ export default function PlayerSignature({
 
   // the picture's real size, so the HTML snippet's width/height and the preview's box are what the API draws
   // rather than what it used to draw: four stats is one row, the fifth starts a second one
-  const rows = Math.max(1, Math.ceil(Math.min(picked.length || PER_ROW, maxStats) / PER_ROW));
-  const height = CARD_HEIGHT + (rows - 1) * ROW_HEIGHT + (activity ? ACTIVITY_HEIGHT : 0);
+  const shown = Math.min(picked.length || PER_ROW, maxStats);
+  const liked = favourites ? (settings?.favourites ?? 0) : 0;
+  const rows = liked ? (shown <= ONE_COLUMN ? shown : Math.ceil(shown / 2)) : Math.max(1, Math.ceil(shown / PER_ROW));
+  const width = liked ? WIDE_WIDTH : CARD_WIDTH;
+  const height =
+    (liked
+      ? HEADER_AND_FOOTER + Math.max(rows * LIST_ROW, liked * FAVOURITE_ROW) + 12
+      : CARD_HEIGHT + (rows - 1) * ROW_HEIGHT) + (activity ? ACTIVITY_HEIGHT : 0);
 
   const image = absolute(
     `/api/servers/${encodeURIComponent(serverRef)}/players/${encodeURIComponent(targetName)}/signature.svg` +
@@ -186,7 +205,7 @@ export default function PlayerSignature({
   const altMarkdown = alt.replace(/([[\]\\])/g, "\\$1");
 
   const snippet: Record<Format, string> = {
-    html: `<a href="${profile}"><img src="${image}" alt="${altHtml}" width="${CARD_WIDTH}" height="${height}"></a>`,
+    html: `<a href="${profile}"><img src="${image}" alt="${altHtml}" width="${width}" height="${height}"></a>`,
     bbcode: `[url=${profile}][img]${image}[/img][/url]`,
     markdown: `[![${altMarkdown}](${image})](${profile})`,
     url: image,
@@ -240,12 +259,13 @@ export default function PlayerSignature({
     >
       <p className="muted" style={{ marginTop: 0 }}>
         One picture of this profile, drawn by the server every time it is loaded — so it keeps up with the stats instead
-        of being a snapshot of today. Pick the theme, the columns and their bars, and whether it charts the last days.
+        of being a snapshot of today. Pick the theme, the stats and their bars, and whether it shows the favourites and
+        charts the last days.
       </p>
       {/* the real endpoint, not a mock-up of it: what is on screen here is what will be on screen there.
           `height` follows the rows the chosen stats need, so the box does not jump as the picture loads. */}
       <div className="signature-preview">
-        <img src={image} alt={alt} width={CARD_WIDTH} height={height} loading="lazy" />
+        <img src={image} alt={alt} width={width} height={height} loading="lazy" />
       </div>
 
       {choices.length > 0 && (
@@ -256,7 +276,7 @@ export default function PlayerSignature({
               ? `${picked.length} stats — the most a card can hold. Take one off to add another.`
               : chosen
                 ? `${picked.length} ${picked.length === 1 ? "stat" : "stats"} in ${rows} ${rows === 1 ? "row" : "rows"}, in the order you picked them. Up to ${maxStats}.`
-                : `The ${picked.length} ${serverRef} leads with. Picking another ADDS it to these — the card grows a row for every four.`
+                : `The ${picked.length} ${serverRef} leads with. Picking another ADDS it to these — the card grows with them.`
           }
         >
           <div className="signature-stats">
@@ -308,6 +328,13 @@ export default function PlayerSignature({
       </Field>
 
       <SwitchRow
+        label="Favourites"
+        hint="Their team, weapon, map… with a picture each, beside the stats. It makes the card wider."
+        checked={favourites}
+        onChange={setFavourites}
+      />
+
+      <SwitchRow
         label="Bars"
         hint="Under each column that has one, the bar the Players ranking draws for it (its Columns' bars)."
         checked={showBars}
@@ -320,7 +347,7 @@ export default function PlayerSignature({
             {saving ? "Saving…" : "Make this the server's default"}
           </button>
           <span className="muted">
-            What every card draws when its link does not choose: the theme, the columns, the bars and the chart.
+            What every card draws when its link does not choose: the theme, the stats, the favourites, the bars and the chart.
           </span>
         </div>
       </Can>

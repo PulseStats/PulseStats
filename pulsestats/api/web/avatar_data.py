@@ -103,8 +103,8 @@ def _open(request: urllib.request.Request, deadline: _Deadline) -> Any:
     return opener.open(request, timeout=FETCH_TIMEOUT)
 
 
-def _encoded(raw: bytes) -> str | None:
-    media_type = _sniff(raw)
+def _encoded(raw: bytes, svg: bool = False) -> str | None:
+    media_type = "image/svg+xml" if svg and b"<svg" in raw[:2048] else _sniff(raw)
     if media_type is None or not raw or len(raw) > MAX_BYTES:
         return None
     return f"data:{media_type};base64,{base64.b64encode(raw).decode('ascii')}"
@@ -163,7 +163,10 @@ class AvatarData:
         except Exception as error:                 # a picture is decoration: nothing here is worth a 500
             logger.debug("Could not read the picture %r: %s", value[:120], error)
             raw = None
-        return self._remember(value, _encoded(raw) if raw else None)
+        # a drawing of ours (a team, a hit group): an SVG inside an <image> runs nothing and loads nothing. Never a
+        # fetched one: what another host answers has to be a picture by its bytes.
+        local_svg = "://" not in value and value.split("?", 1)[0].lower().endswith(".svg")
+        return self._remember(value, _encoded(raw, local_svg) if raw else None)
 
     def _read(self, value: str) -> bytes | None:
         parsed = urllib.parse.urlsplit(value)
