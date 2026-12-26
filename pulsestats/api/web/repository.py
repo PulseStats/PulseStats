@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
@@ -227,6 +228,50 @@ def text_match_clause(column: str, text: str, match: str) -> tuple[str, list[Any
     words = text.split() if match == "words" else [text]
     clauses = [f"{lowered} LIKE LOWER(%s) ESCAPE '{_LIKE_ESCAPE}'" for _ in words]
     return "(" + " AND ".join(clauses) + ")", [_like_anywhere(word) for word in words]
+
+
+# How an info filter compares (?info_filter=key:op:value): the text ops, then the number ones, then with or without a value
+INFO_TEXT_OPS = ("is", "not", "has", "lacks")
+INFO_NUMBER_OPS = ("is", "not", "min", "max")
+INFO_VALUE_OPS = ("empty", "filled")
+
+
+@dataclass(frozen=True)
+class InfoFilter:
+    """One condition on an info: `values` are texts (any of them, in any case), or one number for a numeric info."""
+    info_id: int
+    op: str
+    values: tuple[Any, ...]
+    initial: Any                                  # what an entity without a row for the info holds
+    numeric: bool = False
+
+
+def info_filter_clause(wanted: InfoFilter) -> tuple[str, list[Any]]:
+    """
+    An InfoFilter as a condition on `e` and its parameters. An entity that has no row for the info holds its initial
+    value, so "the maps anybody may nominate" finds the ones nothing was ever said about too.
+    """
+    initial = wanted.initial
+    text = "" if initial is None else ("true" if initial else "false") if isinstance(initial, bool) else str(initial)
+    held = ("COALESCE((SELECT NULLIF(JSON_UNQUOTE(fv.info_value), 'null') FROM pulsestats_info_values fv "
+            "WHERE fv.entity_id = e.id AND fv.info_id = %s), %s)")
+    params: list[Any] = [int(wanted.info_id), text]
+    if wanted.op in INFO_VALUE_OPS:
+        nothing = "('', '0', '0.0')" if wanted.numeric else "('')"
+        return f"{held} {'IN' if wanted.op == 'empty' else 'NOT IN'} {nothing}", params
+    if wanted.numeric:
+        compare = {"is": "=", "not": "<>", "min": ">=", "max": "<="}[wanted.op]
+        return f"({held} + 0) {compare} %s", [*params, wanted.values[0]]
+    if not wanted.values:
+        return "1 = 0" if wanted.op in ("is", "has") else "1 = 1", []
+    if wanted.op in ("is", "not"):
+        places = ", ".join(["LOWER(%s)"] * len(wanted.values))
+        return f"LOWER({held}) {'IN' if wanted.op == 'is' else 'NOT IN'} ({places})", [*params, *wanted.values]
+    # the value is read once per text looked for: nearly always one
+    negated, joined = ("NOT ", " AND ") if wanted.op == "lacks" else ("", " OR ")
+    clauses = [f"LOWER({held}) {negated}LIKE LOWER(%s) ESCAPE '{_LIKE_ESCAPE}'" for _ in wanted.values]
+    return ("(" + joined.join(clauses) + ")",
+            [one for value in wanted.values for one in (*params, _like_anywhere(str(value)))])
 
 
 # The head-to-head of a comparison of players (head_to_head) reads at most this many of each player's events, the
@@ -552,6 +597,7 @@ class WebRepository:
                       text_match: str = "contains",
                       stat_filter: tuple[int, str, str, Any] | None = None,
                       entity_ids: Collection[int] | None = None, ids_only: bool = False,
+                      info_filters: Sequence[InfoFilter] = (),
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -566,7 +612,8 @@ class WebRepository:
 
         `info_id` + `info_value` is an exact match on one info, which is how "only the messages this player sent"
         is asked: the info is `entity_player` and its stored value is the player's target name. `info_value` may
-        be several target names, any of which matches - the players a name resolved to (#270).
+        be several target names, any of which matches - the players a name resolved to (#270). `info_filters` are
+        the conditions on any of its infos, all of which hold (InfoFilter): a lookup on the primary key per row each.
 
         The advanced search adds two more things: `min_value`/`max_value` narrow the sorted stat (the weapons with
         more than 100 kills), which only applies while one is being sorted by - the join is what holds the value -
@@ -671,6 +718,10 @@ class WebRepository:
             conditions.append("(" + (" OR ".join(spans) or "1 = 0") + ")")
         if stat_filter is not None:
             clause, clause_params = _stat_filter_clause(stat_filter)
+            conditions.append(clause)
+            where_params += clause_params
+        for wanted_info in info_filters:
+            clause, clause_params = info_filter_clause(wanted_info)
             conditions.append(clause)
             where_params += clause_params
 
@@ -815,6 +866,15 @@ class WebRepository:
         for row in rows:
             values.setdefault(int(row["entity_id"]), {})[int(row["info_id"])] = json_loads_maybe(row["info_value"])
         return values
+
+    def info_choices(self, info_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        """[{"value", "total"}]: the values the entities hold for one info, the most common first: what a filter offers."""
+        rows = self.db.fetch_all(
+            "SELECT JSON_UNQUOTE(info_value) AS value, COUNT(*) AS total FROM pulsestats_info_values "
+            "WHERE info_id = %s GROUP BY JSON_UNQUOTE(info_value) ORDER BY total DESC, value LIMIT %s",
+            (int(info_id), int(limit)))
+        return [{"value": str(row["value"]), "total": int(row["total"])} for row in rows
+                if row["value"] not in (None, "", "null")]
 
     def entity_data_for(self, wanted: Collection[tuple[int, str]]) -> dict[tuple[int, str], dict[str, Any]]:
         """(type_id, target_name) -> the entity's `data`, for a page's linked entities at once: their pictures (a

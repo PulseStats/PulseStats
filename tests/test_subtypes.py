@@ -104,6 +104,45 @@ class SubtypeTests(WebBase):
         one = (await self.web.get("/api/servers/test1/entity-types/french")).json()
         self.assertEqual(one["entities_count"], 2)
 
+    async def test_the_entities_are_filtered_by_any_info(self):
+        em = self.server.entity_manager
+        for key, initial in (("nominate_only", {"type": "string", "initial": ""}), ("min_players", {"type": "int", "initial": 0})):
+            await em.info_manager.manage_info_registry({"entity_type": "map", "info_key": key, "display_name": key,
+                                                        "value_config": initial})
+        for name, only, players in (("ze_a", "", 0), ("ze_b", "Leader", 20), ("ze_c", "VIP, Leader", 40), ("ze_d", "Admin", 0)):
+            entity = await em.get_or_create_entity("map", name)
+            entity.set_info_value("nominate_only", only)
+            entity.set_info_value("min_players", players)
+        await em.get_or_create_entity("map", "ze_e")                                # nothing was ever said about it
+        await self.server.flush()
+
+        async def found(filters):
+            response = await self.web.get("/api/servers/test1/entity-types/map/entities", info_filter=filters)
+            self.assertEqual(response.status, 200, response.text)
+            return "".join(sorted(row["target_name"][-1] for row in response.json()["items"]))
+
+        for filters, expected in (
+            (["nominate_only:empty"], "ae"), (["nominate_only:filled"], "bcd"), (["nominate_only:has:leader"], "bc"),
+            (["nominate_only:is:Leader"], "b"), (["nominate_only:lacks:Leader"], "ade"), (["nominate_only:not:admin"], "abce"),
+            (["min_players:min:20"], "bc"), (["min_players:max:20"], "abde"), (["min_players:is:20.0"], "b"),
+            (["nominate_only:has:leader", "min_players:max:30"], "b"), (["min_players:empty"], "ade"),
+            (["nominate_only:has:"], "abcde"),                                       # still being typed
+        ):
+            with self.subTest(filters=filters):
+                self.assertEqual(await found(filters), expected)
+        for bad in ("nope:is:1", "nominate_only:min:3", "min_players:is:many", "min_players", "min_players:max:nan"):
+            response = await self.web.get("/api/servers/test1/entity-types/map/entities", info_filter=bad)
+            self.assertEqual(response.status, 400, bad)
+        offered = (await self.web.get("/api/servers/test1/entity-types/map/infos/nominate_only/choices")).json()["items"]
+        self.assertEqual({row["value"] for row in offered}, {"Leader", "VIP, Leader", "Admin"})
+
+    async def test_an_info_that_names_an_entity_is_filtered_by_its_name(self):
+        for asked, total in (("country:is:FR", 2), ("country:not:FR", 1), ("country:is:nowhere", 0)):
+            page = await self.web.get("/api/servers/test1/entity-types/player/entities", info_filter=asked)
+            self.assertEqual(page.json()["total"], total, asked)
+        players = (await self.web.get("/api/servers/test1/entity-types/player/infos/country/choices")).json()
+        self.assertEqual(players, {"items": []})
+
     async def test_a_filter_subtype_is_ranked_in_game(self):
         """#381: `!getstats french` is the players' ranking, narrowed to the French, whose rows open as players."""
         await self.server.entity_manager.register_entity_type(

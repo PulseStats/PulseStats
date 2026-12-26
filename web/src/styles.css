@@ -2905,6 +2905,25 @@ a + .dot-label {
   overflow: hidden;
 }
 
+/* A type's info filters: a row each, the whole width of the panel */
+.info-filters {
+  grid-column: 1 / -1;
+  justify-items: start;
+}
+
+.info-filter {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.4fr) auto;
+  width: 100%;
+}
+
+@media (max-width: 640px) {
+  .info-filter {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
 .advanced-panel.leaving {
   animation: fold 0.2s cubic-bezier(0.4, 0, 1, 1) both;
 }

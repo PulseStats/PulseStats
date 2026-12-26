@@ -15,7 +15,7 @@ from datetime import datetime
 from unittest import mock
 
 from pulsestats.Constants import ValueType
-from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.repository import InfoFilter, WebRepository, info_filter_clause
 from pulsestats.core import Repository as repository_module
 from pulsestats.core.Repository import RankingRules, Repository
 from tests.test_integration import A, B, death
@@ -65,6 +65,25 @@ class LeaderboardSqlTests(unittest.TestCase):
                 self.assertTrue(db.statements[-1].startswith("SELECT e.target_name, "), db.statements[-1])
         WebRepository(db).leaderboard(5, "value_int", bots=False, rules=RankingRules(hide_bots=True))
         self.assertTrue(db.statements[-1].startswith("SELECT STRAIGHT_JOIN "), db.statements[-1])
+
+    def test_an_info_filter_is_a_lookup_per_row_with_every_text_a_parameter(self):
+        for op, values, numeric, expected, params in (
+            ("has", ("50%",), False, "LIKE LOWER(%s) ESCAPE", [4, "", "%50"]),
+            ("lacks", ("VIP",), False, "NOT LIKE LOWER(%s)", [4, "", "%VIP%"]),
+            ("is", ("a", "b"), False, "IN (LOWER(%s), LOWER(%s))", [4, "", "a", "b"]),
+            ("max", (30.0,), True, "+ 0) <= %s", [4, "", 30.0]),
+            ("empty", (), True, "IN ('', '0', '0.0')", [4, ""]),
+        ):
+            with self.subTest(op=op):
+                clause, given = info_filter_clause(InfoFilter(4, op, values, "", numeric))
+                self.assertIn(expected, clause)
+                self.assertEqual(clause.count("%s"), len(given))
+                self.assertEqual(given[:2], params[:2])
+                self.assertTrue(str(given[-1]).startswith(str(params[-1])), given)
+        self.assertEqual(info_filter_clause(InfoFilter(4, "is", (), "")), ("1 = 0", []))      # a name nobody has
+        db = RecordingDb()
+        WebRepository(db).list_entities(3, info_filters=[InfoFilter(4, "is", ("x",), "")])
+        self.assertTrue(all("fv.info_id = %s" in statement for statement in db.statements))
 
     def test_a_total_given_is_not_counted_again(self):
         db = RecordingDb()
