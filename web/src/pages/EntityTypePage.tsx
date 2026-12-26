@@ -32,6 +32,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
+import InfoFilters, { isSetInfoFilter } from "../components/InfoFilters";
 import LinksEditor from "../components/LinksEditor";
 import {
   RankingColumnsEditor,
@@ -126,6 +127,8 @@ const ENTITIES_SEARCH = {
   before: "",
   info: "",
   info_value: "",
+  /** Conditions on its infos (InfoFilters), `key:op:value` a line. */
+  infos: "",
   /** The chat of one map, one day, one week (#273): the period's kind and its id. */
   period_kind: "",
   period: "",
@@ -205,6 +208,9 @@ export default function EntityTypePage() {
   const debounced = useDebounced(search);
   // the advanced search's "sent by" resolves a name on the server (#270): one request per pause, not per key
   const debouncedInfoValue = useDebounced(filters.infoValue);
+  // "the maps a leader may nominate": conditions on any info of the type, all of which hold
+  const infoFilters = url.infos ? url.infos.split("\n") : [];
+  const debouncedInfoFilters = useDebounced(url.infos).split("\n").filter(isSetInfoFilter);
   const around = Number(url.around) > 0 ? url.around : "";
   const stat = params.get("stat") ?? "";
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
@@ -261,7 +267,7 @@ export default function EntityTypePage() {
   const canRank = (type.data?.stats ?? []).some((definition) => definition.is_leaderboard);
   // a link to a search of the entities (#271) opens on the entities, where that search is
   const linkedSearch = Boolean(
-    url.q || url.min || url.max || url.since || url.before || url.info_value || url.period || url.subtype || around,
+    url.q || url.min || url.max || url.since || url.before || url.info_value || url.infos || url.period || url.subtype || around,
   );
   // A group of players - a clan, a badge, a country - is ranked by its members' stats rather than by a stat of its
   // own: its Ranking tab is that listing, best first under a podium, so it reads like every other ranking.
@@ -324,6 +330,7 @@ export default function EntityTypePage() {
       // "only the ones this entity is attached to" — the messages one player sent
       info: tab === "entities" ? filters.infoKey || undefined : undefined,
       info_value: tab === "entities" && filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
+      info_filter: tab === "entities" ? debouncedInfoFilters : undefined,
       // what was said during one period (#273): the API turns it into that period's window of time
       period: tab === "entities" ? filters.period || undefined : undefined,
       subtype: subtypeFilter || undefined,
@@ -344,6 +351,7 @@ export default function EntityTypePage() {
         filters.infoKey && filters.infoValue ? filters.infoValue : "",
         filters.period,
         filters.order === "asc" ? "asc" : "",
+        ...infoFilters.filter(isSetInfoFilter),
       ].filter(Boolean).length,
     [url, stat],
   );
@@ -950,6 +958,7 @@ export default function EntityTypePage() {
             activeCount={activeFilters}
             onClear={() => {
               setFilters(NO_FILTERS);
+              setUrl({ infos: "" });
               setOffset(0);
             }}
           >
@@ -977,6 +986,16 @@ export default function EntityTypePage() {
                 />
               </Field>
             )}
+            <InfoFilters
+              serverRef={serverRef}
+              typeCode={code}
+              infos={detail.infos}
+              value={infoFilters}
+              onChange={(next) => {
+                setUrl({ infos: next.join("\n"), around: "" });
+                setOffset(0);
+              }}
+            />
             <Field
               label={stat ? `${stat} at least` : "Value at least"}
               hint={stat ? undefined : "Pick a stat above to filter by its value."}

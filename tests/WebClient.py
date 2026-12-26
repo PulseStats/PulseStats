@@ -74,7 +74,7 @@ class WebClient:
 
     async def request(self, method: str, path: str, params: dict | None = None, json_body: Any = None,
                       headers: dict | None = None) -> Response:
-        query = urlencode({k: v for k, v in (params or {}).items() if v is not None})
+        query = urlencode({k: v for k, v in (params or {}).items() if v is not None}, doseq=True)
         body = b"" if json_body is None else json.dumps(json_body).encode()
         raw_headers = [(b"host", b"testserver")]
         if body:

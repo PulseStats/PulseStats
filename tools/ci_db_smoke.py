@@ -28,7 +28,7 @@ from pulsestats.core.Config import Config                                     # 
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
 from pulsestats.api.web import repository as web_repository_module             # noqa: E402
-from pulsestats.api.web.repository import WebRepository                       # noqa: E402
+from pulsestats.api.web.repository import InfoFilter, WebRepository           # noqa: E402
 from pulsestats.api.web.routes.charts import hourly_points                     # noqa: E402
 from pulsestats.core.Repository import RankingRules, Repository               # noqa: E402
 from pulsestats.utils.common import hash_token, utcnow                        # noqa: E402
@@ -638,6 +638,17 @@ async def main() -> int:
     check("a listing counts the holders of each row and adds up what they did (ak47 holds ze_smoke, 3 kills)",
           listed_total >= 1 and int(by_name["ze_smoke"]["holders"]) == 1 and float(by_name["ze_smoke"]["holders_total"]) == 3.0,
           listed)
+    # the filters of an info (?info_filter=): each op's condition on a real server, a row nobody wrote being the initial value
+    kept = [InfoFilter(slot_info.id, op, values, "") for op, values in (
+        ("has", ("SMOKE",)), ("is", ("ZE_smoke", "x")), ("not", ("other",)), ("lacks", ("100%",)), ("filled", ()))]
+    check("every text filter of an info finds the weapon that holds it",
+          "ak47" in [row["target_name"] for row in web.list_entities(weapon_type.id, info_filters=kept, limit=500)[0]])
+    check("...and an unwritten info is its initial value, a number compared as one",
+          "ak47" not in [row["target_name"] for row in web.list_entities(
+              weapon_type.id, info_filters=[InfoFilter(slot_info.id, "empty", (), "")], limit=500)[0]]
+          and web.list_entities(weapon_type.id, info_filters=[InfoFilter(0, "max", (3.0,), 2, True)])[1]
+          == web.list_entities(weapon_type.id)[1])
+    check("the values an info filter offers", "ze_smoke" in [row["value"] for row in web.info_choices(slot_info.id)])
     # the members of a group by their info's value (migration 020): value_key and its index, for `get group(s)`
     check("value_key is the unquoted value", one(db, "SELECT value_key FROM pulsestats_info_values WHERE entity_id = %s "
                                                       "AND info_id = %s", (ak47_id, slot_info.id)) == "ze_smoke")

@@ -13,6 +13,7 @@ Like MemoryRepository it is deliberately dumb: it does not validate SQL, only be
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from datetime import timedelta
 from typing import Any, Collection, Sequence
 
@@ -232,7 +233,8 @@ class MemoryWebRepository:
                       holders_info_id: int | None = None,
                       holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
                       text_match: str = "contains", stat_filter: Any = None,
-                      entity_ids: Collection[int] | None = None, ids_only: bool = False) -> tuple[list[dict], int]:
+                      entity_ids: Collection[int] | None = None, ids_only: bool = False,
+                      info_filters: Any = ()) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         wanted_text_infos = {int(one) for one in text_info_ids}
@@ -257,6 +259,8 @@ class MemoryWebRepository:
                 if not matched:
                     continue
             if stat_filter is not None and not self._stat_held(entity_id, stat_filter):
+                continue
+            if not all(self._info_held(entity_id, one) for one in info_filters):
                 continue
             if info_id is not None and info_value is not None:
                 # like the SQL: one value, or any of several (the players a name resolved to, #270)
@@ -328,6 +332,25 @@ class MemoryWebRepository:
         else:
             rows.sort(key=lambda r: r["id"], reverse=descending)
         return rows[offset:offset + limit], len(rows)
+
+    def _info_held(self, entity_id: int, wanted: Any) -> bool:
+        """repository.info_filter_clause by hand: an entity with no row holds the info's initial value."""
+        held = self.repository.info_values.get((entity_id, int(wanted.info_id)))
+        held = wanted.initial if held is None else held
+        if wanted.op in ("empty", "filled"):
+            return (held in (None, "") or (wanted.numeric and not held)) == (wanted.op == "empty")
+        if wanted.numeric:
+            number, value = float(held or 0), wanted.values[0]
+            return {"is": number == value, "not": number != value, "min": number >= value, "max": number <= value}[wanted.op]
+        text = str(held).lower()
+        values = [str(value).lower() for value in wanted.values]
+        found = text in values if wanted.op in ("is", "not") else any(value in text for value in values)
+        return found == (wanted.op in ("is", "has"))
+
+    def info_choices(self, info_id: int, limit: int = 50) -> list[dict]:
+        counted = Counter(str(value) for (_entity, iid), value in self.repository.info_values.items()
+                          if iid == int(info_id) and value not in (None, ""))
+        return [{"value": value, "total": total} for value, total in sorted(counted.items(), key=lambda one: (-one[1], one[0]))[:limit]]
 
     def entities_of_type(self, type_id: int) -> list[dict]:
         return [{"id": entity_id, "target_name": name, "data": self._data_of(entity_id)}

@@ -42,12 +42,14 @@ export class ApiError extends Error {
   }
 }
 
-export type Query = Record<string, string | number | boolean | null | undefined>;
+/** A list is the parameter repeated: `?info_filter=a&info_filter=b`. */
+export type Query = Record<string, string | number | boolean | string[] | null | undefined>;
 
 function url(path: string, query?: Query): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
+    if (Array.isArray(value)) value.forEach((one) => search.append(key, one));
+    else if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
   }
   const queryString = search.toString();
   return `${BASE}${path}${queryString ? `?${queryString}` : ""}`;

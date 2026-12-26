@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import math
 import time
 
 from datetime import datetime
@@ -51,7 +52,14 @@ from pulsestats.api.web.dependencies import (
     unseen_types,
     web_repository,
 )
-from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
+from pulsestats.api.web.repository import (
+    INFO_NUMBER_OPS,
+    INFO_TEXT_OPS,
+    INFO_VALUE_OPS,
+    TEXT_MAX_WORDS,
+    InfoFilter,
+    WebRepository,
+)
 from pulsestats.api.web.routes import breakdowns, players as player_routes
 from pulsestats.entity import breakdown
 from pulsestats.entity import links as entity_link_specs
@@ -64,6 +72,9 @@ router = APIRouter(prefix="/api/servers", tags=["entities"])
 # How long a ranking's total (WebRepository.leaderboard_total) is kept: it counts every ranked row, ~130 ms on a
 # server of 139k players, at every page of every ranking (17/12/2026)
 LEADERBOARD_TOTAL_SECONDS = 60.0
+MAX_INFO_FILTERS = 8
+# how long the values a filter offers are kept (info_choices)
+INFO_CHOICES_SECONDS = 60.0
 
 
 def _hidden_allowed(viewer: Viewer) -> bool:
@@ -189,6 +200,79 @@ def _filter_subtype(server: Any, code: str, subtype: str,
     return narrowed
 
 
+async def _info_filters(context: WebContext, repository: WebRepository, entity_type: Any, asked: list[str] | None,
+                        viewer: Viewer) -> list[InfoFilter]:
+    """
+    ?info_filter=key:op:value, each one a condition on an info of the type: `is`, `not`, `has` (contains), `lacks`,
+    `min`, `max` (a number, a unix time), and `empty` / `filled`, which take no value. An info that names another
+    entity is looked for by its target name or its name, as ?info_value= is.
+    """
+    if asked and len(asked) > MAX_INFO_FILTERS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"At most {MAX_INFO_FILTERS} info filters at once")
+    filters = []
+    for one in asked or []:
+        key, _, rest = one.partition(":")
+        op, _, value = rest.partition(":")
+        value = value.strip()
+        definition = entity_type.infos.get(key)
+        if definition is None or (definition.is_hidden and not _hidden_allowed(viewer)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' is not an info of '{entity_type.code}'")
+        numeric = definition.value_type.is_numeric
+        ops = (*(INFO_NUMBER_OPS if numeric else INFO_TEXT_OPS), *INFO_VALUE_OPS)
+        if op not in ops:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"info_filter '{key}' takes {', '.join(ops)}, not '{op}'")
+        if op not in INFO_VALUE_OPS and not value:
+            continue                                      # being typed: it narrows nothing yet
+        values: tuple[Any, ...] = (value,)
+        if op in INFO_VALUE_OPS:
+            values = ()
+        elif numeric:
+            try:
+                number = float(value)
+            except ValueError:
+                number = math.nan
+            if not math.isfinite(number):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"info_filter '{key}' compares with a number") from None
+            values = (number,)
+        elif definition.value_entity_type is not None:
+            target_type = definition.value_entity_type
+            if await context.run(repository.get_entity_row, target_type.id, value) is None:
+                values = tuple(await context.run(repository.entity_ids_named, target_type.id, value))
+            op = {"has": "is", "lacks": "not"}.get(op, op)
+        filters.append(InfoFilter(definition.id, op, values, definition.default_value, numeric))
+    return filters
+
+
+@router.get("/{server_ref}/entity-types/{code}/infos/{info_key}/choices")
+async def info_choices(
+    code: str,
+    info_key: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The values the entities of a type hold for one info, the most common first, each with its `name` when it names an
+    entity: what the info filter of the type's page offers. Empty for the players and the logs, whose values are as
+    many as they are.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    definition = entity_type.infos.get(info_key)
+    if definition is None or (definition.is_hidden and not _hidden_allowed(viewer)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{info_key}' is not an info of '{code}'")
+    if entity_type.is_player or entity_type.is_log:
+        return {"items": []}
+    found = await context.cached(("info_choices", definition.id), INFO_CHOICES_SECONDS, repository.info_choices,
+                                 definition.id)
+    target_type = definition.value_entity_type
+    names = (await context.run(repository.entity_names_for, [(target_type.id, one["value"]) for one in found])
+             if target_type is not None and found else {})
+    return {"items": [{**one, "name": names.get((target_type.id, one["value"])) if target_type is not None else None}
+                      for one in found]}
+
+
 @router.get("/{server_ref}/entity-types/{code}/entities")
 async def list_entities(
     code: str,
@@ -201,6 +285,10 @@ async def list_entities(
                                    description="The value `info` must hold (needs ?info=). For an info that points "
                                                "at another entity, a name works too: a player's name matches "
                                                "the messages of every player it names"),
+    info_filter: Annotated[list[str] | None, Query(
+        description="A condition on any info of the type, key:op:value (nominate_only:has:Leader, min_players:max:30, "
+                    "nominate_only:empty). Ops: is, not, has, lacks for a text, is, not, min, max for a number, empty and "
+                    "filled for both. Repeat it: all of them hold")] = None,
     order: str = Query("desc", pattern="^(asc|desc)$"),
     text: str | None = Query(None, max_length=128,
                              description="Only entities whose own text holds this (a chat message's words), "
@@ -254,7 +342,8 @@ async def list_entities(
       listing of them without this could only show synthetic ids and a timestamp.
 
     `?search=` covers the text of those infos too, and `?info=player&info_value=<steamid>` is "only the ones
-    this player sent".
+    this player sent". `?info_filter=` is a condition on any info, as many as needed: the maps a leader may nominate
+    (`nominate_only:has:Leader`) with at most 30 players (`min_players:max:30`).
 
     `?text=` is the search a player's chat history has (#216): only the text infos themselves, never the name of
     who said it - on a history narrowed to Alice, `?search=Alice` matches every line she ever wrote, because
@@ -330,6 +419,7 @@ async def list_entities(
                 named = await context.run(repository.entity_ids_named, target_type.id, needle)
                 if named:
                     info_values = named
+    info_filters = await _info_filters(context, repository, entity_type, info_filter, viewer)
     # "the Nemesis maps" (#319): a filter sub-type of this type is this listing, narrowed by the sub-type's rule
     stat_filter = None
     if subtype:
@@ -437,7 +527,7 @@ async def list_entities(
                                              ("players_stat", players_stat), ("min_value", min_value),
                                              ("max_value", max_value), ("created_since", created_since),
                                              ("created_before", created_before), ("period", period),
-                                             ("subtype", subtype))
+                                             ("subtype", subtype), ("info_filter", info_filter or None))
                     if value not in (None, "")]
         if narrowed or by_players_count or derived_sort is not None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -453,7 +543,8 @@ async def list_entities(
                                 search_info_ids=searchable_infos, info_id=filter_info_id, info_value=info_values,
                                 search_info_targets=search_info_targets, holders_info_id=holders_info_id,
                                 holders_sort=holders_sort, text=text, text_info_ids=text_infos,
-                                text_match=text_match, stat_filter=stat_filter, created_windows=created_windows)
+                                text_match=text_match, stat_filter=stat_filter, created_windows=created_windows,
+                                info_filters=info_filters)
     if derived_sort is not None:
         rows, total = await listings.page_by_formula(context, repository, entity_type, derived_sort, listing,
                                                      order == "desc", offset, paging.limit)
@@ -765,7 +856,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 # a country or a clan has no stat of its own: its #1 is the first row of its listing, ranked by
                 # its players' main stat added up (#318)
                 payload = await list_entities(
-                    code=entity_type.code, search=None, stat=None, info=None, info_value=None, order="desc",
+                    code=entity_type.code, search=None, stat=None, info=None, info_value=None, info_filter=None, order="desc",
                     text=None, text_match="contains", min_value=None, max_value=None, created_since=None,
                     created_before=None, players_stat=None, by_players_count=False, players_how=None,
                     subtype=None, period=None,
@@ -972,7 +1063,7 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
         # the ones that name this entity (#777): the bosses whose map is this map, its type's listing narrowed to
         # them and sorted by the stat - every argument spelled out, as below
         payload = await list_entities(code=link.entity_type.code, search=None, stat=link.stat_key, info=spec.info,
-                                      info_value=target, order=spec.order, text=None, text_match="contains",
+                                      info_value=target, info_filter=None, order=spec.order, text=None, text_match="contains",
                                       min_value=None, max_value=None, created_since=None, created_before=None,
                                       players_stat=None, by_players_count=False, players_how=None, subtype=None,
                                       period=None, around=None, trend_days=7, context=context, server=server,
