@@ -453,8 +453,8 @@ class Server:
         What a pause stops is everything a ranking is made of, and only that: the events played during it are
         processed as `paused` (EventManager._process_event), the sessions stop adding seconds
         (PlayerSession.pause), and the periods are handled so no award is ever worked out from the pause:
-          * the periods an EVENT opened (the map, the round) close now, at the moment it started, with their
-            awards from what was counted before. The map or round being played goes on unranked, and the next
+          * the periods an EVENT opened (the map, the round) close now, at the moment it started, with what was
+            counted before and no awards. The map or round being played goes on unranked, and the next
             `map_start` / `round_start` after the resume opens the next one;
           * the calendar windows (day, week) stay open and closing them waits for the resume (PeriodManager.tick):
             their counters do not move meanwhile, and an award given at midnight would be a stat change in the
@@ -538,6 +538,8 @@ class Server:
         online plays in them again.
         """
         held = self.period_manager.active_pause()
+        if held is not None:
+            self.period_manager.mark_interrupted(held[1])
         if (held is not None) == self.stats_held:
             return
         self.stats_held = held is not None

@@ -78,6 +78,9 @@ map of an event weekend); *Map* + `ze_mako_reactor` + only when `event.weapon ==
   it open and close, and the pause ends with its period: the next map counts. The event that opens a paused period
   (its `map_start`) is held too, and so are the `period_start`, `period_end` and `award_given` of the paused period
   itself; those of the other periods (the day a paused map is played in) are not.
+- **A map paused in the middle gives no awards**, whether the pause ends before the map does or not. What was counted
+  outside the pause is kept. The same goes for its rounds. A day, a week, or an event of several maps still gives
+  its own awards, on what counted.
 - A disconnect still counts the seconds played before the pause (they leave the paused time out).
 - **A pause that follows what is played.** The config key `PauseStatsWhen` is an expression on what a period is about:
   `scope.type == 'map' and scope.infos.category == 'MG'` pauses every MG map, the ones added later too. It reads `scope`

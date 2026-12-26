@@ -163,6 +163,7 @@ class Period:
     dirty_players: set[int] = field(default_factory=set)
     offline: bool = False                                                    # closed because its server went offline (data.offline)
     paused: bool = False                                                     # closed because the ranking was paused (data.paused, #753)
+    interrupted: bool = False                                                # a stat pause held it, all of it or a part: no awards
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -838,6 +839,23 @@ class PeriodManager:
                 return rule, period
         return None
 
+    def mark_interrupted(self, holding: Period) -> None:
+        """
+        A stat pause holds the server for `holding`: the periods an event opened and that are played under it (the
+        map, its round) give no awards when they close, also when the pause ends before they do - half a map says
+        nothing about who was the best on it. Not the calendar windows, which are more than what is paused, nor a
+        period wider than `holding`: an event of three maps keeps its awards when one of them is paused.
+        """
+        held = self.types.get(holding.kind)
+        for period in self.open.values():
+            ptype = self.types.get(period.kind)
+            if ptype is not None and ptype.interval_days:
+                continue
+            if (period is not holding and held is not None and ptype is not None and held.level is not None
+                    and ptype.level is not None and ptype.level > held.level):
+                continue
+            period.interrupted = True
+
     def holds_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime,
                     check: Callable[[PauseRule], bool] | None = None) -> PauseRule | None:
         """
@@ -934,7 +952,10 @@ class PeriodManager:
         return list(chosen.values())
 
     def compute_awards(self, period: Period) -> list[tuple[str, int, int, float]]:
+        """(award key, entity id, rank, value) of every award. None for a period a pause cut: half a map has no best player."""
         out: list[tuple[str, int, int, float]] = []
+        if period.paused or period.interrupted:
+            return out
         for d in self.applicable_awards(period):
             candidates = []
             skipped, problem = 0, ""
@@ -1221,8 +1242,9 @@ class PeriodManager:
     async def close_event_periods(self, ended_at: datetime) -> list[Period]:
         """
         The ranking was paused (#753): close every period an EVENT opened (map, round...), ended at `ended_at`,
-        narrowest first, the way close_offline_periods does. What they counted until then is real and gets its
-        awards; what is played during the pause is no period's. The calendar windows stay open (tick).
+        narrowest first, the way close_offline_periods does. What they counted until then is kept, but they give no
+        awards (compute_awards): the map was not played to its end. What is played during the pause is no period's.
+        The calendar windows stay open (tick).
         """
         order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
         kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
