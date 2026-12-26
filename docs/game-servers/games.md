@@ -9,32 +9,32 @@
 
 | Game | Game plugin | Game pack |
 |---|---|---|
-| Counter-Strike: Source | `pulsestats_css` | `css_default.json` |
-| Counter-Strike: Source, zombie mods (ZombieReloaded) | `pulsestats_zombie` | `css_zombie.json` |
-| Counter-Strike: Source, Zombie Escape | `pulsestats_zombie` + srcdslab's `BossHP` | `css_ze.json` |
-| Team Fortress 2 | `pulsestats_tf2` | `tf2.json` |
-| Left 4 Dead | `pulsestats_l4d` | `l4d.json` |
-| Left 4 Dead 2 | `pulsestats_l4d` | `l4d2.json` |
-| Day of Defeat: Source | `pulsestats_dods` | `dods.json` |
-| Counter-Strike: Global Offensive | `pulsestats_csgo` | `csgo.json` |
-| Half-Life 2: Deathmatch | `pulsestats_source` | `hl2mp.json` |
-| Half-Life 2 Capture the Flag | `pulsestats_source` | `hl2ctf.json` |
-| Insurgency: Modern Infantry Combat | `pulsestats_insmod` | `insmod.json` |
-| Zombie Panic! Source | `pulsestats_source` | `zps.json` |
-| Age of Chivalry | `pulsestats_source` | `aoc.json` |
-| NeoTokyo | `pulsestats_source` | `nts.json` |
-| CSPromod | `pulsestats_source` | `csp.json` |
-| Fistful of Frags | `pulsestats_source` | `fof.json` |
-| Fortress Forever | `pulsestats_source` | `ff.json` |
-| The Hidden: Source | `pulsestats_source` | `hidden.json` |
-| Battle Grounds 2 | `pulsestats_source` | `bg2.json` |
-| Stargate: The Last Stand | `pulsestats_source` | `sgtls.json` |
-| Dystopia | `pulsestats_source` | `dystopia.json` |
-| Nuclear Dawn | `pulsestats_nd` | `nd.json` |
-| Pirates, Vikings and Knights II | `pulsestats_pvkii` | `pvkii.json` |
-| GoldenEye: Source | `pulsestats_ges` | `ges.json` |
-| Dino D-Day | `pulsestats_dinodday` | `dinodday.json` |
-| Any other Source game or mod | `pulsestats_source` | `source_default.json` |
+| Counter-Strike: Source | `pulsestats_css` | [`css_default.json`](../packs/css_default.md) |
+| Counter-Strike: Source, zombie mods (ZombieReloaded) | `pulsestats_zombie` | [`css_zombie.json`](../packs/css_zombie.md) |
+| Counter-Strike: Source, Zombie Escape | `pulsestats_zombie` + srcdslab's `BossHP` | [`css_ze.json`](../packs/css_ze.md) |
+| Team Fortress 2 | `pulsestats_tf2` | [`tf2.json`](../packs/tf2.md) |
+| Left 4 Dead | `pulsestats_l4d` | [`l4d.json`](../packs/l4d.md) |
+| Left 4 Dead 2 | `pulsestats_l4d` | [`l4d2.json`](../packs/l4d2.md) |
+| Day of Defeat: Source | `pulsestats_dods` | [`dods.json`](../packs/dods.md) |
+| Counter-Strike: Global Offensive | `pulsestats_csgo` | [`csgo.json`](../packs/csgo.md) |
+| Half-Life 2: Deathmatch | `pulsestats_source` | [`hl2mp.json`](../packs/hl2mp.md) |
+| Half-Life 2 Capture the Flag | `pulsestats_source` | [`hl2ctf.json`](../packs/hl2ctf.md) |
+| Insurgency: Modern Infantry Combat | `pulsestats_insmod` | [`insmod.json`](../packs/insmod.md) |
+| Zombie Panic! Source | `pulsestats_source` | [`zps.json`](../packs/zps.md) |
+| Age of Chivalry | `pulsestats_source` | [`aoc.json`](../packs/aoc.md) |
+| NeoTokyo | `pulsestats_source` | [`nts.json`](../packs/nts.md) |
+| CSPromod | `pulsestats_source` | [`csp.json`](../packs/csp.md) |
+| Fistful of Frags | `pulsestats_source` | [`fof.json`](../packs/fof.md) |
+| Fortress Forever | `pulsestats_source` | [`ff.json`](../packs/ff.md) |
+| The Hidden: Source | `pulsestats_source` | [`hidden.json`](../packs/hidden.md) |
+| Battle Grounds 2 | `pulsestats_source` | [`bg2.json`](../packs/bg2.md) |
+| Stargate: The Last Stand | `pulsestats_source` | [`sgtls.json`](../packs/sgtls.md) |
+| Dystopia | `pulsestats_source` | [`dystopia.json`](../packs/dystopia.md) |
+| Nuclear Dawn | `pulsestats_nd` | [`nd.json`](../packs/nd.md) |
+| Pirates, Vikings and Knights II | `pulsestats_pvkii` | [`pvkii.json`](../packs/pvkii.md) |
+| GoldenEye: Source | `pulsestats_ges` | [`ges.json`](../packs/ges.md) |
+| Dino D-Day | `pulsestats_dinodday` | [`dinodday.json`](../packs/dinodday.md) |
+| Any other Source game or mod | `pulsestats_source` | [`source_default.json`](../packs/source_default.md) |
 
 ## Team Fortress 2
 

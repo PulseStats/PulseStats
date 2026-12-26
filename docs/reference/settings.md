@@ -43,6 +43,8 @@ Settings (`pulsestats_settings`):
 | `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
 | `Steam.WebAPIKey` | empty | A [Steam Web API key](https://steamcommunity.com/dev/apikey). With one, a player's own Steam picture becomes their picture on the website; without one they keep their initials and Steam is never contacted. Saving it in the panel takes effect at once — no restart — and the next player to connect is looked up. Only a full administrator may read or change it, and the panel shows everyone else its last four characters. |
 | `Steam.Avatars` / `Steam.AvatarSize` / `Steam.AvatarRefreshDays` | `true` / `full` / `14` | Look a player's avatar up when they connect (`full` = 184px, `medium` = 64px, `small` = 32px) and keep it this many days before asking again (0 = only once). A picture set by hand in the panel is marked `manual` and never overwritten; clearing it hands it back to Steam, and `POST .../players/{id}/avatar` fetches one right now. |
+| `Steam.RequestTimeoutSeconds` | `5` | How long to wait for Steam before giving up on a lookup. |
+| `Website.*` | | What the website looks like: its title, logo, theme, message, sections and the players' Activity bar. On the **Website** page: [Look and feel](../website/customising.md). |
 | `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](web-api.md)). |
 | `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
 | `WebAPI.CORSOrigins` | `[]` | Origins the panel may call the API from; not needed when both are served from one host name. |

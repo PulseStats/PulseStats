@@ -22,6 +22,11 @@ Some pages are pulled from files elsewhere in the repository when the site is bu
 `web/README.md`, and *Plugin API* shows the two include files.
 Edit those files, not the pages.
 
+**The pages of the game packs** (`docs/packs/<pack>.md`) are written by `python tools/pack_docs.py` from `games/*.json`: every
+config key, formula, stat, event and award, with the descriptions the pack gives them. Run it after changing a pack and commit
+the pages with it; `tests/test_pack_docs.py` fails when one is out of date. The three pages that explain them (`index.md`,
+`configuration.md`, `formulas.md`) are written by hand.
+
 The look is `docs/stylesheets/extra.css`, and the home page is `docs/overrides/home.html`.
 
 ## Publish
