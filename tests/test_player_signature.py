@@ -65,6 +65,26 @@ class SignatureRenderTests(unittest.TestCase):
         parsed(document)
         self.assertNotIn("M" * 40, document)
 
+    def test_a_favourites_name_and_picture_are_escaped_too(self):
+        document = self.render(favourites=[{"label": "Map & more", "name": '<b>"x"</b>', "image": "https://x/y.png"},
+                                           {"label": "Team", "name": "CT", "image": "data:image/png;base64,AAAA"}])
+        parsed(document)
+        self.assertNotIn("<b>", document)
+        self.assertNotIn("https://x/y.png", document)                    # not embedded: its initials instead
+        self.assertEqual(document.count("<image"), 1)
+
+    def test_a_long_list_takes_two_columns_and_every_line_fits_the_card(self):
+        liked = [{"label": "Favourite map", "name": "ze_test"}]
+        for count in (0, 1, 6, 7, 16):
+            stats = [{"stat_key": f"s{n}", "display_name": f"Some stat {n}", "value": n * 1000, "bar": 50} for n in range(count)]
+            document = self.render(stats=stats, favourites=liked)
+            root = parsed(document).documentElement
+            height = float(root.getAttribute("height"))
+            self.assertEqual(height, sig.card_height(count, False, 1))
+            for text in root.getElementsByTagName("text"):
+                self.assertLess(float(text.getAttribute("y")), height)
+        self.assertEqual((sig.list_rows(6), sig.list_rows(7), sig.list_rows(16)), (6, 4, 8))
+
     # ---------------------------------------------------------------- what it draws
     def test_the_stats_are_drawn_with_their_figures_and_their_words(self):
         document = self.render(stats=[{"stat_key": "kills", "display_name": "Kills", "value": 1234},
@@ -238,7 +258,7 @@ class SignatureApiTests(WebBase):
         keys = [key for key, definition in player_type.stats.items()
                 if not definition.is_derived and not definition.is_hidden][:sig.MAX_STATS + 4]
         self.assertGreater(len(keys), sig.MAX_STATS)
-        response = await self.fetch(client=WebClient(self.app), stats=",".join(keys))
+        response = await self.fetch(client=WebClient(self.app), stats=",".join(keys), favourites="0")
         self.assertEqual(response.status, 200, response.text)
         parsed(response.text)
         # a stat label is the centred one; the rank's label is anchored to the end and shares the tracking
@@ -311,7 +331,7 @@ class SignatureApiTests(WebBase):
         self.give_a_picture(A, "https://avatars.steamstatic.com/abc_full.jpg")
         with mock.patch.object(self.context.avatars, "data_uri",
                                return_value="data:image/png;base64," + base64.b64encode(png).decode()) as asked:
-            response = await self.fetch(client=WebClient(self.app))
+            response = await self.fetch(client=WebClient(self.app), favourites="0")
         self.assertEqual(response.status, 200, response.text)
         parsed(response.text)
         self.assertIn("data:image/png;base64,", response.text)
@@ -331,11 +351,26 @@ class SignatureApiTests(WebBase):
     async def test_a_player_with_no_picture_gets_the_initials_and_no_lookup(self):
         """Most entities have no picture: "no picture" is the common answer, and it must cost nothing."""
         with mock.patch("pulsestats.api.web.avatar_data.urllib.request.urlopen") as opened:
-            response = await self.fetch(client=WebClient(self.app))
+            response = await self.fetch(client=WebClient(self.app), favourites="0")
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(opened.call_count, 0)
         self.assertNotIn("<image", response.text)
         self.assertIn(">AL<", response.text)             # Alice, as the panel would draw her
+
+    async def test_their_favourites_are_beside_the_stats_on_a_wider_card(self):
+        response = await self.fetch(client=WebClient(self.app))
+        parsed(response.text)
+        self.assertIn(f'width="{sig.WIDE}"', response.text)
+        self.assertIn("FAVOURITE WEAPON", response.text)
+        self.assertIn("AK-47", response.text)
+        self.assertNotIn("FAVOURITE TEAM", response.text)                # none yet: not a line that says nothing
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()["signature"]
+        self.assertGreaterEqual(profile["favourites"], 1)
+        height = sig.card_height(len(profile["stats"]), False, profile["favourites"])
+        self.assertIn(f'viewBox="0 0 {sig.WIDE} {height}"', response.text)          # what the share card reserves
+        plain = await self.fetch(client=WebClient(self.app), favourites="0")
+        self.assertIn(f'width="{sig.WIDTH}"', plain.text)
+        self.assertNotIn("FAVOURITE", plain.text)
 
     async def test_a_name_set_in_game_cannot_inject_markup(self):
         """The end-to-end version of the renderer's tests: the name comes from the game, not from the panel."""
@@ -393,6 +428,11 @@ class SignatureDefaultsTests(SignatureApiTests):
         self.assertIn(sig.THEMES["pulse"]["bg"], card.text)
         self.assertIn("ACTIVITY", card.text)
         self.assertIn("LAST 14 DAYS", card.text)
+        self.assertIn("FAVOURITE WEAPON", card.text)
+        await self.admin.put("/api/servers/test1/players/signature-defaults", {"theme": "pulse", "stats": ["@activity", "kills"],
+                                                                               "activity": True, "favourites": False})
+        self.assertNotIn("FAVOURITE WEAPON", (await self.fetch()).text)
+        self.assertIn("FAVOURITE WEAPON", (await self.fetch(favourites="1")).text)
         # a link that chose keeps its own choice
         self.assertIn(sig.THEMES["light"]["bg"], (await self.fetch(theme="light")).text)
         profile = (await self.admin.get(f"/api/servers/test1/players/{A}")).json()
