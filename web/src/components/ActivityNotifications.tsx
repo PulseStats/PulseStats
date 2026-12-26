@@ -1,12 +1,12 @@
 /**
- * What happens on the server while its overview is open, popped up in the corner: the map changed, a boss was taken
- * down, a round was won. Which events are worth it is the game pack's (`activity_notify`), and a bell beside the page's
+ * What happens on the server while its overview is open, popped up in the corner: a kill, a map change, a boss
+ * taken down, a player who joined. Everything the Activity tab tells, unless the pack names fewer (`activity_notify`), and a bell beside the page's
  * tabs turns them off for this visitor, on every server, until they turn it on again.
  */
 import { useEffect, useRef } from "react";
 
 import { serverPath } from "../api/client";
-import type { ActivityPage } from "../api/types";
+import type { ActivityItem, ActivityPage } from "../api/types";
 import { useApi, useStored } from "../hooks/useApi";
 import { ACTIVITY_ICONS, Parts } from "./ActivityLog";
 import { IconBell, IconBellOff, IconPulse } from "./icons";
@@ -14,14 +14,22 @@ import { useToast } from "./ui";
 
 /** What is older than this when the page hears of it (a tab left in the background) is no news. */
 const NEWS_MS = 60_000;
-/** A busy moment is the last few things of it, not a wall of them. */
-const AT_ONCE = 3;
+/** A busy moment is a few things of it, not a wall of them (and no more than the toasts keep). */
+const AT_ONCE = 4;
+
+/** The ones to show: the newest of each kind first, so that twenty kills do not hide the map that changed. */
+function pick(news: ActivityItem[]): ActivityItem[] {
+  const kinds = new Set<string>();
+  const first = news.filter((item) => !kinds.has(item.event) && kinds.add(item.event));
+  const chosen = [...first, ...news.filter((item) => !first.includes(item))].slice(0, AT_ONCE);
+  return chosen.sort((a, b) => a.id - b.id);
+}
 
 export default function ActivityNotifications({ serverRef }: { serverRef: string }) {
   const [on, setOn] = useStored("pulsestats-activity-notifications", true);
   const log = useApi<ActivityPage>(
     serverPath(serverRef, "/activity-log"),
-    { notify: true, limit: 10 },
+    { notify: true, limit: 50 },
     // off: asked once, for whether there is anything to turn on
     { refreshMs: on ? 10_000 : undefined },
   );
@@ -36,7 +44,7 @@ export default function ActivityNotifications({ serverRef }: { serverRef: string
     last.current = { server: serverRef, id: Math.max(newest, known ?? 0) };
     if (known === null || !on) return;
     const news = log.data.items.filter((item) => item.id > known && Date.now() - new Date(item.at).getTime() < NEWS_MS);
-    for (const item of news.slice(0, AT_ONCE).reverse()) {
+    for (const item of pick(news)) {
       const icon = log.data.group_tabs.find((tab) => tab.group === item.group)?.icon ?? item.group;
       toast.activity(<Parts parts={item.parts} serverRef={serverRef} />, ACTIVITY_ICONS[icon] ?? IconPulse);
     }

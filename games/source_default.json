@@ -188,7 +188,7 @@
         {
             "entity_type": "player",
             "info_key": "current_score",
-            "display_name": "Current score",
+            "display_name": "Score",
             "description": "The player's score on the game's scoreboard right now (the website's online list shows it)",
             "value_config": {
                 "section": "general",
@@ -206,7 +206,7 @@
         {
             "entity_type": "player",
             "info_key": "current_deaths",
-            "display_name": "Current deaths",
+            "display_name": "Deaths",
             "description": "How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score)",
             "value_config": {
                 "section": "general",
@@ -359,7 +359,7 @@
         {
             "entity_type": "team",
             "info_key": "current_score",
-            "display_name": "Current score",
+            "display_name": "Score",
             "description": "The team's score on the game's scoreboard right now (the website's online list shows it)",
             "value_config": {
                 "section": "general",
@@ -2544,7 +2544,7 @@
     "server_config": {
         "activity_groups": "kills: Kills, kill | rounds: Rounds, flag | maps: Maps, map | joins: Joins, players",
         "activity_banners": "map_start",
-        "activity_notify": "map_start, round_end",
+        "activity_notify": "all",
         "activity.joins.player_connect": "{player} joined",
         "activity.joins.player_disconnect": "{player} left{concat(' after ', format_duration(event.session_time)) if event.session_time else ''}",
         "activity.joins.player_changename": "{player} was called {event.oldname}",
@@ -2663,7 +2663,7 @@
     },
     "server_config_descriptions": {
         "activity_groups": "The Activity tab's filters, in order: group: name, icon, | between them. A group is the middle of an activity.<group>.<event> key. Icons: players, kill, infection, boss, map, trophy, flag, pulse. One left out comes last.",
-        "activity_notify": "The events that pop up on a server's overview page as they happen, with commas between them. A visitor can turn them off for themselves with the bell. Empty: nobody gets any.",
+        "activity_notify": "What pops up on a server's overview page as it happens: all, or the names of the events with commas between them. A visitor can turn the pop-ups off for themselves with the bell. Empty: nobody gets any.",
         "activity_banners": "The events the Activity tab draws as a banner over the lines they began, with commas between them. Empty: none.",
         "activity.joins.player_connect": "What the Activity tab says when a player joins. Empty: not shown.",
         "activity.joins.player_disconnect": "What the Activity tab says when a player leaves. Empty: not shown.",
