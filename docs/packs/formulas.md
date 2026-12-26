@@ -136,7 +136,7 @@ What a human gets for a round won, with both together (`map_win_payout`):
 | Never played before, or the 91st most played on | 25 | 13 | 6 |
 | The 50th most played | 15 | 7 | 4 |
 | The most played | 3 | 1 | 1 |
-| Nemesis or Knife (fixed) | 5 | 5 | 5 |
+| Nemesis or Knife (fixed) | 3 | 3 | 3 |
 
 The last humans alive get more on top: **15** for a solo win, **10** each for a duo and **5** each for a trio (`solo_win_points`,
 `duo_win_points`, `trio_win_points`), times the map's part and the players' as the win itself. On a Nemesis or Knife map they
@@ -175,7 +175,7 @@ wipes them, 25 with 40 players in the fight, 13 with 20 and 6 with 10 or fewer (
 
 ### 4. The side
 
-The **zombies** of a round they win get 2 on a Nemesis or Knife map (`fixed_zombie_win_points`) and nothing on a Normal one, and
+The **zombies** of a round they win get 1 on a Nemesis or Knife map (`fixed_zombie_win_points`) and nothing on a Normal one, and
 each **Mother Zombie** of the round 5 more (`mother_zombie_win_points`), times the players' part.
 
 ### The switches
