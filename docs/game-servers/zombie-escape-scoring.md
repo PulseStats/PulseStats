@@ -8,6 +8,24 @@
 
 Every number is on the server's **Formulas** or **Configuration** page. The keys start with `css_zescape.`.
 
+## The players on the server
+
+A round won, a boss and the damage to zombies pay in full on a full server, and their part of it with fewer players:
+
+```text
+part = players / crowd_full_players      held between crowd_min_percent and 100%
+```
+
+| Key | Default | |
+|---|---|---|
+| `crowd_full_players` | `40` | How many players it takes to pay in full. `0`: always in full. |
+| `crowd_min_percent` | `25` | The least a quiet server pays. |
+
+With 20 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending gives
+its points for more damage instead: 2000 rather than `human_damage_required` (1000). The players are the ones `MinPlayers`
+counts: playing, not spectating or AFK, and no bots (`MinPlayersActive`, `MinPlayersBot`). They are counted when the
+round ends, the boss falls or the hit lands.
+
 ## What a round win pays
 
 **On a Nemesis or a Knife map** (and on an MG map, on a server that [does not pause them](#mapchooser-extended)), every round pays the winners who are alive at its end a fixed number of points:
@@ -56,7 +74,7 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 ```text
 multiplier = 2 x (wins + 2) / (wins + defeats + 4)      held between 0.25 and 2.5
-points     = 1 + boss points of the map x multiplier x (your hits / the average hitter's, 2 at most)
+points     = 1 + boss points of the map x multiplier x the part above x (your hits / the average hitter's, 2 at most)
 ```
 
 | The boss won | Multiplier |
