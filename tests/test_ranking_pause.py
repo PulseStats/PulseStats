@@ -9,7 +9,8 @@ was on (`"paused": true`). So:
     no period it opens or closes;
   * the daemon's own events follow the pause too, except the ones that carry seconds earned before it, whose
     seconds leave the pause out (sessions, states, teams);
-  * the periods of an event (map, round) close when the pause starts, with no awards; a calendar window that ends during the pause closes at its end;
+  * the periods of an event (map, round) close when the pause starts, with no awards, and open again for what is being
+    played when it ends; a calendar window that ends during the pause closes at its end;
   * a new connection is told the state by the first `push server`, an older plugin that never says ends it.
 """
 import time
@@ -17,7 +18,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 from pulsestats.player.PlayerManager import PlayerSession
-from pulsestats.utils.common import from_unix
+from pulsestats.utils.common import from_unix, utcnow
 from tests.test_integration import A, B, C, PACK, IntegrationBase, death
 from tests.test_period_events import PeriodEventBase, leveled
 from tests.test_periods_awards import award
@@ -372,6 +373,48 @@ class PausePeriodTests(PeriodEventBase):
         # after it, the next map is a period again
         await self.c.push_events(marker(None, False), {"name": "map_start", "data": {"map": "ze_c"}})
         self.assertIn("map", self.pm.open)
+
+    async def test_the_map_and_the_round_played_at_the_resume_open_again(self):
+        pid = await self.play_a_map()
+        await self.c.push_events(marker(None), paused({"name": "map_end", "data": {"map": "ze_a"}}),
+                                 paused({"name": "map_start", "data": {"map": "ze_event"}}),
+                                 paused({"name": "round_start", "data": {}}), paused(death(None, A, C)))
+        await self.c.push_events(marker(None, False))        # in the middle of ze_event: its map_start is long gone
+        period, one_round = self.pm.open["map"], self.pm.open["round"]
+        self.assertNotEqual(period.id, pid)
+        self.assertEqual((period.scope_target, period.parent_kind), ("ze_event", "round"))   # rounds are the wider ones here
+        self.assertIn(self.entity_id(A), period.players)
+        await self.c.push_events(death(None, A, C), {"name": "map_end", "data": {"map": "ze_event"}})
+        key = (self.entity_id(A), self.kills_id())
+        self.assertEqual((period.counters.get(key), one_round.counters.get(key)), (1, 1))      # not the kill of the pause
+        self.assertEqual(self.awards(period.id, "best_killer"), [])                            # half a map
+        await self.play_a_map("ze_b")
+        whole = self.pm.open["map"].id
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+        self.assertEqual(len(self.awards(whole, "best_killer")), 2)                            # the next one is whole
+
+    async def test_a_pause_inside_a_map_opens_the_same_map_again(self):
+        pid = await self.play_a_map()
+        await self.c.push_events(marker(None), marker(None, False))
+        self.assertNotEqual(self.pm.open["map"].id, pid)
+        self.assertEqual(self.pm.open["map"].scope_target, "ze_a")
+        self.assertNotIn("round", self.pm.open)                       # none was being played
+
+    async def test_what_ended_during_the_pause_does_not_open_again(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "round_start", "data": {}}, marker(None), paused({"name": "round_over", "data": {}}),
+                                 paused({"name": "map_end", "data": {"map": "ze_a"}}), marker(None, False))
+        self.assertEqual(set(self.pm.open), {"day"})                  # between two maps
+
+    async def test_a_server_gone_offline_during_the_pause_opens_nothing_at_the_resume(self):
+        await self.play_a_map()
+        await self.c.push_events(marker(None))
+        self.server.offline_since = utcnow() - timedelta(hours=1)
+        connection, self.server.connection = self.server.connection, None
+        await self.pm.tick()
+        self.server.connection, self.server.offline_since = connection, None
+        await self.c.push_events(marker(None, False))
+        self.assertNotIn("map", self.pm.open)
 
     async def test_a_day_that_ends_during_the_pause_closes_at_its_end_after_the_pause(self):
         day = self.pm.open["day"]

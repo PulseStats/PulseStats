@@ -53,8 +53,8 @@ log keeps no row of any of it.
 every native and forward of the plugins, the chat log, the infos (the current map, a player's team).
 
 **The periods.** The map and the round being played close when the pause starts and keep what was played before it, but
-give no awards: a map stopped in the middle has no best player. What is played during it is in no period, and the next map or round after the
-resume opens the next one. A day or a week that ends during the pause closes when it is over, with what was
+give no awards: a map stopped in the middle has no best player. What is played during it is in no period. The map and the round being
+played when it resumes open again from there, without awards, and the next ones are whole. A day or a week that ends during the pause closes when it is over, with what was
 counted before it: an award given at midnight would be points in the middle of the event.
 
 **Playtime.** A session goes on (the player is online), but its seconds stop: a visit that spans the event

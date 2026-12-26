@@ -458,8 +458,8 @@ class Server:
         processed as `paused` (EventManager._process_event), the sessions stop adding seconds
         (PlayerSession.pause), and the periods are handled so no award is ever worked out from the pause:
           * the periods an EVENT opened (the map, the round) close now, at the moment it started, with what was
-            counted before and no awards. The map or round being played goes on unranked, and the next
-            `map_start` / `round_start` after the resume opens the next one;
+            counted before and no awards. What is played during the pause is in no period, and the map and the
+            round being played when it resumes open again from there, with no awards either;
           * the calendar windows (day, week) stay open and closing them waits for the resume (PeriodManager.tick):
             their counters do not move meanwhile, and an award given at midnight would be a stat change in the
             middle of the event.
@@ -499,6 +499,7 @@ class Server:
             await self.period_manager.tick()
         except Exception:
             self.logger.exception("[%s] period tick after the ranking pause failed", self.short_name)
+        await self.period_manager.reopen_event_periods(started)        # guards each opening itself
         # who is online plays in the open periods again (they were not added while it was paused)
         for session in list(self.player_manager.sessions.values()):
             if session.player is not None:
