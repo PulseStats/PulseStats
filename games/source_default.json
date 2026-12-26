@@ -94,6 +94,7 @@
             "display_name": "Countries",
             "data": {
                 "type_image": "/api/images/types/country.svg",
+                "group_ranking": {"stat": "@players"},
                 "subtype": {
                     "of": "player",
                     "rule": "infos.country.target_name == entity.target_name"
@@ -108,6 +109,7 @@
             "_comment": "the ladder of a player's skill: each badge is a group of the players who wear it (the player's badge info, worked out from their skill by value_config.from_stats), with its own page, members and ranking",
             "data": {
                 "type_image": "/api/images/types/badge.svg",
+                "group_ranking": {"stat": "info:needed"},
                 "subtype": {"of": "player", "rule": "infos.badge.target_name == entity.target_name"},
                 "overview_tiles": ["@players", "info:needed", "skill", "kills"]
             }
@@ -118,6 +120,7 @@
             "_comment": "the ladder of a player's time on the server, apart from the skill badges: a player wears one of each. Each playtime badge is a group of the players who wear it (the player's playtime_badge info, worked out from their active playtime by value_config.from_stats), with its own page, members and ranking. Playtime is counted when a session ends, so a playtime badge is earned then",
             "data": {
                 "type_image": "/api/images/types/playtime_badge.svg",
+                "group_ranking": {"stat": "info:needed"},
                 "subtype": {"of": "player", "rule": "infos.playtime_badge.target_name == entity.target_name"},
                 "overview_tiles": ["@players", "info:needed", "active_playtime", "skill"]
             }
@@ -128,6 +131,7 @@
             "_comment": "a player's Steam group, the one they wear the tag of (cl_clanid); named by the group's SteamID64 (#304)",
             "data": {
                 "type_image": "/api/images/types/clan.svg",
+                "group_ranking": {"stat": "@players"},
                 "subtype": {
                     "of": "player",
                     "rule": "infos.clan.target_name == entity.target_name"

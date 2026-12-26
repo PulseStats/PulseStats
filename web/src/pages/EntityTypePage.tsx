@@ -87,6 +87,9 @@ const PLAYERS_SORT = "players.";
 /** The sort key of a country listing's Players column (#269): sent as `?by_players_count=true`. */
 const PLAYERS_COUNT_SORT = "players_count";
 
+/** The sort key of the info a type of groups is ranked by (what a badge needs, `ranked_by_info`). */
+const INFO_SORT = "info:";
+
 /** The tooltip of a combined value: how it was put together, and what it is per player when it is a sum. */
 function combinedTitle(combined: CombinedStat | undefined): string | undefined {
   if (!combined) return undefined;
@@ -331,6 +334,9 @@ export default function EntityTypePage() {
       players_sorted_by?: string | null;
       /** ...as their average or their total (data.group_ranking, or ?players_how=). */
       players_sorted_how?: "average" | "total" | null;
+      /** ...or by how many players each has, or by a number of its own (a badge's `needed`): the type's default. */
+      sorted_by_players_count?: boolean;
+      sorted_by_info?: string | null;
       /** The period the listing is narrowed to with `?period=` (#273), null without one. */
       period?: Period | null;
     }
@@ -566,7 +572,10 @@ export default function EntityTypePage() {
         ),
       ];
     if (column.kind === "stat") return [{ label: column.stat.display_name, align: "right", sort: column.key }];
-    if (column.kind === "info") return [{ label: column.info.display_name }];
+    if (column.kind === "info") {
+      const ranks = detail.ranked_by_info?.info_key === column.key;
+      return [{ label: column.info.display_name, sort: ranks ? `${INFO_SORT}${column.key}` : undefined }];
+    }
     if (column.kind === "member")
       return [
         {
@@ -703,13 +712,25 @@ export default function EntityTypePage() {
   const sortedByPlayersStat = playersStat || entities.data?.players_sorted_by || "";
   // a group's Ranking (groupRanks): the members' stat it is ranked by, for its title and its podium
   const rankedColumn = (entities.data?.players_stats ?? []).find((one) => one.stat_key === entities.data?.players_sorted_by);
-  const groupRankingTitle = byPlayersCount
+  const rankedByCount = byPlayersCount || Boolean(entities.data?.sorted_by_players_count);
+  const rankedInfo = infoColumns.find((column) => column.info_key === entities.data?.sorted_by_info);
+  const groupRankingTitle = rankedInfo
+    ? `Top by ${rankedInfo.display_name}`
+    : rankedByCount
     ? "Top by players"
     : rankedColumn
       ? `Top by ${rankedColumn.display_name}${averaged ? " (per member, on average)" : " (all members together)"}`
       : "Ranking";
   const groupPodiumValue = (row: EntityRow) => {
-    if (byPlayersCount || !rankedColumn) {
+    const own = rankedInfo && (row.infos ?? []).find((info) => info.info_key === rankedInfo.info_key);
+    if (rankedInfo && own) {
+      return (
+        <>
+          {formatTypedValue(own.value, own.type)} <span className="muted">{rankedInfo.display_name}</span>
+        </>
+      );
+    }
+    if (rankedByCount || !rankedColumn) {
       const count = row.players_count ?? 0;
       return `${count.toLocaleString()} player${count === 1 ? "" : "s"}`;
     }
@@ -734,7 +755,9 @@ export default function EntityTypePage() {
    * mark on "First seen" while the page was ordered by something else entirely.
    */
   const sortState: SortState = {
-    by: byPlayersCount
+    by: rankedInfo
+      ? `${INFO_SORT}${rankedInfo.info_key}`
+      : rankedByCount
       ? PLAYERS_COUNT_SORT
       : sortedByPlayersStat
         ? groupPlaced
@@ -744,6 +767,8 @@ export default function EntityTypePage() {
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
       if (by === PLAYERS_COUNT_SORT) setStat("", "", true);
+      // the one info a group is ranked by is its default order: nothing to ask for
+      else if (by?.startsWith(INFO_SORT)) setStat("");
       else if (by?.startsWith(PLAYERS_SORT)) {
         // "players.avg:kills" / "players.total:kills" from a group's member columns, "players.kills" otherwise
         const [how, key] = by.slice(PLAYERS_SORT.length).split(":");

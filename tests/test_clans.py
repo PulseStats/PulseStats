@@ -258,7 +258,11 @@ class ClanTests(WebBase):
             self.assertEqual((clan["entity_type"], clan["display"]), ("clan", f"Group {GID[-4:]}"))
 
     async def test_the_game_ranks_clans_the_way_the_website_does(self):
-        """data.group_ranking (#680): the members' average by default, their total when the type says so."""
+        """data.group_ranking (#680): the pack's (their members), the members' average without one, or their total."""
+        clan = self.server.entity_manager.get_entity_type_by_code("clan")
+        reply = await self.game_client.request({"method": "get", "get": {"type": "groups", "entity_type": "clan"}})
+        self.assertEqual((reply["data"]["display_name"], [row["value"] for row in reply["data"]["rows"]][:1]), ("Members", [2]))
+        self.assertEqual(clan.data.pop("pack_group_ranking"), {"stat": "@players"})
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)
         members = [self.server.entity_manager.player_entity_type.get_entity_by_targetname(one) for one in (A, B)]
         values = [member.get_stat_value(main.stat_key) for member in members]

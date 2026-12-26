@@ -516,7 +516,13 @@ async def list_entities(
         if stat or players_stat:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "Rank by ?by_players_count= alone, not with ?stat= or ?players_stat=")
+    info_sort = None
     if not players_stat and not stat and not by_players_count and country_definition is not None:
+        # the type's own choice: how many members each has (a clan), or a number of its own (what a badge needs)
+        by_players_count = entity_type.ranked_by_players and around is None
+        info_sort = entity_type.ranked_by_info if around is None else None
+        if info_sort is not None and info_sort.is_hidden and not _hidden_allowed(viewer):
+            info_sort = None
         main = ser.players_ranking_stat(entity_type, server)
         if main is not None and (not main.is_hidden or _hidden_allowed(viewer)):
             players_stat = main.stat_key
@@ -566,7 +572,8 @@ async def list_entities(
                                 search_info_targets=search_info_targets, holders_info_id=holders_info_id,
                                 holders_sort=holders_sort, text=text, text_info_ids=text_infos,
                                 text_match=text_match, stat_filter=stat_filter, created_windows=created_windows,
-                                info_filters=info_filters)
+                                info_filters=info_filters,
+                                info_sort=(info_sort.id, info_sort.default_value) if info_sort is not None else None)
     if derived_sort is not None:
         rows, total = await listings.page_by_formula(context, repository, entity_type, derived_sort, listing,
                                                      order == "desc", offset, paging.limit)
@@ -617,6 +624,7 @@ async def list_entities(
         payload["players_sorted_by"] = players_stat
         payload["players_sorted_how"] = players_how if players_stat else None
         payload["sorted_by_players_count"] = by_players_count
+        payload["sorted_by_info"] = info_sort.info_key if info_sort is not None else None
     # the bars an admin drew in the table (data.ranking_bars), a group's member columns' too
     payload["bars"] = await bars.attach_bars(context, repository, server, entity_type, columns, rows, items)
     return payload
@@ -905,7 +913,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 if row is None:
                     return None
                 value, unit = row["value"], summary["main_stat_display_name"] or summary["main_stat"]
-            elif summary["players_main_stat"]:
+            elif summary["players_main_stat"] or summary["ranked_by_players"]:
                 # a country or a clan has no stat of its own: its #1 is the first row of its listing, ranked by
                 # its players' main stat added up (#318)
                 payload = await list_entities(
@@ -916,6 +924,10 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                     around=None, trend_days=7, context=context, server=server, viewer=viewer,
                     repository=repository, paging=first)
                 row = (payload.get("items") or [None])[0]
+                if row is not None and payload.get("sorted_by_players_count"):
+                    count = int(row.get("players_count") or 0)
+                    return {**tile, "target_name": row["target_name"], "name": row["name"], "image": row.get("image"),
+                            "value": count, "unit": "player" if count == 1 else "players"} if count else None
                 by = payload.get("players_sorted_by")
                 combined = next((stat for stat in (row or {}).get("players_stats") or []
                                  if stat.get("stat_key") == by), None)

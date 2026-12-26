@@ -164,7 +164,8 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data.pop("opponents", None)
     if "group_ranking" in sent:
         choice = {key: value for key, value in (sent["group_ranking"] or {}).items() if value not in (None, "")}
-        if choice and choice != {"how": "average"}:
+        # "the average of their main stat" is a choice of its own when the pack ranks them by something else
+        if choice and (choice != {"how": "average"} or data.get("pack_group_ranking")):
             data["group_ranking"] = choice
         else:
             data.pop("group_ranking", None)

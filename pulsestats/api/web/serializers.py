@@ -655,6 +655,7 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
     main = resolved or next((d for d in entity_type.stats.values()
                              if d.is_main and d.is_leaderboard and not d.is_hidden), None)
     by_players = players_ranking_stat(entity_type, server)
+    by_info = entity_type.ranked_by_info
     return {
         "id": entity_type.id,
         "code": entity_type.code,
@@ -701,6 +702,10 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # ...as their average (the default) or their total (data.group_ranking, #318), and what an admin chose
         "players_ranking_how": players_ranking_how(entity_type, by_players) if by_players else None,
         "group_ranking": entity_type.data.get("group_ranking") or None,
+        # ...or neither: a group ranked by how many members it has, or by an info of its own (what a badge needs)
+        "ranked_by_players": entity_type.ranked_by_players,
+        "ranked_by_info": ({"info_key": by_info.info_key, "display_name": by_info.display_name,
+                            "type": by_info.value_type.value} if by_info is not None else None),
         # what this type is a part of (#319): {"of", "rule", "info_key", "value", "groups"}, or null
         "subtype": entity_type.subtype.to_json() if entity_type.subtype is not None else None,
         "players_main_stat_display_name": by_players.display_name if by_players else None,
@@ -721,6 +726,8 @@ def players_ranking_stat(entity_type: EntityType, server: Server | None) -> Enti
     link = group_link(server.entity_manager, entity_type)
     if link is None:
         return None
+    if entity_type.ranked_by_players or entity_type.ranked_by_info is not None:
+        return None                       # ranked by their number of members, or by a number of their own
     # the admin's choice (data.group_ranking.stat) when it names a stat of the members that adds up, else theirs
     chosen_key, _how = entity_type.group_ranking
     chosen = link[0].stats.get(chosen_key) if chosen_key else None

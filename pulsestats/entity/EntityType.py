@@ -43,7 +43,7 @@ OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity
 
 # What an admin chooses in the panel and a pack may name too. The pack's value is kept beside the choice, as
 # `data.pack_<key>`, so loading the pack again never undoes it (EntityManager.manage_entity_type_registry).
-PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars", "sections")
+PACK_DEFAULTS = ("overview_tiles", "ranking_columns", "main_stat", "links", "ranking_bars", "sections", "group_ranking")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -160,20 +160,24 @@ def parse_ranking_bars(raw: Any) -> dict[str, dict[str, Any]]:
 # how a group of entities is ranked by its members' stat (data.group_ranking): their average, or all of it added up
 GROUP_RANKINGS = ("average", "total")
 GROUP_RANKING_DEFAULT = "average"
+GROUP_BY_PLAYERS = "@players"            # ...or by how many members it has, or by a number of its own ("info:needed")
 
 
 def parse_group_ranking(raw: Any) -> tuple[str | None, str]:
     """
     `data.group_ranking`: `{"stat": "<a member stat key>" | null, "how": "average" | "total"}`, either key left out
-    for its default (the members' main stat, their average). None is the defaults.
+    for its default (the members' main stat, their average). None is the defaults. `stat` may also be "@players", how
+    many members the group has, or "info:<key>", a number of the group itself: what a badge needs.
     """
     if raw is None:
         return None, GROUP_RANKING_DEFAULT
     if not isinstance(raw, dict) or not set(raw) <= {"stat", "how"}:
         raise ValueError('data.group_ranking must be {"stat": "<stat key>" | null, "how": "average" | "total"}')
     stat, how = raw.get("stat"), raw.get("how", GROUP_RANKING_DEFAULT)
-    if stat is not None and (not isinstance(stat, str) or not is_identifier(stat)):
-        raise ValueError("data.group_ranking.stat must be a stat key, or null for the members' main stat")
+    if stat is not None and stat != GROUP_BY_PLAYERS and (
+            not isinstance(stat, str) or not is_identifier(stat.removeprefix("info:"))):
+        raise ValueError("data.group_ranking.stat must be a stat key, \"@players\", \"info:<key>\", or null for the "
+                         "members' main stat")
     if how not in GROUP_RANKINGS:
         raise ValueError(f"data.group_ranking.how must be one of {', '.join(GROUP_RANKINGS)}")
     return stat or None, how
@@ -445,12 +449,28 @@ class EntityType:
         How a group of other entities (a country, a clan: #319) is ranked: `data.group_ranking`, as
         `(stat_key, how)`. `stat_key` is a stat of its members, None for their main one; `how` is "average" (the
         default: a clan of three good players is not out-ranked by forty newcomers) or "total" (every member's
-        value added up, the ranking groups always had before). A value that does not parse is the default.
+        value added up, the ranking groups always had before). The admin's choice, else the pack's
+        (`data.pack_group_ranking`, PACK_DEFAULTS). A value that does not parse is the default.
         """
-        try:
-            return parse_group_ranking(self.data.get("group_ranking"))
-        except ValueError:
-            return None, GROUP_RANKING_DEFAULT
+        for raw in (self.data.get("group_ranking"), self.data.get("pack_group_ranking")):
+            if raw is not None:
+                try:
+                    return parse_group_ranking(raw)
+                except ValueError:
+                    continue
+        return None, GROUP_RANKING_DEFAULT
+
+    @property
+    def ranked_by_players(self) -> bool:
+        """Whether its groups are ranked by how many members they have ("@players" in group_ranking)."""
+        return self.group_ranking[0] == GROUP_BY_PLAYERS
+
+    @property
+    def ranked_by_info(self) -> EntityInfoDefinition | None:
+        """The number of their own its groups are ranked by ("info:needed" in group_ranking): what each badge needs."""
+        key = self.group_ranking[0] or ""
+        info = self.infos.get(key.removeprefix("info:")) if key.startswith("info:") else None
+        return info if info is not None and info.value_type.column in ("value_int", "value_real") else None
 
     @property
     def keep_in_memory(self) -> bool:
@@ -562,8 +582,9 @@ class EntityType:
             raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
         if data.get("subtype") is not None:
             parse_subtype(data["subtype"])
-        if data.get("group_ranking") is not None:
-            parse_group_ranking(data["group_ranking"])
+        for key in ("group_ranking", "pack_group_ranking"):
+            if data.get(key) is not None:
+                parse_group_ranking(data[key])
         # the rankings every entity of the type shows on its page ("Most P90 kills" on the P90, entity/links.py)
         for key in ("links", "pack_links"):
             if data.get(key) is not None:

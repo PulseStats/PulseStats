@@ -364,8 +364,8 @@ class EntityTypeUpdateBody(Body):
                                          'data.links): [] for none, null back to the pack\'s')
     group_ranking: dict[str, Any] | None = Field(
         None, description='A group of other entities (a country, a clan): how it is ranked by its members - '
-                          '{"stat": "<member stat>" | null, "how": "average" | "total"}. {} or null goes back to '
-                          "the default: the average of the members' main stat")
+                          '{"stat": "<member stat>" | "@players" | "info:<key>" | null, "how": "average" | "total"}. '
+                          "{} or null goes back to the default: the pack's, else the average of the members' main stat")
     opponents: dict[str, Any] | None = Field(
         None, description='The player type only: its profiles\' Opponents tab - {"show": false} hides it, '
                           '{"stats": ["kills", "deaths"]} lists those stats in that order. {} or null goes back to '
