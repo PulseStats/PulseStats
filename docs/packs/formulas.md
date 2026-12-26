@@ -120,7 +120,8 @@ earns with map wins, bosses, defending and the podiums. Four things decide how m
 ### 1. The map
 
 A **Normal** map pays more the less it is played. The most played one pays 10% (`map_first_percent`), each next one 1% more
-(`map_step_percent`), and a map played for the first time 100%.
+(`map_step_percent`), and a map played for the first time 100%. A map played fewer than 5 times (`new_map_plays`) pays its part of
+**15** instead of 25 (`new_map_win_points`).
 
 A **Nemesis** or **Knife** map pays fixed points instead. An **MG** map counts nothing, unless you empty `PauseStatsWhen`.
 The category comes from the map's description in Mapchooser Extended.
@@ -133,7 +134,8 @@ What a human gets for a round won, with both together (`map_win_payout`):
 
 | The map | 40 players | 20 players | 10 players |
 |---|---|---|---|
-| Never played before, or the 91st most played on | 25 | 13 | 6 |
+| The 91st most played on | 25 | 13 | 6 |
+| The same, played fewer than 5 times | 15 | 8 | 4 |
 | The 50th most played | 15 | 7 | 4 |
 | The most played | 3 | 1 | 1 |
 | Nemesis or Knife (fixed) | 3 | 3 | 3 |
@@ -142,7 +144,8 @@ The last humans alive get more on top: **15** for a solo win, **10** each for a 
 `duo_win_points`, `trio_win_points`), times the map's part and the players' as the win itself. On a Nemesis or Knife map they
 are fixed too: **3**, **2** and **1** (`fixed_solo_win_points`...).
 
-The same goes for the **podiums**: 25 for the first and 8 for the others on a map that pays 100%, times the map's part, times
+The same goes for the **podiums**: 25 for the first and 8 for the others on a map that pays 100% (15 and 5 on one played fewer
+than 5 times), times the map's part, times the players' part. On a Nemesis map the first defender gets 2 and the others 1, times
 the players' part.
 
 **Defending** gives 1 point for each 1250 damage with 40 players, for each 2500 with 20 and for each 5000 with 10 or fewer

@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 154 stats, 27 events, 96 formulas, 18 awards |
+| Holds | 154 stats, 27 events, 99 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -69,6 +69,7 @@ On the server's **Configuration** page.
 | <span id="c-css-zescape-map-win-who"></span>`css_zescape.map_win_who` | `alive` | Who a won round pays. alive: the winners still alive, the humans who escaped. team: the whole side, dead or alive. |
 | <span id="c-css-zescape-map-announce-seconds"></span>`css_zescape.map_announce_seconds` | `240` | Tell everybody what a win pays at the round starts of the first seconds of a map. 0: never. |
 | <span id="c-css-zescape-boss-max-hits-percent"></span>`css_zescape.boss_max_hits_percent` | `200` | The most a player's hits can multiply the boss points by, in percent of the average hitter's. 200: twice the points. |
+| <span id="c-css-zescape-new-map-plays"></span>`css_zescape.new_map_plays` | `5` | A map played fewer times than this pays from new_map_win_points instead of map_win_points. 0: every map pays from map_win_points. |
 | <span id="c-css-zescape-nemesis-fixed-win"></span>`css_zescape.nemesis_fixed_win` | `true` | Whether a win and the podiums on a Nemesis map pay the fixed points. false: like a Normal map, by how often it is played. |
 | <span id="c-css-zescape-knife-fixed-win"></span>`css_zescape.knife_fixed_win` | `true` | Whether a win and the podiums on a Knife map pay the fixed points. false: like a Normal map, by how often it is played. |
 | <span id="c-css-zescape-mg-fixed-win"></span>`css_zescape.mg_fixed_win` | `true` | Whether a win and the podiums on an MG map pay the fixed points, on a server that does not pause them (PauseStatsWhen). false: like a Normal map, by how often it is played. |
@@ -123,6 +124,7 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-top-infector-skill-points"></span>Points for the top infector of a round | `css_zescape.top_infector_skill_points` | **25** | Skill of the round's top infector (TopInfectors' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-top-infector-podium-points"></span>Points for the podium of top infectors | `css_zescape.top_infector_podium_points` | **8** | Skill of the other places of the top infectors' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-mother-zombie-win-points"></span>Points for a mother zombie whose zombies won | `css_zescape.mother_zombie_win_points` | **5** | Skill of each Mother Zombie of a round the zombies win (alive or not at the end), on a full server. |
+| <span id="c-css-zescape-new-map-win-points"></span>Points for winning a round on a new map | `css_zescape.new_map_win_points` | **15** | What a win is worth on such a map when it pays 100%. The solo, duo and trio wins and both podiums shrink by as much. |
 | <span id="c-css-zescape-map-win-points"></span>Points for winning a round | `css_zescape.map_win_points` | **25** | Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing. |
 | <span id="c-css-zescape-solo-win-points"></span>Points for a solo win | `css_zescape.solo_win_points` | **15** | Skill on top of the win for the only human alive at its end, on a map that pays 100% with a full server. A Normal map pays its part of it, as for a win. 0: nothing. |
 | <span id="c-css-zescape-duo-win-points"></span>Points for a duo win | `css_zescape.duo_win_points` | **10** | The same for each of the last two humans alive. |
@@ -132,10 +134,10 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-fixed-trio-win-points"></span>Trio win points on Nemesis, Knife and MG maps | `css_zescape.fixed_trio_win_points` | **1** | The same for each of the last three humans alive. |
 | <span id="c-css-zescape-fixed-human-win-points"></span>Human win points on Nemesis, Knife and MG maps | `css_zescape.fixed_human_win_points` | **3** | Skill of a round the humans win on a map that pays the fixed points. The same however many are playing. |
 | <span id="c-css-zescape-fixed-zombie-win-points"></span>Zombie win points on Nemesis, Knife and MG maps | `css_zescape.fixed_zombie_win_points` | **1** | Skill of a round the zombies win on a map that pays the fixed points. The same however many are playing. |
-| <span id="c-css-zescape-fixed-top-defender-points"></span>Top defender points on Nemesis and MG maps | `css_zescape.fixed_top_defender_points` | **5** | Skill of the round's top defender on a map that pays the fixed points (Nemesis, MG). |
+| <span id="c-css-zescape-fixed-top-defender-points"></span>Top defender points on Nemesis and MG maps | `css_zescape.fixed_top_defender_points` | **2** | Skill of the round's top defender on a map that pays the fixed points (Nemesis, MG). |
 | <span id="c-css-zescape-knife-top-defender-points"></span>Top defender points on Knife maps | `css_zescape.knife_top_defender_points` | **0** | Skill of the round's top defender on a Knife map that pays the fixed points. 0: nothing, for the whole podium. |
 | <span id="c-css-zescape-fixed-top-infector-points"></span>Top infector points on Nemesis, Knife and MG maps | `css_zescape.fixed_top_infector_points` | **5** | Skill of the round's top infector on a map that pays the fixed points (Nemesis, Knife, MG). |
-| <span id="c-css-zescape-fixed-podium-points"></span>Podium points on Nemesis, Knife and MG maps | `css_zescape.fixed_podium_points` | **3** | Skill of the other places of both podiums on a map that pays the fixed points. |
+| <span id="c-css-zescape-fixed-podium-points"></span>Podium points on Nemesis, Knife and MG maps | `css_zescape.fixed_podium_points` | **1** | Skill of the other places of both podiums on a map that pays the fixed points. |
 
 ### Worked out
 
@@ -359,6 +361,32 @@ Reads: [`css_zescape.boss_max_hits_percent`](#c-css-zescape-boss-max-hits-percen
 
 Used by: [Points of a player who hit the boss](#c-css-zescape-boss-helper-points).
 
+#### Part a new map pays { #c-css-zescape-new-map-factor }
+
+`css_zescape.new_map_factor`
+
+What the points of a map hardly played yet are multiplied by: new_map_win_points out of map_win_points.
+
+- **A map hardly played yet**: when `map.stats.played < config.css_zescape.new_map_plays and config.css_zescape.map_win_points > 0`, `config.css_zescape.new_map_win_points / config.css_zescape.map_win_points`
+- otherwise `1`
+
+Reads: [Points for winning a round](#c-css-zescape-map-win-points), [`css_zescape.new_map_plays`](#c-css-zescape-new-map-plays), [Points for winning a round on a new map](#c-css-zescape-new-map-win-points).
+
+Used by: [Map points multiplier](#c-css-zescape-map-multiplier).
+
+#### Part a map pays by its popularity { #c-css-zescape-map-share }
+
+`css_zescape.map_share`
+
+The part of the points a map pays by its place among the most played of its category: 10% for the first, 11% for the second, 100% from the 91st on.
+
+- **Never played before**: when `variables.map_rank == 0`, `1`
+- otherwise `min(100, config.css_zescape.map_first_percent + (variables.map_rank - 1) * config.css_zescape.map_step_percent) / 100`
+
+Reads: [`css_zescape.map_first_percent`](#c-css-zescape-map-first-percent), [`css_zescape.map_step_percent`](#c-css-zescape-map-step-percent).
+
+Used by: [Map points multiplier](#c-css-zescape-map-multiplier).
+
 #### Part of the points paid, by the players on { #c-css-zescape-crowd-factor }
 
 `css_zescape.crowd_factor`
@@ -417,12 +445,13 @@ Used by: Servers: Mother Zombie wins given, on Round end.
 
 `css_zescape.map_multiplier`
 
-The part of the points a map pays, by its place among the most played maps of its category: 10% for the first, 11% for the second, 100% from the 91st on.
+The part of the points a map pays: by its place among the most played maps of its category (map_share), less on a map hardly played yet (new_map_factor).
 
-- **Never played before**: when `variables.map_rank == 0`, `1`
-- otherwise `min(100, config.css_zescape.map_first_percent + (variables.map_rank - 1) * config.css_zescape.map_step_percent) / 100`
+```text
+config.css_zescape.map_share * config.css_zescape.new_map_factor
+```
 
-Reads: [`css_zescape.map_first_percent`](#c-css-zescape-map-first-percent), [`css_zescape.map_step_percent`](#c-css-zescape-map-step-percent).
+Reads: [Part a map pays by its popularity](#c-css-zescape-map-share), [Part a new map pays](#c-css-zescape-new-map-factor).
 
 Used by: Maps: Points multiplier, on Map started.
 
