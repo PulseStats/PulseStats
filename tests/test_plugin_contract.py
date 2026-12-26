@@ -1688,7 +1688,7 @@ class ZombieEscapeTests(unittest.TestCase):
         self.assertEqual(escape["server_config"]["css_zescape.boss_reward_who"], "helpers")
         self.assertIn("config.css_zescape.boss_reward_who == 'team'", branch["if"])
         self.assertIn("player.infos.current_team.target_name == team.target_name", branch["if"])
-        self.assertIn("config.css_zescape.boss_kill_skill_points", rewarded["variables"]["boss_team_points"])
+        self.assertIn("config.css_zescape.boss_worth_points", rewarded["variables"]["boss_team_points"])
         self.assertIn("entity_manager.set_entity_stat('player', player, 'skill', 'increment', "
                       "variables.boss_team_points)", branch["then"])
         self.assertIn("player_manager.send_notification(player,", branch["then"])
