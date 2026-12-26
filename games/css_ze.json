@@ -5062,8 +5062,8 @@
         "css_zescape.nemesis_fixed_win": true,
         "css_zescape.knife_fixed_win": true,
         "css_zescape.mg_fixed_win": true,
-        "css_zescape.fixed_human_win_points": 5,
-        "css_zescape.fixed_zombie_win_points": 2,
+        "css_zescape.fixed_human_win_points": 3,
+        "css_zescape.fixed_zombie_win_points": 1,
         "css_zescape.win_is_fixed": "(map.infos.category == 'Nemesis' and config.css_zescape.nemesis_fixed_win) or (map.infos.category == 'Knife' and config.css_zescape.knife_fixed_win) or (map.infos.category == 'MG' and config.css_zescape.mg_fixed_win)",
         "css_zescape.map_win_payout": [
             {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_human_win_points", "label": "Nemesis, Knife and MG maps"},

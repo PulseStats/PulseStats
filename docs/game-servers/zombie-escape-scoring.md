@@ -5,7 +5,7 @@
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
     - A human gets a point for every 1250 damage to zombies (`human_damage_required`), and for every 2000 on a Nemesis or a Knife map (`special_map_damage_required`).
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
-    - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 5 points to the humans and 2 to the zombies; an MG map counts nothing.
+    - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
 
 Every number is on the server's **Formulas** or **Configuration** page. The keys start with `css_zescape.`.
 
@@ -34,8 +34,8 @@ round ends, the boss falls or the hit lands.
 
 | Key | Default | |
 |---|---|---|
-| `fixed_human_win_points` | `5` | A round the humans win. |
-| `fixed_zombie_win_points` | `2` | A round the zombies win. A Mother Zombie has `mother_zombie_win_points` on top, as on every map. |
+| `fixed_human_win_points` | `3` | A round the humans win. |
+| `fixed_zombie_win_points` | `1` | A round the zombies win. A Mother Zombie has `mother_zombie_win_points` on top, as on every map. |
 | `nemesis_fixed_win`, `knife_fixed_win`, `mg_fixed_win` | `true` | `false`: this kind of map pays like a Normal one, below. |
 
 **On a Normal map**, every round the humans win pays the humans who are alive at its end:
