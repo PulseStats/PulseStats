@@ -43,6 +43,7 @@ def batched(events, keys, count_field, summed=()):
 
 class BatchingBase(unittest.IsolatedAsyncioTestCase):
     PACK_FILE = None
+    CONFIG = ZE_CONFIG
 
     async def asyncSetUp(self):
         self.pack = load_pack(self.PACK_FILE)
@@ -60,7 +61,7 @@ class BatchingBase(unittest.IsolatedAsyncioTestCase):
     async def make_pack_handler(self, repo):
         # the pack's periods and awards, as the defaults import stores them: the totals of a map period and the
         # awards it would give are counted too, not only the all-time values (tests/packs.py)
-        handler, _ = await start_pack_server(self.pack, ZE_CONFIG, repo, with_pack_config=False)
+        handler, _ = await start_pack_server(self.pack, self.CONFIG, repo, with_pack_config=False)
         self.addAsyncCleanup(handler.shutdown)
         return handler
 
@@ -210,6 +211,8 @@ class CssDefaultBatchingTests(BatchingBase):
 
 class CssZeBatchingTests(BatchingBase):
     PACK_FILE = "css_ze.json"
+    # a full server: a payout takes human_damage_required, whoever is on (crowd_factor, tests/test_ze_scoring.py)
+    CONFIG = {**ZE_CONFIG, "css_zescape.human_damage_needed": ZE_CONFIG["css_zescape.human_damage_required"]}
 
     def game(self):
         """Humans Alice and Bob shooting zombies Carl and Dave: enough damage to cross the defending milestones."""

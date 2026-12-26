@@ -1636,6 +1636,10 @@ class ZombieEscapeTests(unittest.TestCase):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
                                            if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
                                                         "links", "_comment_links", "sections", "_comment_breakdown")}
+                        # the escape pack ranks the teams by their rounds, without its bosses (#871)
+                        if key(definition) == "team":
+                            for field in ("ranking_columns", "_comment_ranking_columns"):
+                                other["data"].pop(field, None)
                         # the maps' breakdown is the same, and counts the nominations too on the escape pack
                         if isinstance(other["data"].get("breakdown"), dict):
                             other["data"]["breakdown"] = {k: v for k, v in other["data"]["breakdown"].items() if k != "events"

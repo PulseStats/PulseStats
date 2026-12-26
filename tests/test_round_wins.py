@@ -223,6 +223,7 @@ class ZombieEscapeRoundWinsTests(PackBase):
 
     async def test_the_mother_zombies_get_points_when_the_zombies_win(self):
         """Every Mother Zombie of the round, alive or not at the end: dying does not clear round_mz."""
+        self.server.config.set_override("css_zescape.crowd_full_players", 0)  # paid in full (test_ze_scoring has the rest)
         await self.join(A, "zombies")
         await self.join(B, "zombies")
         await self.join(C, "zombies")
