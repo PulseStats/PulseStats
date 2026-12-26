@@ -90,6 +90,20 @@ class SubtypeTests(WebBase):
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
 
+    async def test_a_filter_subtype_is_counted_by_what_its_rule_holds(self):
+        """The server's counts per type: the Nemesis maps are how many of the maps, not a type with no rows, 0."""
+        for code, rule in (("french", "infos.country == 'FR'"), ("killers", "stats.kills >= 1")):
+            await self.server.entity_manager.register_entity_type(code, code, {"subtype": {"of": "player", "rule": rule}})
+        await self.game_client.push_events(death(1, C, A))
+        await self.server.flush()
+        counted = {row["code"]: row["entities_count"]
+                   for row in (await self.web.get("/api/servers/test1/entity-types")).json()["items"]}
+        self.assertEqual((counted["french"], counted["killers"], counted["player"]), (2, 1, 3))
+        page = (await self.web.get("/api/servers/test1")).json()
+        self.assertEqual({row["code"]: row["entities_count"] for row in page["entity_types"]}["french"], 2)
+        one = (await self.web.get("/api/servers/test1/entity-types/french")).json()
+        self.assertEqual(one["entities_count"], 2)
+
     async def test_a_filter_subtype_is_ranked_in_game(self):
         """#381: `!getstats french` is the players' ranking, narrowed to the French, whose rows open as players."""
         await self.server.entity_manager.register_entity_type(

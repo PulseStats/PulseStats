@@ -182,18 +182,11 @@ def _filter_subtype(server: Any, code: str, subtype: str,
     part = server.entity_manager.get_entity_type_by_code(subtype)
     if part is not None and not can_see_type(server, part, viewer):
         part = None
-    rule = part.subtype if part is not None else None
-    link = server.entity_manager.subtype_link(part) if rule is not None else None
-    if rule is None or rule.groups or rule.of != code or link is None or rule.value is None:
+    narrowed = listings.subtype_filter(server, part) if part is not None and part.subtype is not None \
+        and part.subtype.of == code else None
+    if narrowed is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{subtype}' is not a sub-type of '{code}'")
-    if rule.source == "stat":
-        column = link[1].stat_type.column
-        try:
-            value: Any = float(rule.value) if column != "value_text" else rule.value
-        except ValueError:
-            value = rule.value
-        return None, (link[1].id, column, rule.op, value)
-    return (link[1].id, rule.value), None
+    return narrowed
 
 
 @router.get("/{server_ref}/entity-types/{code}/entities")

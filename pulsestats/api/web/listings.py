@@ -55,6 +55,53 @@ def trend_kind(server: Any) -> str | None:
     return min(types, key=lambda period_type: period_type.kind).kind
 
 
+def subtype_filter(server: Any, part: Any) -> tuple[tuple[int, str] | None, tuple[int, str, str, Any] | None] | None:
+    """
+    How a filter sub-type narrows its super type's listing: (the info id, the value it must hold), None - the Nemesis
+    maps - or (#329) None, (the stat id, its column, the operator, the value) - the maps played 50 times. None for a
+    type that is no filter sub-type, or whose rule names something its super type does not have.
+    """
+    rule = part.subtype
+    link = server.entity_manager.subtype_link(part) if rule is not None else None
+    if rule is None or rule.groups or link is None or rule.value is None:
+        return None
+    if rule.source == "stat":
+        column = link[1].stat_type.column
+        try:
+            value: Any = float(rule.value) if column != "value_text" else rule.value
+        except ValueError:
+            value = rule.value
+        return None, (link[1].id, column, rule.op, value)
+    return (link[1].id, rule.value), None
+
+
+# how long the count of a filter sub-type is kept: a query each, on every view of the server's page
+SUBTYPE_TOTAL_SECONDS = 20.0
+
+
+def _subtype_total(repository: WebRepository, type_id: int, by_info: tuple[int, str] | None, by_stat: Any) -> int:
+    _rows, total = repository.list_entities(type_id, limit=1, info_id=by_info[0] if by_info else None,
+                                            info_value=by_info[1] if by_info else None, stat_filter=by_stat)
+    return total
+
+
+async def type_counts(context: WebContext, repository: WebRepository, server: Any,
+                      types: Sequence[Any]) -> dict[int, int]:
+    """
+    type id -> how many entities it has. A filter sub-type (the Nemesis maps) has no rows of its own: it is counted as
+    its listing is, the entities of its super type its rule holds.
+    """
+    counts = await context.run(repository.count_entities_by_type, [entity_type.id for entity_type in types])
+    for part in types:
+        narrowed = subtype_filter(server, part)
+        super_type = server.entity_manager.get_entity_type_by_code(part.subtype.of) if narrowed is not None else None
+        if narrowed is not None and super_type is not None:
+            counts[part.id] = await context.cached(("subtype_total", part.id, super_type.id, repr(narrowed)),
+                                                   SUBTYPE_TOTAL_SECONDS, _subtype_total, repository, super_type.id,
+                                                   *narrowed)
+    return counts
+
+
 async def attach_stats(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
                         definitions: Sequence[Any], rows: Sequence[Any], items: Sequence[dict[str, Any]],
                         trend_days: int) -> dict[str, Any]:
