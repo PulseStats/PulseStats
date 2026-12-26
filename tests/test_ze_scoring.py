@@ -385,11 +385,23 @@ class ScoringTests(ZeServer):
             return {"scope_target": name, "seconds": seconds, "periods": 1,
                     "values": {"seconds": seconds, "periods": 1, "nominations": nominations}}
 
-        # time x (1 + nominations): a map never nominated keeps its time, one never played has nothing to multiply
+        # x3 for three nominations: a map never nominated keeps its time, one never played has nothing to multiply
         rows = {1: played("ze_long", 7200, 0), 2: played("ze_loved", 3600, 3), 3: played("ze_wished", 0, 1)}
         best = breakdown.favourite(scope, rows, spec, player_type)
         self.assertEqual([(row["target_name"], row["value"]) for row in best["ranking"]],
-                         [("ze_loved", 14400), ("ze_long", 7200), ("ze_wished", 0)])
+                         [("ze_loved", 10800), ("ze_long", 7200), ("ze_wished", 0)])
+        self.assertEqual([stat.get("factor") for stat in best["ranking"][0]["stats"]], [None, 3.0])
+        # fifty nominations of a map hardly played do not outweigh hours on another
+        spam = {1: played("ze_long", 8 * 3600, 0), 2: played("ze_spam", 600, 50)}
+        self.assertEqual(breakdown.favourite(scope, spam, spec, player_type)["target_name"], "ze_long")
+        # no nominations at all (no map chooser plugin), or no such stat: the time played, and nothing else said
+        never = {1: played("ze_long", 7200, 0), 2: played("ze_loved", 3600, 0)}
+        for without in ("none made", "no such stat"):
+            if without == "no such stat":
+                player_type.stats.pop("nominations")
+            plain = breakdown.favourite(scope, never if without == "none made" else rows, spec, player_type)
+            self.assertEqual((plain["target_name"], plain["value"], plain["multiply"]), ("ze_long", 7200, {}), without)
+            self.assertEqual([stat["stat_key"] for stat in plain["ranking"][0]["stats"]], ["seconds"])
         for wrong in ({"group": "weapon", "multiply": {"kills": 1}}, {"breakdown": "map", "multiply": {}},
                       {"breakdown": "map", "multiply": {"nominations": "2"}}):
             with self.assertRaises(ValueError):

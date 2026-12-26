@@ -80,8 +80,10 @@ favourites it names are answered, in its order:
   stat. Without it, every stat of the group counts with its category `weight`. For a breakdown, it names the
   breakdown's columns: `periods` (times played), `seconds` (time played) or any player stat that adds up. Without
   it, time played.
-- `multiply`, for a breakdown only, names columns the score is multiplied by, each as 1 + its value x the weight:
-  `{"nominations": 1}` doubles a map nominated once, triples one nominated twice, and leaves a map never nominated as it is.
+- `multiply`, for a breakdown only, names columns the score is multiplied by, each as 1 + the weight x
+  log2(1 + its value): `{"nominations": 1}` is x2 for one nomination, x3 for three, x4 for seven and x1 for none. Every next one
+  adds less, so nominating a map every day does not outweigh hours of play. A stat the type does not have, or that is
+  0 on every map for this player, is left out.
 - `display_name` is the title the profile and the page show.
 - The import checks every name: a group no stat is in, a score stat that is not in the group, a breakdown no
   type keeps, a column a breakdown does not have. Any of these would be a favourite that never names anybody.
@@ -90,7 +92,7 @@ What the packs ship: on `games/css_ze.json`, the favourite team is the side they
 (`playtime`), the weapon the one they deal the most defending damage with (the 26 `damage_weapon_*`), the hit
 group where they hit zombies most (the eight `*_hits`). On `games/css_default.json`: the team by time played and the hit
 group by hits. The favourite map is the one they spent the most time on, in every pack; on `css_ze` how often
-they nominated it multiplies that time: `{"multiply": {"nominations": 1}}` is time played x (1 + nominations).
+they nominated it multiplies that time (`{"multiply": {"nominations": 1}}`). Without nominations it is the time alone.
 `tools/clone_defaults.sql` gives a server's types the pack's `favourites` (and its `dashboard`, `ranking_columns`,
 `main_stat` and order of the tiles) when they have none of their own: the
 daemon creates the `player` type itself, so cloning never gave it the pack's `data`.

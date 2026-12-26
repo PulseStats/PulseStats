@@ -65,7 +65,7 @@ class FavouriteSpec:
     How one favourite is decided (`data.favourites.<key>` of the type whose favourites they are, see
     EntityType.favourite_specs): from a category `group` of its own stats, or from the `breakdown` another type
     keeps of them (the maps), scored by `score` - a weight per stat key - when it is given. `multiply`, a breakdown's
-    only, is what that score is then multiplied by: 1 + the value x its weight, for each one it names.
+    only, is what that score is then multiplied by: 1 + its weight x log2(1 + the value), for each one it names.
     """
     key: str
     group: str | None = None
@@ -688,8 +688,9 @@ class EntityType:
         - `breakdown` is a type that keeps a breakdown of this type's stats (EntityType.breakdown_period: the
           map): the favourite is the entity of that type whose totals score highest. `score` names the
           breakdown's columns - `periods` (times played), `seconds` (time played) and any stat that adds up -
-          and defaults to time played. `multiply` names columns that score is multiplied by, each as 1 + its value
-          x the weight: `{"nominations": 1}` doubles a map nominated once and leaves one never nominated as it is.
+          and defaults to time played. `multiply` names columns that score is multiplied by, each as 1 +
+          the weight x log2(1 + its value): `{"nominations": 1}` doubles a map nominated once, triples one nominated
+          three times, and leaves one never nominated as it is.
 
         None when the pack says nothing: then every category group is a favourite, and every breakdown one scored
         by time played. A stored value of the wrong shape reads as None too (the

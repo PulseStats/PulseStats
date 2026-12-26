@@ -106,8 +106,8 @@ export default function FavouritesEditor({
                     : ""}
                   {row.spec.multiply
                     ? ` · multiplied by ${Object.entries(row.spec.multiply)
-                        .map(([key, weight]) => `(1 + ${weight === 1 ? key : `${key}×${weight}`})`)
-                        .join(" × ")}`
+                        .map(([key, weight]) => (weight === 1 ? key : `${key} (weight ${weight})`))
+                        .join(" and ")}`
                     : ""}
                 </span>
               </li>
@@ -362,7 +362,7 @@ function FavouritesDialog({
             {row.spec.breakdown && (
               <ScoreRows
                 label="Multiply the score"
-                hint="By 1 + each value named below × its weight: nominations at 1 doubles a map nominated once, triples one nominated twice, and leaves the others as they are."
+                hint="By how high each value named below is: nominations at 1 is × 2 for one, × 3 for three, × 4 for seven, and nothing for none. A lower weight counts them less."
                 keys={["periods", "seconds", ...scorable]}
                 isBreakdown
                 score={row.spec.multiply}

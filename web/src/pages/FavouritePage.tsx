@@ -29,16 +29,15 @@ function weighted(column: { display_name: string; weight: number }): string {
 /**
  * "Time as a human + Time as a zombie", or "Defending damage × 0.001 + Infections + Times played". A group of a
  * stat per weapon is twenty-six names long, and is better said as what it is. What multiplies it comes after:
- * "Time played × (1 + Maps nominated)".
+ * "Time played, multiplied by Maps nominated".
  */
 function scoreFormula(data: FavouriteDetail): string {
   if (data.score_columns.length > 4) {
     return `the sum of ${data.score_columns.length} stats, one per ${(data.entity_type_display_name ?? data.entity_type).toLowerCase().replace(/s$/, "")}`;
   }
   const added = data.score_columns.filter((column) => !column.multiplies).map(weighted);
-  const factors = data.score_columns.filter((column) => column.multiplies).map((column) => `(1 + ${weighted(column)})`);
-  const sum = added.join(" + ");
-  return factors.length === 0 ? sum : [added.length > 1 ? `(${sum})` : sum, ...factors].join(" × ");
+  const factors = data.score_columns.filter((column) => column.multiplies).map((column) => column.display_name);
+  return added.join(" + ") + (factors.length > 0 ? `, multiplied by ${factors.join(" and ")}` : "");
 }
 
 /**
@@ -70,6 +69,8 @@ export default function FavouritePage() {
   const title = favouriteLabel(data);
   const entityHref = (entry: FavouriteRanked) =>
     `/servers/${serverRef}/types/${encodeURIComponent(data.entity_type)}/${encodeURIComponent(entry.target_name)}`;
+  const factorOf = (entry: FavouriteRanked, key: string) =>
+    entry.stats?.find((stat) => stat.stat_key === key)?.factor ?? 1;
   const valueOf = (entry: FavouriteRanked, key: string) =>
     entry.stats?.find((stat) => stat.stat_key === key)?.value ?? 0;
   // the podium names somebody's actual favourites: an entity at zero is in the ranking but on no step
@@ -135,7 +136,7 @@ export default function FavouritePage() {
             data.entity_type_display_name ?? data.entity_type,
             "Score",
             ...(columnar
-              ? data.score_columns.map((column) => weighted(column))
+              ? data.score_columns.map((column) => (column.multiplies ? column.display_name : weighted(column)))
               : ["Made of"]),
           ]}
           empty={data.ranking.length === 0}
@@ -160,6 +161,9 @@ export default function FavouritePage() {
                 data.score_columns.map((column) => (
                   <td key={column.stat_key} className="numeric">
                     {formatTypedValue(valueOf(entry, column.stat_key), column.type)}
+                    {column.multiplies && factorOf(entry, column.stat_key) !== 1 && (
+                      <span className="muted"> (× {factorOf(entry, column.stat_key)})</span>
+                    )}
                   </td>
                 ))
               ) : (
