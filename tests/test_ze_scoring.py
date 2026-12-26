@@ -85,6 +85,29 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.points(), (13, 5, 0))
         self.assertEqual([self.stat("player", one, "bosses_beaten") for one in (BOB, CARL, DAVE)], [1, 1, 0])
 
+    async def test_a_sides_win_rate_counts_the_rounds_the_other_side_won(self):
+        await self.start()
+        # a server that counted wins long before it counted losses: its first round makes the losses right
+        self.entities.set_entity_stat("team", "humans", "round_wins", "absolute", 29)
+        self.entities.set_entity_stat("team", "zombies", "round_wins", "absolute", 69)
+
+        def sides(key):
+            return self.stat("team", "humans", key), self.stat("team", "zombies", key)
+
+        await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
+        self.assertEqual((sides("round_wins"), sides("rounds_lost")), ((30, 69), (69, 30)))
+        await self.push("round_end", team="zombies", winner="zombies", map="ze_test", duration=300)
+        self.assertEqual((sides("round_wins"), sides("rounds_lost"), sides("win_rate")), ((30, 70), (70, 30), (30.0, 70.0)))
+        await self.push("round_end", team="zombies", winner="zombies", map="ze_test", duration=5)          # too short
+        await self.push("round_end", team="none", winner="none", map="ze_test", duration=300)              # nobody won
+        self.assertEqual((sides("rounds_lost"), sides("win_rate")), ((70, 30), (30.0, 70.0)))
+
+    async def test_a_teams_ranking_is_about_rounds_and_not_bosses(self):
+        await self.start()
+        team = self.entities.get_entity_type(code="team")
+        self.assertEqual([key for kind, key in team.ranking_columns if kind == "stat"], ["round_wins", "rounds_lost", "win_rate"])
+        self.assertEqual([key for key, stat in team.stats.items() if stat.is_leaderboard], ["round_wins"])
+
     async def test_a_bosss_fights_are_the_ones_it_lost_and_won(self):
         await self.start()
         for won in (True, True, False):

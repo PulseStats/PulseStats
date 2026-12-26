@@ -991,7 +991,9 @@
             "code": "team",
             "data": {
                 "sections": {"bosses": {"name": "Bosses", "order": 18}},
-                "overview_tiles": ["@rank", "round_wins", "bosses_killed", "boss_wipes", "humans_wiped"]
+                "_comment_ranking_columns": "a side is ranked by its rounds: the bosses are only the humans' to kill and the zombies' to win with, so they are on its page and not in the ranking",
+                "ranking_columns": ["@rank", "@image", "@name", "round_wins", "rounds_lost", "win_rate"],
+                "overview_tiles": ["@rank", "round_wins", "rounds_lost", "win_rate"]
             }
         },
         {
@@ -4106,9 +4108,48 @@
         },
         {
             "entity_type": "team",
+            "stat_key": "win_rate",
+            "display_name": "Win rate (%)",
+            "description": "DERIVED: the share of the rounds with a winner that this side won.",
+            "value_config": {
+                "section": "teams",
+                "type": "float",
+                "initial": 0,
+                "formula": "round(stats.round_wins * 100 / (stats.round_wins + stats.rounds_lost), 1) if stats.rounds_lost else (100 if stats.round_wins else 0)"
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "rounds_lost",
+            "display_name": "Rounds lost",
+            "description": "Rounds the other side won. Taken from the other side's round wins at every round_end, so it is right from the first round of a server that has counted for years.",
+            "value_config": {
+                "section": "teams",
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "team",
+                        "variables": {
+                            "other_side": "'zombies' if event.winner == 'humans' else 'humans'"
+                        },
+                        "absolute": [
+                            {
+                                "if": "event.winner in ['humans', 'zombies'] and (event.duration == 0 or event.duration >= config.MinRoundSeconds)",
+                                "then": "(entity_manager.set_entity_stat('team', variables.other_side, 'rounds_lost', 'absolute', team.stats.round_wins + 1) or 1) and (entity_manager.get_entity_stat('team', variables.other_side, 'round_wins') or 0)"
+                            },
+                            {
+                                "else": "team.stats.rounds_lost"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
             "stat_key": "bosses_killed",
             "display_name": "Bosses killed",
-            "is_leaderboard": true,
             "description": "Bosses the humans took down.",
             "value_config": {
                 "section": "bosses",
@@ -4126,7 +4167,6 @@
             "entity_type": "team",
             "stat_key": "boss_wipes",
             "display_name": "Boss wipes",
-            "is_leaderboard": true,
             "description": "Fights the zombies won because the boss wiped the humans.",
             "value_config": {
                 "section": "bosses",
