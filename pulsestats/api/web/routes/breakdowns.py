@@ -66,7 +66,7 @@ async def player_favourites(context: WebContext, server: Any, player_id: int, wi
     """
     A player's breakdown favourites - their favourite map - in the shape of the categorised ones, so the
     profile's row of favourites has it next to their favourite team and weapon. Which ones and how they are
-    scored is the player type's `data.favourites` (EntityType.favourite_specs), times played without it.
+    scored is the player type's `data.favourites` (EntityType.favourite_specs), time played without it.
     """
     player_type = server.entity_manager.player_entity_type
     rows = []
@@ -121,7 +121,7 @@ def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _favourite_of(server: Any, scope_type: Any, rows: dict[int, dict[str, Any]]) -> dict[str, Any]:
-    """The favourite this table answers: the pack's first one about this type, or the default (times played)."""
+    """The favourite this table answers: the pack's first one about this type, or the default (time played)."""
     player_type = server.entity_manager.player_entity_type
     spec = next((spec for one_type, spec in breakdown.favourite_specs(player_type, server.entity_manager)
                  if one_type is scope_type), None)

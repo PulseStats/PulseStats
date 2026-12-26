@@ -79,14 +79,19 @@ class PackTests(unittest.TestCase):
         self.assertEqual(favourites["team"]["group"], "playtime")                 # team: time played on it
         self.assertEqual(favourites["weapon"]["group"], "weapon")                 # weapon: defending damage
         self.assertEqual(favourites["hitgroup"]["group"], "hitgroup")             # hit group: most hits
-        self.assertEqual(favourites["map"]["breakdown"], "map")                   # map: defending + infecting + played
-        self.assertEqual(set(favourites["map"]["score"]), {"damage_total", "infections", "periods"})
+        self.assertEqual(favourites["map"]["breakdown"], "map")                   # map: time played
+        self.assertEqual(favourites["map"]["score"], {"seconds": 1})
+
+    def test_every_packs_favourite_map_is_the_one_played_the_longest(self):
+        for path in sorted((ROOT / "games").glob("*.json")):
+            with self.subTest(pack=path.name):
+                self.assertEqual(self.player_favourites(path.name)["map"]["score"], {"seconds": 1})
 
     def test_default(self):
         favourites = self.player_favourites("css_default.json")
         self.assertEqual(list(favourites), ["team", "weapon", "hitgroup", "map"])
         self.assertEqual(favourites["map"], {"breakdown": "map", "display_name": "Favourite map",
-                                             "score": {"periods": 1}})          # map: times played
+                                             "score": {"seconds": 1}})          # map: time played
         self.assertEqual(favourites["team"]["group"], "playtime")
         # weapon: kills + headshots (#183). No score, so every stat of the group counts with its category weight
         self.assertEqual(favourites["weapon"], {"group": "weapon", "display_name": "Favourite weapon"})
@@ -150,6 +155,14 @@ class FavouritePageTests(BreakdownBase):
             await self.play_a_map(name, kills=kills)
             await self.end_map(name)
 
+        # five minutes each time on ze_a, a quarter of an hour on ze_b: the times played and the time disagree too
+        maps = self.server.entity_manager.get_entity_type(code="map")
+        for name, seconds in (("ze_a", 600), ("ze_b", 900)):
+            scope = maps.get_entity_by_targetname(name).id
+            for (scope_id, _player), row in self.repo.breakdown_player_rows.items():
+                if scope_id == scope:
+                    row["seconds"] = seconds
+
     async def configure(self, favourites):
         player_type = self.server.entity_manager.player_entity_type
         await self.server.entity_manager.register_entity_type(
@@ -159,12 +172,12 @@ class FavouritePageTests(BreakdownBase):
         response = await self.web.get(f"/api/servers/test1/players/{A}/favourites/map")
         self.assertEqual(response.status, 200, response.text)
         page = response.json()
-        self.assertEqual((page["display_name"], page["target_name"]), ("Favourite map", "ze_a"))   # pack: times played
+        self.assertEqual((page["display_name"], page["target_name"]), ("Favourite map", "ze_b"))   # pack: time played
         self.assertEqual([(entry["target_name"], entry["value"]) for entry in page["ranking"]],
-                         [("ze_a", 2.0), ("ze_b", 1.0)])
-        self.assertEqual(page["ranking"][0]["stats"][0]["display_name"], "Times played")
-        self.assertEqual(page["score_columns"], [{"stat_key": "periods", "weight": 1.0,
-                                                  "display_name": "Times played", "type": "int"}])
+                         [("ze_b", 900.0), ("ze_a", 600.0)])
+        self.assertEqual(page["ranking"][0]["stats"][0]["display_name"], "Time played")
+        self.assertEqual(page["score_columns"], [{"stat_key": "seconds", "weight": 1.0,
+                                                  "display_name": "Time played", "type": "duration"}])
         self.assertEqual(page["player"]["name"], "Alice")
         self.assertIn("team", [other["group"] for other in page["others"]])
 

@@ -4,7 +4,7 @@
         {
             "code": "player",
             "display_name": "Players",
-            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the gun they kill with most, its kills and its headshots counting 1 each (no score, so every stat of the weapon group counts with its own category weight); hitgroup: where they hit people most; map: the one they have played the most times",
+            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the gun they kill with most, its kills and its headshots counting 1 each (no score, so every stat of the weapon group counts with its own category weight); hitgroup: where they hit people most; map: the one they have spent the most time on",
             "data": {
                 "sections": {"combat": {"name": "Combat", "order": 10}, "rounds": {"name": "Rounds", "order": 17}, "weapons": {"name": "Weapons", "order": 20}, "hitgroups": {"name": "Hit groups", "order": 30}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}, "actions": {"name": "Actions", "order": 55}, "streaks": {"name": "Kill streaks", "order": 60}, "time": {"name": "Activity", "order": 70}},
                 "type_image": "/api/images/types/player.svg",
@@ -17,7 +17,7 @@
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
                     "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
                     "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
-                    "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"periods": 1}}
+                    "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"seconds": 1}}
                 }
             }
         },
