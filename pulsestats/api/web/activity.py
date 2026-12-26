@@ -29,9 +29,10 @@ filters there are, in which order, their names and pictures, and which events ar
 
     "activity_groups": "bosses: Bosses, boss | kills: Kills, kill"
     "activity_banners": "map_start"
-    "activity_notify": "map_start, boss_start, round_end"
+    "activity_notify": "all"
 
-`activity_notify` is the events a server's overview pops up as they happen, for whoever has it open.
+`activity_notify` is the events a server's overview pops up as they happen, for whoever has it open: `all` of the ones
+the tab tells, or their names.
 
 A group left out of `activity_groups` comes after the ones in it. DEFAULTS is what a pack loaded before it said any of
 this gets: the joins it never had a word on.
@@ -115,9 +116,10 @@ def banners_of(server: Any) -> set[str]:
 
 
 def notified(server: Any) -> set[str]:
-    """The events the overview page notifies of: `activity_notify`, their names with commas between them. None: no pop-ups."""
-    value = server.config.get(NOTIFY, _DEFAULT_BANNERS)
-    return {name.strip() for name in value.split(",") if name.strip()} if isinstance(value, str) else set()
+    """The events the overview page notifies of: `activity_notify`, "all" or their names with commas. None: no pop-ups."""
+    value = server.config.get(NOTIFY, "all")
+    names = {name.strip() for name in value.split(",") if name.strip()} if isinstance(value, str) else set()
+    return set(sentences(server)) if "all" in names else names
 
 
 def more_of(server: Any, event_name: str) -> str:

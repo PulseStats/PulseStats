@@ -156,7 +156,7 @@ What the tab of a server's page tells, a sentence per event ([how it is written]
 |---|---|---|
 | <span id="c-activity-groups"></span>`activity_groups` | <code>kills: Kills, kill &#124; rounds: Rounds, flag &#124; maps: Maps, map &#124; joins: Joins, players</code> | The Activity tab's filters, in order: group: name, icon, \| between them. A group is the middle of an activity.&lt;group&gt;.&lt;event&gt; key. Icons: players, kill, infection, boss, map, trophy, flag, pulse. One left out comes last. |
 | <span id="c-activity-banners"></span>`activity_banners` | `map_start` | The events the Activity tab draws as a banner over the lines they began, with commas between them. Empty: none. |
-| <span id="c-activity-notify"></span>`activity_notify` | `map_start, round_end` | The events that pop up on a server's overview page as they happen, with commas between them. A visitor can turn them off for themselves with the bell. Empty: nobody gets any. |
+| <span id="c-activity-notify"></span>`activity_notify` | `all` | What pops up on a server's overview page as it happens: all, or the names of the events with commas between them. A visitor can turn the pop-ups off for themselves with the bell. Empty: nobody gets any. |
 | <span id="c-activity-joins-player-connect"></span>`activity.joins.player_connect` | `{player} joined` | What the Activity tab says when a player joins. Empty: not shown. |
 | <span id="c-activity-joins-player-disconnect"></span>`activity.joins.player_disconnect` | `{player} left{concat(' after ', format_duration(event.session_time)) if event.session_time else ''}` | What the Activity tab says when a player leaves. Empty: not shown. |
 | <span id="c-activity-joins-player-changename"></span>`activity.joins.player_changename` | `{player} was called {event.oldname}` | What the Activity tab says when a player changes their name. Empty: not shown. |
@@ -601,8 +601,8 @@ What is known about a player, a map or a team, next to what is counted.
 | Of | Info | Key | What it is |
 |---|---|---|---|
 | Players | Current team | `current_team` | The team the player is currently on |
-| Players | Current score | `current_score` | The player's score on the game's scoreboard right now (the website's online list shows it) |
-| Players | Current deaths | `current_deaths` | How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score) |
+| Players | Score | `current_score` | The player's score on the game's scoreboard right now (the website's online list shows it) |
+| Players | Deaths | `current_deaths` | How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score) |
 | Players | Country | `country` | The country the player is from |
 | Badges | Name | `name` | The badge's name |
 | Badges | Stat | `stat` | The player stat this badge is about - skill, playtime, kills, any stat a player counts (not a formula). Badges about different stats make one ladder: a player wears the highest one, by Order, they have reached |
@@ -621,7 +621,7 @@ What is known about a player, a map or a team, next to what is counted.
 | Teams | Team Color | `color` | Hex or display color code representing the team |
 | Teams | Team Name | `name` | The display name of the team |
 | Teams | Scoreboard Order | `order` | Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators) |
-| Teams | Current score | `current_score` | The team's score on the game's scoreboard right now (the website's online list shows it) |
+| Teams | Score | `current_score` | The team's score on the game's scoreboard right now (the website's online list shows it) |
 | Countries | Country Name | `name` | The display name of the country |
 | Clans | Clan Name | `name` | The name of the clan's Steam group |
 | Clans | Steam group | `url` | The link to the clan's Steam group |

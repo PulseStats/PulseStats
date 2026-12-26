@@ -98,14 +98,14 @@ A server's page has an **Activity** tab: its event log as sentences. Each event'
 Which filters the tab has is the pack's as well: `activity_groups` lists them in order with their name and icon
 (`players`, `kill`, `infection`, `boss`, `map`, `trophy`, `flag`, `pulse`), a group left out comes last, one
 none of the server's events is in is not shown, and
-`activity_banners` names the events drawn as a banner. `activity_notify` names the ones that **pop up on the server's
-overview** as they happen, for whoever has the page open. A visitor turns them off with the bell beside the page's tabs, and
+`activity_banners` names the events drawn as a banner. `activity_notify` is what **pops up on the server's
+overview** as it happens: `all`, or the names of some events, for whoever has the page open. A visitor turns them off with the bell beside the page's tabs, and
 an empty value turns them off for everybody:
 
 ```json
 "activity_groups": "infections: Infections, infection | bosses: Bosses, boss | maps: Maps, map | joins: Joins, players",
 "activity_banners": "map_start",
-"activity_notify": "map_start, boss_start, boss_dead, round_end"
+"activity_notify": "all"
 ```
 
 `{attacker}`, a role of the event, is a link to that entity; any other `{...}` is an expression on `event` and the roles.

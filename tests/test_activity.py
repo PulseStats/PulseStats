@@ -237,8 +237,12 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         await self.push("map_start", map="ze_test")
         await self.push("player_infect", victim=ALICE, mother=True)
         await self.push("map_nominated", player=BOB, map="ze_mako")
-        self.assertEqual(await self.told(notify="true"), ["Bob nominated ze_mako", "The map changed to ze_test"])
+        everything = await self.told()
+        self.assertGreaterEqual(len(everything), 3)
+        self.assertEqual(await self.told(notify="true"), everything)                # every kind, by default
         self.assertTrue(self.page["notifies"])
+        self.server.config.set_override("activity_notify", "map_start, map_nominated")
+        self.assertEqual(await self.told(notify="true"), ["Bob nominated ze_mako", "The map changed to ze_test"])
         self.server.config.set_override("activity_notify", "player_infect, nothing_like_it")
         self.assertEqual(await self.told(notify="true"), ["Alice became the Mother Zombie"])
         self.server.config.set_override("activity_notify", "")

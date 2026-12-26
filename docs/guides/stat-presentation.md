@@ -198,7 +198,7 @@ A server's "Online now" list is a scoreboard, and which numbers it shows is the 
 or info with `value_config.scoreboard` is one of its columns.
 
 ```json
-{"entity_type": "player", "info_key": "current_score", "display_name": "Current score",
+{"entity_type": "player", "info_key": "current_score", "display_name": "Score",
  "value_config": {"type": "int", "initial": 0, "scoreboard": 1, "events": {"...": "..."}}}
 
 {"entity_type": "player", "info_key": "round_mz", "display_name": "Mother Zombie",
