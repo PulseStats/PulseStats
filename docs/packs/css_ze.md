@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 151 stats, 27 events, 86 formulas, 18 awards |
+| Holds | 153 stats, 27 events, 86 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -963,13 +963,15 @@ In **bold**, the ones players and things can be ranked by.
 |---|---|---|
 | **Total Hits** | `hits_count` | + the hits of Human damaged a zombie. |
 
-### Teams (9)
+### Teams (11)
 
 *Teams*
 
 | Stat | Key | What it counts |
 |---|---|---|
 | **Round wins** | `round_wins` | Rounds this side won. |
+| Win rate (%) | `win_rate` | DERIVED: the share of the rounds with a winner that this side won. |
+| Rounds lost | `rounds_lost` | Rounds the other side won. Taken from the other side's round wins at every round_end, so it is right from the first round of a server that has counted for years. |
 | Top defenders | `top_defenders` | Rounds a player of this side was THE top defender. |
 | Top infectors | `top_infectors` | Rounds a player of this side was THE top infector. |
 | Players rewarded | `rewarded_players` | With css_zescape.boss_reward_who at team: players of this side given the skill of a boss kill and a bosses_beaten. boss_dead is pushed ONCE and this loops over the humans on the server. Each turn tells its player too. |
@@ -978,8 +980,8 @@ In **bold**, the ones players and things can be ranked by.
 
 | Stat | Key | What it counts |
 |---|---|---|
-| **Bosses killed** | `bosses_killed` | Bosses the humans took down. |
-| **Boss wipes** | `boss_wipes` | Fights the zombies won because the boss wiped the humans. |
+| Bosses killed | `bosses_killed` | Bosses the humans took down. |
+| Boss wipes | `boss_wipes` | Fights the zombies won because the boss wiped the humans. |
 | Boss damage | `boss_damage_dealt` | Damage this side dealt to the bosses. |
 | Killed by bosses | `boss_deaths` | Players of this side a boss killed. |
 | Humans wiped | `humans_wiped` | Humans the zombies' bosses wiped. |
