@@ -24,8 +24,14 @@ out. `activity_list.<event>` is a line for every event of another kind logged wi
 same things: the hitters of a boss fight. An event that opens or closes a period (a map, a round) has that period's
 numbers and best players besides (routes/events.py).
 
-The group is the filter it is under (kills, joins, maps...). The daemon's own events have a sentence here; an event of a
-pack that says nothing about it is left out.
+The group is the filter it is under (kills, joins, maps...). An event the pack says nothing about is left out. Which
+filters there are, in which order, their names and pictures, and which events are drawn as a banner is the pack's too:
+
+    "activity_groups": "bosses: Bosses, boss | kills: Kills, kill"
+    "activity_banners": "map_start"
+
+A group left out of `activity_groups` comes after the ones in it. DEFAULTS is what a pack loaded before it said any of
+this gets: the joins it never had a word on.
 """
 from __future__ import annotations
 
@@ -39,6 +45,8 @@ from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 PREFIX = "activity."
 MORE = "activity_more."
 LIST = "activity_list."
+GROUPS = "activity_groups"
+BANNERS = "activity_banners"
 LIST_SECONDS = 10
 # the search's "who did it" and "to whom": the roles the packs give the two sides of an event
 DOER_ROLES = ("attacker", "player")
@@ -55,6 +63,7 @@ DEFAULTS = {
     "activity.joins.player_disconnect": "{player} left{concat(' after ', format_duration(event.session_time)) if event.session_time else ''}",
     "activity.joins.player_changename": "{player} was called {event.oldname}",
 }
+_DEFAULT_BANNERS = "map_start"
 _TOKEN = re.compile(r"\{([^{}]+)\}")
 
 
@@ -72,6 +81,33 @@ def sentences(server: Any) -> dict[str, tuple[str, str]]:
         if name in known and isinstance(value, str) and value.strip():
             told[name] = (group, value)
     return told
+
+
+def groups_of(server: Any, told: Mapping[str, tuple[str, str]]) -> list[dict[str, str]]:
+    """
+    The filters of the tab, in the pack's order: {"group", "name", "icon"} of every group an event of `told` is in.
+    `activity_groups` is `group: name, icon` with `|` between them; a group it does not name comes last, by its key.
+    """
+    used = {group for group, _sentence in told.values()}
+    value = server.config.get(GROUPS, "")
+    tabs: dict[str, dict[str, str]] = {}
+    for one in value.split("|") if isinstance(value, str) else ():
+        group, _, look = one.partition(":")
+        name, _, icon = look.partition(",")
+        if group.strip() in used:
+            tabs.setdefault(group.strip(), {"group": group.strip(), "name": name.strip(), "icon": icon.strip()})
+    for group in sorted(used - tabs.keys()):
+        tabs[group] = {"group": group, "name": "", "icon": ""}
+    for tab in tabs.values():
+        tab["name"] = tab["name"] or tab["group"].replace("_", " ").capitalize()
+        tab["icon"] = tab["icon"] or tab["group"]
+    return list(tabs.values())
+
+
+def banners_of(server: Any) -> set[str]:
+    """The events drawn as a banner over the lines they began: `activity_banners`, their names with commas between them."""
+    value = server.config.get(BANNERS, _DEFAULT_BANNERS)
+    return {name.strip() for name in value.split(",") if name.strip()} if isinstance(value, str) else set()
 
 
 def more_of(server: Any, event_name: str) -> str:

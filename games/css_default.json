@@ -5521,6 +5521,13 @@
         }
     ],
     "server_config": {
+        "activity_groups": "infections: Infections, infection | bosses: Bosses, boss | kills: Kills, kill | objectives: Objectives, flag | rounds: Rounds, flag | maps: Maps, map | nominations: Nominations, trophy | joins: Joins, players",
+        "activity_banners": "map_start",
+        "activity.joins.player_connect": "{player} joined",
+        "activity.joins.player_disconnect": "{player} left{concat(' after ', format_duration(event.session_time)) if event.session_time else ''}",
+        "activity.joins.player_changename": "{player} was called {event.oldname}",
+        "activity_more.player_connect": "Rank: {concat('#', event.rank) if event.rank else ''}",
+        "activity_more.player_disconnect": "Played: {format_duration(event.playtime) if event.playtime else ''} | AFK: {format_duration(event.afk_time) if event.afk_time else ''} | Spectating: {format_duration(event.spec_time) if event.spec_time else ''} | Rank: {concat('#', event.rank) if event.rank else ''}",
         "activity.rounds.round_start": "A new round began",
         "activity.maps.map_end": "{map} ended",
         "activity_more.round_end": "Won by: {event.winner if event.winner != 'none' else ''} | Lasted: {format_duration(event.duration) if event.duration else ''}",
@@ -5669,6 +5676,13 @@
         "notify.team.team_points.terrorists_win.broadcast": "{config.ChatTag} Terrorists earned {olive}{variables.team_team_points_change} team {'point' if abs(variables.team_team_points_change) == 1 else 'points'}{default} ({format_num(team.stats.team_points)}) for winning the round."
     },
     "server_config_descriptions": {
+        "activity_groups": "The Activity tab's filters, in order: group: name, icon, | between them. A group is the middle of an activity.<group>.<event> key. Icons: players, kill, infection, boss, map, trophy, flag, pulse. One left out comes last.",
+        "activity_banners": "The events the Activity tab draws as a banner over the lines they began, with commas between them. Empty: none.",
+        "activity.joins.player_connect": "What the Activity tab says when a player joins. Empty: not shown.",
+        "activity.joins.player_disconnect": "What the Activity tab says when a player leaves. Empty: not shown.",
+        "activity.joins.player_changename": "What the Activity tab says when a player changes their name. Empty: not shown.",
+        "activity_more.player_connect": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
+        "activity_more.player_disconnect": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
         "activity.rounds.round_start": "What the Activity tab says when a round starts. Empty: not shown.",
         "activity.maps.map_end": "What the Activity tab says when a map ends. Empty: not shown.",
         "activity_more.round_end": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",

@@ -217,6 +217,32 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([tile["key"] for tile in page["tiles"]],
                          ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "playtime", "activity", "last_seen"])
 
+    async def test_the_pack_chooses_the_filters_and_the_banners(self):
+        await self.push("map_start", map="ze_test")
+        await self.told()
+        shown = ["infections", "bosses", "kills", "rounds", "maps", "nominations", "joins"]
+        self.assertEqual([one for one in self.page["groups"] if one != "objectives"], shown)
+        self.assertEqual(self.page["group_tabs"][1], {"group": "bosses", "name": "Bosses", "icon": "boss"})
+        self.assertEqual([item["event"] for item in self.page["items"] if item["banner"]], ["map_start"])
+        self.server.config.set_override("activity_groups", "joins: Who came, players | nothing: Nothing, map | maps")
+        self.server.config.set_override("activity_banners", "")
+        await self.told()
+        self.assertEqual(self.page["group_tabs"][:3], [
+            {"group": "joins", "name": "Who came", "icon": "players"}, {"group": "maps", "name": "Maps", "icon": "maps"},
+            {"group": "bosses", "name": "Bosses", "icon": "bosses"}])                 # what it does not name comes after
+        self.assertFalse(any(item["banner"] for item in self.page["items"]))
+
+    async def test_every_pack_words_the_joins_itself(self):
+        for pack in ("css_default.json", "source_default.json", "css_zombie.json", "css_ze.json"):
+            config = load_pack(pack)["server_config"]
+            for key, sentence in activity.DEFAULTS.items():
+                self.assertEqual(config[key], sentence, (pack, key))
+            for name, more in activity.MORE_DEFAULTS.items():
+                self.assertEqual(config[activity.MORE + name], more, (pack, name))
+            groups = {key.split(".")[1] for key in config if key.startswith(activity.PREFIX)}
+            named = {one.partition(":")[0].strip() for one in config[activity.GROUPS].split("|")}
+            self.assertLessEqual(groups, named, pack)
+
     async def test_a_server_words_or_hides_an_event(self):
         await self.push("player_death", attacker=BOB, victim=ALICE, weapon="p90")
         self.server.config.set_override("activity.kills.player_death", "{attacker} got {victim}")

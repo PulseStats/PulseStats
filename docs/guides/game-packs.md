@@ -95,6 +95,16 @@ A server's page has an **Activity** tab: its event log as sentences. Each event'
 "activity.nominations.map_nominated": "{player} nominated {map}"
 ```
 
+Which filters the tab has is the pack's as well: `activity_groups` lists them in order with their name and icon
+(`players`, `kill`, `infection`, `boss`, `map`, `trophy`, `flag`, `pulse`), a group left out comes last, one
+none of the server's events is in is not shown, and
+`activity_banners` names the events drawn as a banner:
+
+```json
+"activity_groups": "infections: Infections, infection | bosses: Bosses, boss | maps: Maps, map | joins: Joins, players",
+"activity_banners": "map_start"
+```
+
 `{attacker}`, a role of the event, is a link to that entity; any other `{...}` is an expression on `event` and the roles.
 `||` separates versions, and the first one whose roles all took part, each somebody else, is used. 
 

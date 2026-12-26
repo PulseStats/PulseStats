@@ -1,7 +1,7 @@
 /**
  * The Activity tab of a server's page: what happened on it, newest first - who joined and left, who killed whom, the
- * maps, their nominations, the boss fights. The sentences are the API's (each pack words its own events); this draws
- * them with every player, map and weapon a link, and asks again every ten seconds while the newest are on screen.
+ * maps, their nominations, the boss fights. The sentences, the filters with their order, names and icons, and the
+ * banners are the API's (each game pack chooses its own); this draws them with every player, map and weapon a link, and asks again every ten seconds while the newest are on screen.
  *
  * It is searched by name (a player, a map, a weapon, a boss) and narrowed to one kind of thing, both kept in the
  * address. A line that has details opens them: how long a map or a round was and who was best in it, who hit a boss.
@@ -45,8 +45,17 @@ import {
 
 const PAGE = 50;
 
-/** The groups the packs that come with PulseStats use; one a pack makes up gets the plain mark. */
+/** The icons a pack can give a group (`activity_groups`). */
 const ICONS: Record<string, ComponentType> = {
+  players: IconPlayers,
+  kill: IconKill,
+  infection: IconInfection,
+  boss: IconBoss,
+  map: IconMap,
+  trophy: IconTrophy,
+  flag: IconFlag,
+  pulse: IconPulse,
+  // the groups' own names, for a pack loaded before it could choose
   joins: IconPlayers,
   kills: IconKill,
   infections: IconInfection,
@@ -56,10 +65,6 @@ const ICONS: Record<string, ComponentType> = {
   rounds: IconFlag,
   objectives: IconFlag,
 };
-
-function title(group: string): string {
-  return group.charAt(0).toUpperCase() + group.slice(1).replace(/_/g, " ");
-}
 
 /** The advanced search, in the address with the rest. A day and a time are the reader's own. */
 const FILTERS = { by: "", to: "", event: "", period: "", since: "", until: "" };
@@ -92,6 +97,7 @@ export default function ActivityLog({ serverRef }: { serverRef: string }) {
   };
   const log = useApi<ActivityPage>(serverPath(serverRef, "/activity-log"), query, { refreshMs: page === 0 ? 10000 : undefined });
   const items = log.data?.items ?? [];
+  const tabs = log.data?.group_tabs ?? [];
   const active = Object.keys(FILTERS).filter((key) => url[key as keyof typeof FILTERS]).length;
 
   // The list comes in again when what is asked for changed and its answer is here - not while the old one is still on
@@ -123,8 +129,8 @@ export default function ActivityLog({ serverRef }: { serverRef: string }) {
             <Field label="What happened">
               <select className="input" value={url.event} onChange={(event) => search({ event: event.target.value, group: "" })}>
                 <option value="">Anything</option>
-                {(log.data?.groups ?? []).map((group) => (
-                  <optgroup key={group} label={title(group)}>
+                {tabs.map(({ group, name }) => (
+                  <optgroup key={group} label={name}>
                     {(log.data?.events ?? [])
                       .filter((one) => one.group === group)
                       .map((one) => (
@@ -160,7 +166,7 @@ export default function ActivityLog({ serverRef }: { serverRef: string }) {
           onChange={(next) => search({ group: next, event: "" })}
           options={[
             { value: "", label: "Everything" },
-            ...(log.data?.groups ?? (url.group ? [url.group] : [])).map((one) => ({ value: one, label: title(one) })),
+            ...(log.data ? tabs : url.group ? [{ group: url.group, name: url.group }] : []).map((one) => ({ value: one.group, label: one.name })),
           ]}
           label="What to show"
           asSwitch
@@ -179,6 +185,7 @@ export default function ActivityLog({ serverRef }: { serverRef: string }) {
             <ActivityRow
               key={item.id}
               item={item}
+              icon={tabs.find((tab) => tab.group === item.group)?.icon ?? item.group}
               index={index}
               serverRef={serverRef}
               onPeriod={(period) => search({ ...FILTERS, q: "", group: "", period: String(period) })}
@@ -238,12 +245,14 @@ function Parts({ parts, serverRef }: { parts: ActivityPart[]; serverRef: string 
 
 function ActivityRow({
   item,
+  icon,
   index,
   serverRef,
   day,
   onPeriod,
 }: {
   item: ActivityItem;
+  icon: string;
   index: number;
   serverRef: string;
   day: string | null;
@@ -251,9 +260,9 @@ function ActivityRow({
 }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
-  const Mark = ICONS[item.group] ?? IconPulse;
+  const Mark = ICONS[icon] ?? IconPulse;
   // a map that begins is what everything above it happened on: a banner, over its picture when it has one
-  const banner = item.event === "map_start";
+  const banner = item.banner === true;
   const picture = banner ? imageSource(item.parts.find((part) => part.image)?.image) : undefined;
   return (
     <li className="activity-item" style={{ "--row": Math.min(index, 14) } as CSSProperties}>

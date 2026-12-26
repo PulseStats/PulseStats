@@ -154,7 +154,7 @@ async def server_activity(
     """
     What happened on the server, newest first, as sentences (api/web/activity.py): who joined and left, who killed
     whom, the maps, the nominations. Each item has its `parts`: a text, or an entity to link to. `groups` are the
-    filters there are. A player who hid their profile is not named, except to staff; what was played while the stats
+    filters there are, in the game pack's order, and `group_tabs` their names and icons. A player who hid their profile is not named, except to staff; what was played while the stats
     were paused is not in the log, so it is not here either.
     """
     told = activity.sentences(server)
@@ -179,6 +179,7 @@ async def server_activity(
     rows, total = await context.run(repository.list_events, server.id, None, None, paging.limit, paging.offset,
                                     since, until, ids, involving, windows)
     items = []
+    banners = activity.banners_of(server)
     for row in rows:
         logged = server.event_manager.events.get(int(row.get("event_type_id") or 0))
         if logged is None or logged.event_name not in told:
@@ -187,10 +188,13 @@ async def server_activity(
         parts = activity.tell(server, row, sentence, unseen, sensitive)
         if parts is not None:
             items.append({"id": int(row["id"]), "event": logged.event_name, "group": one, "at": ser.iso(row["occurred_at"]),
+                          "banner": logged.event_name in banners,
                           "parts": parts, "more": activity.has_more(server, row, unseen, sensitive, periods)})
     await _add_images(context, repository, server, [part for item in items for part in item["parts"]])
     payload = ser.page(items, total, paging.limit, paging.offset)
-    payload["groups"] = sorted({one for one, _sentence in told.values()})
+    # the filters, in the pack's order, with their names and pictures (activity_groups)
+    payload["group_tabs"] = activity.groups_of(server, told)
+    payload["groups"] = [tab["group"] for tab in payload["group_tabs"]]
     # what the search can be narrowed to, by group
     payload["events"] = sorted(({"event": one.event_name, "display_name": one.event_displayname,
                                  "group": told[one.event_name][0]} for one in server.event_manager.events.values()
