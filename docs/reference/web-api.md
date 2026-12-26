@@ -246,10 +246,11 @@ every player 1000 points they did nothing for, so a country's average skill leav
 counts 18, a newcomer with no row 0) - in the listing and its order, on its page, its member columns and in game
 (`get group` / `get groups`). A point in time is the latest one, a member with no row at its `initial`.
 
-**How the groups are ranked** (#680): by what one member holds **on average** in that stat, the default - so a
+**How the groups are ranked** (#680): the packs rank **countries and clans by their number of players** (`{"stat": "@players"}`) and
+**badges by what each one needs** (`{"stat": "info:needed"}`). Without either, by what one member holds **on average** in that stat, the default - so a
 country of three regulars is not out-ranked by forty newcomers just by being forty - or by **all of it added up**,
-the type's `data.group_ranking` (`{"stat": "<member stat>" | null, "how": "average" | "total"}`, the type editor's
-*Ranked by its members'*) or `?players_how=` for one listing. The game's `get group` / `get groups` rank the same
+the type's `data.group_ranking` (`{"stat": "<member stat>" | "@players" | "info:<key>" | null, "how": "average" | "total"}`, the type editor's
+*Ranked by*) or `?players_how=` for one listing. The game's `get group` / `get groups` rank the same
 way. Which members' stats are the listing's columns, and whether each is their total or their average, is its `ranking_columns` (`"@players"`, `"member:<stat>"`, `"member_avg:<stat>"`): each column shows its own figure, and the panel ranks by a column's figure when its header is clicked.
 The sums are one `GROUP BY` over the player -> country link and the stored values
 (`WebRepository.holders_stat_totals`, and a derived table in the listing's ranking), never a query per player,

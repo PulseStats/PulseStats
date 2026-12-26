@@ -1413,6 +1413,9 @@ class GetRequest(Request):
         if stat is not None and (stat.is_derived or not (stat.stat_type.is_cumulative
                                                           or stat.stat_type is ValueType.TIME)):
             stat = None
+        by_info = group_type.ranked_by_info
+        if group_type.ranked_by_players or by_info is not None:
+            stat = None                           # by how many members each has, or a number of its own (a badge's)
         aggregate = "sum"
         if stat is not None:
             aggregate = "max" if stat.stat_type is ValueType.TIME else "avg" if how == "average" else "sum"
@@ -1421,6 +1424,12 @@ class GetRequest(Request):
         rows = await asyncio.to_thread(self.handler.repository.group_totals, link.id,
                                        stat.id if stat else None, stat.stat_type if stat else None,
                                        aggregate, stat.initial_value if stat else None)
+        if by_info is not None:
+            def needed(row: dict[str, Any]) -> float:
+                entity = group_type.get_entity_by_targetname(str(row["target_name"]))
+                value = entity.get_info_value(by_info.info_key) if entity is not None else by_info.default_value
+                return float(value or 0)
+            rows = sorted(rows, key=needed, reverse=True)
         if aggregate == "avg":
             # an average of whole numbers is not one: two decimals, like the website prints it
             for row in rows:

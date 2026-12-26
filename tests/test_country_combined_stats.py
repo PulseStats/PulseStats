@@ -35,6 +35,9 @@ class CountryCombinedStatsTests(WebBase):
         await self.place(A, "FR")
         await self.place(B, "FR")
         await self.place(C, "DE")
+        # the pack ranks countries by their players: these tests are about ranking them by what those did
+        country = self.server.entity_manager.get_entity_type_by_code("country")
+        self.assertEqual(country.data.pop("pack_group_ranking"), {"stat": "@players"})
         await self.game_client.push_events(death(3, C, B), death(4, C, A), death(5, C, A), death(6, C, A))
         await self.server.flush()
 
@@ -131,6 +134,40 @@ class CountryCombinedStatsTests(WebBase):
         await admin.patch("/api/servers/test1/entity-types/country", {"group_ranking": {}})
         payload = (await self.web.get(COUNTRIES)).json()
         self.assertEqual((payload["players_sorted_by"], payload["players_sorted_how"]), ("skill", "average"))
+
+    async def test_a_group_is_ranked_by_its_players_or_by_a_number_of_its_own(self):
+        country = self.server.entity_manager.get_entity_type_by_code("country")
+        country.data["pack_group_ranking"] = {"stat": "@players"}                      # the packs' default
+        payload = (await self.web.get(COUNTRIES)).json()
+        self.assertEqual((payload["sorted_by_players_count"], payload["players_sorted_by"]), (True, None))
+        self.assertEqual([(row["target_name"], row["players_count"]) for row in payload["items"]][:2], [("FR", 2), ("DE", 1)])
+        self.assertTrue(payload["entity_type"]["ranked_by_players"])
+        best = next(tile for tile in (await self.web.get("/api/servers/test1/best")).json()["items"]
+                    if tile["target_name"] == "FR")
+        self.assertEqual((best["value"], best["unit"]), (2, "players"))
+        ranked = (await self.web.get(COUNTRIES, players_stat="kills")).json()          # a column clicked still ranks
+        self.assertEqual((ranked["players_sorted_by"], ranked["items"][0]["target_name"]), ("kills", "DE"))
+        # the admin's choice wins over the pack's, "the average of the main stat" included; {} goes back to the pack's
+        admin = await self.as_admin()
+        await admin.patch("/api/servers/test1/entity-types/country", {"group_ranking": {"how": "average"}})
+        self.assertEqual((await self.web.get(COUNTRIES)).json()["players_sorted_by"], "skill")
+        await admin.patch("/api/servers/test1/entity-types/country", {"group_ranking": {}})
+        self.assertTrue((await self.web.get(COUNTRIES)).json()["sorted_by_players_count"])
+
+        manager = self.server.entity_manager
+        badge = manager.get_entity_type_by_code("badge")
+        badge.data["pack_group_ranking"] = {"stat": "info:needed"}
+        for name, needed in (("small", 100), ("tall", 30000), ("middle", 2000)):
+            await manager.declare_entity(badge, name)
+            badge.get_entity_by_targetname(name).set_info_value("needed", needed)
+        await self.server.flush()
+        for order, expected in (("desc", ["tall", "middle", "small"]), ("asc", ["small", "middle", "tall"])):
+            payload = (await self.web.get("/api/servers/test1/entity-types/badge/entities", order=order)).json()
+            self.assertEqual(payload["sorted_by_info"], "needed")
+            names = [row["target_name"] for row in payload["items"] if row["target_name"] in expected]
+            self.assertEqual(names, expected)
+        bad = await admin.patch("/api/servers/test1/entity-types/badge", {"group_ranking": {"stat": "info:"}})
+        self.assertEqual(bad.status, 400, bad.text)
 
     async def test_an_admin_chooses_the_columns_of_the_countries_table(self):
         """data.ranking_columns of a group: its head count and its members' stats ("member:<key>"), like any column."""

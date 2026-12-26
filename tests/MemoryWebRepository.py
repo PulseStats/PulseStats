@@ -234,7 +234,7 @@ class MemoryWebRepository:
                       holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
                       text_match: str = "contains", stat_filter: Any = None,
                       entity_ids: Collection[int] | None = None, ids_only: bool = False,
-                      info_filters: Any = ()) -> tuple[list[dict], int]:
+                      info_filters: Any = (), info_sort: Any = None) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         wanted_text_infos = {int(one) for one in text_info_ids}
@@ -326,6 +326,10 @@ class MemoryWebRepository:
             valued = sorted((r for r in rows if r.get(sort_column) is not None), key=lambda r: r["id"])
             valued.sort(key=lambda r: r[sort_column], reverse=descending)
             rows = valued + sorted((r for r in rows if r.get(sort_column) is None), key=lambda r: r["id"])
+        elif info_sort is not None:
+            rows.sort(key=lambda r: r["id"])
+            rows.sort(key=lambda r: float(self.repository.info_values.get((r["id"], int(info_sort[0])), info_sort[1]) or 0),
+                      reverse=descending)
         elif holders_info_id is not None:
             rows.sort(key=lambda r: r["id"])
             rows.sort(key=lambda r: (r.get("holders_total", 0), r["holders"]), reverse=descending)

@@ -184,6 +184,9 @@ export interface EntityTypeSummary {
   players_ranking_how?: "average" | "total" | null;
   /** The admin's choice of how the groups are ranked, or null for the default. */
   group_ranking?: { stat?: string | null; how?: "average" | "total" } | null;
+  /** A group ranked by how many members it has, or by a number of its own (what a badge needs), not by a stat. */
+  ranked_by_players?: boolean;
+  ranked_by_info?: { info_key: string; display_name: string; type: string } | null;
   /** What this type is a part of, by its `data.subtype` rule (#319), or null. */
   subtype?: Subtype | null;
 }

@@ -667,7 +667,7 @@ class WebRepository:
                       text_match: str = "contains",
                       stat_filter: tuple[int, str, str, Any] | None = None,
                       entity_ids: Collection[int] | None = None, ids_only: bool = False,
-                      info_filters: Sequence[InfoFilter] = (),
+                      info_filters: Sequence[InfoFilter] = (), info_sort: tuple[int, Any] | None = None,
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -705,6 +705,8 @@ class WebRepository:
         average (data.group_ranking), or the latest of a point in time, in `holders_total`. One GROUP BY over the player -> country link, joined to the page. A
         holder with no row counts its `initial` in a total and the latest point in time; an average counts each
         holder's value above the stat's `initial` (a skill that starts at 1000 gives nobody 1000 points).
+
+        `info_sort` (info id, its initial) orders the listing by a number of the entities themselves: what a badge needs.
 
         A ranking by a formula sorts outside SQL (listings.page_by_formula): `ids_only` gives the `id` of every
         entity the filters keep, in no order and without paging, and `entity_ids` narrows the listing to a page of them.
@@ -786,6 +788,9 @@ class WebRepository:
             if max_value is not None:
                 conditions.append(f"sv.{sort_column} <= %s")
                 where_params.append(max_value)
+        if info_sort is not None:
+            join += "LEFT JOIN pulsestats_info_values si ON si.entity_id = e.id AND si.info_id = %s "
+            join_params.append(int(info_sort[0]))
         where = " AND ".join(conditions)
         if ids_only:
             found = self._ids(f"{join}LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}",
@@ -821,6 +826,11 @@ class WebRepository:
                             "WHERE hiv.info_id = %s GROUP BY hiv.value_key) ht "
                             "ON ht.holder = e.target_name ")
             holders_join_params = [*total_params, int(holders_info_id)]
+        if info_sort is not None:
+            # a number of the entity itself: an info with no row is worth its initial
+            initial = float(info_sort[1] or 0)
+            order = (f"COALESCE(NULLIF(JSON_UNQUOTE(si.info_value), 'null') + 0, {initial}) "
+                     f"{'DESC' if descending else 'ASC'}, e.id")
 
         total = self.db.fetch_one(
             "SELECT COUNT(*) AS total FROM pulsestats_entities e "

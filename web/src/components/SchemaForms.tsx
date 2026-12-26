@@ -184,7 +184,9 @@ export function EntityTypeDialog({
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const { code: _code, ...fields } = body;
-    const [how, rankStat] = groupRanking.split(":");
+    // "average:kills", "average:@players", "average:info:needed"
+    const how = groupRanking.split(":")[0];
+    const rankStat = groupRanking.slice(how.length + 1);
     const ranking = isGroup ? { group_ranking: groupRanking ? { how, stat: rankStat || null } : {} } : {};
     void save(
       () =>
@@ -313,16 +315,36 @@ export function EntityTypeDialog({
 
             {isGroup && (
               <Field
-                label="Ranked by its members'"
+                label="Ranked by"
                 htmlFor="type-group-ranking"
-                hint="A group has no stat of its own: it is ranked by what its members did. Their average (the default) is what one of them holds on average, so a few regulars are not out-ranked by many newcomers; their total adds everybody up."
+                hint="A group is ranked by how many members it has, by a number of its own (what a badge needs), or by what its members did: their average is what one of them holds, so a few regulars are not out-ranked by many newcomers, and their total adds everybody up."
               >
                 <SearchPicker
                   id="type-group-ranking"
                   value={groupRanking}
                   onChange={setGroupRanking}
-                  emptyLabel={`Default: average ${existing?.players_main_stat_display_name ?? "main stat"}`}
+                  emptyLabel={
+                    existing?.group_ranking
+                      ? "The game pack's own"
+                      : `Default: ${
+                          existing?.ranked_by_players
+                            ? "number of players"
+                            : existing?.ranked_by_info
+                              ? existing.ranked_by_info.display_name
+                              : `average ${existing?.players_main_stat_display_name ?? "main stat"}`
+                        }`
+                  }
                   options={[
+                    { value: "average:@players", label: "Number of players", key: "@players" },
+                    ...(detail.data?.infos ?? [])
+                      .filter((info) => ["int", "float", "duration"].includes(info.type))
+                      .map((info) => ({
+                        value: `average:info:${info.info_key}`,
+                        label: info.display_name,
+                        key: info.info_key,
+                        group: "Its own infos",
+                      })),
+                    { value: "average:", label: "Average main stat (per member)", key: "average" },
                     { value: "total:", label: "Total main stat (every member added up)", key: "total" },
                     ...memberRankable.map((stat) => ({
                       value: `average:${stat.stat_key}`,
