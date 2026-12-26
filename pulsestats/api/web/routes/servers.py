@@ -87,7 +87,8 @@ async def get_server_detail(
     payload = ser.server_detail(server, include_hidden, restricted_allowed(viewer))
 
     types = {entity_type["id"]: entity_type for entity_type in payload["entity_types"]}
-    counts = await context.run(repository.count_entities_by_type, list(types))
+    counts = await listings.type_counts(context, repository, server,
+                                        [one for one in server.entity_manager.entity_types.values() if one.id in types])
     for type_id, count in counts.items():
         if type_id in types:
             types[type_id]["entities_count"] = count
@@ -116,7 +117,7 @@ async def list_entity_types(
     """
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     types = ser.sorted_types(server, include_hidden, restricted_allowed(viewer))
-    counts = await context.run(repository.count_entities_by_type, [entity_type.id for entity_type in types])
+    counts = await listings.type_counts(context, repository, server, types)
     return {"items": [ser.entity_type_summary(entity_type, counts.get(entity_type.id, 0), server)
                       for entity_type in types]}
 
@@ -131,7 +132,7 @@ async def get_entity_type_detail(
 ) -> dict:
     entity_type = get_entity_type(server, code, viewer)
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    counts = await context.run(repository.count_entities_by_type, [entity_type.id])
+    counts = await listings.type_counts(context, repository, server, [entity_type])
     payload = ser.entity_type_detail(entity_type, counts.get(entity_type.id, 0), include_hidden, server)
     main = server.main_stat(entity_type)
     payload["default_leaderboard_stat"] = main.stat_key if main else None
