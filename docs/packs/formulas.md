@@ -1,0 +1,183 @@
+# Formulas explained
+
+!!! abstract "In short"
+    - A **formula** is what something is worth. Many are a plain **amount** (a headshot is `1`). Others are **worked out**: from
+      the players, the map, the boss or how many people are on.
+    - They are on the server's **Formulas** page. To change the points of a game you only need to change amounts: the worked out
+      ones read them.
+    - The packs come in three families, and each is explained below: [classic games](#classic-games), [zombie
+      mods](#zombie-mods) and [Zombie Escape](#zombie-escape).
+
+## Reading a formula
+
+This is what a kill gives in the classic packs, `skill.player_death.attacker`:
+
+| Case | Value |
+|---|---|
+| **Killed themselves** | `0` |
+| **No ratio cap** (`SkillRatioCap` is 0) | `min(int(victim.stats.skill / max(attacker.stats.skill, 1) * config.skill.kill_base_points * weapon.infos.multiplier), config.SkillMaxChange)` |
+| otherwise | `int(max(0.7, min(1.4, victim.stats.skill / max(attacker.stats.skill, 1))) * config.skill.kill_base_points * weapon.infos.multiplier)` |
+
+The cases are tried from the top, and the first one that is true gives the value. The second one says, piece by piece:
+
+| Piece | Meaning |
+|---|---|
+| `victim.stats.skill / max(attacker.stats.skill, 1)` | How much better the victim is. `max(..., 1)` keeps it from dividing by zero. |
+| `* config.skill.kill_base_points` | times the amount `skill.kill_base_points` (5) |
+| `* weapon.infos.multiplier` | times the weapon's **Multiplier**, typed on the weapon's page |
+| `int(...)` | cut to a whole number |
+| `min(..., config.SkillMaxChange)` | and never more than `SkillMaxChange` (25) |
+
+### What a formula can read
+
+| Written | What it is |
+|---|---|
+| `config.<key>` | Another config key, or another formula |
+| `event.<field>` | What the plugin said: `event.damage`, `event.headshot`, `event.rank` |
+| `attacker`, `victim`, `player`, `weapon`, `map`, `team`, `boss` | Who and what took part: `map.target_name`, `attacker.stats.kills`, `weapon.infos.multiplier` |
+| `server` | `server.players` (how many are on), `server.counting.players` (how many are playing), `server.infos.current_map` |
+| `variables.<name>` | Something the rule worked out before |
+
+Each pack's page lists its events with their roles and fields. The words of the language (`and`, `or`, `x if y else z`, `min`, `max`,
+`round`, `contains`...) are in [Rules and expressions](../guides/rules.md).
+
+Three things worth knowing:
+
+- `int(x + 0.5)` rounds to the nearest whole number: `2.5` is 3 and `2.4` is 2. `int(x)` alone always rounds down.
+- Dividing by zero gives `0`, not an error.
+- A formula that reads something the event does not have gives nothing for that event, and the daemon's log says so once.
+
+## Changing one
+
+1. Open the server, then **Formulas**.
+2. In **Normal** mode, change the number. A worked out formula has a field for each case that is a number.
+3. In **Advanced** mode, write it as a number, as cases (if / elif / else) or as an expression.
+4. Save. It counts from the next event. What was given before does not change.
+
+Cases can be written for any amount, on what its event has. A kill knows its weapon, so `skill.kill_base_points` can be 10 with
+the knife and 5 with everything else:
+
+```json
+[
+  {"if": "weapon.target_name == 'knife'", "then": 10, "label": "With the knife"},
+  {"else": 5}
+]
+```
+
+## Classic games
+
+`css_default`, `source_default` and every pack built on it. A kill **moves** points from the victim to the attacker, by how good
+they both are. Everything else is an amount per action.
+
+| The attacker has | The victim has | Weapon | The attacker gets |
+|---|---|---|---|
+| 1,000 | 1,000 | x1 | 5 |
+| 1,000 | 2,000 | x1 | 10 |
+| 2,000 | 1,000 | x1 | 2 |
+| 1,000 | 1,000 | x2 | 10 |
+| 1,000 | 8,000 | x1 | 25, the most (`SkillMaxChange`) |
+
+What the victim loses is `skill.player_death.victim`, by `SkillMode`. Of a kill that gave 10:
+
+| `SkillMode` | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| The victim loses | 10 | 7 | 5 | 2 | 0 |
+
+With `SkillRatioCap` above 0 the two players' difference is held between 0.7 and 1.4: killing somebody twice as good gives 7
+rather than 10, and somebody half as good 3 rather than 2.
+
+**Kill streaks** add up. The second kill without dying gives `skill.kill_streak_2` (1), the third `skill.kill_streak_3` (2), and so
+on up to the twelfth. Five kills in a row are 1 + 2 + 3 + 4 = 10 points on top of the kills.
+
+**Team rewards** pay twice: `team_points.<event>` to the team itself, and `skill.<event>` to every player of it.
+
+**An action's amount** is `skill.<event>`. A negative one takes points away, and `0` counts the action without giving anything.
+
+## Zombie mods
+
+`css_zombie`. Nobody loses points for being infected or killed: points are only earned.
+
+| What | Key | Points |
+|---|---|---|
+| A zombie infects a human | `css_zombie.infect_skill_points` | 2 |
+| Somebody they infected infects another | `css_zombie.super_infect_skill_points` | 2 |
+| A zombie kills a human instead of infecting them | `css_zombie.human_kill_skill_points` | 2 |
+| A human kills a zombie | `css_zombie.zombie_kill_skill_points` | 5 |
+| A human deals 1000 damage to zombies | `css_zombie.human_damage_required`, `css_zombie.human_damage_points` | 1 |
+| The top defender, the top infector | `css_zombie.top_defender_skill_points`, `css_zombie.top_infector_skill_points` | 10, by the players |
+| The other places of both podiums | `css_zombie.top_defender_podium_points`, `css_zombie.top_infector_podium_points` | 3, by the players |
+
+**By the players** means a podium pays in full with 40 players in the round (`css_zombie.crowd_full_players`) and its part of it with
+fewer: 5 for the first with 20. It never goes under a quarter (`css_zombie.crowd_min_percent`), which is 3.
+
+## Zombie Escape
+
+`css_ze`. Infections and defending are as above, with the kill of a human worth 1 and the kill of a zombie worth nothing. A human
+earns with map wins, bosses, defending and the podiums. Four things decide how much.
+
+### 1. The map
+
+A **Normal** map pays more the less it is played. The most played one pays 10% (`map_first_percent`), each next one 1% more
+(`map_step_percent`), and a map played for the first time 100%.
+
+A **Nemesis** or **Knife** map pays fixed points instead. An **MG** map counts nothing, unless you empty `PauseStatsWhen`.
+The category comes from the map's description in Mapchooser Extended.
+
+### 2. How many are playing
+
+40 players (`crowd_full_players`) pay in full, 20 half, 10 or fewer a quarter (`crowd_min_percent`).
+
+What a human gets for a round won, with both together (`map_win_payout`):
+
+| The map | 40 players | 20 players | 10 players |
+|---|---|---|---|
+| Never played before, or the 91st most played on | 25 | 13 | 6 |
+| The 50th most played | 15 | 7 | 4 |
+| The most played | 3 | 1 | 1 |
+| Nemesis or Knife | 5 | 3 | 1 |
+
+The same goes for the **podiums**: 25 for the first and 8 for the others on a map that pays 100%, times the map's part, times
+the players' part.
+
+**Defending** gives 1 point for each 1000 damage with 40 players, for each 2000 with 20 and for each 4000 with 10 or fewer
+(`human_damage_needed`): the damage grows instead of the point shrinking.
+
+### 3. The boss
+
+```text
+points = 1 + map's boss points x boss multiplier x players' part x your hits / the average hitter's
+```
+
+| Part | Key | |
+|---|---|---|
+| `1` | `boss_fight_skill_points` | For everybody who hit it at least once |
+| map's boss points | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (8) |
+| boss multiplier | `boss_multiplier` | **Points multiplier** on the boss's page, else by its record: a boss that wins half its fights is x1, one that nearly always wins close to x2 |
+| your hits | `boss_hits_factor` | 1 for as much as the average hitter, at most 2 (`boss_max_hits_percent`) |
+
+On a boss that is x1, with 8 boss points:
+
+| You hit it | 40 players | 20 players |
+|---|---|---|
+| once, by accident | 1 | 1 |
+| half as much as the average | 5 | 3 |
+| as much as the average | 9 | 5 |
+| twice as much, or more | 17 | 9 |
+
+### 4. The side
+
+The **zombies** of a round they win get 2 on a Nemesis or Knife map (`fixed_zombie_win_points`) and nothing on a Normal one, and
+each **Mother Zombie** of the round 5 more (`mother_zombie_win_points`), both times the players' part.
+
+### The switches
+
+| To | Change |
+|---|---|
+| Pay every human of a won round, dead or alive | `map_win_who` = `team` |
+| Pay a boss to the whole team | `boss_reward_who` = `team` |
+| Ignore how many are playing | `crowd_full_players` = `0` |
+| Pay Nemesis or Knife maps like the others | `nemesis_fixed_win` or `knife_fixed_win` = `false` |
+| Pay for killing zombies | `zombie_kill_skill_points` above `0` |
+
+All these keys start with `css_zescape.`. The whole story, with the podiums and Mapchooser Extended: [Zombie Escape:
+points](../game-servers/zombie-escape-scoring.md). Every key and formula: [the pack's page](css_ze.md).

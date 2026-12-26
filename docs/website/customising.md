@@ -9,7 +9,7 @@ the other settings, these take effect **immediately**, with no restart.
 | **Tagline** | A line under the title on the dashboard. |
 | **Logo** | The picture beside the title (a path or a URL). Empty: the PulseStats logo. |
 | **Icon** | The browser tab's icon (`.png`, `.ico` or `.svg`). |
-| **Theme** | What a visitor gets before choosing one: one of the [themes](#themes) below (`armory` unless you pick another), `system` (Dark or Light, as their device prefers), or a theme you imported. |
+| **Theme** | What a visitor gets before choosing one: one of the [themes](#themes) below (`pulse` unless you pick another), `system` (Dark or Light, as their device prefers), or a theme you imported. |
 | **Force the theme** | Everyone gets the theme above and the visitors' theme picker is hidden. |
 | **Accent** | A colour (`#4c8dff`) for links, buttons and charts. |
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
@@ -51,9 +51,8 @@ of icons. Each entry's name shows beside it on hover, and the same button opens 
 kept per browser, and the sidebar has its names by default. On a phone every theme, Horizon included, has the menu
 button and a drawer instead.
 
-!!! note "Upgrading from before Armory was the default"
-    A site keeps the theme it already had: `system`, unless you had picked another. Armory is only the default of
-    a new installation. To switch, choose **Armory** as the theme on the Website page.
+!!! note "After an update"
+    A site keeps the theme it has. Pulse is only the default of a new installation: to switch, choose it on the Website page.
 
 ## Your own theme
 

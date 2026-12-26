@@ -27,7 +27,8 @@ Say Alice kills Bob with an AK-47:
 | **Game pack** | A ready-made set of entity types, stats, events and rules for one game mode. | `css_ze.json` for Zombie Escape |
 | **Main stat** | The stat players are ranked by. | Skill |
 
-The [Glossary](../help/glossary.md) has every term.
+The [Glossary](../help/glossary.md) has every term. What each game's pack counts and what it is worth, in full: [Game
+packs](../packs/index.md).
 
 ## Where the rules come from
 

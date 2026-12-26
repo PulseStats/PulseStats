@@ -125,6 +125,38 @@ nav:
           - Player commands: game-servers/commands.md
           - Zombie Escape: game-servers/zombie-escape.md
           - "Zombie Escape: points": game-servers/zombie-escape-scoring.md
+  - Game packs:
+      - Overview: packs/index.md
+      - Configuration explained: packs/configuration.md
+      - Formulas explained: packs/formulas.md
+      - "Counter-Strike: Source":
+          - Classic: packs/css_default.md
+          - Zombie mods: packs/css_zombie.md
+          - Zombie Escape: packs/css_ze.md
+      - Other games:
+          - "Counter-Strike: Global Offensive": packs/csgo.md
+          - Team Fortress 2: packs/tf2.md
+          - Left 4 Dead: packs/l4d.md
+          - Left 4 Dead 2: packs/l4d2.md
+          - "Day of Defeat: Source": packs/dods.md
+          - "Half-Life 2: Deathmatch": packs/hl2mp.md
+          - Half-Life 2 Capture the Flag: packs/hl2ctf.md
+          - Insurgency: packs/insmod.md
+          - Zombie Panic! Source: packs/zps.md
+          - Age of Chivalry: packs/aoc.md
+          - NeoTokyo: packs/nts.md
+          - CSPromod: packs/csp.md
+          - Fistful of Frags: packs/fof.md
+          - Fortress Forever: packs/ff.md
+          - "The Hidden: Source": packs/hidden.md
+          - Battle Grounds 2: packs/bg2.md
+          - "Stargate: The Last Stand": packs/sgtls.md
+          - Dystopia: packs/dystopia.md
+          - Nuclear Dawn: packs/nd.md
+          - Pirates, Vikings and Knights II: packs/pvkii.md
+          - "GoldenEye: Source": packs/ges.md
+          - Dino D-Day: packs/dinodday.md
+          - Any other Source game: packs/source_default.md
   - Help:
       - FAQ: help/faq.md
       - Troubleshooting: help/troubleshooting.md
@@ -138,7 +170,7 @@ nav:
           - Changing other entities, loops, messages: guides/rules-actions.md
           - Durations and notifications: guides/rules-time-and-notifications.md
           - How stats are presented: guides/stat-presentation.md
-          - Game packs: guides/game-packs.md
+          - The pack format: guides/game-packs.md
           - Games and servers (SQL): guides/games-and-servers.md
           - Periods and awards in detail: guides/periods-and-awards.md
           - Player sessions: guides/player-sessions.md
