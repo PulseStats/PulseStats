@@ -19,7 +19,8 @@ DAY = 86400
 
 class ZeServer(unittest.IsolatedAsyncioTestCase):
     async def start(self, **config):
-        """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans."""
+        """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans. Four players are a full server here."""
+        config = {"crowd_full_players": 0, **config}
         config = {f"css_zescape.{key}": value for key, value in config.items()}
         self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
@@ -248,6 +249,34 @@ class ScoringTests(ZeServer):
         self.entity("map", "ze_test").set_stat_value("played", 5)
         await self.push("map_start", map="ze_test")
         self.assertAlmostEqual(self.stat("map", "ze_test", "worth"), 0.12)
+
+    async def test_few_players_pay_less(self):
+        await self.start(crowd_full_players=8)                                    # 4 of 8 are playing: half
+        await self.push("round_start", map="ze_test")
+        self.assertEqual(await self.told("A win on ze_test pays 13 points (100%, x50% for 4 playing)"), 1)
+        await self.win(alive=(BOB,))
+        self.assertEqual(self.points(), (13, 0, 0))                               # half of 25
+        await self.fight({CARL: 100, DAVE: 100})
+        self.assertEqual(self.points(), (13, 5, 5))                               # the point of taking part, and half of 8
+        await self.push("player_infect", victim=ALICE, mother=True)
+        await self.win(winner="zombies", alive=(ALICE,))
+        self.assertEqual(self.stat("player", ALICE, "skill"), 1003)               # half of 5
+        self.server.config.set_override("css_zescape.crowd_full_players", 400)
+        await self.win(alive=(BOB,))
+        self.assertEqual(self.points()[0], 13 + 6)                                # crowd_min_percent: a quarter
+        self.server.config.set_override("css_zescape.crowd_full_players", 4)
+        await self.win(alive=(BOB,))
+        self.assertEqual(self.points()[0], 13 + 6 + 25)
+
+    async def test_defending_takes_more_damage_with_few_players(self):
+        await self.start(crowd_full_players=8)
+        async def hit(damage):
+            await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage, hits=1)
+            return self.points()[0]
+
+        self.assertEqual([await hit(1200), await hit(900), await hit(4000)], [0, 1, 3])      # one for 2000
+        self.server.config.set_override("css_zescape.crowd_full_players", 4)
+        self.assertEqual(await hit(1000), 4)                                      # a full server again: one for 1000
 
     async def test_what_a_win_pays_is_told_when_the_map_starts(self):
         await self.start()

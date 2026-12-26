@@ -2021,8 +2021,8 @@
                     "player_hurt": {
                         "role": "attacker",
                         "variables": {
-                            "milestones_before": "this.stats.damage_total // config.css_zescape.human_damage_required",
-                            "milestones_after": "(this.stats.damage_total + event.damage) // config.css_zescape.human_damage_required"
+                            "milestones_before": "this.stats.damage_total // config.css_zescape.human_damage_needed",
+                            "milestones_after": "(this.stats.damage_total + event.damage) // config.css_zescape.human_damage_needed"
                         },
                         "increment": {
                             "variable": "attacker_skill_change",
@@ -2234,7 +2234,7 @@
             "entity_type": "player",
             "stat_key": "damage_counter",
             "display_name": "Defense points",
-            "description": "DERIVED: css_zescape.human_damage_points for every css_zescape.human_damage_required of damage_total",
+            "description": "DERIVED: what damage_total is worth on a full server, css_zescape.human_damage_points for every css_zescape.human_damage_required. With fewer players it gave less (css_zescape.crowd_factor)",
             "value_config": {
                 "section": "defense",
                 "type": "int",
@@ -3775,7 +3775,7 @@
             "entity_type": "server",
             "stat_key": "mother_zombie_winners",
             "display_name": "Mother Zombie wins given",
-            "description": "Mother Zombie wins given at round_end: when the zombies win, ONE loop over the online players gives each one who was a Mother Zombie this round (round_mz, alive or not) a mother_zombie_wins and css_zescape.mother_zombie_win_points of skill, and tells them.",
+            "description": "Mother Zombie wins given at round_end: when the zombies win, ONE loop over the online players gives each one who was a Mother Zombie this round (round_mz, alive or not) a mother_zombie_wins and css_zescape.mother_zombie_payout of skill, and tells them.",
             "value_config": {
                 "period_tracked": true,
                 "section": "teams",
@@ -3795,7 +3795,7 @@
                                             "do": [
                                                 {
                                                     "if": "player.infos.round_mz == true",
-                                                    "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_win_points) or True) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(config.css_zescape.mother_zombie_win_points), ' points{default} (', format_num(player.stats.skill + config.css_zescape.mother_zombie_win_points), ') as a winning {olive}Mother Zombie')) or True)"
+                                                    "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_payout) or True) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(config.css_zescape.mother_zombie_payout), ' points{default} (', format_num(player.stats.skill + config.css_zescape.mother_zombie_payout), ') as a winning {olive}Mother Zombie')) or True)"
                                                 }
                                             ]
                                         }
@@ -4845,7 +4845,14 @@
         ],
         "css_zescape.knife_map_knife_kill_points": 2,
         "css_zescape.boss_fight_skill_points": 1,
+        "css_zescape.crowd_full_players": 40,
+        "css_zescape.crowd_min_percent": 25,
+        "css_zescape.crowd_factor": [
+            {"if": "config.css_zescape.crowd_full_players <= 0", "then": 1, "label": "The players on the server do not matter"},
+            {"else": "max(1, config.css_zescape.crowd_min_percent, min(100, server.counting.players * 100 / config.css_zescape.crowd_full_players)) / 100"}
+        ],
         "css_zescape.human_damage_required": 1000,
+        "css_zescape.human_damage_needed": "int(config.css_zescape.human_damage_required / config.css_zescape.crowd_factor)",
         "css_zescape.human_damage_points": 1,
         "ConnectAnnounce": true,
         "css_zescape.boss_kill_skill_points": 8,
@@ -4872,6 +4879,7 @@
         "css_zescape.boss_human_kill_points": 2,
         "css_zescape.boss_wipe_points": 25,
         "css_zescape.mother_zombie_win_points": 5,
+        "css_zescape.mother_zombie_payout": "int(config.css_zescape.mother_zombie_win_points * config.css_zescape.crowd_factor + 0.5)",
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000",
         "notify.skill.player_infect.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
         "notify.skill.player_infect.victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
@@ -4905,7 +4913,7 @@
             {"if": "map and map.infos.boss_points >= 0", "then": "map.infos.boss_points", "label": "Typed on the map's page"},
             {"else": "config.css_zescape.boss_kill_skill_points"}
         ],
-        "css_zescape.boss_worth_points": "config.css_zescape.boss_base_points * boss.stats.worth",
+        "css_zescape.boss_worth_points": "config.css_zescape.boss_base_points * boss.stats.worth * config.css_zescape.crowd_factor",
         "css_zescape.boss_hits_factor": [
             {"if": "event.hitters == 0", "then": 1, "label": "A BossHP that does not say who did how much"},
             {"else": "min(config.css_zescape.boss_max_hits_percent / 100, event.share * event.hitters)"}
@@ -4927,14 +4935,14 @@
         "css_zescape.fixed_zombie_win_points": 2,
         "css_zescape.win_is_fixed": "(map.infos.category == 'Nemesis' and config.css_zescape.nemesis_fixed_win) or (map.infos.category == 'Knife' and config.css_zescape.knife_fixed_win) or (map.infos.category == 'MG' and config.css_zescape.mg_fixed_win)",
         "css_zescape.map_win_payout": [
-            {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_human_win_points", "label": "Nemesis, Knife and MG maps"},
-            {"else": "int(config.css_zescape.map_win_points * map.stats.worth + 0.5)"}
+            {"if": "config.css_zescape.win_is_fixed", "then": "int(config.css_zescape.fixed_human_win_points * config.css_zescape.crowd_factor + 0.5)", "label": "Nemesis, Knife and MG maps"},
+            {"else": "int(config.css_zescape.map_win_points * map.stats.worth * config.css_zescape.crowd_factor + 0.5)"}
         ],
         "css_zescape.zombie_win_payout": [
-            {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_zombie_win_points", "label": "Nemesis, Knife and MG maps"},
+            {"if": "config.css_zescape.win_is_fixed", "then": "int(config.css_zescape.fixed_zombie_win_points * config.css_zescape.crowd_factor + 0.5)", "label": "Nemesis, Knife and MG maps"},
             {"else": 0}
         ],
-        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}){default}",
+        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}{concat(', x', round(config.css_zescape.crowd_factor * 100), '% for ', server.counting.players, ' playing') if config.css_zescape.crowd_factor < 1 else ''}){default}",
         "css_zescape.map_first_percent": 10,
         "css_zescape.map_step_percent": 1
     },
@@ -4964,8 +4972,12 @@
         "css_zescape.zombie_kill_skill_points": "Skill a human gets for killing a zombie. 0: nothing, and nothing is said: a human earns points by defending, bosses and round wins.",
         "css_zescape.zombie_kill_payout": "What a human gets for a zombie they killed.",
         "css_zescape.knife_map_knife_kill_points": "Skill a human gets for killing a zombie with a knife on a Knife map (the maps with Knife in their Description). Any other weapon, and any other map: zombie_kill_skill_points.",
-        "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
-        "css_zescape.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_required.",
+        "css_zescape.crowd_full_players": "How many players (as MinPlayers counts them: playing, no bots) it takes for a win, a boss and defending to pay in full. Fewer pay their part of it. 0: always in full.",
+        "css_zescape.crowd_min_percent": "The least they pay with few players on the server, in percent.",
+        "css_zescape.crowd_factor": "The part of the points the players on the server make them pay: 20 of 40 is 0.5.",
+        "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points, on a full server (crowd_full_players).",
+        "css_zescape.human_damage_needed": "Damage to zombies each payout takes now: twice as much on a half full server.",
+        "css_zescape.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_needed.",
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
         "css_zescape.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
         "css_zescape.top_defender_podium_points": "Skill of the other places of the top defenders' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
@@ -4982,7 +4994,8 @@
         "css_zescape.boss_kill_skill_points": "Boss points of a map none are typed on: what the average hitter of a boss gets, before its multiplier. Who hit it twice as much gets twice that.",
         "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
         "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans.",
-        "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end).",
+        "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end), on a full server.",
+        "css_zescape.mother_zombie_payout": "What each Mother Zombie of a round the zombies win gets, by the players on the server.",
         "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): \"Alice just reached 1,000 zombie kills!\", and when a player earns a badge: \"Alice just earned the Veteran badge!\" (#779). false turns them all off.",
         "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
         "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills.",
@@ -5000,7 +5013,7 @@
         "css_zescape.boss_helper_points": "What a player who hit a boss that was taken down gets: a point for taking part, and the boss's points by how much they hit it.",
         "css_zescape.boss_max_hits_percent": "The most a player's hits can multiply the boss points by, in percent of the average hitter's. 200: twice the points.",
         "css_zescape.boss_base_points": "The boss points of the map: the ones typed on its page, else boss_kill_skill_points.",
-        "css_zescape.boss_worth_points": "What this boss gives the average hitter: the map's boss points x the boss's multiplier.",
+        "css_zescape.boss_worth_points": "What this boss gives the average hitter: the map's boss points x the boss's multiplier x the part the players on the server pay.",
         "css_zescape.boss_hits_factor": "How much a player hit the boss next to the average hitter: 1 is as much, 0.5 half, held at boss_max_hits_percent.",
         "css_zescape.map_win_points": "Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing.",
         "css_zescape.map_multiplier": "The part of the points a map pays, by its place among the most played maps of its category: 10% for the first, 11% for the second, 100% from the 91st on.",
@@ -5044,6 +5057,9 @@
         "css_zescape.boss_worth_points": {"display_name": "Points of the boss", "category": "Boss"},
         "css_zescape.boss_hits_factor": {"display_name": "How much a player hit the boss", "category": "Boss"},
         "css_zescape.map_win_points": {"display_name": "Points for winning a round", "category": "Round"},
+        "css_zescape.crowd_factor": {"display_name": "Part of the points paid, by the players on", "category": "Round"},
+        "css_zescape.human_damage_needed": {"display_name": "Damage for each defending payout", "category": "Player"},
+        "css_zescape.mother_zombie_payout": {"display_name": "Points of a mother zombie whose zombies won", "category": "Round"},
         "css_zescape.map_multiplier": {"display_name": "Map points multiplier", "category": "Round"},
         "css_zescape.map_win_payout": {"display_name": "Points of a human who won a round", "category": "Round"},
         "css_zescape.zombie_win_payout": {"display_name": "Points of a zombie who won a round", "category": "Round"},
@@ -5229,6 +5245,7 @@
             },
             {
                 "name": "the zombie half: an infection, 1200 damage on a zombie and the kill that ends it",
+                "config": {"css_zescape.crowd_full_players": 0},
                 "players": {
                     "A": "Alice",
                     "B": "Bob",
