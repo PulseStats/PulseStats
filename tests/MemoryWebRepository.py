@@ -2013,13 +2013,13 @@ class MemoryWebRepository:
 
     def create_server(self, game_id: int, token_hash: str, name: str, short_name: str, ip: str, port: int,
                       hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None,
-                      image: str | None = None, thumbnail: str | None = None) -> int:
+                      image: str | None = None, thumbnail: str | None = None, name_from_hostname: bool = False) -> int:
         server_id = max((server["id"] for server in self.repository.servers), default=0) + 1
         self.repository.servers.append({"id": server_id, "game_id": int(game_id), "token_hash": token_hash,
                                         "name": name, "short_name": short_name, "ip": ip, "port": int(port),
                                         "hidden": int(hidden), "disabled": int(disabled), "last_event_seq": 0,
                                         "main_player_stat": main_player_stat, "image": image,
-                                        "thumbnail": thumbnail})
+                                        "thumbnail": thumbnail, "name_from_hostname": int(name_from_hostname)})
         return server_id
 
     def update_server(self, server_id: int, **fields: Any) -> None:

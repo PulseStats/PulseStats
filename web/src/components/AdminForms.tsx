@@ -247,7 +247,10 @@ export function ServerDialog({
 }) {
   const [game, setGame] = useState(defaultGame ?? existing?.game_short_name ?? games[0]?.short_name ?? "");
   const [name, setName] = useState(existing?.name ?? "");
+  // a fixed name, or the game server's own `hostname`, followed as it changes
+  const [fromHostname, setFromHostname] = useState(existing?.name_from_hostname ?? false);
   const [shortName, setShortName] = useState(existing?.short_name ?? "");
+  const shownName = (fromHostname ? existing?.hostname ?? existing?.name : name) || shortName;
   const [ip, setIp] = useState(existing?.ip ?? "127.0.0.1");
   const [port, setPort] = useState(String(existing?.port ?? 27015));
   const [mainStat, setMainStat] = useState(existing?.main_player_stat ?? "");
@@ -278,7 +281,8 @@ export function ServerDialog({
     try {
       if (existing) {
         const fields = withoutUndefined({
-          name: name === existing.name ? undefined : name,
+          name: fromHostname || name === existing.name ? undefined : name,
+          name_from_hostname: fromHostname === (existing.name_from_hostname ?? false) ? undefined : fromHostname,
           short_name: shortName === existing.short_name ? undefined : shortName,
           ip: ip === existing.ip ? undefined : ip,
           port: Number(port) === existing.port ? undefined : Number(port),
@@ -293,12 +297,12 @@ export function ServerDialog({
           return;
         }
         await api.patch(`/api/servers/${encodeURIComponent(existing.short_name)}/settings`, fields);
-        toast.success(`${name} saved`);
+        toast.success(`${shownName} saved`);
         onSaved();
       } else {
         const created = await api.post<{ token?: string; pack_result?: PackResult; plugins?: PluginDownload }>("/api/servers", {
           game,
-          name,
+          ...(fromHostname ? { name_from_hostname: true } : { name }),
           short_name: shortName,
           ip,
           port: Number(port),
@@ -313,7 +317,7 @@ export function ServerDialog({
         setToken(created.token ?? null);
         setPackResult(created.pack_result ?? null);
         setDownload(created.plugins ?? null);
-        toast.success(`${name} added`);
+        toast.success(`${shownName} added`);
       }
     } catch (caught) {
       setError(errorText(caught));
@@ -328,7 +332,7 @@ export function ServerDialog({
       <Modal
         open
         onClose={onSaved}
-        title={`${name} is ready`}
+        title={`${shownName} is ready`}
         footer={
           <button type="button" className="button" onClick={onSaved}>
             Done
@@ -453,18 +457,48 @@ export function ServerDialog({
             </select>
           </Field>
         )}
+        <Field
+          label="Its name is"
+          htmlFor="server-name-source"
+          hint={
+            fromHostname
+              ? "It changes here a few seconds after it changes on the game server. Needs this version's core plugin there."
+              : "The same name on the website whatever the game server calls itself."
+          }
+        >
+          <select
+            id="server-name-source"
+            className="input"
+            value={fromHostname ? "hostname" : "fixed"}
+            onChange={(event) => setFromHostname(event.target.value === "hostname")}
+          >
+            <option value="fixed">A fixed name, typed here</option>
+            <option value="hostname">The game server's hostname</option>
+          </select>
+        </Field>
         <div className="field-row">
-          <Field label="Name" htmlFor="server-name">
-            <input
-              id="server-name"
-              className="input"
-              required
-              maxLength={128}
-              placeholder="Zombie Escape #1"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
+          {fromHostname ? (
+            <Field label="Name" htmlFor="server-name">
+              <input
+                id="server-name"
+                className="input"
+                readOnly
+                value={existing?.hostname ?? `${existing?.name ?? (shortName || "The short name")}, until the server connects`}
+              />
+            </Field>
+          ) : (
+            <Field label="Name" htmlFor="server-name">
+              <input
+                id="server-name"
+                className="input"
+                required
+                maxLength={128}
+                placeholder="Zombie Escape #1"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
+          )}
           <Field label="Short name" htmlFor="server-short" hint="Used in URLs and by the plugin: css1.">
             <input
               id="server-short"

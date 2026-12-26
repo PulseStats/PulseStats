@@ -28,6 +28,9 @@ export interface ServerSummary {
   address: string;
   hidden: boolean;
   disabled: boolean;
+  /** Whether `name` follows the game server's `hostname`, and what that is (null until its plugin said it). */
+  name_from_hostname?: boolean;
+  hostname?: string | null;
   is_online: boolean;
   /** Since when it has been online. Null while it is offline, and after a daemon restart until it reconnects. */
   connected_since: string | null;

@@ -78,7 +78,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "unvalidated", "player": {"userid": 14, "name": "Dana", "ip": "198.51.100.9", "alive": true}}}
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000004", "name": "Dana", "userid": 14, "identity": "ip_match", "ip": "198.51.100.9", "alive": true}}}
 {"method": "push", "push": {"type": "player", "action": "validated", "player": {"unique_id": "76561198000000004"}}}
-{"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
+{"method": "push", "push": {"type": "server", "server": {"max_players": 64, "hostname": "My ZE server"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64, "ranking_paused": true, "paused_since": 1761730000}}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "entities": [{"target_name": "ze_boss_mako", "display_name": "Mako"}, {"target_name": "ze_boss_tyrant", "display_name": "Tyrant"}]}}

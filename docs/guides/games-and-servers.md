@@ -20,6 +20,11 @@ is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in 
 The panel does the same thing without SQL and without a restart: `POST /api/games` and `POST /api/servers` generate
 the token, show it once and load the new server into the running daemon ([Web API and panel](../reference/web-api.md)).
 
+**A server's name** is a fixed one or the game server's own. The *New server* and *Edit* dialogs ask: *A fixed name, typed
+here*, or *The game server's hostname*, which the core plugin tells the daemon when it connects and whenever it changes
+(`name_from_hostname` in the API and in `pulsestats_servers`). It works with every game. Until the server has connected once,
+the short name stands in; an older core plugin tells no hostname, and the name stays as it is.
+
 `pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's **players** are ranked by
 when nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`.
 Like the rest of the row, it is read at startup.

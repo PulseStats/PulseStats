@@ -16,7 +16,7 @@
  *
  * What the core does for every game:
  *   - authenticates, sends a ping every `heartbeat` seconds, reconnects after sm_pulsestats_reconnect_delay seconds;
- *   - pushes player connect / disconnect / state (active, afk, spec), their clan (cl_clanid) and max_players (the map is a game plugin's
+ *   - pushes player connect / disconnect / state (active, afk, spec), their clan (cl_clanid), max_players and the server's hostname (the map is a game plugin's
  *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc). A session begins at the game's
  *     own `player_connect` and ends at its `player_disconnect`, so it covers the whole time somebody was on the
  *     server, the map download and the load included;
@@ -58,6 +58,7 @@
 // 131072 cells (512 KB), half of it for the copy. A larger one is refused here with an error, not on that heap.
 #define PS_FORWARD_MAX        262144
 #define PS_EVENT_NAME         64
+#define PS_HOSTNAME_SIZE      256
 #define PS_EVENT_DATA         768
 #define PS_STAT_KEY_SIZE      130         // "entity_type.stat_key"
 // the daemon accepts up to 1000 events in one push. 100 keeps a reply small: on css_ze every player_hurt line has a
@@ -201,7 +202,8 @@ bool g_bMapStarted;                       // a map started and its configs have 
 bool g_bWarmup;
 bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the warmup ends at the next round_start
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
-int g_iSlotsSent;                         // the max_players the daemon was last told (PushSlots)
+int g_iSlotsSent;                         // the max_players the daemon was last told (CheckServerInfo)
+char g_sHostnameSent[PS_HOSTNAME_SIZE];   // ...and the hostname
 int g_iSpectatorTeam = -1;                // the game's spectator team, found once per map (IsSpectating)
 Handle g_hWarmupTimer = null;
 
@@ -600,7 +602,7 @@ public void OnConfigsExecuted()
 	// #736: the hold's length is the cfg's from now on (0 ends it here, before anything could be sent)
 	g_bStartHoldTimed = true;
 	CheckStartHold();
-	PushSlots();                               // the cfg may have turned SourceTV on or off
+	CheckServerInfo();                         // the cfg may have turned SourceTV on or off, or named the server
 	if (g_Socket == null && g_hReconnectTimer == null)
 		Connect();
 }
@@ -2732,7 +2734,7 @@ public void OnClientPostAdminCheck(int client)
 public void OnClientPutInServer(int client)
 {
 	if (IsClientSourceTV(client) || IsClientReplay(client))
-		PushSlots();
+		CheckServerInfo();
 }
 
 /**
@@ -3392,6 +3394,7 @@ public Action Timer_PlayerStates(Handle timer)
 {
 	if (!g_bReady)
 		return Plugin_Continue;
+	CheckServerInfo();
 	float now = GetEngineTime();
 	float afkTime = g_cvAfkTime.FloatValue;
 	char state[PS_STATE_SIZE];
@@ -3516,15 +3519,31 @@ int GetPlayerSlots()
 	return MaxClients - (tv ? 1 : 0) - (replay ? 1 : 0);
 }
 
-/** Tell the daemon the slots when they are not what it was told. */
-void PushSlots()
+/**
+ * The server's name, which the panel can take instead of a fixed one. Read again every few seconds rather than on the
+ * convar's change: a plugin may write it many times a second.
+ */
+void GetHostname(char[] buffer, int maxlen)
 {
-	if (g_bReady && GetPlayerSlots() != g_iSlotsSent)
+	buffer[0] = '\0';
+	ConVar hostname = FindConVar("hostname");
+	if (hostname != null)
+		hostname.GetString(buffer, maxlen);
+}
+
+/** Tell the daemon the slots and the hostname when they are not what it was told. */
+void CheckServerInfo()
+{
+	if (!g_bReady)
+		return;
+	char hostname[PS_HOSTNAME_SIZE];
+	GetHostname(hostname, sizeof(hostname));
+	if (GetPlayerSlots() != g_iSlotsSent || !StrEqual(hostname, g_sHostnameSent))
 		PushServerInfo();
 }
 
 /**
- * The core only knows max_players; the map is a game plugin's "current_map" info (pulsestats_game.inc).
+ * The core only knows max_players and the hostname; the map is a game plugin's "current_map" info (pulsestats_game.inc).
  *
  * `withPause` (the handshake, #753): the state the events not sent yet start from - the side of the first one
  * still queued (they are all unprocessed after the handshake's last_seq), or the current one when there is none.
@@ -3535,6 +3554,8 @@ void PushServerInfo(bool withPause = false)
 	JSON_Object server = new JSON_Object();
 	g_iSlotsSent = GetPlayerSlots();
 	server.SetInt("max_players", g_iSlotsSent);
+	GetHostname(g_sHostnameSent, sizeof(g_sHostnameSent));
+	server.SetString("hostname", g_sHostnameSent);
 	if (withPause)
 	{
 		bool queued = g_alEvents.Length > 0;
@@ -3548,7 +3569,7 @@ void PushServerInfo(bool withPause = false)
 	JSON_Object push = new JSON_Object();
 	push.SetString("type", "server");
 	push.SetObject("server", server);
-	char buffer[512];
+	char buffer[2048];                         // every byte of the hostname may take six in JSON
 	EncodeJson(push, buffer, sizeof(buffer));
 	json_cleanup_and_delete(push);
 	SendRequest("push", buffer);

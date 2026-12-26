@@ -88,6 +88,9 @@ def server_summary(server: Server) -> dict[str, Any]:
         "game_id": server.game.id,
         "game_short_name": server.game.short_name,
         "name": server.name,
+        # whether the name follows the game server's `hostname`, and what that is (null until its plugin said it)
+        "name_from_hostname": server.name_from_hostname,
+        "hostname": server.hostname,
         "short_name": server.short_name,
         "ip": server.ip,
         "port": server.port,

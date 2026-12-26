@@ -399,6 +399,7 @@ class PushRequest(Request):
         max_players = info.get("max_players")
         if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
             self.server.max_players_count = max_players
+        await self.server.set_hostname(info.get("hostname"))
         await self.server.confirm_ranking_pause(info)          # #753
 
         await self.server.save_runtime()           # only what changed since the last write

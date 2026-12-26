@@ -36,7 +36,7 @@ _stat_filter_clause = stat_filter_clause
 _USER_COLUMNS = {"username", "display_name", "email", "role_id", "steam_id", "is_active"}
 # Columns of pulsestats_games / pulsestats_servers a route may write.
 _GAME_COLUMNS = {"name", "short_name", "hidden", "image", "thumbnail"}
-_SERVER_COLUMNS = {"game_id", "name", "short_name", "ip", "port", "hidden", "disabled", "main_player_stat",
+_SERVER_COLUMNS = {"game_id", "name", "name_from_hostname", "short_name", "ip", "port", "hidden", "disabled", "main_player_stat",
                    "image", "thumbnail"}
 _SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys", "older_than_days",
                      "interval_hours", "is_active"}
@@ -3185,13 +3185,14 @@ class WebRepository:
 
     def create_server(self, game_id: int, token_hash: str, name: str, short_name: str, ip: str, port: int,
                       hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None,
-                      image: str | None = None, thumbnail: str | None = None) -> int:
+                      image: str | None = None, thumbnail: str | None = None, name_from_hostname: bool = False) -> int:
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO pulsestats_servers (game_id, token_hash, name, short_name, ip, port, hidden, disabled, "
-                "main_player_stat, image, thumbnail) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "main_player_stat, image, thumbnail, name_from_hostname) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (game_id, token_hash, name, short_name, ip, int(port), int(hidden), int(disabled), main_player_stat,
-                 image, thumbnail),
+                 image, thumbnail, int(name_from_hostname)),
             )
             return int(cur.lastrowid)
 

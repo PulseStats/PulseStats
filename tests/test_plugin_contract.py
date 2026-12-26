@@ -607,8 +607,14 @@ class CoreRankingPauseTests(unittest.TestCase):
         for part in ("IsClientSourceTV(client)", "IsClientReplay(client)", 'FindConVar("tv_enable")',
                      "return MaxClients - (tv ? 1 : 0) - (replay ? 1 : 0);"):
             self.assertIn(part, slots)
-        self.assertIn("PushSlots();", self.code["OnConfigsExecuted"][1])
-        self.assertIn("PushSlots();", self.code["OnClientPutInServer"][1])
+        self.assertIn("CheckServerInfo();", self.code["OnConfigsExecuted"][1])
+        self.assertIn("CheckServerInfo();", self.code["OnClientPutInServer"][1])
+
+    def test_the_hostname_is_told_with_the_slots_and_when_it_changes(self):
+        self.assertIn('server.SetString("hostname", g_sHostnameSent);', self.code["PushServerInfo"][1])
+        self.assertIn('FindConVar("hostname")', self.code["GetHostname"][1])
+        self.assertIn("!StrEqual(hostname, g_sHostnameSent)", self.code["CheckServerInfo"][1])
+        self.assertIn("CheckServerInfo();", self.code["Timer_PlayerStates"][1])
 
     def test_a_map_change_does_not_end_it(self):
         self.assertRegex(self.source, r'CreateConVar\("sm_pulsestats_paused", "0", "[^"]+", FCVAR_DONTRECORD')
