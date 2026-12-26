@@ -145,6 +145,19 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.points()[1], 1 + 12)
         self.assertEqual(await self.told("wiped the humans (3 of them) with 40% health left"), 4)
 
+    async def test_a_boss_that_wins_gets_its_points_by_the_players_it_beat(self):
+        await self.start(crowd_full_players=40)
+        given = []
+        for number, (humans, zombies) in enumerate(((45, 10), (30, 10), (15, 5), (2, 1))):
+            boss = {"boss": f"ze_test_{number}", "map": "ze_test", "humans_count": humans, "zombies_count": zombies}
+            await self.push("boss_start", **boss, max_health=5000)
+            await self.push("boss_win", **boss, team="zombies")
+            given.append(self.stat("boss", f"ze_test_{number}", "points"))
+        self.assertEqual(given, [25, 25, 13, 6])
+        self.assertEqual(await self.told("wiped the humans (15 of them) and took 13 points"), 1)
+        await self.push("boss_kill", victim=BOB, boss="ze_test_0", team="humans", map="ze_test")
+        self.assertEqual(self.stat("boss", "ze_test_0", "points"), 27)                 # each human it kills: always 2
+
     async def test_a_multiplier_typed_on_the_boss_wins(self):
         await self.start()
         await self.fight({BOB: 100, CARL: 100}, won=False)

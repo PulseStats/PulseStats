@@ -164,6 +164,9 @@ On a boss that is x1, with 8 boss points:
 | as much as the average | 9 | 5 |
 | twice as much, or more | 17 | 9 |
 
+**The boss earns points too**, for the ranking of the bosses: 2 for each human it kills (`boss_human_kill_points`) and, when it
+wipes them, 25 with 40 players in the fight, 13 with 20 and 6 with 10 or fewer (`boss_wipe_payout`).
+
 ### 4. The side
 
 The **zombies** of a round they win get 2 on a Nemesis or Knife map (`fixed_zombie_win_points`) and nothing on a Normal one, and
