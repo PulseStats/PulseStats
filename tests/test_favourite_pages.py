@@ -79,13 +79,16 @@ class PackTests(unittest.TestCase):
         self.assertEqual(favourites["team"]["group"], "playtime")                 # team: time played on it
         self.assertEqual(favourites["weapon"]["group"], "weapon")                 # weapon: defending damage
         self.assertEqual(favourites["hitgroup"]["group"], "hitgroup")             # hit group: most hits
-        self.assertEqual(favourites["map"]["breakdown"], "map")                   # map: time played
-        self.assertEqual(favourites["map"]["score"], {"seconds": 1})
+        self.assertEqual(favourites["map"]["breakdown"], "map")                   # map: time played, and nominations
+        self.assertEqual(favourites["map"]["score"], {"seconds": 1, "nominations": 1800})
 
     def test_every_packs_favourite_map_is_the_one_played_the_longest(self):
         for path in sorted((ROOT / "games").glob("*.json")):
             with self.subTest(pack=path.name):
-                self.assertEqual(self.player_favourites(path.name)["map"]["score"], {"seconds": 1})
+                score = dict(self.player_favourites(path.name)["map"]["score"])
+                if path.name == "css_ze.json":
+                    score.pop("nominations")               # the pack that has them: a nomination is half an hour of play
+                self.assertEqual(score, {"seconds": 1})
 
     def test_default(self):
         favourites = self.player_favourites("css_default.json")

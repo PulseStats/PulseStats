@@ -373,6 +373,22 @@ class ScoringTests(ZeServer):
                  for code in ("nemesis_maps", "knife_maps", "mg_maps")}
         self.assertEqual(lists, {"nemesis_maps": {"ze_b"}, "knife_maps": {"ze_c", "ze_i"}, "mg_maps": {"ze_d", "ze_e"}})
 
+    async def test_the_favourite_map_is_by_time_and_nominations(self):
+        from pulsestats.entity import breakdown
+        await self.start()
+        player_type = self.entities.player_entity_type
+        scope, spec = next(one for one in breakdown.favourite_specs(player_type, self.entities) if one[1].key == "map")
+        self.assertEqual(spec.score, {"seconds": 1, "nominations": 1800})
+
+        def played(name, seconds, nominations):
+            return {"scope_target": name, "seconds": seconds, "periods": 1,
+                    "values": {"seconds": seconds, "periods": 1, "nominations": nominations}}
+
+        rows = {1: played("ze_long", 7200, 0), 2: played("ze_loved", 3600, 3), 3: played("ze_wished", 0, 1)}
+        best = breakdown.favourite(scope, rows, spec, player_type)
+        self.assertEqual([(row["target_name"], row["value"]) for row in best["ranking"]],
+                         [("ze_loved", 9000), ("ze_long", 7200), ("ze_wished", 1800)])
+
     async def test_nominations_votes_and_the_next_map(self):
         await self.start()
         await self.push("map_nominated", player=BOB, map="ze_a", vip=True)

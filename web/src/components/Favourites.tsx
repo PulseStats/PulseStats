@@ -112,7 +112,7 @@ export default function Favourites({
                 <span
                   className="cell-main"
                   title={`From ${favourite.stat_keys.join(", ")} · ${favourite.ranking
-                    .map((row) => `${row.name ?? row.target_name}: ${Math.round(row.value).toLocaleString()}`)
+                    .map((row) => `${row.name ?? row.target_name}: ${row.type ? formatTypedValue(row.value, row.type) : Math.round(row.value).toLocaleString()}`)
                     .join(" · ")}`}
                 >
                   <Named

@@ -21,9 +21,18 @@ function formatScore(value: number): string {
   return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
-/** One stat of a score as a header reads it: "Infections", or "Defending damage × 0.001". */
-function weighted(name: string, weight: number): string {
-  return weight === 1 ? name : `${name} × ${weight}`;
+/**
+ * One stat of a score as a header reads it: "Infections", or "Defending damage × 0.001". In a score that is a time, what
+ * is not one says how much of it each is worth: "Maps nominated (30m each)".
+ */
+function weighted(column: { display_name: string; type: string; weight: number }, timed = false): string {
+  if (timed && column.type !== "duration") return `${column.display_name} (${formatTypedValue(column.weight, "duration")} each)`;
+  return column.weight === 1 ? column.display_name : `${column.display_name} × ${column.weight}`;
+}
+
+/** Whether a score is a time: one of its stats is a duration counted as it is, and the others are turned into seconds. */
+function isTimed(columns: { type: string; weight: number }[]): boolean {
+  return columns.some((column) => column.type === "duration" && column.weight === 1);
 }
 
 /**
@@ -34,14 +43,16 @@ function scoreFormula(data: FavouriteDetail): string {
   if (data.score_columns.length > 4) {
     return `the sum of ${data.score_columns.length} stats, one per ${(data.entity_type_display_name ?? data.entity_type).toLowerCase().replace(/s$/, "")}`;
   }
-  return data.score_columns.map((column) => weighted(column.display_name, column.weight)).join(" + ");
+  const timed = isTimed(data.score_columns);
+  return data.score_columns.map((column) => weighted(column, timed)).join(" + ");
 }
 
 /**
  * An entry's score as a reader reads it: when it is one stat counted once, in that stat's own unit (a duration
- * reads "2h 05m", not 7500); otherwise the weighted sum.
+ * reads "2h 05m", not 7500), or a time others are turned into; otherwise the weighted sum.
  */
 function scoreText(entry: FavouriteRanked): string {
+  if (entry.type) return formatTypedValue(entry.value, entry.type);
   const stats = entry.stats ?? [];
   if (stats.length === 1 && stats[0].weight === 1) return formatTypedValue(stats[0].value, stats[0].type);
   return formatScore(entry.value);
@@ -130,7 +141,7 @@ export default function FavouritePage() {
             data.entity_type_display_name ?? data.entity_type,
             "Score",
             ...(columnar
-              ? data.score_columns.map((column) => weighted(column.display_name, column.weight))
+              ? data.score_columns.map((column) => weighted(column, isTimed(data.score_columns)))
               : ["Made of"]),
           ]}
           empty={data.ranking.length === 0}
@@ -160,7 +171,7 @@ export default function FavouritePage() {
               ) : (
                 <td className="muted wrap">
                   {(entry.stats ?? [])
-                    .map((stat) => `${weighted(stat.display_name, stat.weight)}: ${formatTypedValue(stat.value, stat.type)}`)
+                    .map((stat) => `${weighted(stat)}: ${formatTypedValue(stat.value, stat.type)}`)
                     .join(" · ")}
                 </td>
               )}
