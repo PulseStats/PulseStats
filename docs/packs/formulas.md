@@ -112,7 +112,9 @@ fewer: 5 for the first with 20. It never goes under a quarter (`css_zombie.crowd
 
 ## Zombie Escape
 
-`css_ze`. Infections and defending are as above, with the kill of a human worth 1 and the kill of a zombie worth nothing. A human
+`css_ze`. A zombie gets 2 for killing a human (`human_kill_skill_points`) and 1 for infecting one (`infect_skill_points`), or 2 on a
+Knife map (`knife_map_infect_points`). A human gets 1 for every 1250 damage to zombies (`human_damage_required`), or every 2000 on a
+Nemesis or Knife map (`special_map_damage_required`), and nothing for the kill itself. A human also
 earns with map wins, bosses, defending and the podiums. Four things decide how much.
 
 ### 1. The map

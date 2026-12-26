@@ -60,6 +60,13 @@ class ZeServer(unittest.IsolatedAsyncioTestCase):
         """What Bob, Carl and Dave have above the 1000 points everybody starts with."""
         return tuple(self.stat("player", steam, "skill") - 1000 for steam in (BOB, CARL, DAVE))
 
+    async def describe(self, **descriptions):
+        """What pulsestats_mce sends about these maps."""
+        reply = await self.client.request({"method": "push", "push": {"type": "entity", "entity_type": "map", "entities": [
+            {"target_name": name, "infos": {"description": text}} for name, text in descriptions.items()]}})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual([one for one in reply["data"]["results"] if "error" in one], [])
+
 
 class ScoringTests(ZeServer):
     async def fight(self, dealt, boss="ze_test_Bahamut", humans=3, health=5000, left=0, hits=600, won=True, old=False):
@@ -323,9 +330,22 @@ class ScoringTests(ZeServer):
             await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage, hits=1)
             return self.points()[0]
 
-        self.assertEqual([await hit(1200), await hit(900), await hit(4000)], [0, 1, 3])      # one for 2000
+        self.assertEqual([await hit(2000), await hit(600), await hit(5000)], [0, 1, 3])      # one for 2500
         self.server.config.set_override("css_zescape.crowd_full_players", 4)
-        self.assertEqual(await hit(1000), 4)                                      # a full server again: one for 1000
+        self.assertEqual(await hit(1250), 4)                                      # a full server again: one for 1250
+
+    async def test_defending_takes_more_damage_on_nemesis_and_knife_maps(self):
+        await self.start()
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
+        paid = 0
+        for name, damage in (("ze_nem", 2000), ("ze_knife", 2000), ("ze_test", 1250)):
+            await self.push("map_start", map=name)
+            self.entities.set_entity_stat("player", BOB, "damage_total", "absolute", 0)
+            await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage - 1, hits=1)
+            self.assertEqual(self.points()[0], paid, name)
+            await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=1, hits=1)
+            paid += 1
+            self.assertEqual(self.points()[0], paid, name)
 
     async def test_what_a_win_pays_is_told_when_the_map_starts(self):
         await self.start()
@@ -334,14 +354,6 @@ class ScoringTests(ZeServer):
         self.entity("map", "ze_test").set_stat_value("last_played", int(time.time()) - 600)
         await self.push("round_start", map="ze_test")
         self.assertEqual(await self.told("A win on"), 1)
-
-
-    async def describe(self, **descriptions):
-        """What pulsestats_mce sends about these maps."""
-        reply = await self.client.request({"method": "push", "push": {"type": "entity", "entity_type": "map", "entities": [
-            {"target_name": name, "infos": {"description": text}} for name, text in descriptions.items()]}})
-        self.assertTrue(reply["success"], reply)
-        self.assertEqual([one for one in reply["data"]["results"] if "error" in one], [])
 
     async def test_the_maps_are_split_by_their_description(self):
         await self.start()
@@ -502,14 +514,19 @@ class PlainKillTests(ZeServer):
         await self.push("player_death", attacker=BOB, victim=ALICE, weapon="knife")
         self.assertEqual(self.points(), (2, 7, 0))
 
-    async def test_a_zombie_killing_a_human_is_worth_less_than_an_infection(self):
+    async def test_a_zombie_killing_a_human_is_worth_more_than_an_infection(self):
         await self.start()
         await self.push("player_infect", attacker=ALICE, victim=BOB, killed=True)               # a Nemesis zombie
-        self.assertEqual((self.stat("player", ALICE, "skill"), self.stat("player", ALICE, "humans_killed")), (1001, 1))
-        self.assertEqual(await self.told("got 1 point for killing"), 2)                         # both of them are told
+        self.assertEqual((self.stat("player", ALICE, "skill"), self.stat("player", ALICE, "humans_killed")), (1002, 1))
+        self.assertEqual(await self.told("got 2 points for killing"), 2)                        # both of them are told
         await self.push("player_infect", attacker=ALICE, victim=CARL)
         self.assertEqual(self.stat("player", ALICE, "skill"), 1003)
         self.assertEqual(self.points()[:2], (0, 0))                                             # their victims lose nothing
+        await self.describe(ze_knife="Knife Mode", ze_nem="Nemesis")
+        for name, skill in (("ze_knife", 1005), ("ze_nem", 1006)):                              # 2 on a Knife map only
+            await self.push("map_start", map=name)
+            await self.push("player_infect", attacker=ALICE, victim=CARL)
+            self.assertEqual(self.stat("player", ALICE, "skill"), skill, name)
 
     async def test_the_weapons_are_ranked_by_defending_damage(self):
         await self.start()
