@@ -10,7 +10,7 @@ Who is online right now is the opposite: `server.player_manager.sessions` is the
 when the daemon is not connected to that server.
 
 Privacy: `hide_profile` hides a player from the listing and their profile, `hide_rank` keeps them out of the
-leaderboards. Both are honoured for everyone without `players.view_sensitive`, which also gates IP addresses.
+leaderboards and of the players listing, which is one (their profile stays public). Both are honoured for everyone without `players.view_sensitive`, which also gates IP addresses.
 """
 from __future__ import annotations
 
@@ -259,7 +259,8 @@ async def list_players(
     stored = ranked if ranked is not None and not by_formula else None
     # an old name always finds them; an address only for who may see addresses, and only when it is one (#778)
     search_ips = bool(search) and _sensitive(viewer) and looks_like_ip(search)
-    filters = dict(search=search, include_hidden=_sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
+    # the page is the players' ranking: who is kept out of the leaderboards is not on it either, unless staff looks
+    filters = dict(search=search, include_hidden=_sensitive(viewer), exclude_hidden_ranks=not _sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
                    online=online, min_sessions=min_sessions, info_id=group_id, info_value=group_value,
                    bots={None: None, "with": None, "without": False, "only": True}[bots],
                    joined_since=joined_since, joined_before=joined_before, rules=rules, search_ips=search_ips)

@@ -602,7 +602,7 @@ class WebRepository:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
         given (a LEFT JOIN so entities without a row for that stat still appear, after the ones that have it).
-        `exclude_hidden_profiles` leaves out the players who hid their profile (what /players does for a viewer
+        `exclude_hidden_profiles` leaves out the players who hid their profile or their rank (what /players does for a viewer
         without players.view_sensitive).
 
         `search` matches the target_name and, for players, the current name - and the stored value of any info in
@@ -645,7 +645,7 @@ class WebRepository:
             conditions.append(f"e.id IN ({_placeholders(entity_ids)})" if entity_ids else "1 = 0")
             where_params += [int(one) for one in entity_ids]
         if exclude_hidden_profiles:
-            conditions.append("(p.entity_id IS NULL OR p.hide_profile = 0)")
+            conditions.append("(p.entity_id IS NULL OR (p.hide_profile = 0 AND p.hide_rank = 0))")
         if search:
             steam, steam_params = _steam_match(search)
             clauses = ["e.target_name LIKE %s" + steam, "p.current_name LIKE %s"]
@@ -1510,7 +1510,7 @@ class WebRepository:
         conditions = ["e.server_id = %s", "e.type_id = %s"]
         params: list[Any] = [int(server_id), int(player_type_id)]
         if not include_hidden:
-            conditions.append("p.hide_profile = 0")
+            conditions.append("p.hide_profile = 0 AND p.hide_rank = 0")
         if info_id is not None and info_value is not None:
             conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
                               "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")

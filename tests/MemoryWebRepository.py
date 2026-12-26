@@ -242,7 +242,7 @@ class MemoryWebRepository:
             if entity_type_id != int(type_id) or (entity_ids is not None and entity_id not in entity_ids):
                 continue
             profile = self.repository.players.get(entity_id) or {}
-            if exclude_hidden_profiles and profile.get("hide_profile"):
+            if exclude_hidden_profiles and (profile.get("hide_profile") or profile.get("hide_rank")):
                 continue
             if search:
                 haystacks = [name, str(profile.get("current_name", ""))]
@@ -732,7 +732,8 @@ class MemoryWebRepository:
                         info_value: str | None = None, rules: Any = None) -> int | None:
         rows, _total = self.list_players(server_id, player_type_id, None, "stat", descending, 10 ** 9, 0,
                                          include_hidden, sort_stat_id=stat_id, sort_column=column,
-                                         info_id=info_id, info_value=info_value, rules=rules)
+                                         info_id=info_id, info_value=info_value, rules=rules,
+                                         exclude_hidden_ranks=not include_hidden)
         ids = [int(row["id"]) for row in rows]
         return ids.index(int(entity_id)) if int(entity_id) in ids else None
 
