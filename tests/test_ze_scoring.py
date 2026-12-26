@@ -20,7 +20,9 @@ DAY = 86400
 class ZeServer(unittest.IsolatedAsyncioTestCase):
     async def start(self, **config):
         """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans. Four players are a full server here."""
-        config = {"crowd_full_players": 0, **config}
+        # ...and a win pays the same however few escaped, but in the tests of the solo, duo and trio wins
+        small = {f"{fixed}{size}_win_points": 0 for fixed in ("", "fixed_") for size in ("solo", "duo", "trio")}
+        config = {"crowd_full_players": 0, **small, **config}
         config = {f"css_zescape.{key}": value for key, value in config.items()}
         self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
@@ -463,6 +465,47 @@ class ScoringTests(ZeServer):
         await self.win(alive=(BOB,), map_name="ze_mg")
         await self.win(winner="zombies", alive=(ALICE,), map_name="ze_mg")
         self.assertEqual((self.points()[0], self.stat("player", ALICE, "skill")), (15 + 25, 1006))
+
+    async def test_a_fixed_win_is_the_same_however_many_are_playing(self):
+        await self.start(crowd_full_players=16)                                   # 4 playing: a quarter of a full server
+        await self.describe(ze_nem="Nemesis")
+        await self.push("map_start", map="ze_nem")
+        await self.push("round_start", map="ze_nem")
+        self.assertEqual(await self.told("pays 5 points (Nemesis map, 2 for the zombies)"), 1)
+        await self.win(alive=(BOB,), map_name="ze_nem")
+        await self.win(winner="zombies", alive=(ALICE,), map_name="ze_nem")
+        self.assertEqual((self.points(), self.stat("player", ALICE, "skill")), ((5, 0, 0), 1002))
+        await self.win(alive=(CARL,))                                             # a Normal map: 25 x a quarter
+        self.assertEqual(self.points(), (5, 6, 0))
+
+    async def test_solo_duo_and_trio_wins_pay_on_top_of_the_win(self):
+        full = {"solo_win_points": 15, "duo_win_points": 10, "trio_win_points": 5,
+                "fixed_solo_win_points": 3, "fixed_duo_win_points": 2, "fixed_trio_win_points": 1}
+        shipped = load_pack("css_ze.json")["server_config"]
+        self.assertEqual({key: shipped[f"css_zescape.{key}"] for key in full}, full)
+        await self.start(crowd_full_players=8, **full)                            # 4 playing: half
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
+
+        async def won(alive, name, **more):
+            before = self.points()
+            await self.win(alive=alive, map_name=name, **more)
+            return tuple(now - then for now, then in zip(self.points(), before, strict=True))
+
+        # fixed on a Nemesis or a Knife map, whoever is on: 5 for the win, and 3, 2 or 1
+        for name in ("ze_nem", "ze_knife"):
+            await self.push("map_start", map=name)
+            self.assertEqual([await won(alive, name) for alive in ((BOB,), (BOB, CARL), (BOB, CARL, DAVE))],
+                             [(8, 0, 0), (7, 7, 0), (6, 6, 6)], name)
+        self.assertEqual(await self.told("You got 3 more points for a solo win"), 2)
+        self.assertEqual(await self.told("You got 1 more point for a trio win"), 6)
+        # a Normal map as its win: its part (100%, never played) x the players' (half)
+        await self.push("map_start", map="ze_new")
+        self.assertEqual([await won(alive, "ze_new") for alive in ((BOB,), (BOB, CARL), (BOB, CARL, DAVE))],
+                         [(13 + 8, 0, 0), (13 + 5, 13 + 5, 0), (13 + 3,) * 3])
+        self.assertEqual(await won((BOB,), "ze_new", duration=30), (0, 0, 0))     # too short to count
+        skill = self.stat("player", ALICE, "skill")
+        await self.win(winner="zombies", alive=(ALICE,), map_name="ze_new")       # the zombies have none
+        self.assertEqual(self.stat("player", ALICE, "skill"), skill)
 
     async def test_an_mg_map_counts_nothing(self):
         await self.start()

@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 153 stats, 27 events, 89 formulas, 18 awards |
+| Holds | 154 stats, 27 events, 96 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -30,6 +30,7 @@ The tables are the pack's defaults. A server changes any of them on its **Config
 | Player death | the attacker | [Points of a zombie kill](#c-css-zescape-zombie-kill-payout) |
 | Round end | each player it pays (*Mother Zombie wins given*) | [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout) |
 | Round end | each player it pays (*Map win points given*) | [Points of a human who won a round](#c-css-zescape-map-win-payout) or [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout) |
+| Round end | each player it pays (*Solo, duo and trio points given*) | [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout) |
 | Boss defeated | each player it pays (*Players rewarded*) | [Points of the boss](#c-css-zescape-boss-worth-points) |
 | Player fought a boss | the attacker | [Points of a player who hit the boss](#c-css-zescape-boss-helper-points) |
 | Top defender of the round | the player | [Points of a top defender](#c-css-zescape-top-defender-payout) |
@@ -123,8 +124,14 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-top-infector-podium-points"></span>Points for the podium of top infectors | `css_zescape.top_infector_podium_points` | **8** | Skill of the other places of the top infectors' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-mother-zombie-win-points"></span>Points for a mother zombie whose zombies won | `css_zescape.mother_zombie_win_points` | **5** | Skill of each Mother Zombie of a round the zombies win (alive or not at the end), on a full server. |
 | <span id="c-css-zescape-map-win-points"></span>Points for winning a round | `css_zescape.map_win_points` | **25** | Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing. |
-| <span id="c-css-zescape-fixed-human-win-points"></span>Human win points on Nemesis, Knife and MG maps | `css_zescape.fixed_human_win_points` | **5** | Skill of a round the humans win on a map that pays the fixed points. |
-| <span id="c-css-zescape-fixed-zombie-win-points"></span>Zombie win points on Nemesis, Knife and MG maps | `css_zescape.fixed_zombie_win_points` | **2** | Skill of a round the zombies win on a map that pays the fixed points. |
+| <span id="c-css-zescape-solo-win-points"></span>Points for a solo win | `css_zescape.solo_win_points` | **15** | Skill on top of the win for the only human alive at its end, on a map that pays 100% with a full server. A Normal map pays its part of it, as for a win. 0: nothing. |
+| <span id="c-css-zescape-duo-win-points"></span>Points for a duo win | `css_zescape.duo_win_points` | **10** | The same for each of the last two humans alive. |
+| <span id="c-css-zescape-trio-win-points"></span>Points for a trio win | `css_zescape.trio_win_points` | **5** | The same for each of the last three humans alive. |
+| <span id="c-css-zescape-fixed-solo-win-points"></span>Solo win points on Nemesis, Knife and MG maps | `css_zescape.fixed_solo_win_points` | **3** | Skill on top of the win for the only human alive at its end, on a map that pays the fixed points (Nemesis, Knife, MG). 0: nothing. |
+| <span id="c-css-zescape-fixed-duo-win-points"></span>Duo win points on Nemesis, Knife and MG maps | `css_zescape.fixed_duo_win_points` | **2** | The same for each of the last two humans alive. |
+| <span id="c-css-zescape-fixed-trio-win-points"></span>Trio win points on Nemesis, Knife and MG maps | `css_zescape.fixed_trio_win_points` | **1** | The same for each of the last three humans alive. |
+| <span id="c-css-zescape-fixed-human-win-points"></span>Human win points on Nemesis, Knife and MG maps | `css_zescape.fixed_human_win_points` | **5** | Skill of a round the humans win on a map that pays the fixed points. The same however many are playing. |
+| <span id="c-css-zescape-fixed-zombie-win-points"></span>Zombie win points on Nemesis, Knife and MG maps | `css_zescape.fixed_zombie_win_points` | **2** | Skill of a round the zombies win on a map that pays the fixed points. The same however many are playing. |
 | <span id="c-css-zescape-fixed-top-defender-points"></span>Top defender points on Nemesis and MG maps | `css_zescape.fixed_top_defender_points` | **5** | Skill of the round's top defender on a map that pays the fixed points (Nemesis, MG). |
 | <span id="c-css-zescape-knife-top-defender-points"></span>Top defender points on Knife maps | `css_zescape.knife_top_defender_points` | **0** | Skill of the round's top defender on a Knife map that pays the fixed points. 0: nothing, for the whole podium. |
 | <span id="c-css-zescape-fixed-top-infector-points"></span>Top infector points on Nemesis, Knife and MG maps | `css_zescape.fixed_top_infector_points` | **5** | Skill of the round's top infector on a map that pays the fixed points (Nemesis, Knife, MG). |
@@ -363,7 +370,7 @@ The part of the points the players on the server make them pay: 20 of 40 is 0.5.
 
 Reads: [`css_zescape.crowd_full_players`](#c-css-zescape-crowd-full-players), [`css_zescape.crowd_min_percent`](#c-css-zescape-crowd-min-percent).
 
-Used by: [Damage for each defending payout](#c-css-zescape-human-damage-needed); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Points of the boss](#c-css-zescape-boss-worth-points); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout); A chat message.
+Used by: [Damage for each defending payout](#c-css-zescape-human-damage-needed); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Points of the boss](#c-css-zescape-boss-worth-points); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message.
 
 #### Damage for a defending payout on a full server { #c-css-zescape-human-damage-base }
 
@@ -425,7 +432,7 @@ Used by: Maps: Points multiplier, on Map started.
 
 What each human who won a round gets, to the nearest point.
 
-- **Nemesis, Knife and MG maps**: when `config.css_zescape.win_is_fixed`, `int(config.css_zescape.fixed_human_win_points * config.css_zescape.crowd_factor + 0.5)`
+- **Nemesis, Knife and MG maps**: when `config.css_zescape.win_is_fixed`, `config.css_zescape.fixed_human_win_points`
 - otherwise `int(config.css_zescape.map_win_points * map.stats.worth * config.css_zescape.crowd_factor + 0.5)`
 
 Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Human win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-human-win-points), [Points for winning a round](#c-css-zescape-map-win-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
@@ -438,10 +445,10 @@ Used by: Servers: Map win points given, on Round end; What the chat says on Roun
 
 What each zombie of a round the zombies win gets.
 
-- **Nemesis, Knife and MG maps**: when `config.css_zescape.win_is_fixed`, `int(config.css_zescape.fixed_zombie_win_points * config.css_zescape.crowd_factor + 0.5)`
+- **Nemesis, Knife and MG maps**: when `config.css_zescape.win_is_fixed`, `config.css_zescape.fixed_zombie_win_points`
 - otherwise `0`
 
-Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Zombie win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-zombie-win-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
+Reads: [Zombie win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-zombie-win-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
 
 Used by: Servers: Map win points given, on Round end; A chat message.
 
@@ -457,7 +464,20 @@ Whether the map being played pays the fixed points (true or false).
 
 Reads: [`css_zescape.knife_fixed_win`](#c-css-zescape-knife-fixed-win), [`css_zescape.mg_fixed_win`](#c-css-zescape-mg-fixed-win), [`css_zescape.nemesis_fixed_win`](#c-css-zescape-nemesis-fixed-win).
 
-Used by: [Points of a top defender on a full server](#c-css-zescape-top-defender-base); [Points of a top infector on a full server](#c-css-zescape-top-infector-base); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout); A chat message.
+Used by: [Points of a top defender on a full server](#c-css-zescape-top-defender-base); [Points of a top infector on a full server](#c-css-zescape-top-infector-base); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message.
+
+#### Points of a solo, duo or trio win { #c-css-zescape-small-win-payout }
+
+`css_zescape.small_win_payout`
+
+What each of the last one, two or three humans alive gets on top of the win.
+
+- **Nemesis, Knife and MG maps**: when `config.css_zescape.win_is_fixed`, `[config.css_zescape.fixed_solo_win_points, config.css_zescape.fixed_duo_win_points, config.css_zescape.fixed_trio_win_points][variables.small_win_alive - 1]`
+- otherwise `int([config.css_zescape.solo_win_points, config.css_zescape.duo_win_points, config.css_zescape.trio_win_points][variables.small_win_alive - 1] * map.stats.worth * config.css_zescape.crowd_factor + 0.5)`
+
+Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Points for a duo win](#c-css-zescape-duo-win-points), [Duo win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-duo-win-points), [Solo win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-solo-win-points), [Trio win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-trio-win-points), [Points for a solo win](#c-css-zescape-solo-win-points), [Points for a trio win](#c-css-zescape-trio-win-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
+
+Used by: Servers: Solo, duo and trio points given, on Round end.
 
 ??? note "Kept from the pack it is built on, read by nothing here"
 
@@ -714,7 +734,7 @@ On the server's **Notifications** page: its words, its colours and when it is se
     `notify.map_worth.round_start.broadcast`
 
     ```text
-    {config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}{concat(', x', round(config.css_zescape.crowd_factor * 100), '% for ', server.counting.players, ' playing') if config.css_zescape.crowd_factor < 1 else ''}){default}
+    {config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}{concat(', x', round(config.css_zescape.crowd_factor * 100), '% for ', server.counting.players, ' playing') if config.css_zescape.crowd_factor < 1 and not config.css_zescape.win_is_fixed else ''}){default}
     ```
 
 ## Stats
@@ -915,7 +935,7 @@ In **bold**, the ones players and things can be ranked by.
 | **Points multiplier** | `worth` | The part of the points a win on this map pays, by how often it is played next to the maps of its category (css_zescape.map_multiplier): 0.1 is 10%. Worked out when the map starts and kept until it ends. |
 | Popularity rank | `popularity_rank` | Among the maps of its category: 1 is the one played the most times, 0 a map played for the first time. Worked out when the map starts. |
 
-### Servers (12)
+### Servers (13)
 
 *General*
 
@@ -940,6 +960,7 @@ In **bold**, the ones players and things can be ranked by.
 | Mother Zombie wins given | `mother_zombie_winners` | Mother Zombie wins given at round_end: when the zombies win, ONE loop over the online players gives each one who was a Mother Zombie this round (round_mz, alive or not) a mother_zombie_wins and css_zescape.mother_zombie_payout of skill, and tells them. |
 | Solo, duo and trio wins given | `small_team_winners` | Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their &lt;side&gt;\_solo/duo/trio_wins. |
 | Map win points given | `map_winners_rewarded` | At round_end, ONE loop gives the winners css_zescape.map_win_payout (the humans) or css_zescape.zombie_win_payout (the zombies) and tells them. Who: css_zescape.map_win_who. |
+| Solo, duo and trio points given | `small_wins_rewarded` | At round_end, when the humans win with 1 to 3 of them alive, ONE loop gives each of those css_zescape.small_win_payout on top of the win, and tells them. |
 
 *Bosses*
 

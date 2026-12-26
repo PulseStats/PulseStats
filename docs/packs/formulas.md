@@ -136,12 +136,16 @@ What a human gets for a round won, with both together (`map_win_payout`):
 | Never played before, or the 91st most played on | 25 | 13 | 6 |
 | The 50th most played | 15 | 7 | 4 |
 | The most played | 3 | 1 | 1 |
-| Nemesis or Knife | 5 | 3 | 1 |
+| Nemesis or Knife (fixed) | 5 | 5 | 5 |
+
+The last humans alive get more on top: **15** for a solo win, **10** each for a duo and **5** each for a trio (`solo_win_points`,
+`duo_win_points`, `trio_win_points`), times the map's part and the players' as the win itself. On a Nemesis or Knife map they
+are fixed too: **3**, **2** and **1** (`fixed_solo_win_points`...).
 
 The same goes for the **podiums**: 25 for the first and 8 for the others on a map that pays 100%, times the map's part, times
 the players' part.
 
-**Defending** gives 1 point for each 1000 damage with 40 players, for each 2000 with 20 and for each 4000 with 10 or fewer
+**Defending** gives 1 point for each 1250 damage with 40 players, for each 2500 with 20 and for each 5000 with 10 or fewer
 (`human_damage_needed`): the damage grows instead of the point shrinking.
 
 ### 3. The boss
@@ -172,7 +176,7 @@ wipes them, 25 with 40 players in the fight, 13 with 20 and 6 with 10 or fewer (
 ### 4. The side
 
 The **zombies** of a round they win get 2 on a Nemesis or Knife map (`fixed_zombie_win_points`) and nothing on a Normal one, and
-each **Mother Zombie** of the round 5 more (`mother_zombie_win_points`), both times the players' part.
+each **Mother Zombie** of the round 5 more (`mother_zombie_win_points`), times the players' part.
 
 ### The switches
 
