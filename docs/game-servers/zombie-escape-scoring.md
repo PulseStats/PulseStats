@@ -1,7 +1,7 @@
 # Zombie Escape: how points are given
 
 !!! abstract "In short"
-    - Every round the humans win pays the ones alive, by how often the map is played. A boss pays the players who helped take it down, by how often it wins.
+    - Every round the humans win pays the ones alive, by how often the map is played. A boss pays the players who hit it, by how much they did and by how often it wins.
     - A zombie gets `infect_skill_points` (2) for an infection, and `human_kill_skill_points` (1) for killing a human instead, as the Nemesis zombies do.
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 5 points to the humans and 2 to the zombies; an MG map counts nothing.
@@ -56,7 +56,7 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 ```text
 multiplier = 2 x (wins + 2) / (wins + defeats + 4)      held between 0.25 and 2.5
-points     = multiplier x (boss_kill + boss_fight points, + the bonus of the top hitter)
+points     = 1 + boss points of the map x multiplier x (your hits / the average hitter's, 2 at most)
 ```
 
 | The boss won | Multiplier |
@@ -66,16 +66,22 @@ points     = multiplier x (boss_kill + boss_fight points, + the bonus of the top
 | 1 of 20 | x0.25 |
 | none yet | x1 |
 
-- **Who is paid**: everybody who helped, all the same. Helping is doing at least `boss_helper_min_percent` (`10`) percent
-  of what the average hitter did, so a stray bullet is not. Dead or turned by the end, they still helped.
-  `boss_reward_who` `team` pays every human `boss_kill_skill_points` instead.
+- **Taking part** is worth `boss_fight_skill_points` (`1`), whatever you did: one hit is enough. Dead or turned by the
+  end, you still took part.
+- **The rest goes by your hits** (the damage, or the hits of a counter): who did as much as the average hitter gets the
+  boss's points, who did half gets half, and who did twice as much twice, which is the most
+  (`boss_max_hits_percent`, `200`). `boss_top_hitter_skill_points` (`0`) can add a bonus for the first.
+- **The boss points of the map** are `boss_kill_skill_points` (`8`), or the **Boss points** typed on the map's page.
+- `boss_reward_who` `team` gives every human the boss's points instead, and who hit it the point of taking part on top.
+- **Bosses beaten** counts the ones a player helped with: at least `boss_helper_min_percent` (`10`) percent of what the
+  average hitter did.
 - **By hand**: a **Points multiplier** typed on the boss's page wins. `0` pays nothing, `-1` works it out.
 - **A boss the map removed** with more than `boss_max_health_left` (`50`) percent of its health left pays nobody.
 - **Each map's boss is its own**: "Bahamut" on two maps is two bosses. Two bosses with one name on the same map are one.
 - Its page says whether its health is damage (a breakable) or hits (a counter), and the hits it takes per human.
 
 This needs the BossHP version that says how a fight ended (`share`, `health_left`...). With an older one everybody who
-hit the boss helped.
+hit the boss gets the same.
 
 ## Mapchooser Extended
 

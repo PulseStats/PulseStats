@@ -1265,6 +1265,17 @@
             }
         },
         {
+            "entity_type": "map",
+            "info_key": "boss_points",
+            "display_name": "Boss points (set by hand)",
+            "description": "What a boss of this map gives a player who hit it as much as the average hitter, before the boss's own multiplier, typed by an admin. 0: only the point of taking part. -1: css_zescape.boss_kill_skill_points.",
+            "value_config": {
+                "section": "points",
+                "type": "float",
+                "initial": -1.0
+            }
+        },
+        {
             "entity_type": "boss",
             "info_key": "health_kind",
             "display_name": "Health counted in",
@@ -1971,7 +1982,7 @@
             "entity_type": "player",
             "stat_key": "skill",
             "is_main": true,
-            "description": "Points earned from infecting, defending, killing zombies, fighting bosses and topping the round's defenders or infectors. A boss pays who helped take it down, or the whole team (css_zescape.boss_reward_who). Configurable: server_config css_zescape.*",
+            "description": "Points earned from infecting, defending, killing zombies, fighting bosses and topping the round's defenders or infectors. A boss that is taken down pays who hit it, by how much (css_zescape.boss_helper_points). Configurable: server_config css_zescape.*",
             "value_config": {
                 "scoreboard": 3,
                 "events": {
@@ -2051,15 +2062,7 @@
                         "role": "attacker",
                         "increment": {
                             "variable": "attacker_skill_change",
-                            "value": [
-                                {
-                                    "if": "config.css_zescape.boss_helped",
-                                    "then": "config.css_zescape.boss_helper_points"
-                                },
-                                {
-                                    "else": 0
-                                }
-                            ]
+                            "value": "config.css_zescape.boss_helper_points"
                         },
                         "notification": {
                             "attacker": {"key": "notify.skill.boss_fight_end.attacker", "enabled": "variables.attacker_skill_change > 0"}
@@ -4239,7 +4242,7 @@
                             ]
                         },
                         "variables": {
-                            "boss_team_points": "int(config.css_zescape.boss_kill_skill_points * boss.stats.worth + 0.5) if config.css_zescape.boss_beaten else 0"
+                            "boss_team_points": "int(config.css_zescape.boss_worth_points + 0.5) if config.css_zescape.boss_beaten else 0"
                         }
                     },
                     "cts_win": null,
@@ -4841,12 +4844,12 @@
             {"else": "config.css_zescape.zombie_kill_skill_points"}
         ],
         "css_zescape.knife_map_knife_kill_points": 2,
-        "css_zescape.boss_fight_skill_points": 3,
+        "css_zescape.boss_fight_skill_points": 1,
         "css_zescape.human_damage_required": 1000,
         "css_zescape.human_damage_points": 1,
         "ConnectAnnounce": true,
-        "css_zescape.boss_kill_skill_points": 5,
-        "css_zescape.boss_top_hitter_skill_points": 5,
+        "css_zescape.boss_kill_skill_points": 8,
+        "css_zescape.boss_top_hitter_skill_points": 0,
         "css_zescape.top_defender_skill_points": 25,
         "css_zescape.top_defender_podium_points": 8,
         "css_zescape.fixed_top_defender_points": 5,
@@ -4897,7 +4900,21 @@
             {"if": "boss.infos.multiplier >= 0", "then": "boss.infos.multiplier", "label": "Typed on the boss's page"},
             {"else": "max(config.css_zescape.boss_multiplier_min, min(config.css_zescape.boss_multiplier_max, config.css_zescape.boss_record_factor))"}
         ],
-        "css_zescape.boss_helper_points": "int(boss.stats.worth * (config.css_zescape.boss_fight_skill_points + (0 if config.css_zescape.boss_reward_who == 'team' else config.css_zescape.boss_kill_skill_points) + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0)) + 0.5)",
+        "css_zescape.boss_max_hits_percent": 200,
+        "css_zescape.boss_base_points": [
+            {"if": "map and map.infos.boss_points >= 0", "then": "map.infos.boss_points", "label": "Typed on the map's page"},
+            {"else": "config.css_zescape.boss_kill_skill_points"}
+        ],
+        "css_zescape.boss_worth_points": "config.css_zescape.boss_base_points * boss.stats.worth",
+        "css_zescape.boss_hits_factor": [
+            {"if": "event.hitters == 0", "then": 1, "label": "A BossHP that does not say who did how much"},
+            {"else": "min(config.css_zescape.boss_max_hits_percent / 100, event.share * event.hitters)"}
+        ],
+        "css_zescape.boss_helper_points": [
+            {"if": "not config.css_zescape.boss_beaten or boss.stats.worth == 0", "then": 0, "label": "Not really taken down, or a boss that pays nothing"},
+            {"elif": "config.css_zescape.boss_reward_who == 'team'", "then": "config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0)", "label": "The boss's points go to the whole team"},
+            {"else": "config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0) + int(config.css_zescape.boss_worth_points * config.css_zescape.boss_hits_factor + 0.5)"}
+        ],
         "css_zescape.map_win_points": 25,
         "css_zescape.map_multiplier": [
             {"if": "variables.map_rank == 0", "then": 1, "label": "Never played before"},
@@ -4960,27 +4977,31 @@
         "css_zescape.top_infector_podium_points": "Skill of the other places of the top infectors' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
         "css_zescape.top_infector_payout": "What a place on the round's podium of infectors gives.",
         "css_zescape.fixed_top_infector_points": "Skill of the round's top infector on a map that pays the fixed points (Nemesis, Knife, MG).",
-        "css_zescape.boss_fight_skill_points": "Skill of fighting a boss that was taken down, on top, for the players who helped (BossHP), before its multiplier.",
-        "css_zescape.boss_top_hitter_skill_points": "Extra skill of the human who hit a defeated boss the most, before its multiplier.",
-        "css_zescape.boss_kill_skill_points": "Skill of a boss taken down, before its multiplier: for the players who helped, or the whole team (boss_reward_who).",
+        "css_zescape.boss_fight_skill_points": "Skill of everybody who hit a boss that was taken down (BossHP), however little.",
+        "css_zescape.boss_top_hitter_skill_points": "Extra skill of the human who hit a defeated boss the most. 0: their hits are their reward.",
+        "css_zescape.boss_kill_skill_points": "Boss points of a map none are typed on: what the average hitter of a boss gets, before its multiplier. Who hit it twice as much gets twice that.",
         "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
         "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans.",
         "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end).",
         "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): \"Alice just reached 1,000 zombie kills!\", and when a player earns a badge: \"Alice just earned the Veteran badge!\" (#779). false turns them all off.",
         "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
         "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills.",
-        "css_zescape.boss_reward_who": "Who a boss that is taken down pays. helpers: only the players who helped (boss_helper_min_percent). team: every human on the server gets boss_kill_skill_points, and the helpers boss_fight_skill_points on top.",
-        "css_zescape.boss_helper_min_percent": "How much of an average hitter's damage (or hits) a player must have done to have helped, in percent. 0: one hit is enough.",
+        "css_zescape.boss_reward_who": "Who gets the points of a boss that is taken down. helpers: the players who hit it, by how much. team: every human on the server the same. Who hit it has boss_fight_skill_points on top.",
+        "css_zescape.boss_helper_min_percent": "How much of an average hitter's damage (or hits) a player must have done for the boss to count as one they beat (Bosses beaten), in percent. 0: one hit is enough.",
         "css_zescape.boss_max_health_left": "A fight BossHP calls won pays nothing when the boss still had more than this percent of its health: the map removed it, nobody took it down. 100: always pays.",
         "css_zescape.boss_multiplier_min": "The least a worked out boss multiplier can be.",
         "css_zescape.boss_multiplier_max": "The most a worked out boss multiplier can be.",
         "css_zescape.map_win_who": "Who a won round pays. alive: the winners still alive, the humans who escaped. team: the whole side, dead or alive.",
         "css_zescape.map_announce_seconds": "Tell everybody what a win pays at the round starts of the first seconds of a map. 0: never.",
         "css_zescape.boss_beaten": "Whether the boss was really taken down (true or false).",
-        "css_zescape.boss_helped": "Whether a hitter helped take down the boss, and is paid (true or false).",
+        "css_zescape.boss_helped": "Whether a hitter helped take down the boss, so it is one they beat (true or false).",
         "css_zescape.boss_record_factor": "A boss's difficulty by its record: 1 when it wins half of its fights (or is new), 2 when it always wins, near 0 when it never does.",
         "css_zescape.boss_multiplier": "What a boss's points are multiplied by, worked out when the fight starts.",
-        "css_zescape.boss_helper_points": "What a player who helped take down a boss gets: the same for every helper, and the top hitter's bonus.",
+        "css_zescape.boss_helper_points": "What a player who hit a boss that was taken down gets: a point for taking part, and the boss's points by how much they hit it.",
+        "css_zescape.boss_max_hits_percent": "The most a player's hits can multiply the boss points by, in percent of the average hitter's. 200: twice the points.",
+        "css_zescape.boss_base_points": "The boss points of the map: the ones typed on its page, else boss_kill_skill_points.",
+        "css_zescape.boss_worth_points": "What this boss gives the average hitter: the map's boss points x the boss's multiplier.",
+        "css_zescape.boss_hits_factor": "How much a player hit the boss next to the average hitter: 1 is as much, 0.5 half, held at boss_max_hits_percent.",
         "css_zescape.map_win_points": "Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing.",
         "css_zescape.map_multiplier": "The part of the points a map pays, by its place among the most played maps of its category: 10% for the first, 11% for the second, 100% from the 91st on.",
         "css_zescape.map_win_payout": "What each human who won a round gets, to the nearest point.",
@@ -5001,9 +5022,9 @@
         "css_zescape.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
         "css_zescape.zombie_kill_payout": {"display_name": "Points of a zombie kill", "category": "Player"},
         "css_zescape.knife_map_knife_kill_points": {"display_name": "Points for a knife kill on a Knife map", "category": "Player"},
-        "css_zescape.boss_fight_skill_points": {"display_name": "Points for a boss fight", "category": "Boss"},
+        "css_zescape.boss_fight_skill_points": {"display_name": "Points for taking part in a boss fight", "category": "Boss"},
         "css_zescape.human_damage_points": {"display_name": "Points for damage to zombies", "category": "Player"},
-        "css_zescape.boss_kill_skill_points": {"display_name": "Points for taking down a boss", "category": "Boss"},
+        "css_zescape.boss_kill_skill_points": {"display_name": "Boss points of a map", "category": "Boss"},
         "css_zescape.boss_top_hitter_skill_points": {"display_name": "Points for the top hitter of a boss", "category": "Boss"},
         "css_zescape.top_defender_skill_points": {"display_name": "Points for the top defender of a round", "category": "Round"},
         "css_zescape.top_defender_podium_points": {"display_name": "Points for the podium of top defenders", "category": "Round"},
@@ -5018,7 +5039,10 @@
         "css_zescape.boss_helped": {"display_name": "Did a player help with the boss", "category": "Boss"},
         "css_zescape.boss_record_factor": {"display_name": "Boss difficulty by its record", "category": "Boss"},
         "css_zescape.boss_multiplier": {"display_name": "Boss points multiplier", "category": "Boss"},
-        "css_zescape.boss_helper_points": {"display_name": "Points of a boss helper", "category": "Boss"},
+        "css_zescape.boss_helper_points": {"display_name": "Points of a player who hit the boss", "category": "Boss"},
+        "css_zescape.boss_base_points": {"display_name": "Boss points of the map being played", "category": "Boss"},
+        "css_zescape.boss_worth_points": {"display_name": "Points of the boss", "category": "Boss"},
+        "css_zescape.boss_hits_factor": {"display_name": "How much a player hit the boss", "category": "Boss"},
         "css_zescape.map_win_points": {"display_name": "Points for winning a round", "category": "Round"},
         "css_zescape.map_multiplier": {"display_name": "Map points multiplier", "category": "Round"},
         "css_zescape.map_win_payout": {"display_name": "Points of a human who won a round", "category": "Round"},
