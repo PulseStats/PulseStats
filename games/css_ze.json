@@ -4453,6 +4453,65 @@
             }
         },
         {
+            "entity_type": "server",
+            "stat_key": "small_wins_rewarded",
+            "display_name": "Solo, duo and trio points given",
+            "description": "At round_end, when the humans win with 1 to 3 of them alive, ONE loop gives each of those css_zescape.small_win_payout on top of the win, and tells them.",
+            "value_config": {
+                "period_tracked": true,
+                "section": "teams",
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "variables": {
+                            "small_win_alive": [
+                                {
+                                    "if": "event.winner == 'humans' and map and (event.duration == 0 or event.duration >= config.MinRoundSeconds)",
+                                    "then": {
+                                        "for": "player in server.online_players",
+                                        "do": [
+                                            {
+                                                "if": "player.is_alive and player.infos.current_team.target_name == 'humans'",
+                                                "then": 1
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "else": 0
+                                }
+                            ],
+                            "small_win_payout": [
+                                {
+                                    "if": "variables.small_win_alive in [1, 2, 3]",
+                                    "then": "config.css_zescape.small_win_payout"
+                                },
+                                {
+                                    "else": 0
+                                }
+                            ]
+                        },
+                        "increment": [
+                            {
+                                "if": "variables.small_win_payout > 0",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.is_alive and player.infos.current_team.target_name == 'humans'",
+                                            "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.small_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.small_win_payout), ' more point' if variables.small_win_payout == 1 else ' more points', '{default} for a {olive}', ['solo', 'duo', 'trio'][variables.small_win_alive - 1], ' win')) or True)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "boss",
             "stat_key": "fight_hits",
             "display_name": "Hits to take it down",
@@ -5007,14 +5066,24 @@
         "css_zescape.fixed_zombie_win_points": 2,
         "css_zescape.win_is_fixed": "(map.infos.category == 'Nemesis' and config.css_zescape.nemesis_fixed_win) or (map.infos.category == 'Knife' and config.css_zescape.knife_fixed_win) or (map.infos.category == 'MG' and config.css_zescape.mg_fixed_win)",
         "css_zescape.map_win_payout": [
-            {"if": "config.css_zescape.win_is_fixed", "then": "int(config.css_zescape.fixed_human_win_points * config.css_zescape.crowd_factor + 0.5)", "label": "Nemesis, Knife and MG maps"},
+            {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_human_win_points", "label": "Nemesis, Knife and MG maps"},
             {"else": "int(config.css_zescape.map_win_points * map.stats.worth * config.css_zescape.crowd_factor + 0.5)"}
         ],
         "css_zescape.zombie_win_payout": [
-            {"if": "config.css_zescape.win_is_fixed", "then": "int(config.css_zescape.fixed_zombie_win_points * config.css_zescape.crowd_factor + 0.5)", "label": "Nemesis, Knife and MG maps"},
+            {"if": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_zombie_win_points", "label": "Nemesis, Knife and MG maps"},
             {"else": 0}
         ],
-        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}{concat(', x', round(config.css_zescape.crowd_factor * 100), '% for ', server.counting.players, ' playing') if config.css_zescape.crowd_factor < 1 else ''}){default}",
+        "css_zescape.solo_win_points": 15,
+        "css_zescape.duo_win_points": 10,
+        "css_zescape.trio_win_points": 5,
+        "css_zescape.fixed_solo_win_points": 3,
+        "css_zescape.fixed_duo_win_points": 2,
+        "css_zescape.fixed_trio_win_points": 1,
+        "css_zescape.small_win_payout": [
+            {"if": "config.css_zescape.win_is_fixed", "then": "[config.css_zescape.fixed_solo_win_points, config.css_zescape.fixed_duo_win_points, config.css_zescape.fixed_trio_win_points][variables.small_win_alive - 1]", "label": "Nemesis, Knife and MG maps"},
+            {"else": "int([config.css_zescape.solo_win_points, config.css_zescape.duo_win_points, config.css_zescape.trio_win_points][variables.small_win_alive - 1] * map.stats.worth * config.css_zescape.crowd_factor + 0.5)"}
+        ],
+        "notify.map_worth.round_start.broadcast": "{config.ChatTag} A win on {lightgreen}{map.name}{default} pays {yellow}{config.css_zescape.map_win_payout}{default} points {grey}({concat(map.infos.category, ' map, ', config.css_zescape.zombie_win_payout, ' for the zombies') if config.css_zescape.win_is_fixed else concat(round(map.stats.worth * 100), '%', concat(', #', map.stats.popularity_rank, ' most played ', map.infos.category, ' map') if map.stats.popularity_rank else '')}{concat(', x', round(config.css_zescape.crowd_factor * 100), '% for ', server.counting.players, ' playing') if config.css_zescape.crowd_factor < 1 and not config.css_zescape.win_is_fixed else ''}){default}",
         "css_zescape.map_first_percent": 10,
         "css_zescape.map_step_percent": 1
     },
@@ -5102,8 +5171,15 @@
         "css_zescape.nemesis_fixed_win": "Whether a win and the podiums on a Nemesis map pay the fixed points. false: like a Normal map, by how often it is played.",
         "css_zescape.knife_fixed_win": "Whether a win and the podiums on a Knife map pay the fixed points. false: like a Normal map, by how often it is played.",
         "css_zescape.mg_fixed_win": "Whether a win and the podiums on an MG map pay the fixed points, on a server that does not pause them (PauseStatsWhen). false: like a Normal map, by how often it is played.",
-        "css_zescape.fixed_human_win_points": "Skill of a round the humans win on a map that pays the fixed points.",
-        "css_zescape.fixed_zombie_win_points": "Skill of a round the zombies win on a map that pays the fixed points.",
+        "css_zescape.fixed_human_win_points": "Skill of a round the humans win on a map that pays the fixed points. The same however many are playing.",
+        "css_zescape.fixed_zombie_win_points": "Skill of a round the zombies win on a map that pays the fixed points. The same however many are playing.",
+        "css_zescape.solo_win_points": "Skill on top of the win for the only human alive at its end, on a map that pays 100% with a full server. A Normal map pays its part of it, as for a win. 0: nothing.",
+        "css_zescape.duo_win_points": "The same for each of the last two humans alive.",
+        "css_zescape.trio_win_points": "The same for each of the last three humans alive.",
+        "css_zescape.fixed_solo_win_points": "Skill on top of the win for the only human alive at its end, on a map that pays the fixed points (Nemesis, Knife, MG). 0: nothing.",
+        "css_zescape.fixed_duo_win_points": "The same for each of the last two humans alive.",
+        "css_zescape.fixed_trio_win_points": "The same for each of the last three humans alive.",
+        "css_zescape.small_win_payout": "What each of the last one, two or three humans alive gets on top of the win.",
         "css_zescape.win_is_fixed": "Whether the map being played pays the fixed points (true or false).",
         "css_zescape.map_first_percent": "What the most played map of a category (Nemesis, Knife, MG, Normal) pays, in percent of map_win_points.",
         "css_zescape.map_step_percent": "How much more each next map of the ranking pays, in percent, up to 100%."
@@ -5151,6 +5227,13 @@
         "css_zescape.map_win_payout": {"display_name": "Points of a human who won a round", "category": "Round"},
         "css_zescape.zombie_win_payout": {"display_name": "Points of a zombie who won a round", "category": "Round"},
         "css_zescape.win_is_fixed": {"display_name": "Does this map pay fixed points", "category": "Round"},
+        "css_zescape.solo_win_points": {"display_name": "Points for a solo win", "category": "Round"},
+        "css_zescape.duo_win_points": {"display_name": "Points for a duo win", "category": "Round"},
+        "css_zescape.trio_win_points": {"display_name": "Points for a trio win", "category": "Round"},
+        "css_zescape.fixed_solo_win_points": {"display_name": "Solo win points on Nemesis, Knife and MG maps", "category": "Round"},
+        "css_zescape.fixed_duo_win_points": {"display_name": "Duo win points on Nemesis, Knife and MG maps", "category": "Round"},
+        "css_zescape.fixed_trio_win_points": {"display_name": "Trio win points on Nemesis, Knife and MG maps", "category": "Round"},
+        "css_zescape.small_win_payout": {"display_name": "Points of a solo, duo or trio win", "category": "Round"},
         "css_zescape.fixed_human_win_points": {"display_name": "Human win points on Nemesis, Knife and MG maps", "category": "Round"},
         "css_zescape.fixed_zombie_win_points": {"display_name": "Zombie win points on Nemesis, Knife and MG maps", "category": "Round"},
         "css_zescape.fixed_top_defender_points": {"display_name": "Top defender points on Nemesis and MG maps", "category": "Round"},

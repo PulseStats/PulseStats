@@ -11,7 +11,8 @@ Every number is on the server's **Formulas** or **Configuration** page. The keys
 
 ## The players on the server
 
-A round won, its podiums, a boss and the damage to zombies pay in full on a full server, and their part of it with fewer players:
+A round won, its podiums, a boss and the damage to zombies pay in full on a full server, and their part of it with fewer players.
+A win on a Nemesis or a Knife map is the exception: its points are fixed.
 
 ```text
 part = players / crowd_full_players      held between crowd_min_percent and 100%
@@ -29,7 +30,7 @@ round ends, the boss falls or the hit lands.
 
 ## What a round win pays
 
-**On a Nemesis or a Knife map** (and on an MG map, on a server that [does not pause them](#mapchooser-extended)), every round pays the winners who are alive at its end a fixed number of points:
+**On a Nemesis or a Knife map** (and on an MG map, on a server that [does not pause them](#mapchooser-extended)), every round pays the winners who are alive at its end a fixed number of points, however many are playing:
 
 | Key | Default | |
 |---|---|---|
@@ -54,6 +55,17 @@ on 100%. A map played for the first time pays 100%. The place is worked out when
 | `map_step_percent` | `1` | How much more each next map pays. |
 | `map_win_who` | `alive` | `team`: every human, dead or alive. |
 | `map_announce_seconds` | `240` | Says what a win pays at the round starts of a map's first seconds. `0`: never. |
+
+**The last humans alive get more.** When the humans win with one, two or three of them alive, each of those gets this on top of
+the win:
+
+| | Normal map | Nemesis, Knife |
+|---|---|---|
+| Solo | `solo_win_points` (15) x the map's part x the players' | `fixed_solo_win_points` (3) |
+| Duo, each | `duo_win_points` (10), the same way | `fixed_duo_win_points` (2) |
+| Trio, each | `trio_win_points` (5), the same way | `fixed_trio_win_points` (1) |
+
+`0` gives nothing for it. The zombies have none.
 
 The points are rounded to the nearest one: with 25, the first two maps pay 3. A round shorter than `MinRoundSeconds` pays
 nothing.
