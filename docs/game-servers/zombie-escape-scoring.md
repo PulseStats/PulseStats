@@ -46,11 +46,15 @@ points = map_win_points x min(100%, 9% + rank x 1%)
 
 `rank` is the map's place by times played among the maps of its [category](#mapchooser-extended) - Nemesis, Knife, MG or
 Normal, each with a ranking of its own: the most played pays 10%, the second 11%, and from the 91st
-on 100%. A map played for the first time pays 100%. The place is worked out when the map starts and kept until it ends.
+on 100%. A map played for the first time pays 100%. A map played fewer than 5 times (`new_map_plays`) pays the same part of a
+lower base, 15 instead of 25 (`new_map_win_points`), and its solo, duo and trio wins and its podiums shrink by as much; the
+bosses do not. The place is worked out when the map starts and kept until it ends.
 
 | Key | Default | |
 |---|---|---|
 | `map_win_points` | `25` | A win on a map that pays 100%. `0`: nothing. |
+| `new_map_plays` | `5` | A map played fewer times than this pays from `new_map_win_points`. `0`: no map does. |
+| `new_map_win_points` | `15` | A win on such a map when it pays 100%. |
 | `map_first_percent` | `10` | What the most played map of a category pays. |
 | `map_step_percent` | `1` | How much more each next map pays. |
 | `map_win_who` | `alive` | `team`: every human, dead or alive. |
@@ -76,9 +80,9 @@ The top defender and the top infector of a round (srcdslab's TopDefenders and To
 
 | | Normal map | Nemesis | Knife |
 |---|---|---|---|
-| Top defender | `top_defender_skill_points` (25) x the map's part | `fixed_top_defender_points` (5) | `knife_top_defender_points` (0) |
+| Top defender | `top_defender_skill_points` (25) x the map's part | `fixed_top_defender_points` (2) | `knife_top_defender_points` (0) |
 | Top infector | `top_infector_skill_points` (25) x the map's part | `fixed_top_infector_points` (5) | the same (5) |
-| The other places | `top_defender_podium_points`, `top_infector_podium_points` (8) x the map's part | `fixed_podium_points` (3) | 3 for the infectors, 0 for the defenders |
+| The other places | `top_defender_podium_points`, `top_infector_podium_points` (8) x the map's part | `fixed_podium_points` (1) | 1 for the infectors, 0 for the defenders |
 
 Both pay in full with `crowd_full_players` (40) players in the round and [their part of it](#the-players-on-the-server)
 with fewer. `pulsestats_zombie` says how many there were on each side when the round ended, dead or alive and without the

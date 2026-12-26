@@ -22,7 +22,8 @@ class ZeServer(unittest.IsolatedAsyncioTestCase):
         """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans. Four players are a full server here."""
         # ...and a win pays the same however few escaped, but in the tests of the solo, duo and trio wins
         small = {f"{fixed}{size}_win_points": 0 for fixed in ("", "fixed_") for size in ("solo", "duo", "trio")}
-        config = {"crowd_full_players": 0, **small, **config}
+        # ...and a map pays its popularity's part from the first time it is played, but in the test of the new maps
+        config = {"crowd_full_players": 0, "new_map_plays": 0, **small, **config}
         config = {f"css_zescape.{key}": value for key, value in config.items()}
         self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
@@ -280,7 +281,7 @@ class ScoringTests(ZeServer):
         for event in ("round_top_defender", "round_top_infector"):
             self.assertEqual(await podium(event, "ze_test"), (3, 1))                  # the most played: 10%
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
-        for name, defender, infector in (("ze_nem", (5, 3), (5, 3)), ("ze_knife", (0, 0), (5, 3))):
+        for name, defender, infector in (("ze_nem", (2, 1), (5, 1)), ("ze_knife", (0, 0), (5, 1))):
             await self.push("map_start", map=name)
             self.assertEqual(await podium("round_top_defender", name), defender)
             self.assertEqual(await podium("round_top_infector", name), infector)
@@ -482,6 +483,31 @@ class ScoringTests(ZeServer):
         self.assertEqual((self.points(), self.stat("player", ALICE, "skill")), ((3, 0, 0), 1001))
         await self.win(alive=(CARL,))                                             # a Normal map: 25 x a quarter
         self.assertEqual(self.points(), (3, 6, 0))
+
+    async def test_a_map_hardly_played_yet_pays_from_a_lower_base(self):
+        shipped = load_pack("css_ze.json")["server_config"]
+        self.assertEqual((shipped["css_zescape.new_map_plays"], shipped["css_zescape.new_map_win_points"]), (5, 15))
+        await self.start(new_map_plays=5, solo_win_points=15)
+        paid = []
+        for _ in range(7):                                                        # the only Normal map: rank 0, then 1
+            await self.push("map_start", map="ze_new")
+            before = self.points()[0]
+            await self.win(alive=(BOB,), map_name="ze_new")
+            paid.append(self.points()[0] - before)
+        # 15 + 9 for the solo at first (100%), then its part of 15; played 5 times already, its part of 25 again
+        self.assertEqual(paid[0], 15 + 9)
+        self.assertEqual(self.stat("map", "ze_new", "played"), 7)
+        self.assertAlmostEqual(self.stat("map", "ze_new", "worth"), 0.1 if self.stat("map", "ze_new", "popularity_rank") == 1 else 0.11)
+        self.assertLess(paid[4], paid[5])
+        self.assertEqual(paid[5], paid[6])
+        # the podiums the same way: 25 and 8 are 15 and 5 on a map never played
+        await self.push("map_start", map="ze_other")
+        before = self.points()
+        for player, rank in ((BOB, 1), (CARL, 2)):
+            await self.push("round_top_defender", player=player, rank=rank, map="ze_other", team="humans")
+        self.assertEqual(tuple(now - then for now, then in zip(self.points(), before, strict=True))[:2], (15, 5))
+        await self.push("round_start", map="ze_other")
+        self.assertEqual(await self.told("A win on ze_other pays 15 points (60%)"), 1)
 
     async def test_solo_duo_and_trio_wins_pay_on_top_of_the_win(self):
         full = {"solo_win_points": 15, "duo_win_points": 10, "trio_win_points": 5,
