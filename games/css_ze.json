@@ -1944,7 +1944,7 @@
             "event_name": "round_top_defender",
             "event_displayname": "Top defender of the round",
             "event_entity_type": "player",
-            "description": "One event per player of the podium srcdslab's TopDefenders crowns when a round ends, read by pulsestats_zombie through TopDefenders_GetClientRank: `rank` 1 is the top defender. Sent only on a server that runs TopDefenders.",
+            "description": "One per player of the podium srcdslab's TopDefenders crowns at a round's end, sent by pulsestats_zombie when it runs: `rank` 1 is the top defender. `humans_count` / `zombies_count`: the players of each side then, bots left out.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1955,6 +1955,14 @@
                 "rank": {
                     "type": "int",
                     "required": true
+                },
+                "humans_count": {
+                    "type": "int",
+                    "default": 0
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         },
@@ -1962,7 +1970,7 @@
             "event_name": "round_top_infector",
             "event_displayname": "Top infector of the round",
             "event_entity_type": "player",
-            "description": "One event per player of the podium srcdslab's TopInfectors crowns when a round ends, read by pulsestats_zombie through TopInfectors_GetClientRank: `rank` 1 is the top infector. Sent only on a server that runs TopInfectors.",
+            "description": "One per player of the podium srcdslab's TopInfectors crowns at a round's end, sent by pulsestats_zombie when it runs: `rank` 1 is the top infector. `humans_count` / `zombies_count`: the players of each side then, bots left out.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1973,6 +1981,14 @@
                 "rank": {
                     "type": "int",
                     "required": true
+                },
+                "humans_count": {
+                    "type": "int",
+                    "default": 0
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         }
@@ -4857,25 +4873,32 @@
         "ConnectAnnounce": true,
         "css_zescape.boss_kill_skill_points": 8,
         "css_zescape.boss_top_hitter_skill_points": 0,
+        "css_zescape.podium_crowd_factor": [
+            {"if": "config.css_zescape.crowd_full_players <= 0", "then": 1, "label": "The players on the server do not matter"},
+            {"elif": "event.humans_count + event.zombies_count > 0", "then": "max(1, config.css_zescape.crowd_min_percent, min(100, (event.humans_count + event.zombies_count) * 100 / config.css_zescape.crowd_full_players)) / 100"},
+            {"else": "max(1, config.css_zescape.crowd_min_percent, min(100, server.counting.players * 100 / config.css_zescape.crowd_full_players)) / 100", "label": "A plugin that does not say how many"}
+        ],
         "css_zescape.top_defender_skill_points": 25,
         "css_zescape.top_defender_podium_points": 8,
         "css_zescape.fixed_top_defender_points": 5,
         "css_zescape.knife_top_defender_points": 0,
         "css_zescape.fixed_podium_points": 3,
-        "css_zescape.top_defender_payout": [
+        "css_zescape.top_defender_base": [
             {"if": "not map", "then": "config.css_zescape.top_defender_skill_points if event.rank == 1 else config.css_zescape.top_defender_podium_points"},
             {"elif": "config.css_zescape.win_is_fixed and map.infos.category == 'Knife'", "then": "config.css_zescape.knife_top_defender_points if event.rank == 1 else min(config.css_zescape.knife_top_defender_points, config.css_zescape.fixed_podium_points)", "label": "Knife maps"},
             {"elif": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_top_defender_points if event.rank == 1 else config.css_zescape.fixed_podium_points", "label": "Nemesis maps"},
-            {"else": "int((config.css_zescape.top_defender_skill_points if event.rank == 1 else config.css_zescape.top_defender_podium_points) * map.stats.worth + 0.5)"}
+            {"else": "(config.css_zescape.top_defender_skill_points if event.rank == 1 else config.css_zescape.top_defender_podium_points) * map.stats.worth"}
         ],
+        "css_zescape.top_defender_payout": "int(config.css_zescape.top_defender_base * config.css_zescape.podium_crowd_factor + 0.5)",
         "css_zescape.top_infector_skill_points": 25,
         "css_zescape.top_infector_podium_points": 8,
         "css_zescape.fixed_top_infector_points": 5,
-        "css_zescape.top_infector_payout": [
+        "css_zescape.top_infector_base": [
             {"if": "not map", "then": "config.css_zescape.top_infector_skill_points if event.rank == 1 else config.css_zescape.top_infector_podium_points"},
             {"elif": "config.css_zescape.win_is_fixed", "then": "config.css_zescape.fixed_top_infector_points if event.rank == 1 else config.css_zescape.fixed_podium_points", "label": "Nemesis and Knife maps"},
-            {"else": "int((config.css_zescape.top_infector_skill_points if event.rank == 1 else config.css_zescape.top_infector_podium_points) * map.stats.worth + 0.5)"}
+            {"else": "(config.css_zescape.top_infector_skill_points if event.rank == 1 else config.css_zescape.top_infector_podium_points) * map.stats.worth"}
         ],
+        "css_zescape.top_infector_payout": "int(config.css_zescape.top_infector_base * config.css_zescape.podium_crowd_factor + 0.5)",
         "css_zescape.boss_human_kill_points": 2,
         "css_zescape.boss_wipe_points": 25,
         "css_zescape.mother_zombie_win_points": 5,
@@ -4981,13 +5004,16 @@
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
         "css_zescape.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
         "css_zescape.top_defender_podium_points": "Skill of the other places of the top defenders' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
-        "css_zescape.top_defender_payout": "What a place on the round's podium of defenders gives.",
+        "css_zescape.podium_crowd_factor": "The part of its points a podium pays, by the players of both sides at the end of the round: 20 of crowd_full_players' 40 is 0.5.",
+        "css_zescape.top_defender_base": "What a place on the round's podium of defenders is worth on this map, on a full server.",
+        "css_zescape.top_defender_payout": "What a place on the round's podium of defenders gives, by the players of the round.",
         "css_zescape.fixed_top_defender_points": "Skill of the round's top defender on a map that pays the fixed points (Nemesis, MG).",
         "css_zescape.knife_top_defender_points": "Skill of the round's top defender on a Knife map that pays the fixed points. 0: nothing, for the whole podium.",
         "css_zescape.fixed_podium_points": "Skill of the other places of both podiums on a map that pays the fixed points.",
         "css_zescape.top_infector_skill_points": "Skill of the round's top infector (TopInfectors' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
         "css_zescape.top_infector_podium_points": "Skill of the other places of the top infectors' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win.",
-        "css_zescape.top_infector_payout": "What a place on the round's podium of infectors gives.",
+        "css_zescape.top_infector_base": "What a place on the round's podium of infectors is worth on this map, on a full server.",
+        "css_zescape.top_infector_payout": "What a place on the round's podium of infectors gives, by the players of the round.",
         "css_zescape.fixed_top_infector_points": "Skill of the round's top infector on a map that pays the fixed points (Nemesis, Knife, MG).",
         "css_zescape.boss_fight_skill_points": "Skill of everybody who hit a boss that was taken down (BossHP), however little.",
         "css_zescape.boss_top_hitter_skill_points": "Extra skill of the human who hit a defeated boss the most. 0: their hits are their reward.",
@@ -5042,6 +5068,9 @@
         "css_zescape.top_defender_skill_points": {"display_name": "Points for the top defender of a round", "category": "Round"},
         "css_zescape.top_defender_podium_points": {"display_name": "Points for the podium of top defenders", "category": "Round"},
         "css_zescape.top_defender_payout": {"display_name": "Points of a top defender", "category": "Round"},
+        "css_zescape.top_defender_base": {"display_name": "Points of a top defender on a full server", "category": "Round"},
+        "css_zescape.top_infector_base": {"display_name": "Points of a top infector on a full server", "category": "Round"},
+        "css_zescape.podium_crowd_factor": {"display_name": "Part of a podium's points paid, by the players", "category": "Round"},
         "css_zescape.top_infector_skill_points": {"display_name": "Points for the top infector of a round", "category": "Round"},
         "css_zescape.top_infector_podium_points": {"display_name": "Points for the podium of top infectors", "category": "Round"},
         "css_zescape.top_infector_payout": {"display_name": "Points of a top infector", "category": "Round"},

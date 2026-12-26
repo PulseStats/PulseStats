@@ -1584,7 +1584,8 @@ class ZombieEscapeTests(unittest.TestCase):
         for event in self.PODIUM_EVENTS:
             with self.subTest(event=event):
                 self.assertIn(f'PulseStats_ShouldPushPoints("{event}")', podiums)
-                self.assertEqual(self.zombie.pushed_events()[event], {"player", "team", "map", "rank"})
+                self.assertEqual(self.zombie.pushed_events()[event],
+                                 {"player", "team", "map", "rank", "humans_count", "zombies_count"})
 
     # ---- the two packs -------------------------------------------------------------------------------
     def test_the_escape_pack_is_the_zombie_pack_plus_the_escape_half(self):

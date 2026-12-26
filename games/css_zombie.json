@@ -1080,7 +1080,7 @@
             "event_name": "round_top_defender",
             "event_displayname": "Top defender of the round",
             "event_entity_type": "player",
-            "description": "One event per player of the podium srcdslab's TopDefenders crowns when a round ends, read by pulsestats_zombie through TopDefenders_GetClientRank: `rank` 1 is the top defender. Sent only on a server that runs TopDefenders.",
+            "description": "One per player of the podium srcdslab's TopDefenders crowns at a round's end, sent by pulsestats_zombie when it runs: `rank` 1 is the top defender. `humans_count` / `zombies_count`: the players of each side then, bots left out.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1091,6 +1091,14 @@
                 "rank": {
                     "type": "int",
                     "required": true
+                },
+                "humans_count": {
+                    "type": "int",
+                    "default": 0
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         },
@@ -1098,7 +1106,7 @@
             "event_name": "round_top_infector",
             "event_displayname": "Top infector of the round",
             "event_entity_type": "player",
-            "description": "One event per player of the podium srcdslab's TopInfectors crowns when a round ends, read by pulsestats_zombie through TopInfectors_GetClientRank: `rank` 1 is the top infector. Sent only on a server that runs TopInfectors.",
+            "description": "One per player of the podium srcdslab's TopInfectors crowns at a round's end, sent by pulsestats_zombie when it runs: `rank` 1 is the top infector. `humans_count` / `zombies_count`: the players of each side then, bots left out.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1109,6 +1117,14 @@
                 "rank": {
                     "type": "int",
                     "required": true
+                },
+                "humans_count": {
+                    "type": "int",
+                    "default": 0
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         }
@@ -2964,12 +2980,19 @@
         "css_zombie.human_damage_required": 1000,
         "css_zombie.human_damage_points": 1,
         "ConnectAnnounce": true,
+        "css_zombie.crowd_full_players": 40,
+        "css_zombie.crowd_min_percent": 25,
+        "css_zombie.podium_crowd_factor": [
+            {"if": "config.css_zombie.crowd_full_players <= 0", "then": 1, "label": "The players on the server do not matter"},
+            {"elif": "event.humans_count + event.zombies_count > 0", "then": "max(1, config.css_zombie.crowd_min_percent, min(100, (event.humans_count + event.zombies_count) * 100 / config.css_zombie.crowd_full_players)) / 100"},
+            {"else": "max(1, config.css_zombie.crowd_min_percent, min(100, server.counting.players * 100 / config.css_zombie.crowd_full_players)) / 100", "label": "A plugin that does not say how many"}
+        ],
         "css_zombie.top_defender_skill_points": 10,
         "css_zombie.top_defender_podium_points": 3,
-        "css_zombie.top_defender_payout": "config.css_zombie.top_defender_skill_points if event.rank == 1 else config.css_zombie.top_defender_podium_points",
+        "css_zombie.top_defender_payout": "int((config.css_zombie.top_defender_skill_points if event.rank == 1 else config.css_zombie.top_defender_podium_points) * config.css_zombie.podium_crowd_factor + 0.5)",
         "css_zombie.top_infector_skill_points": 10,
         "css_zombie.top_infector_podium_points": 3,
-        "css_zombie.top_infector_payout": "config.css_zombie.top_infector_skill_points if event.rank == 1 else config.css_zombie.top_infector_podium_points",
+        "css_zombie.top_infector_payout": "int((config.css_zombie.top_infector_skill_points if event.rank == 1 else config.css_zombie.top_infector_podium_points) * config.css_zombie.podium_crowd_factor + 0.5)",
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000",
         "notify.skill.player_infect.attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
         "notify.skill.player_infect.victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} for {'killing' if event.killed else 'infecting'} {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
@@ -2995,7 +3018,10 @@
         "css_zombie.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
         "css_zombie.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_required.",
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
-        "css_zombie.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place).",
+        "css_zombie.crowd_full_players": "How many players of both sides it takes for the round's podiums to pay in full. Fewer pay their part of it. 0: always in full.",
+        "css_zombie.crowd_min_percent": "The least the podiums pay with few players on the server, in percent.",
+        "css_zombie.podium_crowd_factor": "The part of its points a podium pays, by the players of both sides at the end of the round: 20 of 40 is 0.5.",
+        "css_zombie.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place), on a full server.",
         "css_zombie.top_defender_podium_points": "Skill of the other places of the top defenders' podium.",
         "css_zombie.top_defender_payout": "What a place on the round's podium of defenders gives.",
         "css_zombie.top_infector_skill_points": "Skill of the round's top infector (TopInfectors' first place).",
@@ -3015,6 +3041,7 @@
         "css_zombie.top_defender_skill_points": {"display_name": "Points for the top defender of a round", "category": "Round"},
         "css_zombie.top_defender_podium_points": {"display_name": "Points for the podium of top defenders", "category": "Round"},
         "css_zombie.top_defender_payout": {"display_name": "Points of a top defender", "category": "Round"},
+        "css_zombie.podium_crowd_factor": {"display_name": "Part of a podium's points paid, by the players", "category": "Round"},
         "css_zombie.top_infector_skill_points": {"display_name": "Points for the top infector of a round", "category": "Round"},
         "css_zombie.top_infector_podium_points": {"display_name": "Points for the podium of top infectors", "category": "Round"},
         "css_zombie.top_infector_payout": {"display_name": "Points of a top infector", "category": "Round"}

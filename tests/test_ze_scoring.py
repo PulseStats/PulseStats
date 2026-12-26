@@ -268,6 +268,19 @@ class ScoringTests(ZeServer):
         await self.win(alive=(BOB,))
         self.assertEqual(self.points()[0], 13 + 6 + 25)
 
+    async def test_the_podiums_pay_by_the_players_of_the_round(self):
+        await self.start(crowd_full_players=40)
+
+        async def first(event, **counts):
+            before = self.points()[0]
+            await self.push(event, player=BOB, team="humans", map="ze_test", rank=1, **counts)
+            return self.points()[0] - before
+
+        for event in ("round_top_defender", "round_top_infector"):
+            self.assertEqual([await first(event, humans_count=humans, zombies_count=zombies)
+                              for humans, zombies in ((30, 20), (5, 15), (1, 3))], [25, 13, 6])
+            self.assertEqual(await first(event), 6)                               # an older plugin: the 4 who are on
+
     async def test_defending_takes_more_damage_with_few_players(self):
         await self.start(crowd_full_players=8)
         async def hit(damage):

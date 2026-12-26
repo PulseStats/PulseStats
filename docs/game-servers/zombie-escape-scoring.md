@@ -10,7 +10,7 @@ Every number is on the server's **Formulas** or **Configuration** page. The keys
 
 ## The players on the server
 
-A round won, a boss and the damage to zombies pay in full on a full server, and their part of it with fewer players:
+A round won, its podiums, a boss and the damage to zombies pay in full on a full server, and their part of it with fewer players:
 
 ```text
 part = players / crowd_full_players      held between crowd_min_percent and 100%
@@ -66,6 +66,10 @@ The top defender and the top infector of a round (srcdslab's TopDefenders and To
 | Top defender | `top_defender_skill_points` (25) x the map's part | `fixed_top_defender_points` (5) | `knife_top_defender_points` (0) |
 | Top infector | `top_infector_skill_points` (25) x the map's part | `fixed_top_infector_points` (5) | the same (5) |
 | The other places | `top_defender_podium_points`, `top_infector_podium_points` (8) x the map's part | `fixed_podium_points` (3) | 3 for the infectors, 0 for the defenders |
+
+Both pay in full with `crowd_full_players` (40) players in the round and [their part of it](#the-players-on-the-server)
+with fewer. `pulsestats_zombie` says how many there were on each side when the round ended, dead or alive and without the
+bots (`humans_count`, `zombies_count`).
 
 The map's part is the win's: 10% for the most played map, 1% more for each next one. A kind of map set to pay like a Normal
 one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
