@@ -1670,7 +1670,11 @@ class ZombieEscapeTests(unittest.TestCase):
                         # the escape pack gives no defense points for knife damage (#804): its rule says so
                         self.assertIn("'knife'", json.dumps(events[1][event_name]))
                         continue
-                    self.assertEqual(normalized(rule), normalized(events[1][event_name]))
+                    theirs_rule = events[1][event_name]
+                    if event_name == "player_infect" and name == ("player", "skill"):
+                        # the escape pack pays an infection by the map: more on a Knife one
+                        theirs_rule = json.loads(json.dumps(theirs_rule).replace("infect_payout", "infect_skill_points"))
+                    self.assertEqual(normalized(rule), normalized(theirs_rule))
 
         for key in zombie["server_config"]:
             with self.subTest(config=key):

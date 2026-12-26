@@ -2006,7 +2006,7 @@
                                 "variable": "attacker_skill_change",
                                 "value": [
                                     {"if": "event.killed", "then": "config.css_zescape.human_kill_skill_points"},
-                                    {"else": "config.css_zescape.infect_skill_points"}
+                                    {"else": "config.css_zescape.infect_payout"}
                                 ]
                             },
                             "notification": {
@@ -2247,7 +2247,7 @@
             "entity_type": "player",
             "stat_key": "damage_counter",
             "display_name": "Defense points",
-            "description": "DERIVED: what damage_total is worth on a full server, css_zescape.human_damage_points for every css_zescape.human_damage_required. With fewer players it gave less (css_zescape.crowd_factor)",
+            "description": "DERIVED: what damage_total is worth on a full server, css_zescape.human_damage_points for every css_zescape.human_damage_required. With fewer players, or on a Nemesis or Knife map, it gave less",
             "value_config": {
                 "section": "defense",
                 "type": "int",
@@ -4886,8 +4886,13 @@
         "activity.nominations.map_vote_won": "{map} won the map vote",
         "activity.nominations.map_extended": "The players voted to extend {map}",
         "activity.maps.next_map": "The next map is {map}",
-        "css_zescape.infect_skill_points": 2,
-        "css_zescape.human_kill_skill_points": 1,
+        "css_zescape.infect_skill_points": 1,
+        "css_zescape.knife_map_infect_points": 2,
+        "css_zescape.infect_payout": [
+            {"if": "server.infos.current_map and server.infos.current_map.infos.category == 'Knife'", "then": "config.css_zescape.knife_map_infect_points", "label": "On a Knife map"},
+            {"else": "config.css_zescape.infect_skill_points"}
+        ],
+        "css_zescape.human_kill_skill_points": 2,
         "css_zescape.super_infect_skill_points": 2,
         "PauseStatsWhen": "scope.type == 'map' and scope.infos.category == 'MG'",
         "PauseStatsName": "MG maps do not count",
@@ -4904,8 +4909,13 @@
             {"if": "config.css_zescape.crowd_full_players <= 0", "then": 1, "label": "The players on the server do not matter"},
             {"else": "max(1, config.css_zescape.crowd_min_percent, min(100, server.counting.players * 100 / config.css_zescape.crowd_full_players)) / 100"}
         ],
-        "css_zescape.human_damage_required": 1000,
-        "css_zescape.human_damage_needed": "int(config.css_zescape.human_damage_required / config.css_zescape.crowd_factor)",
+        "css_zescape.human_damage_required": 1250,
+        "css_zescape.special_map_damage_required": 2000,
+        "css_zescape.human_damage_base": [
+            {"if": "server.infos.current_map and server.infos.current_map.infos.category in ['Nemesis', 'Knife', 'MG']", "then": "config.css_zescape.special_map_damage_required", "label": "Nemesis, Knife and MG maps"},
+            {"else": "config.css_zescape.human_damage_required"}
+        ],
+        "css_zescape.human_damage_needed": "int(config.css_zescape.human_damage_base / config.css_zescape.crowd_factor)",
         "css_zescape.human_damage_points": 1,
         "ConnectAnnounce": true,
         "css_zescape.boss_kill_skill_points": 8,
@@ -5025,7 +5035,9 @@
         "activity.nominations.map_vote_won": "What the Activity tab says of a vote's winner. Empty: not shown.",
         "activity.nominations.map_extended": "What the Activity tab says of an extension. Empty: not shown.",
         "activity.maps.next_map": "What the Activity tab says when the next map is set. Empty: not shown.",
-        "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human.",
+        "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human. On a Knife map: knife_map_infect_points.",
+        "css_zescape.knife_map_infect_points": "Skill a zombie gets for infecting a human on a Knife map (the maps with Knife in their Description).",
+        "css_zescape.infect_payout": "What an infection gives on the map being played.",
         "css_zescape.human_kill_skill_points": "Skill a zombie gets for killing a human instead of infecting them (the Nemesis zombies).",
         "css_zescape.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
         "PauseStatsWhen": "No stat counts while a period this is true for is open. It reads `scope`, what the period is about (`scope.type`, `scope.target_name`, `scope.infos.<key>`), and `kind`. The default pauses the MG maps. Empty: never.",
@@ -5036,7 +5048,9 @@
         "css_zescape.crowd_full_players": "How many players (as MinPlayers counts them: playing, no bots) it takes for a win, a boss and defending to pay in full. Fewer pay their part of it. 0: always in full.",
         "css_zescape.crowd_min_percent": "The least they pay with few players on the server, in percent.",
         "css_zescape.crowd_factor": "The part of the points the players on the server make them pay: 20 of 40 is 0.5.",
-        "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points, on a full server (crowd_full_players).",
+        "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points, on a full server (crowd_full_players). On a Nemesis, Knife or MG map: special_map_damage_required.",
+        "css_zescape.special_map_damage_required": "The same on a Nemesis, Knife or MG map, where a zombie takes far more damage.",
+        "css_zescape.human_damage_base": "Damage to zombies each payout takes on this map, on a full server.",
         "css_zescape.human_damage_needed": "Damage to zombies each payout takes now: twice as much on a half full server.",
         "css_zescape.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_needed.",
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
@@ -5095,6 +5109,8 @@
     },
     "formulas": {
         "css_zescape.infect_skill_points": {"display_name": "Points for an infection", "category": "Player"},
+        "css_zescape.knife_map_infect_points": {"display_name": "Points for an infection on a Knife map", "category": "Player"},
+        "css_zescape.infect_payout": {"display_name": "Points of an infection", "category": "Player"},
         "css_zescape.human_kill_skill_points": {"display_name": "Points for a zombie killing a human", "category": "Player"},
         "css_zescape.super_infect_skill_points": {"display_name": "Points for the infection a super zombie started", "category": "Player"},
         "css_zescape.zombie_kill_skill_points": {"display_name": "Points for killing a zombie", "category": "Player"},
@@ -5127,6 +5143,7 @@
         "css_zescape.boss_hits_factor": {"display_name": "How much a player hit the boss", "category": "Boss"},
         "css_zescape.map_win_points": {"display_name": "Points for winning a round", "category": "Round"},
         "css_zescape.crowd_factor": {"display_name": "Part of the points paid, by the players on", "category": "Round"},
+        "css_zescape.human_damage_base": {"display_name": "Damage for a defending payout on a full server", "category": "Player"},
         "css_zescape.human_damage_needed": {"display_name": "Damage for each defending payout", "category": "Player"},
         "css_zescape.mother_zombie_payout": {"display_name": "Points of a mother zombie whose zombies won", "category": "Round"},
         "css_zescape.map_multiplier": {"display_name": "Map points multiplier", "category": "Round"},
@@ -5313,7 +5330,7 @@
                 ]
             },
             {
-                "name": "the zombie half: an infection, 1200 damage on a zombie and the kill that ends it",
+                "name": "the zombie half: an infection, 1300 damage on a zombie and the kill that ends it",
                 "config": {"css_zescape.crowd_full_players": 0},
                 "players": {
                     "A": "Alice",
@@ -5364,7 +5381,7 @@
                             "victim": "$A",
                             "weapon": "p90",
                             "hitgroup": "1",
-                            "damage": 1200,
+                            "damage": 1300,
                             "hits": 12
                         }
                     },
@@ -5396,20 +5413,20 @@
                         "entity_type": "player",
                         "target_name": "$A",
                         "stat": "skill",
-                        "equals": 1002,
-                        "_comment": "css_zombie.infect_skill_points"
+                        "equals": 1001,
+                        "_comment": "css_zescape.infect_skill_points"
                     },
                     {
                         "entity_type": "player",
                         "target_name": "$B",
                         "stat": "damage_total",
-                        "equals": 1200
+                        "equals": 1300
                     },
                     {
                         "entity_type": "player",
                         "target_name": "$B",
                         "stat": "damage_weapon_p90",
-                        "equals": 1200
+                        "equals": 1300
                     },
                     {
                         "entity_type": "player",
@@ -5440,7 +5457,7 @@
                         "target_name": "$B",
                         "stat": "skill",
                         "equals": 1001,
-                        "_comment": "the 1200 damage; the kill itself gives nothing (css_zescape.zombie_kill_skill_points)"
+                        "_comment": "the 1300 damage; the kill itself gives nothing (css_zescape.zombie_kill_skill_points)"
                     }
                 ]
             },
