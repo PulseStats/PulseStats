@@ -201,6 +201,7 @@ bool g_bMapStarted;                       // a map started and its configs have 
 bool g_bWarmup;
 bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the warmup ends at the next round_start
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
+int g_iSlotsSent;                         // the max_players the daemon was last told (PushSlots)
 int g_iSpectatorTeam = -1;                // the game's spectator team, found once per map (IsSpectating)
 Handle g_hWarmupTimer = null;
 
@@ -599,6 +600,7 @@ public void OnConfigsExecuted()
 	// #736: the hold's length is the cfg's from now on (0 ends it here, before anything could be sent)
 	g_bStartHoldTimed = true;
 	CheckStartHold();
+	PushSlots();                               // the cfg may have turned SourceTV on or off
 	if (g_Socket == null && g_hReconnectTimer == null)
 		Connect();
 }
@@ -2726,6 +2728,13 @@ public void OnClientPostAdminCheck(int client)
 	AnnounceClient(client);
 }
 
+/** SourceTV or Replay took its slot after the map started: the players have one less. */
+public void OnClientPutInServer(int client)
+{
+	if (IsClientSourceTV(client) || IsClientReplay(client))
+		PushSlots();
+}
+
 /**
  * And it ends at the game's own `player_disconnect`, however they left: it is the event that pairs with
  * `player_connect`, and it fires only when somebody really leaves the server.
@@ -3483,8 +3492,40 @@ void PushPlayer(const char[] action, JSON_Object player)
 	SendRequest("push", buffer);
 }
 
-/** The core only knows max_players; the map is a game plugin's "current_map" info (pulsestats_game.inc). */
 /**
+ * The slots a player can take. SourceTV and Replay hold one of MaxClients each and are not players: a full server of
+ * 64 with SourceTV showed 64 / 65. tv_enable counts before its client is there, which is some time after the map starts.
+ */
+int GetPlayerSlots()
+{
+	bool tv, replay;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!IsClientConnected(client))
+			continue;
+		if (IsClientSourceTV(client))
+			tv = true;
+		else if (IsClientReplay(client))
+			replay = true;
+	}
+	if (!tv)
+	{
+		ConVar enabled = FindConVar("tv_enable");
+		tv = enabled != null && enabled.BoolValue;
+	}
+	return MaxClients - (tv ? 1 : 0) - (replay ? 1 : 0);
+}
+
+/** Tell the daemon the slots when they are not what it was told. */
+void PushSlots()
+{
+	if (g_bReady && GetPlayerSlots() != g_iSlotsSent)
+		PushServerInfo();
+}
+
+/**
+ * The core only knows max_players; the map is a game plugin's "current_map" info (pulsestats_game.inc).
+ *
  * `withPause` (the handshake, #753): the state the events not sent yet start from - the side of the first one
  * still queued (they are all unprocessed after the handshake's last_seq), or the current one when there is none.
  * Not the current state: a pause item still in the queue is what changes it, in its place among the events.
@@ -3492,7 +3533,8 @@ void PushPlayer(const char[] action, JSON_Object player)
 void PushServerInfo(bool withPause = false)
 {
 	JSON_Object server = new JSON_Object();
-	server.SetInt("max_players", MaxClients);
+	g_iSlotsSent = GetPlayerSlots();
+	server.SetInt("max_players", g_iSlotsSent);
 	if (withPause)
 	{
 		bool queued = g_alEvents.Length > 0;
