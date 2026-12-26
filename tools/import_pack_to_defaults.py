@@ -599,7 +599,7 @@ def validate_pack(bundle: dict) -> list[str]:
                 if scope is None or not scope.keeps_breakdown or not entity_type.is_player:
                     raise ValueError(f"{where}: '{spec.breakdown}' keeps no breakdown of the players' stats")
                 counts = {"periods", "seconds"} if scope.breakdown_period is not None else set()
-                wrong = sorted(set(spec.score or {}) - counts - cumulative.get(code, set()))
+                wrong = sorted((set(spec.score or {}) | set(spec.multiply or {})) - counts - cumulative.get(code, set()))
                 if wrong:
                     raise ValueError(f"{where}: {wrong} are not columns of a breakdown (periods, seconds or a "
                                      f"player stat that adds up)")

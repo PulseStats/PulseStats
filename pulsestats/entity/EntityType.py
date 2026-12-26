@@ -64,13 +64,15 @@ class FavouriteSpec:
     """
     How one favourite is decided (`data.favourites.<key>` of the type whose favourites they are, see
     EntityType.favourite_specs): from a category `group` of its own stats, or from the `breakdown` another type
-    keeps of them (the maps), scored by `score` - a weight per stat key - when it is given.
+    keeps of them (the maps), scored by `score` - a weight per stat key - when it is given. `multiply`, a breakdown's
+    only, is what that score is then multiplied by: 1 + the value x its weight, for each one it names.
     """
     key: str
     group: str | None = None
     breakdown: str | None = None
     score: dict[str, float] | None = None
     display_name: str | None = None
+    multiply: dict[str, float] | None = None
 
 
 def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
@@ -248,28 +250,36 @@ def parse_favourites(raw: Any) -> list[FavouriteSpec]:
         label = f"data.favourites.{key}"
         if not is_identifier(key):
             raise ValueError(f"{label}: the name must be an identifier")
-        if not isinstance(entry, dict) or not set(entry) <= {"group", "breakdown", "score", "display_name"}:
-            raise ValueError(f"{label} must be an object with group or breakdown, and optional score and display_name")
+        if not isinstance(entry, dict) or not set(entry) <= {"group", "breakdown", "score", "multiply", "display_name"}:
+            raise ValueError(f"{label} must be an object with group or breakdown, and optional score, multiply and "
+                             "display_name")
         group, breakdown = entry.get("group"), entry.get("breakdown")
         if (group is None) == (breakdown is None):
             raise ValueError(f"{label} needs exactly one of group (a category group) or breakdown (a type)")
         source = group if group is not None else breakdown
         if not isinstance(source, str) or not is_identifier(source):
             raise ValueError(f"{label}: group / breakdown must be an identifier")
-        score = entry.get("score")
-        if score is not None:
-            if not isinstance(score, dict) or not score:
-                raise ValueError(f"{label}.score must be an object of stat key: weight")
-            for stat_key, weight in score.items():
-                if not is_identifier(stat_key) or isinstance(weight, bool) or not isinstance(weight, (int, float)) \
-                        or not math.isfinite(weight):
-                    raise ValueError(f"{label}.score.{stat_key} must be a stat key with a finite number")
-            score = {stat_key: float(weight) for stat_key, weight in score.items()}
+        if entry.get("multiply") is not None and breakdown is None:
+            raise ValueError(f"{label}.multiply is only for a favourite decided by a breakdown")
+        score, multiply = (_parse_weights(entry.get(part), f"{label}.{part}") for part in ("score", "multiply"))
         display_name = entry.get("display_name")
         if display_name is not None and (not isinstance(display_name, str) or not 0 < len(display_name) <= 128):
             raise ValueError(f"{label}.display_name must be a non-empty string (max 128)")
-        specs.append(FavouriteSpec(key, group, breakdown, score, display_name))
+        specs.append(FavouriteSpec(key, group, breakdown, score, display_name, multiply))
     return specs
+
+
+def _parse_weights(raw: Any, label: str) -> dict[str, float] | None:
+    """`{"<stat key>": <weight>}` of a favourite's `score` or `multiply`; None without one."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(f"{label} must be an object of stat key: weight")
+    for stat_key, weight in raw.items():
+        if not is_identifier(stat_key) or isinstance(weight, bool) or not isinstance(weight, (int, float)) \
+                or not math.isfinite(weight):
+            raise ValueError(f"{label}.{stat_key} must be a stat key with a finite number")
+    return {stat_key: float(weight) for stat_key, weight in raw.items()}
 
 
 class EntityType:
@@ -678,7 +688,8 @@ class EntityType:
         - `breakdown` is a type that keeps a breakdown of this type's stats (EntityType.breakdown_period: the
           map): the favourite is the entity of that type whose totals score highest. `score` names the
           breakdown's columns - `periods` (times played), `seconds` (time played) and any stat that adds up -
-          and defaults to time played.
+          and defaults to time played. `multiply` names columns that score is multiplied by, each as 1 + its value
+          x the weight: `{"nominations": 1}` doubles a map nominated once and leaves one never nominated as it is.
 
         None when the pack says nothing: then every category group is a favourite, and every breakdown one scored
         by time played. A stored value of the wrong shape reads as None too (the
