@@ -1409,6 +1409,8 @@ export interface ActivityItem {
   group: string;
   at: string;
   parts: ActivityPart[];
+  /** Drawn as a banner over what it began: the pack's `activity_banners`. */
+  banner?: boolean;
   /** It has details: `ActivityDetails`. */
   more?: boolean;
 }
@@ -1416,6 +1418,8 @@ export interface ActivityItem {
 export interface ActivityPage {
   items: ActivityItem[];
   groups: string[];
+  /** The groups' names and icons, in the game pack's order (`activity_groups`). */
+  group_tabs: { group: string; name: string; icon: string }[];
   events?: { event: string; display_name: string; group: string }[];
   has_more: boolean;
 }
