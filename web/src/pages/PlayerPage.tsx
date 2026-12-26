@@ -360,7 +360,7 @@ export default function PlayerPage() {
               favourites={data.favourites ?? []}
               serverRef={serverRef}
               title="What they play"
-              player={targetName}
+              owner={`/players/${encodeURIComponent(targetName)}`}
             />
             <Card
               title="How they are doing"

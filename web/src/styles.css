@@ -1385,6 +1385,12 @@ a.tile:hover,
   text-transform: uppercase;
 }
 
+/* one line of a favourite that lists them all: its score at the end */
+.favourite-entry > .numeric {
+  margin-left: auto;
+  padding-left: var(--space-3);
+}
+
 .favourite .state {
   padding: 0;
 }

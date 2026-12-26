@@ -21,7 +21,7 @@ import time
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Collection, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import Field
@@ -1694,20 +1694,32 @@ async def player_favourite(
                                    server.entity_manager, with_stats=True, hidden=hidden)
     rows += await breakdowns.player_favourites(context, server, int(row["id"]), with_stats=True, hidden=hidden)
     rows = ser.visible_favourites(server, rows, viewer.can(perms.PERM_HIDDEN_VIEW), restricted_allowed(viewer))
+    return favourite_page(server, player_type, player_type, breakdown.order_favourites(player_type, rows), group, hidden, {
+        "target_name": target_name, "name": (profile or {}).get("current_name") or entity.display_name,
+        "image": ser.entity_image(entity.data, player_type, target_name)})
+
+
+def favourite_page(server: Any, entity_type: Any, counted_type: Any, rows: list[dict[str, Any]], group: str,
+                   hidden: Collection[str], owner: dict[str, Any]) -> dict[str, Any]:
+    """
+    The favourite `group` among the `rows` of one entity (`owner`, of `entity_type`), for its page: with the others it
+    has, and the columns of its score - stats of `counted_type`, the members' type on a group's.
+    """
     favourite = next((one for one in rows if one["group"] == group), None)
     if favourite is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Players of {server.short_name} have no favourite '{group}'")
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"{entity_type.display_name} of {server.short_name} have no favourite '{group}'")
     favourite["others"] = [{"group": one["group"], "display_name": one["display_name"],
                             "entity_type_display_name": one["entity_type_display_name"]}
-                           for one in breakdown.order_favourites(player_type, rows)]
-    favourite["player"] = {"target_name": target_name,
-                           "name": (profile or {}).get("current_name") or entity.display_name,
-                           "image": ser.entity_image(entity.data, player_type, target_name)}
-    # what the score is made of, as the page's columns: a breakdown's own counts, or the player's stats
+                           for one in rows]
+    favourite["owner"] = {"type": entity_type.code, **owner}
+    if entity_type.is_player:
+        favourite["player"] = owner
+    # what the score is made of, as the page's columns: a breakdown's own counts, or the stats it adds up
     def column(key: str) -> dict[str, Any]:
         if "breakdown" in favourite["source"] and key in breakdown.COUNTS:
             return dict(breakdown.COUNTS[key])
-        definition = player_type.stats.get(key)
+        definition = counted_type.stats.get(key)
         return ({"display_name": definition.display_name, "type": definition.stat_type.value}
                 if definition is not None else {"display_name": key, "type": "float"})
 

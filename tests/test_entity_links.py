@@ -130,7 +130,19 @@ class LinkWebTests(BreakdownBase):
         wins = page["favourites"][0]
         self.assertEqual((wins["display_name"], wins["entity_type"], wins["target_name"], wins["value"]),
                          ("Most team wins", "team", "ct", 2))
-        self.assertEqual([row["target_name"] for row in wins["ranking"]][:2], ["ct", "t"])
+        self.assertEqual([(row["target_name"], row["value"], row["type"]) for row in wins["ranking"]],
+                         [("ct", 2, "int"), ("t", 1, "int")])                       # every team, for the map's own page
+        # ...and the page behind it, as a player's favourite has
+        whole = await self.web.get("/api/servers/test1/entities/map/ze_a/favourites/wins")
+        self.assertEqual(whole.status, 200, whole.text)
+        whole = whole.json()
+        self.assertEqual((whole["owner"]["type"], whole["owner"]["target_name"], whole["display_name"]),
+                         ("map", "ze_a", "Most team wins"))
+        self.assertEqual([(row["target_name"], [stat["value"] for stat in row["stats"]]) for row in whole["ranking"]],
+                         [("ct", [2]), ("t", [1])])
+        self.assertEqual(len(whole["score_columns"]), 2)
+        for gone in ("map/ze_a/favourites/nope", "map/nowhere/favourites/wins"):
+            self.assertEqual((await self.web.get(f"/api/servers/test1/entities/{gone}")).status, 404, gone)
 
     async def test_a_map_ranks_its_own_players_by_what_they_did_on_it(self):
         blocks = await self.links("map", "ze_a")

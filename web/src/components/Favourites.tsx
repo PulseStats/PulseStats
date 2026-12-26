@@ -16,8 +16,8 @@
  */
 import { Link } from "react-router-dom";
 
-import type { Favourite } from "../api/types";
-import { Card, Empty, Thumb } from "./ui";
+import type { Favourite, FavouriteRanked, ImageFit } from "../api/types";
+import { Card, Empty, Thumb, formatTypedValue } from "./ui";
 
 /**
  * The pack's own title when it gave one ("Favourite team"); otherwise a group name the pack did not choose is
@@ -34,42 +34,80 @@ export function favouriteLabel(favourite: Pick<Favourite, "display_name" | "grou
   return favourite.group.replace(/_/g, " ");
 }
 
+/** How many of a ranking the card itself lists; the rest are on the favourite's page. */
+const SHOWN = 5;
+
+function Named({
+  entry,
+  type,
+  fit,
+  serverRef,
+}: {
+  entry: Pick<FavouriteRanked, "target_name" | "name" | "image">;
+  type: string;
+  fit?: ImageFit;
+  serverRef: string;
+}) {
+  const name = entry.name ?? entry.target_name;
+  return (
+    <>
+      <Thumb src={entry.image} name={name} size="xs" fit={fit} />
+      <Link
+        to={`/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(entry.target_name)}`}
+        className="truncate"
+      >
+        {name}
+      </Link>
+    </>
+  );
+}
+
 export default function Favourites({
   favourites,
   serverRef,
   title = "Favourites",
-  player,
+  owner,
+  all = false,
 }: {
   favourites: Favourite[];
   serverRef: string;
   title?: string;
-  /** A player's SteamID: each tile's label then opens that favourite's own page (podium, whole ranking). */
-  player?: string;
+  /** The page they are on ("/players/<id>", "/types/map/<name>"): each label opens that favourite's own page under it. */
+  owner: string;
+  /** List everything each one ranks, not only the first: every team that won on a map. */
+  all?: boolean;
 }) {
   if (favourites.length === 0) return null;
   return (
     <Card title={title}>
       <div className="stats-row flush">
         {favourites.map((favourite) => {
-          const href =
-            favourite.target_name &&
-            `/servers/${serverRef}/types/${encodeURIComponent(favourite.entity_type)}` +
-              `/${encodeURIComponent(favourite.target_name)}`;
+          const shown = all ? favourite.ranking.slice(0, SHOWN) : [];
+          const more = all ? favourite.ranking.length - shown.length : 0;
+          const page = `/servers/${serverRef}${owner}/favourites/${encodeURIComponent(favourite.group)}`;
           return (
             <div className="favourite" key={favourite.group}>
-              {player ? (
-                <Link
-                  className="muted favourite-label"
-                  to={`/servers/${serverRef}/players/${encodeURIComponent(player)}/favourites/${encodeURIComponent(favourite.group)}`}
-                  title="The whole ranking"
-                >
-                  {favouriteLabel(favourite)} →
-                </Link>
-              ) : (
-                <span className="muted favourite-label">{favouriteLabel(favourite)}</span>
-              )}
+              <Link className="muted favourite-label" to={page} title="The whole ranking">
+                {favouriteLabel(favourite)} →
+              </Link>
               {favourite.target_name === null ? (
                 <Empty>Nothing yet</Empty>
+              ) : all ? (
+                <>
+                  {shown.map((entry) => (
+                    <span key={entry.target_name} className="cell-main favourite-entry">
+                      <Named entry={entry} type={favourite.entity_type} fit={favourite.image_fit} serverRef={serverRef} />
+                      <strong className="numeric">
+                        {entry.type ? formatTypedValue(entry.value, entry.type) : Math.round(entry.value).toLocaleString()}
+                      </strong>
+                    </span>
+                  ))}
+                  {more > 0 && (
+                    <Link to={page} className="muted">
+                      {more} more
+                    </Link>
+                  )}
+                </>
               ) : (
                 <span
                   className="cell-main"
@@ -77,19 +115,12 @@ export default function Favourites({
                     .map((row) => `${row.name ?? row.target_name}: ${Math.round(row.value).toLocaleString()}`)
                     .join(" · ")}`}
                 >
-                  <Thumb
-                    src={favourite.image}
-                    name={favourite.name ?? favourite.target_name}
-                    size="xs"
+                  <Named
+                    entry={{ target_name: favourite.target_name, name: favourite.name, image: favourite.image }}
+                    type={favourite.entity_type}
                     fit={favourite.image_fit}
+                    serverRef={serverRef}
                   />
-                  {href ? (
-                    <Link to={href} className="truncate">
-                      {favourite.name ?? favourite.target_name}
-                    </Link>
-                  ) : (
-                    <span className="truncate">{favourite.name ?? favourite.target_name}</span>
-                  )}
                 </span>
               )}
             </div>
