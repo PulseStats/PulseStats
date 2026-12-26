@@ -1642,6 +1642,11 @@ class ZombieEscapeTests(unittest.TestCase):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
                                            if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
                                                         "links", "_comment_links", "sections", "_comment_breakdown")}
+                        # the escape pack's favourite map counts the nominations too, which the zombie pack has none of
+                        if key(definition) == "player":
+                            self.assertEqual(other["data"]["favourites"]["map"]["score"].pop("nominations"), 1800)
+                            other.pop("_comment", None)
+                            mine.pop("_comment", None)
                         # the escape pack ranks the teams by their rounds, without its bosses (#871)
                         if key(definition) == "team":
                             for field in ("ranking_columns", "_comment_ranking_columns"):

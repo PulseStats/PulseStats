@@ -87,7 +87,8 @@ favourites it names are answered, in its order:
 What the packs ship: on `games/css_ze.json`, the favourite team is the side they spend their time on
 (`playtime`), the weapon the one they deal the most defending damage with (the 26 `damage_weapon_*`), the hit
 group where they hit zombies most (the eight `*_hits`). On `games/css_default.json`: the team by time played and the hit
-group by hits. The favourite map is the one they spent the most time on, in every pack.
+group by hits. The favourite map is the one they spent the most time on, in every pack; on `css_ze` how often
+they nominated it counts too, a nomination being worth half an hour of play (`{"seconds": 1, "nominations": 1800}`).
 `tools/clone_defaults.sql` gives a server's types the pack's `favourites` (and its `dashboard`, `ranking_columns`,
 `main_stat` and order of the tiles) when they have none of their own: the
 daemon creates the `player` type itself, so cloning never gave it the pack's `data`.

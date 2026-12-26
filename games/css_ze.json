@@ -851,7 +851,7 @@
     "entity_types": [
         {
             "code": "player",
-            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they have spent the most time on",
+            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: by the time they played it and how often they nominated it, a nomination counting as half an hour (1800 seconds)",
             "data": {
                 "sections": {"infection": {"name": "Infection", "order": 15}, "defense": {"name": "Defense", "order": 16}, "bosses": {"name": "Bosses", "order": 18}},
                 "dashboard": ["zombie_kills", "infections"],
@@ -866,7 +866,8 @@
                             "ct_time": null,
                             "t_time": null
                         }
-                    }
+                    },
+                    "map": {"score": {"seconds": 1, "nominations": 1800}}
                 }
             }
         },
