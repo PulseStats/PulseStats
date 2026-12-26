@@ -1697,7 +1697,7 @@ class ZombieEscapeTests(unittest.TestCase):
         points = stats[("boss", "points")]["value_config"]["events"]
         self.assertEqual(points["boss_kill"]["increment"]["value"],
                          "config.css_zescape.boss_human_kill_points")
-        self.assertEqual(points["boss_win"]["increment"]["value"], "config.css_zescape.boss_wipe_points")
+        self.assertEqual(points["boss_win"]["increment"]["value"], "config.css_zescape.boss_wipe_payout")
         self.assertIn("broadcast", points["boss_win"]["notification"])
 
 
