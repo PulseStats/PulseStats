@@ -4487,7 +4487,7 @@
                             ],
                             "small_win_payout": [
                                 {
-                                    "if": "variables.small_win_alive in [1, 2, 3]",
+                                    "if": "'small_win_alive' in variables and variables.small_win_alive in [1, 2, 3]",
                                     "then": "config.css_zescape.small_win_payout"
                                 },
                                 {
