@@ -102,6 +102,10 @@ export default function App() {
           path="servers/:serverRef/players/:targetName/favourites/:group"
           element={guarded(["players.view"], <FavouritePage />)}
         />
+        <Route
+          path="servers/:serverRef/types/:code/:targetName/favourites/:group"
+          element={guarded(["entities.view", "players.view"], <FavouritePage />)}
+        />
         <Route path="servers/:serverRef/types" element={guarded(["definitions.view"], <EntityTypesPage />)} />
         <Route path="servers/:serverRef/types/:code" element={guarded(["definitions.view"], <EntityTypePage />)} />
         <Route

@@ -29,7 +29,7 @@ import math
 import time
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Collection
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
@@ -158,7 +158,8 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
 
 
 async def _group_favourites(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
-                            code: str, players: int) -> list[dict[str, Any]]:
+                            code: str, players: int, with_stats: bool = False,
+                            hidden: Collection[str] = ()) -> list[dict[str, Any]]:
     """
     What a group's members prefer together (#385): their favourite team and weapon from the sum of their
     categorised stats (the way `players_stats` adds them up), and - for players - their favourite map from
@@ -176,11 +177,11 @@ async def _group_favourites(context: WebContext, repository: WebRepository, serv
         values = {stat["stat_key"]: stat["value"]
                   for stat in ser.combined_stats(members_type, definitions, players, totals.get(code, {}))}
         favourites = ser.describe_favourites(members_type.favourites(lambda stat: values.get(stat.stat_key)),
-                                             server.entity_manager)
+                                             server.entity_manager, with_stats, hidden)
     if members_type.is_player:
         ids = await context.run(repository.info_holder_ids, definition.id, code)
         favourites = breakdown.order_favourites(
-            members_type, favourites + await breakdowns.group_favourites(context, server, ids))
+            members_type, favourites + await breakdowns.group_favourites(context, server, ids, with_stats, hidden))
     return favourites
 
 
@@ -1040,6 +1041,48 @@ async def get_entity(
     # its tiles with the bar their column has in the ranking tables (data.ranking_bars)
     await bars.tile_bars(context, repository, server, entity_type, target_name, payload)
     return payload
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/favourites/{group}")
+async def entity_favourite(
+    code: str,
+    target_name: str,
+    group: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    One of an entity's favourites in full, as a player's (`.../players/{id}/favourites/{group}`): every team by the
+    rounds it won on a map, every map a country plays, with the stats each score was made of.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    if entity_type.is_player:
+        return await player_routes.player_favourite(target_name, group, context, server, viewer, repository)
+    entity = entity_type.get_entity_by_targetname(target_name)
+    if entity is None:
+        row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+        entity = ser.detached_entity(entity_type, int(row["id"]), row["target_name"], row["data"],
+                                     await context.run(repository.stat_values, int(row["id"])))
+    include_hidden = _hidden_allowed(viewer)
+    link = ser.group_link(server.entity_manager, entity_type)
+    counted_type = entity_type if link is None else link[0]          # a group's are its members', added up (#385)
+    hidden = set() if include_hidden else {stat.stat_key for stat in counted_type.stats.values() if stat.is_hidden}
+    if link is None:
+        rows = ser.describe_favourites(entity_type.favourites(lambda stat: entity.get_stat_value(stat.stat_key)),
+                                       server.entity_manager, with_stats=True, hidden=hidden)
+    else:
+        counts = await context.run(repository.players_per_info_value, link[1].id, [target_name])
+        rows = await _group_favourites(context, repository, server, entity_type, target_name,
+                                       int(counts.get(target_name, 0)), with_stats=True, hidden=hidden)
+    rows = ser.visible_favourites(server, rows, include_hidden, restricted_allowed(viewer))
+    return player_routes.favourite_page(server, entity_type, counted_type, rows, group, hidden, {
+        "target_name": target_name, "name": entity.display_name,
+        "image": ser.entity_image(entity.data, entity_type, target_name)})
 
 
 def _entity_identity(cached: Any, row: dict[str, Any] | None, target_name: str) -> tuple[str, str, dict[str, Any]]:

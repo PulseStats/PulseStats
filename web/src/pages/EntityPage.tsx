@@ -582,7 +582,8 @@ export default function EntityPage() {
               favourites={data.favourites ?? []}
               serverRef={serverRef}
               title={isCountry ? "What they play" : undefined}
-              player={data.type === "player" ? data.target_name : undefined}
+              owner={`/types/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`}
+              all={!isCountry && data.type !== "player"}
             />
             {/* who leads in what is about it: "Most FN P90 kills" on the P90, its own players on a map (data.links) */}
             {!isCountry && (

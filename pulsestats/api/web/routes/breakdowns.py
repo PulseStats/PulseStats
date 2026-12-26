@@ -80,7 +80,8 @@ async def player_favourites(context: WebContext, server: Any, player_id: int, wi
     return ser.describe_favourites(rows, server.entity_manager, with_stats, hidden)
 
 
-async def group_favourites(context: WebContext, server: Any, player_ids: list[int]) -> list[dict[str, Any]]:
+async def group_favourites(context: WebContext, server: Any, player_ids: list[int], with_stats: bool = False,
+                           hidden: Collection[str] = ()) -> list[dict[str, Any]]:
     """The breakdown favourites of a group's players together (#385): the map a clan or a country plays most."""
     player_type = server.entity_manager.player_entity_type
     rows = []
@@ -90,7 +91,7 @@ async def group_favourites(context: WebContext, server: Any, player_ids: list[in
                                             scope_type.breakdown_period, player_ids, now)
         totals = breakdown.describe(player_type, presence, stats, include_hidden=True)
         rows.append(breakdown.favourite(scope_type, totals, spec, player_type))
-    return ser.describe_favourites(rows, server.entity_manager)
+    return ser.describe_favourites(rows, server.entity_manager, with_stats, hidden)
 
 
 def _default_sort(player_type: Any, columns: list[dict[str, Any]]) -> str | None:

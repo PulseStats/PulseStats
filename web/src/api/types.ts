@@ -346,15 +346,18 @@ export interface FavouriteRanked {
   name: string | null;
   image: string | null;
   value: number;
+  /** The unit of a score that is one stat counted once; null for a sum. */
+  type?: string | null;
   stats?: { stat_key: string; display_name: string; type: string; value: number; weight: number }[];
 }
 
-/** One favourite in full: GET /players/{id}/favourites/{group}. */
+/** One favourite in full: GET /players/{id}/favourites/{group}, or /entities/{code}/{name}/favourites/{group}. */
 export interface FavouriteDetail extends Favourite {
-  player: { target_name: string; name: string; image: string | null };
+  /** Whose it is: a player, a map, a country. */
+  owner: { type: string; target_name: string; name: string; image: string | null };
   /** The columns of the score, in the pack's order, with their labels: what the ranking table shows. */
   score_columns: { stat_key: string; display_name: string; type: string; weight: number }[];
-  /** Every favourite this player has, for the links between their pages. */
+  /** Every favourite its owner has, for the links between their pages. */
   others: { group: string; display_name: string | null; entity_type_display_name: string | null }[];
 }
 

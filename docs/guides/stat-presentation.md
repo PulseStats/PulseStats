@@ -94,7 +94,9 @@ daemon creates the `player` type itself, so cloning never gave it the pack's `da
 
 **Each favourite has a page** (`/servers/<ref>/players/<id>/favourites/<name>`, linked from the profile's tiles):
 the podium of the three they lean on most, then the whole ranking with every stat its score was made of and the
-formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`.
+formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`. An entity's favourites have one too
+(`/servers/<ref>/types/<type>/<entity>/favourites/<name>`, `GET .../entities/{code}/{name}/favourites/{favourite}`): every
+team by the rounds it won on a map, every map a country plays.
 
 **Both are editable from the panel**, which is what a pack author or an admin without SQL actually has:
 
@@ -183,7 +185,7 @@ headshots, the defending damage dealt with it on the zombie packs), every team b
 it; on `css_default` the kills on it too, `kills_as_ct` and `kills_as_t`), every hit group by its hits, and every map
 by times played, time played and kills there (defending damage, infections and zombie kills on the zombie packs),
 and on `css_ze` every map lists who nominated it the most and its bosses. A map's round wins are tagged as being about
-the team that won them (`category` group `wins`), so every map names the team with the **Most team wins** on it and
+the team that won them (`category` group `wins`), so every map lists its teams by the **Most team wins** on it and
 every team ranks the **Maps it won the most**.
 
 The import checks every link: a stat its type does not have, a column a breakdown does not have, a breakdown on a type

@@ -1,6 +1,6 @@
 /**
  * One of a player's favourites, in full: their favourite team, weapon, hit group or map, and everything it was
- * chosen from.
+ * chosen from. An entity's too: every team by the rounds it won on a map.
  *
  * The profile's tile answers "which one"; this page answers "by how much, and what else": a podium of the three
  * they lean on most, then the whole ranking with the stats each score was made of. A favourite is the biggest
@@ -48,10 +48,14 @@ function scoreText(entry: FavouriteRanked): string {
 }
 
 export default function FavouritePage() {
-  const { serverRef = "", targetName = "", group = "" } = useParams();
+  const { serverRef = "", code = "", targetName = "", group = "" } = useParams();
   const navigate = useNavigate();
+  // a player's profile, or (with a type) an entity's page
+  const owner = code
+    ? `/types/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`
+    : `/players/${encodeURIComponent(targetName)}`;
   const { data, error, loading, reload } = useApi<FavouriteDetail>(
-    serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/favourites/${encodeURIComponent(group)}`),
+    serverPath(serverRef, `${owner.replace(/^\/types\//, "/entities/")}/favourites/${encodeURIComponent(group)}`),
   );
 
   if (loading && !data) return <Spinner />;
@@ -74,11 +78,11 @@ export default function FavouritePage() {
     <>
       <header className="page-head">
         <div className="profile-head">
-          <Thumb src={data.player.image} name={data.player.name} size="lg" rounded />
+          <Thumb src={data.owner.image} name={data.owner.name} size="lg" rounded />
           <div style={{ minWidth: 0 }}>
             <h1 className="truncate">{title}</h1>
             <p className="muted">
-              <Link to={`/servers/${serverRef}/players/${encodeURIComponent(targetName)}`}>{data.player.name}</Link>
+              <Link to={`/servers/${serverRef}${owner}`}>{data.owner.name}</Link>
               {" · "}
               {data.score_columns.length > 0 ? <>scored by {scoreFormula(data)}</> : "no score yet"}
             </p>
@@ -88,11 +92,11 @@ export default function FavouritePage() {
 
       {data.others.length > 1 && (
         <div className="toolbar">
-          {/* their other favourites, each a page of its own: a switch between views, not tabs with panels */}
+          {/* the owner's other favourites, each a page of its own: a switch between views, not tabs with panels */}
           <Tabs
             value={group}
             onChange={(next) =>
-              navigate(`/servers/${serverRef}/players/${encodeURIComponent(targetName)}/favourites/${encodeURIComponent(next)}`)
+              navigate(`/servers/${serverRef}${owner}/favourites/${encodeURIComponent(next)}`)
             }
             options={data.others.map((other) => ({ value: other.group, label: favouriteLabel(other) }))}
             label="Their favourites"
