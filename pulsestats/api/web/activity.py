@@ -29,6 +29,9 @@ filters there are, in which order, their names and pictures, and which events ar
 
     "activity_groups": "bosses: Bosses, boss | kills: Kills, kill"
     "activity_banners": "map_start"
+    "activity_notify": "map_start, boss_start, round_end"
+
+`activity_notify` is the events a server's overview pops up as they happen, for whoever has it open.
 
 A group left out of `activity_groups` comes after the ones in it. DEFAULTS is what a pack loaded before it said any of
 this gets: the joins it never had a word on.
@@ -47,6 +50,7 @@ MORE = "activity_more."
 LIST = "activity_list."
 GROUPS = "activity_groups"
 BANNERS = "activity_banners"
+NOTIFY = "activity_notify"
 LIST_SECONDS = 10
 # the search's "who did it" and "to whom": the roles the packs give the two sides of an event
 DOER_ROLES = ("attacker", "player")
@@ -107,6 +111,12 @@ def groups_of(server: Any, told: Mapping[str, tuple[str, str]]) -> list[dict[str
 def banners_of(server: Any) -> set[str]:
     """The events drawn as a banner over the lines they began: `activity_banners`, their names with commas between them."""
     value = server.config.get(BANNERS, _DEFAULT_BANNERS)
+    return {name.strip() for name in value.split(",") if name.strip()} if isinstance(value, str) else set()
+
+
+def notified(server: Any) -> set[str]:
+    """The events the overview page notifies of: `activity_notify`, their names with commas between them. None: no pop-ups."""
+    value = server.config.get(NOTIFY, _DEFAULT_BANNERS)
     return {name.strip() for name in value.split(",") if name.strip()} if isinstance(value, str) else set()
 
 

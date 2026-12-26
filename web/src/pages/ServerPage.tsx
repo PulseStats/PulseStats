@@ -33,6 +33,7 @@ import { ServerDialog } from "../components/AdminForms";
 import { CountdownRow } from "../components/Countdowns";
 import GeneratePackDialog from "../components/GeneratePackDialog";
 import ActivityLog from "../components/ActivityLog";
+import ActivityNotifications from "../components/ActivityNotifications";
 import LatestAwards from "../components/LatestAwards";
 import CurrentMap from "../components/CurrentMap";
 import { InfoValue } from "../components/OverviewTiles";
@@ -777,6 +778,7 @@ export default function ServerPage() {
             ]}
             label="Server page"
           />
+          {tab === "overview" && <ActivityNotifications serverRef={serverRef} />}
         </div>
       )}
       {tab === "activity" && canSeePlayers ? (

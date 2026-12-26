@@ -1423,6 +1423,8 @@ export interface ActivityPage {
   /** The groups' names and icons, in the game pack's order (`activity_groups`). */
   group_tabs: { group: string; name: string; icon: string }[];
   events?: { event: string; display_name: string; group: string }[];
+  /** Whether the overview notifies of any event (the pack's `activity_notify`). */
+  notifies?: boolean;
   has_more: boolean;
 }
 
