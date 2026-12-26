@@ -32,6 +32,7 @@
         {
             "code": "map",
             "data": {
+                "favourites": {"wins": {"group": "wins", "display_name": "Most team wins"}},
                 "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "pirates_wins", "vikings_wins", "knights_wins", "kills", "headshots"],
                 "image": "/api/images/games/pvkii/maps/{target_name_lower}.jpg"
@@ -322,6 +323,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "pirates", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -377,6 +379,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "vikings", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -432,6 +435,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "knights", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {

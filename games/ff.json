@@ -5,6 +5,7 @@
         {
             "code": "map",
             "data": {
+                "favourites": {"wins": {"group": "wins", "display_name": "Most team wins"}},
                 "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "ff_team_blue_wins", "ff_team_red_wins", "ff_team_yellow_wins", "ff_team_green_wins", "attackers_wins", "defenders_wins", "kills", "headshots"]
             }
@@ -241,6 +242,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "ff_team_blue", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -296,6 +298,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "ff_team_red", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -351,6 +354,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "ff_team_yellow", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -406,6 +410,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "ff_team_green", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -461,6 +466,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "attackers", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -516,6 +522,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "defenders", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {

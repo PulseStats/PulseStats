@@ -887,7 +887,7 @@
         {
             "code": "map",
             "data": {
-                "overview_tiles": ["@rank", "played"],
+                "overview_tiles": ["@rank", "played", "human_win_rate"],
                 "_comment_ranking_bars": "each map's sessions against the server's map sessions. css_default's round and kill bars are gone with those stats",
                 "ranking_bars": {
                     "played": {"mode": "ratio", "max": "server.stats.sessions_played", "high": 10, "low": 3},
@@ -1124,6 +1124,66 @@
         }
     ],
     "stats": [
+        {
+            "entity_type": "map",
+            "stat_key": "human_wins",
+            "display_name": "Rounds the humans won",
+            "is_leaderboard": true,
+            "description": "Counted rounds the humans won on this map.",
+            "value_config": {
+                "section": "general",
+                "category": {"entity_type": "team", "target_name": "humans", "group": "wins"},
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "(event.duration == 0 or event.duration >= config.MinRoundSeconds) and event.winner == 'humans'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "zombie_wins",
+            "display_name": "Rounds the zombies won",
+            "is_leaderboard": true,
+            "description": "Counted rounds the zombies won on this map.",
+            "value_config": {
+                "section": "general",
+                "category": {"entity_type": "team", "target_name": "zombies", "group": "wins"},
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "(event.duration == 0 or event.duration >= config.MinRoundSeconds) and event.winner == 'zombies'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "human_win_rate",
+            "display_name": "Humans win (%)",
+            "description": "DERIVED: the share of this map's rounds the humans won.",
+            "value_config": {
+                "section": "general",
+                "type": "float",
+                "initial": 0,
+                "formula": "round(stats.human_wins * 100 / (stats.human_wins + stats.zombie_wins), 1)"
+            }
+        },
         {
             "entity_type": "player",
             "stat_key": "skill",

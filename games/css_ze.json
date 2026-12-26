@@ -896,6 +896,7 @@
                 "overview_tiles": [
                     "@rank",
                     "played",
+                    "human_win_rate",
                     "nominations",
                     "bosses_killed",
                     "boss_wipes"
@@ -4273,6 +4274,7 @@
             "description": "Counted rounds the humans won on this map.",
             "value_config": {
                 "section": "general",
+                "category": {"entity_type": "team", "target_name": "humans", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4296,6 +4298,7 @@
             "description": "Counted rounds the zombies won on this map.",
             "value_config": {
                 "section": "general",
+                "category": {"entity_type": "team", "target_name": "zombies", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
