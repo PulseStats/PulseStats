@@ -118,6 +118,25 @@ class StatPauseDaemonTests(PeriodBase):
         await self.c.push_events(death(None, A, C))
         self.assertEqual(self.kills(), 3)
 
+    async def test_a_map_paused_in_the_middle_gives_no_awards(self):
+        paused = await self.play_a_map("ze_a")                          # Alice 2, Bob 1
+        self.pm.set_pause_rules([rule(scope="ze_a")])
+        self.pm.set_pause_rules([])                                     # resumed before the map ends
+        await self.c.push_events(death(None, A, C), {"name": "map_end", "data": {"map": "ze_a"}})
+        self.assertEqual((self.kills(), self.awards(paused)), (3, []))
+        whole = await self.play_a_map("ze_b")                           # the next map is a whole one
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+        self.assertEqual(self.awards(whole)[0][:3], ("best_killer", A, 1))
+
+    async def test_a_paused_round_leaves_its_map_the_awards(self):
+        played = await self.play_a_map("ze_a")
+        self.pm.set_pause_rules([rule(kind="round")])
+        await self.c.push_events({"name": "round_start", "data": {}})
+        self.assertTrue(self.server.stats_held)
+        self.assertEqual([self.pm.open[kind].interrupted for kind in ("round", "map", "day")], [True, False, False])
+        await self.c.push_events({"name": "round_over", "data": {}}, {"name": "map_end", "data": {"map": "ze_a"}})
+        self.assertEqual(self.awards(played)[0][:3], ("best_killer", A, 1))
+
     async def test_an_inactive_pause_holds_nothing(self):
         self.pm.set_pause_rules([rule(scope="ze_a", active=False)])
         await self.play_a_map("ze_a")

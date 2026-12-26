@@ -9,8 +9,7 @@ was on (`"paused": true`). So:
     no period it opens or closes;
   * the daemon's own events follow the pause too, except the ones that carry seconds earned before it, whose
     seconds leave the pause out (sessions, states, teams);
-  * the periods of an event (map, round) close when the pause starts, with their awards from what was counted
-    before; a calendar window that ends during the pause closes at its end;
+  * the periods of an event (map, round) close when the pause starts, with no awards; a calendar window that ends during the pause closes at its end;
   * a new connection is told the state by the first `push server`, an older plugin that never says ends it.
 """
 import time
@@ -347,7 +346,7 @@ class PausePeriodTests(PeriodEventBase):
     AWARDS = [award("best_killer", "kills", top=2), award("round_killer", "kills", kind="round"),
               award("daily_killer", "kills", kind="day")]
 
-    async def test_the_map_and_the_round_close_at_the_pause_with_what_was_counted_before(self):
+    async def test_the_map_and_the_round_close_at_the_pause_without_awards(self):
         await self.c.push_events({"name": "round_start", "data": {}})
         pid = await self.play_a_map()                        # Alice kills Carl twice, Bob kills Carl once
         round_id, day = self.pm.open["round"].id, self.pm.open["day"].id
@@ -357,9 +356,9 @@ class PausePeriodTests(PeriodEventBase):
             self.assertIsNotNone(self.repo.periods[period_id]["ended_at"])
             self.assertTrue(self.repo.periods[period_id]["data"]["paused"])
             self.assertFalse(self.repo.periods[period_id]["data"]["offline"])
-        self.assertEqual(self.awards(pid, "best_killer")[0][:3], ("best_killer", A, 1))
-        self.assertEqual(self.awards(round_id, "round_killer")[0][:3], ("round_killer", A, 1))
-        self.assertEqual(self.stat("player", A, "awards_won"), 2)       # given at the pause, for what came before
+        self.assertEqual((self.awards(pid, "best_killer"), self.awards(round_id, "round_killer")), ([], []))
+        self.assertEqual(self.stat("player", A, "awards_won"), 0)       # half a map has no best player
+        self.assertEqual(self.stat("player", A, "kills"), 2)            # what came before the pause is kept
         self.assertEqual(self.pm.open["day"].id, day)
 
         # what is played during the pause opens no period and counts in none
