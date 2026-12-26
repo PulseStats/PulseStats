@@ -83,8 +83,8 @@
             "data": {
                 "sections": {"teams": {"name": "Teams", "order": 40}, "actions": {"name": "Actions", "order": 55}},
                 "overview_tiles": ["@rank", "round_wins", "team_points"],
-                "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it)",
-                "links": [{"entity_type": "player", "category": true}],
+                "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it), and the maps it won the most rounds on",
+                "links": [{"entity_type": "player", "category": true}, {"entity_type": "map", "category": "wins", "display_name": "Maps it won the most"}],
                 "type_image": "/api/images/types/team.svg",
                 "auto_create": true
             }

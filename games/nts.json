@@ -31,6 +31,7 @@
         {
             "code": "map",
             "data": {
+                "favourites": {"wins": {"group": "wins", "display_name": "Most team wins"}},
                 "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "jinrai_wins", "nsf_wins", "kills", "headshots"],
                 "image": "/api/images/games/nts/maps/{target_name_lower}.jpg"
@@ -130,6 +131,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "jinrai", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -185,6 +187,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "nsf", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {

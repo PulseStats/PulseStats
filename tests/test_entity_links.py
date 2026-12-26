@@ -118,6 +118,20 @@ class LinkWebTests(BreakdownBase):
         self.assertIn("Most Time as a CT", ct)
         self.assertEqual(self.rows((await self.links("team", "t"))["Most Kills as a T"]), [(B, 1)])
 
+    async def test_a_team_ranks_the_maps_it_won_and_a_map_names_who_wins_on_it(self):
+        for name, winners in (("ze_a", ("ct", "ct", "t")), ("ze_b", ("ct",))):
+            for winner in winners:
+                await self.c.push_events({"name": "round_end", "data": {"winner": winner, "team": winner, "map": name, "duration": 300}})
+        await self.server.flush()
+        won = (await self.links("team", "ct"))["Maps it won the most"]
+        self.assertEqual((won["entity_type"], self.rows(won)), ("map", [("ze_a", 2), ("ze_b", 1)]))
+        self.assertEqual(self.rows((await self.links("team", "t"))["Maps it won the most"]), [("ze_a", 1)])
+        page = (await self.web.get("/api/servers/test1/entities/map/ze_a")).json()
+        wins = page["favourites"][0]
+        self.assertEqual((wins["display_name"], wins["entity_type"], wins["target_name"], wins["value"]),
+                         ("Most team wins", "team", "ct", 2))
+        self.assertEqual([row["target_name"] for row in wins["ranking"]][:2], ["ct", "t"])
+
     async def test_a_map_ranks_its_own_players_by_what_they_did_on_it(self):
         blocks = await self.links("map", "ze_a")
         self.assertEqual(list(blocks), ["Played it the most", "Most time", "Most kills"])

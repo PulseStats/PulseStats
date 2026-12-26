@@ -31,6 +31,7 @@
         {
             "code": "map",
             "data": {
+                "favourites": {"wins": {"group": "wins", "display_name": "Most team wins"}},
                 "sections": {"teams": {"name": "Teams", "order": 40}},
                 "overview_tiles": ["@rank", "played", "rounds", "combine_wins", "rebels_wins", "kills", "headshots"],
                 "image": "/api/images/games/hl2mp/maps/{target_name_lower}.jpg"
@@ -130,6 +131,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "combine", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -185,6 +187,7 @@
             "description": "Rounds won by this team on this map.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "rebels", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {

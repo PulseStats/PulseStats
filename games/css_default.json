@@ -39,6 +39,7 @@
             "display_name": "Maps",
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
+                "favourites": {"wins": {"group": "wins", "display_name": "Most team wins"}},
                 "sections": {"combat": {"name": "Combat", "order": 10}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}},
                 "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "ts_wins", "kills", "headshots", "bombs_planted", "bombs_defused"],
                 "_comment_ranking_bars": "each map's share of what the whole server counted: its times played against the server's maps started, its rounds, kills... against the server's own. Green from 10% of it, red under 3%",
@@ -76,8 +77,8 @@
             "data": {
                 "sections": {"teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}, "actions": {"name": "Actions", "order": 55}},
                 "overview_tiles": ["@rank", "round_wins", "team_points"],
-                "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it)",
-                "links": [{"entity_type": "player", "category": true}],
+                "_comment_links": "links: who plays each side the most - every player stat tagged as being about the team (the time on it, the kills on it), and the maps it won the most rounds on",
+                "links": [{"entity_type": "player", "category": true}, {"entity_type": "map", "category": "wins", "display_name": "Maps it won the most"}],
                 "type_image": "/api/images/types/team.svg",
                 "auto_create": true
             }
@@ -4424,6 +4425,7 @@
             "description": "Counter scoped to this map entity.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "ct", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
@@ -4452,6 +4454,7 @@
             "description": "Counter scoped to this map entity.",
             "value_config": {
                 "section": "teams",
+                "category": {"entity_type": "team", "target_name": "t", "group": "wins"},
                 "type": "int",
                 "initial": 0,
                 "events": {
