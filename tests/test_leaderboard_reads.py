@@ -15,7 +15,7 @@ from datetime import datetime
 from unittest import mock
 
 from pulsestats.Constants import ValueType
-from pulsestats.api.web.repository import InfoFilter, WebRepository, info_filter_clause
+from pulsestats.api.web.repository import InfoFilter, RankingSearch, WebRepository, info_filter_clause
 from pulsestats.core import Repository as repository_module
 from pulsestats.core.Repository import RankingRules, Repository
 from tests.test_integration import A, B, death
@@ -84,6 +84,18 @@ class LeaderboardSqlTests(unittest.TestCase):
         db = RecordingDb()
         WebRepository(db).list_entities(3, info_filters=[InfoFilter(4, "is", ("x",), "")])
         self.assertTrue(all("fv.info_id = %s" in statement for statement in db.statements))
+
+    def test_a_search_is_one_more_read_for_the_places(self):
+        db = RecordingDb()
+        db.fetch_all = lambda sql, params=(): (db.statements.append(sql), self.assertEqual(sql.count("%s"), len(params)),
+                                               [{"id": 7, "data": "{}"}] if "ranked.place" not in sql
+                                               else [{"entity_id": 7, "place": 3}])[2]
+        searched = RankingSearch(search="mako", search_info_ids=(4,), min_value=2, info_filters=(InfoFilter(5, "is", ("x",), ""),))
+        rows, _total = WebRepository(db).leaderboard(5, "value_int", searched=searched)
+        self.assertEqual(rows[0]["place"], 3)
+        self.assertEqual(len(db.statements), 3)                                # the total, the page, their places
+        self.assertTrue(db.statements[1].startswith("SELECT e.id, "))           # left to the optimizer, as every filter
+        self.assertNotIn("LIKE", db.statements[2])                             # ...in the whole ranking
 
     def test_a_total_given_is_not_counted_again(self):
         db = RecordingDb()

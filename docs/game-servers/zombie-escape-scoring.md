@@ -125,7 +125,7 @@ Each category is a list of its own under **Maps** and in game (`!getstats nemesi
 `normal_maps`), and a column of the maps' ranking. Each has its own popularity ranking, which
 decides what a round win pays.
 
-**Finding a map.** Maps → *Entities* → *Advanced search* → *Filter by an info* takes any of these infos, several at once:
+**Finding a map.** Maps → *Advanced search*, on its *Ranking* or its *Entities* tab, → *Filter by an info* takes any of these infos, several at once:
 **Only for** contains `Leader` (or `VIP`, `Admin`), **Only for** is empty (the maps anybody may nominate), **Players
 needed** is at most 30, **Tier** is Extreme. The search is in the address, so it is a link to share.
 
