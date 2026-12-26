@@ -53,7 +53,8 @@ class OverviewTilesTests(WebBase):
         leading.sort(key=lambda stat: not stat["is_main"])            # the main stat (the skill) first, always there
         main = [f"stat:{stat['stat_key']}" for stat in leading][:5]
         self.assertTrue(main)
-        self.assertEqual(tiles(alice), [*main, "builtin:playtime", "builtin:activity", "builtin:last_seen"])
+        self.assertEqual(tiles(alice), [*main, "builtin:playtime", "builtin:active_playtime", "builtin:activity",
+                                         "builtin:last_seen"])
 
         # an entity's page leads with where it stands
         weapon = await self.page(f"/api/servers/test1/entities/weapon/{self.weapon}")

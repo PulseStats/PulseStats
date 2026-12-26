@@ -1352,7 +1352,7 @@ def overview_tiles(entity_type: EntityType, page: str, include_hidden: bool = Fa
     `data.overview_tiles` is the admin's choice, else the pack's order (EntityType.overview_tiles): exactly those,
     leaving out a stat or an info that is gone or hidden from this viewer, and a tile its page does not have. Without
     one, the defaults: an entity's rank then its first main or ranked stats; a profile's first main or ranked stats,
-    playtime, activity and last seen.
+    playtime, active playtime, activity and last seen.
 
     A group counts nothing of its own, so its stats are its members' (`members_type`), added up: one that does not
     add up (a text, a yes/no) is no tile. Its defaults are its members' main stats, `members_main`.
@@ -1380,7 +1380,8 @@ def overview_tiles(entity_type: EntityType, page: str, include_hidden: bool = Fa
                 # where it stands comes first: "#3 by kills" is what a map's or a weapon's page is read for
                 chosen.insert(0, ("builtin", "rank"))
             if page == "player":
-                chosen += [("builtin", "playtime"), ("builtin", "activity"), ("builtin", "last_seen")]
+                chosen += [("builtin", "playtime"), ("builtin", "active_playtime"), ("builtin", "activity"),
+                           ("builtin", "last_seen")]
     infos = {definition.info_key for definition in entity_type.infos.values()
              if include_hidden or not definition.is_hidden}
     shown = {"stat": stats, "info": infos, "builtin": allowed}

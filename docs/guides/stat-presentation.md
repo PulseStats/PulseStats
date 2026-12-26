@@ -453,7 +453,7 @@ pack's order. The admin's choice wins over the pack's, and applying the pack aga
 never undoes it; a pack that sets `null` drops its own order.
 
 Without either a page shows the built-in defaults: an entity's **rank** then its first five main or ranked stats; a
-profile's first five main or ranked stats, playtime, activity and last seen; for a group, its players, their playtime
+profile's first five main or ranked stats, playtime, active playtime, activity and last seen; for a group, its players, their playtime
 and their main stats. The **charts** under the tiles
 are of the chosen stats that the periods keep (`period_tracked`), or of the main stats when none of them is. A stat or
 an info that is deleted later, or hidden from the reader, is left out.

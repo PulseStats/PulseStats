@@ -856,7 +856,7 @@
                 "sections": {"infection": {"name": "Infection", "order": 15}, "defense": {"name": "Defense", "order": 16}, "bosses": {"name": "Bosses", "order": 18}},
                 "dashboard": ["zombie_kills", "infections"],
                 "_comment_ranking_columns_zombie": "the zombie game's own columns rather than css_default's kills and KPD (or, with none chosen, the first stats of the pack - a weapon's kills): what a zombie and a human do",
-                "overview_tiles": ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "@playtime", "@activity", "@last_seen"],
+                "overview_tiles": ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "@playtime", "@active_playtime", "@activity", "@last_seen"],
                 "ranking_columns": ["@rank", "@image", "@name", "info:badge", "skill", "@active_playtime", "@activity", "infections", "zombie_kills", "deaths", "survive_rate", "@last_seen"],
                 "favourites": {
                     "team": {

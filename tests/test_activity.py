@@ -215,7 +215,8 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         """Skill first, then the zombie game's stats: not the first ranked ones of the pack, a weapon's kills each."""
         page = (await self.web.get(f"/api/servers/test1/players/{ALICE}")).json()
         self.assertEqual([tile["key"] for tile in page["tiles"]],
-                         ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "playtime", "activity", "last_seen"])
+                         ["skill", "infections", "zombie_kills", "deaths", "survive_rate", "playtime", "active_playtime",
+                          "activity", "last_seen"])
 
     async def test_the_pack_chooses_the_filters_and_the_banners(self):
         await self.push("map_start", map="ze_test")
