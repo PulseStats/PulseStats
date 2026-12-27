@@ -55,6 +55,9 @@
 #define TEAM_HUMANS    3
 // one field of round_end's living players: the daemon takes 255 characters of a text
 #define PS_ALIVE_SIZE  250
+// How long after a win the winners must stay alive, in seconds. A map's nuke kills the last zombie and wins the round
+// in the middle of what it does: the humans it reaches a moment later died to it too, and did not win.
+#define PS_WIN_SECONDS 1.0
 
 // srcdslab's TopDefenders and TopInfectors (sm-plugin-TopDefenders, sm-plugin-TopInfectors), both optional: their
 // natives are declared here rather than through their includes, so this plugin builds and runs without them, and
@@ -89,6 +92,15 @@ bool g_bPodiumsSent;
 // the ranking was paused when the round ended (#753): its podiums and its scoreboard, sent after round_end, are of a
 // round that counted nothing, even when the ranking has resumed by then
 bool g_bRoundEndPaused;
+// the round just won, not told yet (SendWonRound): its winning team (0 = none waits), its length, whether ZR called a
+// draw after it, and per client the userid of who is still a winner, and the team they were on when they changed it
+int g_iWonTeam;
+int g_iWonDuration;
+bool g_bDrawAfterWin;
+int g_iWinner[MAXPLAYERS + 1];
+bool g_bTeamChanged[MAXPLAYERS + 1];
+int g_iTeamBefore[MAXPLAYERS + 1];
+Handle g_hWonTimer;
 
 // the victim's health just before the hit being dealt (OnTakeDamageAlive), read back by that hit's player_hurt
 int g_iHealthBeforeHit[MAXPLAYERS + 1];
@@ -214,6 +226,7 @@ public void OnMapEnd()
 {
 	// the map's damage belongs to the map period map_end closes (best_defender is a map award)
 	FlushHits();
+	SendWonRound();
 	PulseStats_PushMapEvent("map_end", g_sMap);
 }
 
@@ -221,6 +234,8 @@ public void OnClientDisconnect(int client)
 {
 	// a player who leaves: the damage they did or took goes before the core closes their session
 	FlushHits(client);
+	g_iWinner[client] = 0;
+	g_bTeamChanged[client] = false;
 	g_iInfectedBy[client] = 0;
 	g_fInfectedAt[client] = 0.0;
 }
@@ -284,6 +299,9 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	if (victim < 1 || victim > MaxClients)
 		return;
+	// dead right after the win, whatever killed them: the nuke that won it, a fall
+	if (!IsPlayerAlive(victim))
+		g_iWinner[victim] = 0;
 	// a suicide - an admin's slay included, attacker == victim - is nobody's kill: pushed, it gave the slain
 	// player the zombie kill's points for killing themselves
 	if (attacker == victim)
@@ -416,6 +434,8 @@ public Action Timer_FlushHits(Handle timer)
 public void PulseStats_OnRankingPauseChanged(bool paused)
 {
 	delete PulseStats_TakeHits();
+	// a round won on the other side of the line is not counted on this one; the teams it held back are still told
+	DropWonRound();
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		g_iInfectedBy[client] = 0;
@@ -427,6 +447,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	// what was hit after round_end is not the next round's
 	FlushHits();
+	SendWonRound();
 	g_bPodiumsSent = false;
 	for (int client = 1; client <= MaxClients; client++)
 	{
@@ -503,11 +524,96 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	FlushHits();
 	int winner = event.GetInt("winner");
 	g_bRoundEndPaused = PulseStats_IsPausedNow();
+	// how long the round lasted; not sent for a round whose start this plugin did not see (loaded mid-round)
+	int duration = g_fRoundStartedAt > 0.0 ? RoundToFloor(GetGameTime() - g_fRoundStartedAt) : -1;
+	if (winner == TEAM_HUMANS || winner == TEAM_ZOMBIES)
+	{
+		SendWonRound();
+		HoldWonRound(winner, duration);
+	}
+	else if (g_iWonTeam != 0)
+		g_bDrawAfterWin = true;                // told after the win it follows
+	else
+		PushRoundEnd(winner, duration);
+	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
+	// map does not push the scores the next map has already reset.
+	CreateTimer(1.0, Timer_PushScores, g_bRoundEndPaused, TIMER_FLAG_NO_MAPCHANGE);
+
+	// a round a team won (TopDefenders and TopInfectors crown nobody on a draw), once: next frame, because each
+	// of them ranks the round in its own round_end handler, and nothing says it runs before this one
+	if ((winner == TEAM_HUMANS || winner == TEAM_ZOMBIES) && !g_bPodiumsSent)
+	{
+		g_bPodiumsSent = true;
+		RequestFrame(Frame_PushPodiums);
+	}
+}
+
+/**
+ * A round was won: its winners are the players of the team alive now who still are PS_WIN_SECONDS later, and only then
+ * the daemon is told. The team they won it with is the one of now: zombiereloaded moves the players right after.
+ */
+void HoldWonRound(int team, int duration)
+{
+	g_iWonTeam = team;
+	g_iWonDuration = duration;
+	g_bDrawAfterWin = false;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		g_bTeamChanged[client] = false;
+		g_iWinner[client] = IsClientInGame(client) && GetClientTeam(client) == team && IsPlayerAlive(client)
+			? GetClientUserId(client) : 0;
+	}
+	g_hWonTimer = CreateTimer(PS_WIN_SECONDS, Timer_SendWonRound, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_SendWonRound(Handle timer)
+{
+	g_hWonTimer = null;                       // it is ending: not to be deleted by SendWonRound
+	SendWonRound();
+	return Plugin_Stop;
+}
+
+/** Tell the round that waits, if one does: after a second, or before what must come after it (a round, a map end). */
+void SendWonRound()
+{
+	if (g_iWonTeam == 0)
+		return;
+	int team = g_iWonTeam;
+	g_iWonTeam = 0;
+	delete g_hWonTimer;
+	PushRoundEnd(team, g_iWonDuration);
+	if (g_bDrawAfterWin)
+		PushRoundEnd(0, g_iWonDuration);
+	PushHeldTeams();
+}
+
+/** The round that waits is not told at all: the ranking was paused or resumed since it was won. */
+void DropWonRound()
+{
+	if (g_iWonTeam == 0)
+		return;
+	g_iWonTeam = 0;
+	delete g_hWonTimer;
+	PushHeldTeams();
+}
+
+/** The team changes since the win, after it: the daemon gives a win to the side each player is on when it arrives. */
+void PushHeldTeams()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_bTeamChanged[client])
+			PushClientTeam(client, _, g_iTeamBefore[client]);
+		g_bTeamChanged[client] = false;
+	}
+}
+
+void PushRoundEnd(int winner, int duration)
+{
 	PulseStatsEvent data = new PulseStatsEvent("round_end");
 	data.SetString("map", g_sMap);
-	// how long the round lasted; not sent for a round whose start this plugin did not see (loaded mid-round)
-	if (g_fRoundStartedAt > 0.0)
-		data.SetInt("duration", RoundToFloor(GetGameTime() - g_fRoundStartedAt));
+	if (duration >= 0)
+		data.SetInt("duration", duration);
 	switch (winner)
 	{
 		case TEAM_HUMANS:
@@ -526,28 +632,17 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		}
 	}
 	if (winner == TEAM_HUMANS || winner == TEAM_ZOMBIES)
-		SetAlivePlayers(data, winner);
+		SetAlivePlayers(data);
 	data.Send();
-	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
-	// map does not push the scores the next map has already reset.
-	CreateTimer(1.0, Timer_PushScores, g_bRoundEndPaused, TIMER_FLAG_NO_MAPCHANGE);
-
-	// a round a team won (TopDefenders and TopInfectors crown nobody on a draw), once: next frame, because each
-	// of them ranks the round in its own round_end handler, and nothing says it runs before this one
-	if ((winner == TEAM_HUMANS || winner == TEAM_ZOMBIES) && !g_bPodiumsSent)
-	{
-		g_bPodiumsSent = true;
-		RequestFrame(Frame_PushPodiums);
-	}
 }
 
 /**
- * Who of the winning team is alive right now, as their userids: ",12,15,". The daemon hears of a spawn or a death at
- * once, while this event waits in the queue: a dead human who respawned before it arrived was paid for the win.
+ * Who won the round alive, as their userids: ",12,15,". The daemon hears of a spawn or a death at once, while this event
+ * waits in the queue: a dead human who respawned before it arrived was paid for the win.
  * "," is nobody; the daemon takes an empty field for a plugin that does not say. A field holds 255 characters at most,
  * so a full server's go on in a second one.
  */
-void SetAlivePlayers(PulseStatsEvent data, int team)
+void SetAlivePlayers(PulseStatsEvent data)
 {
 	char alive[2][PS_ALIVE_SIZE];
 	char userid[16];
@@ -555,9 +650,9 @@ void SetAlivePlayers(PulseStatsEvent data, int team)
 	alive[0] = ",";
 	for (int client = 1; client <= MaxClients; client++)
 	{
-		if (!IsClientInGame(client) || GetClientTeam(client) != team || !IsPlayerAlive(client))
+		if (g_iWinner[client] == 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 			continue;
-		FormatEx(userid, sizeof(userid), "%d,", GetClientUserId(client));
+		FormatEx(userid, sizeof(userid), "%d,", g_iWinner[client]);
 		if (field == 0 && strlen(alive[0]) + strlen(userid) >= PS_ALIVE_SIZE)
 		{
 			field = 1;
@@ -654,8 +749,17 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	int oldteam = event.GetInt("oldteam");
-	if (client > 0)
-		PushClientTeam(client, event.GetInt("team"), oldteam);
+	if (client < 1)
+		return;
+	// a round was just won and waits: its event goes first (PushHeldTeams)
+	if (g_iWonTeam != 0)
+	{
+		if (!g_bTeamChanged[client])
+			g_iTeamBefore[client] = oldteam;
+		g_bTeamChanged[client] = true;
+		return;
+	}
+	PushClientTeam(client, event.GetInt("team"), oldteam);
 }
 
 void PushClientTeam(int client, int team = -1, int oldteam = -1)

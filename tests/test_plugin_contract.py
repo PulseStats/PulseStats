@@ -1560,7 +1560,20 @@ class ZombieEscapeTests(unittest.TestCase):
 
     def test_a_round_says_who_was_alive_when_it_was_won(self):
         """A spawn is told at once and round_end waits in the queue: the living are read in the hook, not on arrival."""
-        self.assertIn("SetAlivePlayers(data, winner);", self.zombie.code["Event_RoundEnd"][1])
+        codes = self.zombie.code
+        self.assertIn("HoldWonRound(winner, duration);", codes["Event_RoundEnd"][1])
+        self.assertIn("IsPlayerAlive(client)", codes["HoldWonRound"][1])
+        # the nuke that wins the round goes on killing: who dies within the second is no winner, whatever killed them
+        death = codes["Event_PlayerDeath"][1]
+        self.assertLess(death.index("g_iWinner[victim] = 0;"), death.index("attacker == victim"))
+        self.assertIn("SetAlivePlayers(data);", codes["PushRoundEnd"][1])
+        # told before what comes after it: the next round, the map's end, and the teams zombiereloaded balances
+        for name, after in (("Event_RoundStart", 'PulseStatsEvent("round_start")'), ("OnMapEnd", '"map_end"')):
+            self.assertLess(codes[name][1].index("SendWonRound();"), codes[name][1].index(after), name)
+        self.assertLess(codes["SendWonRound"][1].index("PushRoundEnd(team"), codes["SendWonRound"][1].index("PushHeldTeams()"))
+        team = codes["Event_PlayerTeam"][1]
+        self.assertLess(team.index("if (g_iWonTeam != 0)"), team.index("PushClientTeam("))
+        self.assertIn("DropWonRound();", codes["PulseStats_OnRankingPauseChanged"][1])
         body = self.zombie.code["SetAlivePlayers"][1]
         self.assertIn("!IsPlayerAlive(client)", body)
         self.assertIn('data.SetString("alive", alive[0])', body)
