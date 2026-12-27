@@ -113,8 +113,8 @@ fewer: 5 for the first with 20. It never goes under a quarter (`css_zombie.crowd
 ## Zombie Escape
 
 `css_ze`. A zombie gets 2 for killing a human (`human_kill_skill_points`) and 1 for infecting one (`infect_skill_points`), or 2 on a
-Knife map (`knife_map_infect_points`). A human gets 1 for every 1250 damage to zombies (`human_damage_required`), or every 2000 on a
-Nemesis or Knife map (`special_map_damage_required`), and nothing for the kill itself. A human also
+Knife map (`knife_map_infect_points`). A human gets 1 for every 1250 to 4000 damage to zombies, by how many zombies there
+are ([below](#2-how-many-are-playing)), and nothing for the kill itself. A human also
 earns with map wins, bosses, defending and the podiums. Four things decide how much.
 
 ### 1. The map
@@ -159,8 +159,24 @@ points = 25 x map's part x players' part / place      1 at least
 On a Nemesis map the first defender's 25 is a 2, on a Knife map a 0, and the first infector's a 5 on both. The part of a place is
 `podium_place_factor`.
 
-**Defending** gives 1 point for each 1250 damage with 64 players, for each 2500 with 32 and for each 5000 with 16 or fewer
-(`human_damage_needed`): the damage grows instead of the point shrinking.
+**Defending** gives 1 point for so much damage (`human_damage_needed`), and the damage grows instead of the point shrinking:
+
+```text
+damage = 100 x zombies, from 1250 to 4000      / the players' part      Normal
+         5000 on a Nemesis map, 10000 on a Knife one, / the players' part
+```
+
+| Damage for 1 point | 64 players | 32 players | 16 players |
+|---|---|---|---|
+| Normal, up to 12 zombies | 1250 | 2500 | 5000 |
+| Normal, 20 zombies | 2000 | 4000 | - |
+| Normal, 30 zombies | 3000 | 6000 | - |
+| Normal, 40 zombies or more | 4000 | - | - |
+| Nemesis | 5000 | 10000 | 20000 |
+| Knife (the knife's own damage never counts) | 10000 | 20000 | 40000 |
+
+The keys: `human_damage_per_zombie` (100), `human_damage_required` (1250), `human_damage_most` (4000),
+`special_map_damage_required` (5000) and `knife_map_damage_required` (10000).
 
 ### 3. The boss
 

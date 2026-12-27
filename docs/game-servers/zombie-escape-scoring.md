@@ -3,7 +3,7 @@
 !!! abstract "In short"
     - Every round the humans win pays the ones alive, by how often the map is played. A boss pays the players who hit it, by how much they did and by how often it wins.
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
-    - A human gets a point for every 1250 damage to zombies (`human_damage_required`), and for every 2000 on a Nemesis or a Knife map (`special_map_damage_required`).
+    - A human gets a point for every 100 damage per zombie there is, from 1250 (`human_damage_required`) to 4000 (`human_damage_most`). On a Nemesis map it takes 5000 (`special_map_damage_required`), on a Knife map 10000 (`knife_map_damage_required`).
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
 
@@ -24,7 +24,7 @@ part = players / crowd_full_players      held between crowd_min_percent and 100%
 | `crowd_min_percent` | `25` | The least a quiet server pays. |
 
 With 32 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending gives
-its points for more damage instead: 2500 rather than `human_damage_required` (1250), 4000 rather than 2000 on a Nemesis or a Knife map. The players are the ones `MinPlayers`
+its points for more damage instead: twice as much, as [the table](../packs/formulas.md#2-how-many-are-playing) says. The players are the ones `MinPlayers`
 counts: playing, not spectating or AFK, and no bots (`MinPlayersActive`, `MinPlayersBot`). They are counted when the
 round ends, the boss falls or the hit lands.
 

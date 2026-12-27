@@ -378,11 +378,32 @@ class ScoringTests(ZeServer):
         self.server.config.set_override("css_zescape.crowd_full_players", 4)
         self.assertEqual(await hit(1250), 4)                                      # a full server again: one for 1250
 
+    async def test_defending_takes_more_damage_with_more_zombies(self):
+        await self.start(crowd_full_players=4)
+
+        async def takes(damage, zombies):
+            """Whether a point takes exactly this much damage with this many zombies."""
+            given = []
+            for one in (damage - 1, 1):
+                before = self.points()[0]
+                await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=one, hits=1,
+                                humans_count=30, zombies_count=zombies)
+                given.append(self.points()[0] - before)
+            self.entities.set_entity_stat("player", BOB, "damage_total", "absolute", 0)
+            return given == [0, 1]
+
+        for zombies, damage in ((0, 1250), (5, 1250), (12, 1250), (20, 2000), (30, 3000), (40, 4000), (55, 4000)):
+            self.assertTrue(await takes(damage, zombies), (zombies, damage))
+        self.server.config.set_override("css_zescape.crowd_full_players", 8)       # half full: twice the damage
+        self.assertTrue(await takes(4000, 20))
+        self.server.config.set_override("css_zescape.human_damage_per_zombie", 0)
+        self.assertTrue(await takes(2500, 20))
+
     async def test_defending_takes_more_damage_on_nemesis_and_knife_maps(self):
         await self.start()
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
         paid = 0
-        for name, damage in (("ze_nem", 2000), ("ze_knife", 2000), ("ze_test", 1250)):
+        for name, damage in (("ze_nem", 5000), ("ze_knife", 10000), ("ze_test", 1250)):
             await self.push("map_start", map=name)
             self.entities.set_entity_stat("player", BOB, "damage_total", "absolute", 0)
             await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage - 1, hits=1)
