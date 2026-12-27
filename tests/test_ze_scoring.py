@@ -368,21 +368,39 @@ class ScoringTests(ZeServer):
                              [[25, 13, 8], [19, 9, 6], [13, 6, 4], [6, 3, 2]])
             self.assertEqual(await places(event, 16, worth=0.1), [1, 1, 1])        # a place is worth a point at least
 
-    async def test_defending_takes_more_damage_with_few_players(self):
-        await self.start(crowd_full_players=8)
-        async def hit(damage):
-            await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage, hits=1)
-            return self.points()[0]
+    async def test_defending_takes_more_damage_with_more_zombies(self):
+        await self.start(crowd_full_players=4)
 
-        self.assertEqual([await hit(2000), await hit(600), await hit(5000)], [0, 1, 3])      # one for 2500
-        self.server.config.set_override("css_zescape.crowd_full_players", 4)
-        self.assertEqual(await hit(1250), 4)                                      # a full server again: one for 1250
+        async def takes(damage, zombies):
+            """Whether a point takes exactly this much damage with this many zombies."""
+            given = []
+            for one in (damage - 1, 1):
+                before = self.points()[0]
+                await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=one, hits=1,
+                                humans_count=30, zombies_count=zombies)
+                given.append(self.points()[0] - before)
+            self.entities.set_entity_stat("player", BOB, "damage_total", "absolute", 0)
+            return given == [0, 1]
+
+        for zombies, damage in ((0, 1250), (5, 1250), (12, 1250), (20, 2000), (30, 3000), (40, 4000), (55, 4000)):
+            self.assertTrue(await takes(damage, zombies), (zombies, damage))
+        self.server.config.set_override("css_zescape.crowd_full_players", 64)      # a quiet server never needs more
+        self.assertTrue(await takes(2000, 20))
+        self.assertTrue(await takes(1250, 3))
+        self.server.config.set_override("css_zescape.human_damage_per_zombie", 0)
+        self.assertTrue(await takes(1250, 20))
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
+        for name, full in (("ze_nem", 5000), ("ze_knife", 10000)):                # 4 playing of 4, of 8 and of 64
+            await self.push("map_start", map=name)
+            for players, damage in ((4, full), (8, full // 2), (64, full // 4)):
+                self.server.config.set_override("css_zescape.crowd_full_players", players)
+                self.assertTrue(await takes(damage, 3), (name, players))
 
     async def test_defending_takes_more_damage_on_nemesis_and_knife_maps(self):
         await self.start()
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
         paid = 0
-        for name, damage in (("ze_nem", 2000), ("ze_knife", 2000), ("ze_test", 1250)):
+        for name, damage in (("ze_nem", 5000), ("ze_knife", 10000), ("ze_test", 1250)):
             await self.push("map_start", map=name)
             self.entities.set_entity_stat("player", BOB, "damage_total", "absolute", 0)
             await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage - 1, hits=1)

@@ -368,7 +368,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 }
 
 /** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all. */
-void PushZombieHurt(PulseStatsHits hit)
+void PushZombieHurt(PulseStatsHits hit, int humans, int zombies)
 {
 	PulseStatsEvent data = new PulseStatsEvent("player_hurt");
 	data.SetString("victim", hit.victimId);
@@ -377,6 +377,8 @@ void PushZombieHurt(PulseStatsHits hit)
 	data.SetInt("damage", hit.damage);
 	data.SetInt("hits", hit.hits);
 	data.SetInt("hitgroup", hit.hitgroup);
+	data.SetInt("humans_count", humans);
+	data.SetInt("zombies_count", zombies);
 	data.Send();
 }
 
@@ -385,10 +387,13 @@ void FlushHits(int client = 0)
 {
 	ArrayList hits = PulseStats_TakeHits(client);
 	PulseStatsHits hit;
+	// how many zombies there were to shoot at: what the damage is worth depends on it (games/css_ze.json)
+	int humans = hits.Length > 0 ? CountPlayers(TEAM_HUMANS) : 0;
+	int zombies = hits.Length > 0 ? CountPlayers(TEAM_ZOMBIES) : 0;
 	for (int i = 0; i < hits.Length; i++)
 	{
 		hits.GetArray(i, hit);
-		PushZombieHurt(hit);
+		PushZombieHurt(hit, humans, zombies);
 	}
 	delete hits;
 }

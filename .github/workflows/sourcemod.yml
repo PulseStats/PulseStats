@@ -34,6 +34,8 @@ jobs:
       - name: Compiler and includes
         run: |
           echo "Using SourceMod version: $SOURCEMOD"
+          # a download that fails for a moment (a 503) is tried again, not a failed build
+          printf 'retry = 5\nretry-all-errors\nretry-delay = 5\n' > "$HOME/.curlrc"
           curl -sSfL "https://sm.alliedmods.net/smdrop/1.12/sourcemod-${SOURCEMOD}-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           SP="$RUNNER_TEMP/addons/sourcemod/scripting"
           INC="$SP/include"
