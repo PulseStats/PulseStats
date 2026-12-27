@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 154 stats, 27 events, 99 formulas, 18 awards |
+| Holds | 155 stats, 27 events, 99 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -32,6 +32,7 @@ The tables are the pack's defaults. A server changes any of them on its **Config
 | Round end | each player it pays (*Map win points given*) | [Points of a human who won a round](#c-css-zescape-map-win-payout) or [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout) |
 | Round end | each player it pays (*Solo, duo and trio points given*) | [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout) |
 | Boss defeated | each player it pays (*Players rewarded*) | [Points of a boss for the whole team](#c-css-zescape-boss-team-payout) |
+| Boss defeated | each player it pays (*Players rewarded*) | **+1** ([Points for taking part in a boss fight](#c-css-zescape-boss-fight-skill-points)) |
 | Player fought a boss | the attacker | [Points of a player who hit the boss](#c-css-zescape-boss-helper-points) |
 | Top defender of the round | the player | [Points of a top defender](#c-css-zescape-top-defender-payout) |
 | Top infector of the round | the player | [Points of a top infector](#c-css-zescape-top-infector-payout) |
@@ -64,15 +65,15 @@ On the server's **Configuration** page.
 | <span id="c-css-zescape-special-map-damage-required"></span>`css_zescape.special_map_damage_required` | `10000` | The same on a Nemesis or MG map with a full server (crowd_full_players). Fewer players need less, down to fixed_map_damage_least. |
 | <span id="c-css-zescape-knife-map-damage-required"></span>`css_zescape.knife_map_damage_required` | `20000` | The same on a Knife map with a full server (crowd_full_players). Fewer players need less, down to fixed_map_damage_least. The knife's own damage never counts. |
 | <span id="c-connectannounce"></span>`ConnectAnnounce` | `true` | Announce in chat who connected, with their skill and their country. |
+| <span id="c-css-zescape-boss-by-record"></span>`css_zescape.boss_by_record` | `false` | true: a boss pays by its record, less when the humans nearly always beat it and more when it often wins (boss_multiplier_min to boss_multiplier_max). false: every boss is worth the same. |
 | <span id="c-milestoneinfections"></span>`MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | The infections announced as milestones, written like MilestoneKills. |
-| <span id="c-css-zescape-boss-reward-who"></span>`css_zescape.boss_reward_who` | `helpers` | Who gets the points of a boss that is taken down. helpers: the players who hit it, by how much. team: every human on the server the same. Who hit it has boss_fight_skill_points on top. |
+| <span id="c-css-zescape-boss-reward-who"></span>`css_zescape.boss_reward_who` | `helpers` | Who gets the points of a boss that is taken down. helpers: a point for every human and the rest by the hits. team: every human the same, all of it, and who hit it boss_fight_skill_points on top. |
 | <span id="c-css-zescape-boss-helper-min-percent"></span>`css_zescape.boss_helper_min_percent` | `10` | How much of an average hitter's damage (or hits) a player must have done for the boss to count as one they beat (Bosses beaten), in percent. 0: one hit is enough. |
 | <span id="c-css-zescape-boss-max-health-left"></span>`css_zescape.boss_max_health_left` | `50` | A fight BossHP calls won pays nothing when the boss still had more than this percent of its health: the map removed it, nobody took it down. 100: always pays. |
 | <span id="c-css-zescape-boss-multiplier-min"></span>`css_zescape.boss_multiplier_min` | `0.25` | The least a worked out boss multiplier can be. |
 | <span id="c-css-zescape-boss-multiplier-max"></span>`css_zescape.boss_multiplier_max` | `2.5` | The most a worked out boss multiplier can be. |
 | <span id="c-css-zescape-map-win-who"></span>`css_zescape.map_win_who` | `alive` | Who a won round pays. alive: the winners still alive, the humans who escaped. team: the whole side, dead or alive. |
 | <span id="c-css-zescape-map-announce-seconds"></span>`css_zescape.map_announce_seconds` | `-1` | How long into a map its round starts tell everybody what a win pays, in seconds. -1: every round of the map. 0: never. |
-| <span id="c-css-zescape-boss-max-hits-percent"></span>`css_zescape.boss_max_hits_percent` | `200` | The most a player's hits can multiply the boss points by, in percent of the average hitter's. 200: twice the points. |
 | <span id="c-css-zescape-new-map-plays"></span>`css_zescape.new_map_plays` | `5` | A map played fewer times than this pays from new_map_win_points instead of map_win_points. 0: every map pays from map_win_points. |
 | <span id="c-css-zescape-nemesis-fixed-win"></span>`css_zescape.nemesis_fixed_win` | `true` | Whether a win and the podiums on a Nemesis map pay the fixed points. false: like a Normal map, by how often it is played. |
 | <span id="c-css-zescape-knife-fixed-win"></span>`css_zescape.knife_fixed_win` | `true` | Whether a win and the podiums on a Knife map pay the fixed points. false: like a Normal map, by how often it is played. |
@@ -137,8 +138,8 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 
 | Name | Key | Default | What it does |
 |---|---|---|---|
-| <span id="c-css-zescape-boss-fight-skill-points"></span>Points for taking part in a boss fight | `css_zescape.boss_fight_skill_points` | **1** | Skill of everybody who hit a boss that was taken down (BossHP), however little. |
-| <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **5** | Boss points of a map none are typed on: what the average hitter of a boss gets, before its multiplier. Who hit it twice as much gets twice that. |
+| <span id="c-css-zescape-boss-fight-skill-points"></span>Points for taking part in a boss fight | `css_zescape.boss_fight_skill_points` | **1** | Skill every human gets for a boss that is taken down, whether they hit it or not. A player who hit it gets it too, on any side. |
+| <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **9** | Points of the top hitter's hits, on top of boss_fight_skill_points. The others get their part of it: half the top hitter's hits, half the points. For the maps with no boss points of their own. |
 | <span id="c-css-zescape-boss-top-hitter-skill-points"></span>Points for the top hitter of a boss | `css_zescape.boss_top_hitter_skill_points` | **0** | Extra skill of the human who hit a defeated boss the most. 0: their hits are their reward. |
 | <span id="c-css-zescape-boss-human-kill-points"></span>Points for a boss kill of a human | `css_zescape.boss_human_kill_points` | **2** | Boss points a boss gets for each human it kills. |
 | <span id="c-css-zescape-boss-wipe-points"></span>Points for a boss wipe | `css_zescape.boss_wipe_points` | **25** | Boss points a boss gets for wiping out the humans, with a full server in the fight (crowd_full_players). |
@@ -339,9 +340,10 @@ Used by: [Boss points multiplier](#c-css-zescape-boss-multiplier).
 What a boss's points are multiplied by, worked out when the fight starts.
 
 - **Typed on the boss's page**: when `boss.infos.multiplier >= 0`, `boss.infos.multiplier`
+- **Every boss is worth the same**: when `not config.css_zescape.boss_by_record`, `1`
 - otherwise `max(config.css_zescape.boss_multiplier_min, min(config.css_zescape.boss_multiplier_max, config.css_zescape.boss_record_factor))`
 
-Reads: [`css_zescape.boss_multiplier_max`](#c-css-zescape-boss-multiplier-max), [`css_zescape.boss_multiplier_min`](#c-css-zescape-boss-multiplier-min), [Boss difficulty by its record](#c-css-zescape-boss-record-factor).
+Reads: [`css_zescape.boss_by_record`](#c-css-zescape-boss-by-record), [`css_zescape.boss_multiplier_max`](#c-css-zescape-boss-multiplier-max), [`css_zescape.boss_multiplier_min`](#c-css-zescape-boss-multiplier-min), [Boss difficulty by its record](#c-css-zescape-boss-record-factor).
 
 Used by: Bosses: Points multiplier, on Boss Start.
 
@@ -349,11 +351,11 @@ Used by: Bosses: Points multiplier, on Boss Start.
 
 `css_zescape.boss_helper_points`
 
-What a player who hit a boss that was taken down gets: a point for taking part and the boss's points by how much they hit it, boss_max_points at most, times the part a round win pays (boss_win_share).
+What a player's hits on a boss that was taken down give, next to its top hitter's: boss_max_points at most with the point every human gets, times the part a round win pays (boss_win_share).
 
 - **Not really taken down, or a boss that pays nothing**: when `not config.css_zescape.boss_beaten or boss.stats.worth == 0`, `0`
 - **The boss's points go to the whole team**: when `config.css_zescape.boss_reward_who == 'team'`, `config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0)`
-- otherwise `max(config.css_zescape.boss_fight_skill_points, int(min(config.css_zescape.boss_max_points, config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0) + config.css_zescape.boss_worth_points * config.css_zescape.boss_hits_factor) * config.css_zescape.boss_win_share + 0.5))`
+- otherwise `max(config.css_zescape.boss_fight_skill_points, int(min(config.css_zescape.boss_max_points, config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0) + config.css_zescape.boss_worth_points * config.css_zescape.boss_hits_factor) * config.css_zescape.boss_win_share + 0.5)) - (config.css_zescape.boss_fight_skill_points if attacker.infos.current_team and attacker.infos.current_team.target_name == 'humans' else 0)`
 
 Reads: [Was the boss taken down](#c-css-zescape-boss-beaten), [Points for taking part in a boss fight](#c-css-zescape-boss-fight-skill-points), [How much a player hit the boss](#c-css-zescape-boss-hits-factor), [Most points a boss gives a player](#c-css-zescape-boss-max-points), [`css_zescape.boss_reward_who`](#c-css-zescape-boss-reward-who), [Points for the top hitter of a boss](#c-css-zescape-boss-top-hitter-skill-points), [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share), [Points of the boss](#c-css-zescape-boss-worth-points).
 
@@ -376,7 +378,7 @@ Used by: [Points of the boss](#c-css-zescape-boss-worth-points).
 
 `css_zescape.boss_worth_points`
 
-What this boss gives the average hitter on a full server and a map that pays 100%: the map's boss points x the boss's multiplier.
+What this boss gives its top hitter for the hits, on a full server and a map that pays 100%: the map's boss points x the boss's multiplier.
 
 ```text
 config.css_zescape.boss_base_points * boss.stats.worth
@@ -418,12 +420,12 @@ Used by: Teams: Players rewarded, on Boss defeated.
 
 `css_zescape.boss_hits_factor`
 
-How much a player hit the boss next to the average hitter: 1 is as much, 0.5 half, held at boss_max_hits_percent.
+How much a player hit the boss next to its top hitter: 1 is as much, 0.5 half.
 
-- **A BossHP that does not say who did how much**: when `event.hitters == 0`, `1`
-- otherwise `min(config.css_zescape.boss_max_hits_percent / 100, event.share * event.hitters)`
-
-Reads: [`css_zescape.boss_max_hits_percent`](#c-css-zescape-boss-max-hits-percent).
+- **A BossHP that does not say who did how much**: when `event.hitters == 0`, `0.5`
+- **The top hitter**: when `event.rank == 1`, `1`
+- **Next to the top hitter**: when `boss.stats.top_share > 0`, `min(1, event.share / boss.stats.top_share)`
+- **The top hitter is not known (a bot): next to twice the average**: otherwise `min(1, event.share * event.hitters / 2)`
 
 Used by: [Points of a player who hit the boss](#c-css-zescape-boss-helper-points).
 
@@ -615,7 +617,7 @@ The points of each action, told in game ([how it is written](../guides/game-pack
 |---|---|---|
 | <span id="c-css-zescape-points-groups"></span>`css_zescape.points_groups` | <code>round: Winning a round &#124; boss: Bosses &#124; humans: As a human &#124; zombies: As a zombie</code> | The groups of the game's !pointsinfo, in order: group: name, \| between them. |
 | <span id="c-css-zescape-points-list-round"></span>`css_zescape.points_list.round` | <code>Round win: {config.css_zescape.map_win_payout} &#124; Solo win, on top [small_win_alive=1]: {config.css_zescape.small_win_payout} &#124; Duo win, on top [small_win_alive=2]: {config.css_zescape.small_win_payout} &#124; Trio win, on top [small_win_alive=3]: {config.css_zescape.small_win_payout} &#124; Zombies win: {config.css_zescape.zombie_win_payout} &#124; Mother Zombie, the zombies win: {config.css_zescape.mother_zombie_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
-| <span id="c-css-zescape-points-list-boss"></span>`css_zescape.points_list.boss` | <code>Boss taken down, at most: {max(config.css_zescape.boss_fight_skill_points, int(config.css_zescape.boss_max_points * config.css_zescape.boss_win_share + 0.5))} &#124; Hitting it once: {config.css_zescape.boss_fight_skill_points}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
+| <span id="c-css-zescape-points-list-boss"></span>`css_zescape.points_list.boss` | <code>Boss taken down, every human: {config.css_zescape.boss_fight_skill_points} &#124; Its top hitter, in all: {max(config.css_zescape.boss_fight_skill_points, int(min(config.css_zescape.boss_max_points, config.css_zescape.boss_fight_skill_points + config.css_zescape.boss_kill_skill_points) * config.css_zescape.boss_win_share + 0.5))}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 | <span id="c-css-zescape-points-list-humans"></span>`css_zescape.points_list.humans` | <code>Damage, up to 12 zombies [zombies_count=12]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Damage, 25 zombies [zombies_count=25]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Damage, 40 zombies or more [zombies_count=40]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Damage to zombies: {config.css_zescape.human_damage_points if map and map.infos.category != 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Killing a zombie: {config.css_zescape.zombie_kill_payout} &#124; Killing a zombie with a knife [weapon=knife]: {config.css_zescape.zombie_kill_payout} &#124; Top defender #1 [rank=1]: {config.css_zescape.top_defender_payout} &#124; Top defender #2 [rank=2]: {config.css_zescape.top_defender_payout} &#124; Top defender #3 [rank=3]: {config.css_zescape.top_defender_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 | <span id="c-css-zescape-points-list-zombies"></span>`css_zescape.points_list.zombies` | <code>Infecting a human: {config.css_zescape.infect_payout} &#124; Killing a human: {config.css_zescape.human_kill_skill_points} &#124; Who you infected infects: {config.css_zescape.super_infect_skill_points} &#124; Top infector #1 [rank=1]: {config.css_zescape.top_infector_payout} &#124; Top infector #2 [rank=2]: {config.css_zescape.top_infector_payout} &#124; Top infector #3 [rank=3]: {config.css_zescape.top_infector_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 
@@ -772,7 +774,7 @@ On the server's **Notifications** page: its words, its colours and when it is se
     `notify.skill.boss_fight_end.attacker`
 
     ```text
-    {config.ChatTag} You helped take down {purple}{boss.name if boss else 'the boss'}{default}{yellow}{' as its top hitter' if event.rank == 1 else ''}{default}: you got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} {grey}({format_num(attacker.stats.skill)}){default}
+    {config.ChatTag} You got {yellow}{variables.attacker_skill_change} {'point' if abs(variables.attacker_skill_change) == 1 else 'points'}{default} {grey}({format_num(attacker.stats.skill)}){default} for your hits on {purple}{boss.name if boss else 'the boss'}{default}{yellow}{' as its top hitter' if event.rank == 1 else ''}{default}
     ```
 
 ??? note "Skill: Top defender of the round → the player"
@@ -1064,7 +1066,7 @@ In **bold**, the ones players and things can be ranked by.
 | Boss wipes | `boss_wipes` | +1 on Boss wiped the humans. |
 | Total boss damage | `boss_damage_total` | + the damage of Boss damaged. |
 
-### Bosses (14)
+### Bosses (15)
 
 *Bosses*
 
@@ -1098,6 +1100,7 @@ In **bold**, the ones players and things can be ranked by.
 
 | Stat | Key | What it counts |
 |---|---|---|
+| Top hitter's part | `top_share` | The part of the last fight's damage its top hitter dealt (0 to 1): the other hitters are paid next to it. 0 until the top hitter of a fight is told. |
 | **Points multiplier** | `worth` | What this boss's points are multiplied by (css_zescape.boss_multiplier). Worked out when a fight starts, from the fights before it. |
 
 ### Hit Groups (1)
@@ -1117,7 +1120,7 @@ In **bold**, the ones players and things can be ranked by.
 | Rounds lost | `rounds_lost` | Rounds the other side won. Taken from the other side's round wins at every round_end, so it is right from the first round of a server that has counted for years. |
 | Top defenders | `top_defenders` | Rounds a player of this side was THE top defender. |
 | Top infectors | `top_infectors` | Rounds a player of this side was THE top infector. |
-| Players rewarded | `rewarded_players` | With css_zescape.boss_reward_who at team: players of this side given the skill of a boss kill and a bosses_beaten. boss_dead is pushed ONCE and this loops over the humans on the server. Each turn tells its player too. |
+| Players rewarded | `rewarded_players` | Players of this side given points for a boss taken down: css_zescape.boss_fight_skill_points each, or all its points and a bosses_beaten with css_zescape.boss_reward_who at team. boss_dead is pushed ONCE and this loops over the players. |
 
 *Bosses*
 
@@ -1167,7 +1170,7 @@ What is known about a player, a map or a team, next to what is counted.
 | Chat messages | Message | `text` | What was said |
 | Chat messages | Sent by | `player` |  |
 | Bosses | Points multiplier (set by hand) | `multiplier` | What this boss's points are multiplied by, typed by an admin: 1 is a normal boss, 2 pays double, 0 pays nothing (a small NPC). -1: worked out from how often it wins (css_zescape.boss_record_factor). |
-| Maps | Boss points (set by hand) | `boss_points` | What a boss of this map gives a player who hit it as much as the average hitter, before the boss's own multiplier, typed by an admin. 0: only the point of taking part. -1: css_zescape.boss_kill_skill_points. |
+| Maps | Boss points (set by hand) | `boss_points` | What the hits of a boss of this map's top hitter give, before the boss's own multiplier, typed by an admin. 0: only the point every human gets. -1: css_zescape.boss_kill_skill_points. |
 | Bosses | Health counted in | `health_kind` | Damage: a breakable, every hit takes the damage of its bullet. Hits: a counter, every hit takes the same whatever the weapon. From BossHP's boss_start. |
 | Bosses | Health of the last fight | `max_health` | The most health it had in its last fight. Many maps scale it with the humans. |
 | Bosses | Health left at the end of the last fight (%) | `last_health_left` | 0 when the humans took it down, how close they were when it wiped them. |

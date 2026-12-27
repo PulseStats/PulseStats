@@ -185,29 +185,32 @@ The keys: `human_damage_per_zombie` (100), `human_damage_required` (1250), `huma
 
 ### 3. The boss
 
+Every human gets **1** when a boss is taken down. The hits give the rest, next to the top hitter's:
+
 ```text
-points = (1 + map's boss points x boss multiplier x your hits / the average hitter's, 10 at most) x the win's part
+points = (1 + 9 x your hits / the top hitter's, 10 at most) x the win's part      1 at least
 ```
 
 | Part | Key | |
 |---|---|---|
-| `1` | `boss_fight_skill_points` | For everybody who hit it at least once |
-| map's boss points | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (5) |
-| boss multiplier | `boss_multiplier` | **Points multiplier** on the boss's page, else by its record: a boss that wins half its fights is x1, one that nearly always wins close to x2 |
-| your hits | `boss_hits_factor` | 1 for as much as the average hitter, at most 2 (`boss_max_hits_percent`) |
-| `10` | `boss_max_points` | The most a boss gives, where a win gives 25 |
+| `1` | `boss_fight_skill_points` | For every human, whether they hit it or not |
+| `9` | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (9) |
+| your hits | `boss_hits_factor` | 1 for the top hitter, 0.5 for half their hits |
+| `10` | `boss_max_points` | The most a boss gives a player, where a win gives 25 |
 | the win's part | `boss_win_share` | What a round win pays there of its 25: the map's part x the players' part, or 3 of 25 on a Nemesis or Knife map |
 
-On a boss that is x1, with 5 boss points, on a map that pays 100%:
+On a map that pays 100%:
 
-| You hit it | 64 players | 32 players |
-|---|---|---|
-| once, by accident | 1 | 1 |
-| half as much as the average | 4 | 2 |
-| as much as the average | 6 | 3 |
-| twice as much, or more | 10 | 5 |
+| You hit it | 64 players | 32 players | 16 players |
+|---|---|---|---|
+| the most | 10 | 5 | 3 |
+| three quarters of the top hitter's | 8 | 4 | 2 |
+| half | 6 | 3 | 1 |
+| a quarter | 3 | 2 | 1 |
+| never | 1 | 1 | 1 |
 
-Whoever hit it gets the point of taking part at least, on the most played map too.
+Every boss is worth the same. `boss_by_record` = `true` pays an easy one less and a hard one more, and a **Points multiplier** typed on
+a boss's page is used either way.
 
 **The boss earns points too**, for the ranking of the bosses: 2 for each human it kills (`boss_human_kill_points`) and, when it
 wipes them, 25 with 64 players in the fight, 13 with 32 and 6 with 16 or fewer (`boss_wipe_payout`).
@@ -223,6 +226,7 @@ each **Mother Zombie** of the round 5 more (`mother_zombie_win_points`), times t
 |---|---|
 | Pay every human of a won round, dead or alive | `map_win_who` = `team` |
 | Pay a boss to the whole team | `boss_reward_who` = `team` |
+| Pay a boss by how often it wins | `boss_by_record` = `true` |
 | Ignore how many are playing | `crowd_full_players` = `0` |
 | Pay Nemesis or Knife maps like the others | `nemesis_fixed_win` or `knife_fixed_win` = `false` |
 | Pay for killing zombies | `zombie_kill_skill_points` above `0` |
