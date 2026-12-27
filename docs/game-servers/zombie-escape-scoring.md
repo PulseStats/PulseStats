@@ -60,6 +60,9 @@ as much. The place is worked out when the map starts and kept until it ends.
 | `map_win_who` | `alive` | `team`: every human, dead or alive. |
 | `map_announce_seconds` | `-1` | Says in chat what a win pays now, at every round start that counts. `240`: only in the map's first 4 minutes. `0`: never. |
 
+Alive means alive when the round is won **and a second later**: a human the winning nuke kills too is no winner, and one who
+respawns after it is not either.
+
 **The last humans alive get more.** When the humans win with one, two or three of them alive, each of those gets this on top of
 the win:
 
