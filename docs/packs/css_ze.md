@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 154 stats, 27 events, 100 formulas, 18 awards |
+| Holds | 154 stats, 27 events, 99 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -55,13 +55,13 @@ On the server's **Configuration** page.
 | <span id="c-milestoneannounce"></span>`MilestoneAnnounce` | `true` | Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): "Alice just reached 1,000 zombie kills!", and when a player earns a badge: "Alice just earned the Veteran badge!". false turns them all off. |
 | <span id="c-milestonekills"></span>`MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | The zombie kills announced as milestones: a list ("100, 500, 1000"), or one number for each multiple of it (1000). Empty: none. |
 | <span id="c-pausestatsname"></span>`PauseStatsName` | `MG maps do not count` | What the pause of PauseStatsWhen is called: in chat at every round start, and in !ps_status. |
-| <span id="c-css-zescape-crowd-full-players"></span>`css_zescape.crowd_full_players` | `64` | How many players (as MinPlayers counts them: playing, no bots) it takes for a win, a boss and defending to pay in full. Fewer pay their part of it. 0: always in full. |
+| <span id="c-css-zescape-crowd-full-players"></span>`css_zescape.crowd_full_players` | `64` | How many players (as MinPlayers counts them: playing, no bots) it takes for a win and a boss to pay in full. Fewer pay their part of it, and need less damage for a defending point on a Nemesis or Knife map. 0: always in full. |
 | <span id="c-css-zescape-crowd-min-percent"></span>`css_zescape.crowd_min_percent` | `25` | The least they pay with few players on the server, in percent. |
-| <span id="c-css-zescape-human-damage-required"></span>`css_zescape.human_damage_required` | `1250` | The least damage to zombies for each payout of human_damage_points on a Normal map, on a full server (crowd_full_players). With more zombies: human_damage_per_zombie for each. |
+| <span id="c-css-zescape-human-damage-required"></span>`css_zescape.human_damage_required` | `1250` | The least damage to zombies for each payout of human_damage_points on a Normal map. With more zombies: human_damage_per_zombie for each. |
 | <span id="c-css-zescape-human-damage-per-zombie"></span>`css_zescape.human_damage_per_zombie` | `100` | Damage each payout takes on a Normal map for every zombie there is, from human_damage_required to human_damage_most: more zombies are more to hit. 0: always human_damage_required. |
-| <span id="c-css-zescape-human-damage-most"></span>`css_zescape.human_damage_most` | `4000` | The most damage a payout takes on a Normal map with a full server, however many zombies there are. |
-| <span id="c-css-zescape-special-map-damage-required"></span>`css_zescape.special_map_damage_required` | `5000` | The same on a Nemesis or MG map, however many zombies there are: a Nemesis takes far more damage. |
-| <span id="c-css-zescape-knife-map-damage-required"></span>`css_zescape.knife_map_damage_required` | `10000` | The same on a Knife map. The knife's own damage never counts. |
+| <span id="c-css-zescape-human-damage-most"></span>`css_zescape.human_damage_most` | `4000` | The most damage a payout takes on a Normal map, however many zombies there are. |
+| <span id="c-css-zescape-special-map-damage-required"></span>`css_zescape.special_map_damage_required` | `5000` | The same on a Nemesis or MG map with a full server (crowd_full_players); fewer players need their part of it. However many zombies there are: a Nemesis takes far more damage. |
+| <span id="c-css-zescape-knife-map-damage-required"></span>`css_zescape.knife_map_damage_required` | `10000` | The same on a Knife map with a full server (crowd_full_players); fewer players need their part of it. The knife's own damage never counts. |
 | <span id="c-connectannounce"></span>`ConnectAnnounce` | `true` | Announce in chat who connected, with their skill and their country. |
 | <span id="c-milestoneinfections"></span>`MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | The infections announced as milestones, written like MilestoneKills. |
 | <span id="c-css-zescape-boss-reward-who"></span>`css_zescape.boss_reward_who` | `helpers` | Who gets the points of a boss that is taken down. helpers: the players who hit it, by how much. team: every human on the server the same. Who hit it has boss_fight_skill_points on top. |
@@ -441,31 +441,17 @@ Reads: [`css_zescape.crowd_full_players`](#c-css-zescape-crowd-full-players), [`
 
 Used by: [Damage for each defending payout](#c-css-zescape-human-damage-needed); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message.
 
-#### Damage for a defending payout on a full server { #c-css-zescape-human-damage-base }
-
-`css_zescape.human_damage_base`
-
-Damage to zombies each payout takes on this map with the zombies there are, on a full server.
-
-- **Knife maps**: when `server.infos.current_map and server.infos.current_map.infos.category == 'Knife'`, `config.css_zescape.knife_map_damage_required`
-- **Nemesis and MG maps**: when `server.infos.current_map and server.infos.current_map.infos.category in ['Nemesis', 'MG']`, `config.css_zescape.special_map_damage_required`
-- **Normal maps, by the zombies there are**: otherwise `max(config.css_zescape.human_damage_required, min(config.css_zescape.human_damage_most, event.zombies_count * config.css_zescape.human_damage_per_zombie))`
-
-Reads: [`css_zescape.human_damage_most`](#c-css-zescape-human-damage-most), [`css_zescape.human_damage_per_zombie`](#c-css-zescape-human-damage-per-zombie), [`css_zescape.human_damage_required`](#c-css-zescape-human-damage-required), [`css_zescape.knife_map_damage_required`](#c-css-zescape-knife-map-damage-required), [`css_zescape.special_map_damage_required`](#c-css-zescape-special-map-damage-required).
-
-Used by: [Damage for each defending payout](#c-css-zescape-human-damage-needed).
-
 #### Damage for each defending payout { #c-css-zescape-human-damage-needed }
 
 `css_zescape.human_damage_needed`
 
-Damage to zombies each payout takes now: twice as much on a half full server.
+Damage to zombies each payout takes now: by the zombies on a Normal map, by the players on the others. Fewer people, less damage.
 
-```text
-int(config.css_zescape.human_damage_base / config.css_zescape.crowd_factor)
-```
+- **Knife maps, by the players**: when `server.infos.current_map and server.infos.current_map.infos.category == 'Knife'`, `int(config.css_zescape.knife_map_damage_required * config.css_zescape.crowd_factor)`
+- **Nemesis and MG maps, by the players**: when `server.infos.current_map and server.infos.current_map.infos.category in ['Nemesis', 'MG']`, `int(config.css_zescape.special_map_damage_required * config.css_zescape.crowd_factor)`
+- **Normal maps, by the zombies there are**: otherwise `max(config.css_zescape.human_damage_required, min(config.css_zescape.human_damage_most, event.zombies_count * config.css_zescape.human_damage_per_zombie))`
 
-Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Damage for a defending payout on a full server](#c-css-zescape-human-damage-base).
+Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [`css_zescape.human_damage_most`](#c-css-zescape-human-damage-most), [`css_zescape.human_damage_per_zombie`](#c-css-zescape-human-damage-per-zombie), [`css_zescape.human_damage_required`](#c-css-zescape-human-damage-required), [`css_zescape.knife_map_damage_required`](#c-css-zescape-knife-map-damage-required), [`css_zescape.special_map_damage_required`](#c-css-zescape-special-map-damage-required).
 
 Used by: Players: Skill, on Human damaged a zombie; [`css_zescape.points_list.humans`](#c-css-zescape-points-list-humans).
 
@@ -926,7 +912,7 @@ In **bold**, the ones players and things can be ranked by.
 | Stat | Key | What it counts |
 |---|---|---|
 | **Defending damage** | `damage_total` | Total damage this human dealt to zombies, the Mother Zombie and AFK zombies included, knife damage left out: it earns no defense points |
-| Defense points | `damage_counter` | DERIVED: what damage_total is worth on a full server, css_zescape.human_damage_points for every css_zescape.human_damage_required. With more zombies, fewer players, or on a Nemesis or Knife map, it gave less |
+| Defense points | `damage_counter` | DERIVED: css_zescape.human_damage_points for every css_zescape.human_damage_required of damage_total. With many zombies, or on a Nemesis or Knife map, it gave less |
 | **Top defender rounds** | `top_defender_rounds` | Rounds this player was THE top defender (rank 1). |
 | Top defender podiums | `top_defender_podiums` | Rounds this player was anywhere on the top defenders' podium. |
 
