@@ -1060,7 +1060,11 @@
             "event_name": "round_start"
         },
         {
-            "event_name": "round_end"
+            "event_name": "round_end",
+            "event_data": {
+                "alive": {"type": "string", "default": ""},
+                "alive_more": {"type": "string", "default": ""}
+            }
         },
         {
             "event_name": "team_score"
@@ -2685,11 +2689,11 @@
                                             "for": "player in server.online_players",
                                             "do": [
                                                 {
-                                                    "if": "player.is_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
+                                                    "if": "config.css_zombie.round_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'human_wins', 'increment', 1)"
                                                 },
                                                 {
-                                                    "elif": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                    "elif": "config.css_zombie.round_alive and player.infos.current_team.target_name == event.winner",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'zombie_wins', 'increment', 1)"
                                                 }
                                             ]
@@ -2723,7 +2727,7 @@
                                         "for": "player in server.online_players",
                                         "do": [
                                             {
-                                                "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                "if": "config.css_zombie.round_alive and player.infos.current_team.target_name == event.winner",
                                                 "then": 1
                                             }
                                         ]
@@ -2741,11 +2745,11 @@
                                             "for": "player in server.online_players",
                                             "do": [
                                                 {
-                                                    "if": "player.is_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
+                                                    "if": "config.css_zombie.round_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'human_' + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
                                                 },
                                                 {
-                                                    "elif": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                    "elif": "config.css_zombie.round_alive and player.infos.current_team.target_name == event.winner",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'zombie_' + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
                                                 }
                                             ]
@@ -3033,6 +3037,10 @@
         "css_zombie.points_groups": "humans: As a human | zombies: As a zombie",
         "css_zombie.points_list.humans": "Killing a zombie: {config.css_zombie.zombie_kill_payout} | Damage to zombies: {config.css_zombie.human_damage_points} per {format_num(config.css_zombie.human_damage_required)} | Top defender [rank=1]: {config.css_zombie.top_defender_payout} | The other top defenders [rank=2]: {config.css_zombie.top_defender_payout}",
         "css_zombie.points_list.zombies": "Infecting a human: {config.css_zombie.infect_skill_points} | Killing a human: {config.css_zombie.human_kill_skill_points} | Who you infected infects: {config.css_zombie.super_infect_skill_points} | Top infector [rank=1]: {config.css_zombie.top_infector_payout} | The other top infectors [rank=2]: {config.css_zombie.top_infector_payout}",
+        "css_zombie.round_alive": [
+            {"if": "event.alive == ''", "then": "player.is_alive", "label": "An older plugin: who is alive when the event arrives"},
+            {"else": "contains(event.alive, concat(',', player.session.userid, ',')) or contains(event.alive_more, concat(',', player.session.userid, ','))"}
+        ],
         "css_zombie.infect_skill_points": 2,
         "css_zombie.human_kill_skill_points": 2,
         "css_zombie.super_infect_skill_points": 2,
@@ -3074,6 +3082,7 @@
         "activity.infections.player_infect": "What the Activity tab says of an infection. Empty: not shown.",
         "activity.rounds.round_top_defender": "What the Activity tab says of the round's defenders. Empty: not shown.",
         "activity.rounds.round_top_infector": "What the Activity tab says of the round's infectors. Empty: not shown.",
+        "css_zombie.round_alive": "Whether a player was alive when the round was won, as the plugin saw it at that moment (true or false). Dying or respawning after it changes nothing.",
         "css_zombie.infect_skill_points": "Skill a zombie gets for infecting a human.",
         "css_zombie.human_kill_skill_points": "Skill a zombie gets for killing a human instead of infecting them (the Nemesis zombies).",
         "css_zombie.super_infect_skill_points": "Skill a zombie gets for a super-infection.",

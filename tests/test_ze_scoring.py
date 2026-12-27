@@ -244,6 +244,24 @@ class ScoringTests(ZeServer):
         await self.win()                                                          # every round won pays, not one a map
         self.assertEqual(self.points(), (50, 25, 0))
 
+    async def test_who_was_alive_when_the_round_was_won_is_paid_and_nobody_else(self):
+        """
+        round_end waits in the plugin's queue while a spawn or a death is told at once: a dead human who had respawned by the
+        time it arrived was paid, and a winner the map killed after the win was not. The event says who was alive.
+        """
+        await self.start(duo_win_points=10)
+        for steam, alive in ((BOB, False), (CARL, True), (DAVE, False)):          # as it is once round_end arrives:
+            await self.client.request({"method": "push", "push": {                 # Carl respawned, Bob and Dave died after the win
+                "type": "player", "action": "alive", "player": {"unique_id": steam, "alive": alive}}})
+        await self.push("round_end", winner="humans", map="ze_test", duration=300, alive=",12,", alive_more=",14,")
+        self.assertEqual(self.points(), (35, 0, 35))                               # Bob and Dave won it, as a duo
+        for key in ("human_wins", "human_duo_wins"):
+            self.assertEqual([self.stat("player", one, key) for one in (BOB, CARL, DAVE)], [1, 0, 1], key)
+        await self.push("round_end", winner="humans", map="ze_test", duration=300, alive=",")       # nobody was
+        self.assertEqual(self.points(), (35, 0, 35))
+        await self.push("round_end", winner="humans", map="ze_test", duration=300, alive=",113,112,1,")     # nobody here
+        self.assertEqual(self.points(), (35, 0, 35))
+
     async def test_every_human_or_nobody_when_the_server_says_so(self):
         await self.start(map_win_who="team", map_win_points=20)
         await self.win(alive=(BOB,))

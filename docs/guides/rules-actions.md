@@ -90,7 +90,8 @@ goes: an operation, a `then` / `else`, a variable.
 side is pushed once, and the pack's loop finds the players it is about, rather than the plugin pushing one copy of
 the event per player — 30 requests for a round end on a full server.
 
-- `games/css_ze.json`: the round's winners are the players **alive** on the winning side when `round_end` arrives.
+- `games/css_ze.json`: the round's winners are the players who were **alive** on the winning side when the round was won: the plugin says who
+  (`round_end`'s `alive`, their userids), so dying or respawning before the event arrives changes nothing.
   The server's `round_winners` loop gives each of them `human_wins` or `zombie_wins`; `small_team_winners` counts
   them first (a loop in a variable) and, when there are 1, 2 or 3 of them, gives each one `human_solo_wins`,
   `human_duo_wins` or `human_trio_wins` (`zombie_*` for the zombies) on top. Those eight player stats have no rule

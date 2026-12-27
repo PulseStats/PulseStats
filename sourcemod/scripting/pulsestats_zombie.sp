@@ -53,6 +53,8 @@
 
 #define TEAM_ZOMBIES   2
 #define TEAM_HUMANS    3
+// one field of round_end's living players: the daemon takes 255 characters of a text
+#define PS_ALIVE_SIZE  250
 
 // srcdslab's TopDefenders and TopInfectors (sm-plugin-TopDefenders, sm-plugin-TopInfectors), both optional: their
 // natives are declared here rather than through their includes, so this plugin builds and runs without them, and
@@ -523,6 +525,8 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 			data.SetString("winner", "none");
 		}
 	}
+	if (winner == TEAM_HUMANS || winner == TEAM_ZOMBIES)
+		SetAlivePlayers(data, winner);
 	data.Send();
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
 	// map does not push the scores the next map has already reset.
@@ -535,6 +539,35 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		g_bPodiumsSent = true;
 		RequestFrame(Frame_PushPodiums);
 	}
+}
+
+/**
+ * Who of the winning team is alive right now, as their userids: ",12,15,". The daemon hears of a spawn or a death at
+ * once, while this event waits in the queue: a dead human who respawned before it arrived was paid for the win.
+ * "," is nobody; the daemon takes an empty field for a plugin that does not say. A field holds 255 characters at most,
+ * so a full server's go on in a second one.
+ */
+void SetAlivePlayers(PulseStatsEvent data, int team)
+{
+	char alive[2][PS_ALIVE_SIZE];
+	char userid[16];
+	int field = 0;
+	alive[0] = ",";
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!IsClientInGame(client) || GetClientTeam(client) != team || !IsPlayerAlive(client))
+			continue;
+		FormatEx(userid, sizeof(userid), "%d,", GetClientUserId(client));
+		if (field == 0 && strlen(alive[0]) + strlen(userid) >= PS_ALIVE_SIZE)
+		{
+			field = 1;
+			alive[1] = ",";
+		}
+		StrCat(alive[field], PS_ALIVE_SIZE, userid);
+	}
+	data.SetString("alive", alive[0]);
+	if (field == 1)
+		data.SetString("alive_more", alive[1]);
 }
 
 /**
