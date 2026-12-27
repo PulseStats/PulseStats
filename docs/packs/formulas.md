@@ -128,11 +128,11 @@ The category comes from the map's description in Mapchooser Extended.
 
 ### 2. How many are playing
 
-40 players (`crowd_full_players`) pay in full, 20 half, 10 or fewer a quarter (`crowd_min_percent`).
+64 players (`crowd_full_players`) pay in full, 32 half, 16 or fewer a quarter (`crowd_min_percent`).
 
 What a human gets for a round won, with both together (`map_win_payout`):
 
-| The map | 40 players | 20 players | 10 players |
+| The map | 64 players | 32 players | 16 players |
 |---|---|---|---|
 | The 91st most played on | 25 | 13 | 6 |
 | The same, played fewer than 5 times | 15 | 8 | 4 |
@@ -148,33 +148,37 @@ The same goes for the **podiums**: 25 for the first and 8 for the others on a ma
 than 5 times), times the map's part, times the players' part. On a Nemesis map the first defender gets 2 and the others 1, times
 the players' part.
 
-**Defending** gives 1 point for each 1250 damage with 40 players, for each 2500 with 20 and for each 5000 with 10 or fewer
+**Defending** gives 1 point for each 1250 damage with 64 players, for each 2500 with 32 and for each 5000 with 16 or fewer
 (`human_damage_needed`): the damage grows instead of the point shrinking.
 
 ### 3. The boss
 
 ```text
-points = 1 + map's boss points x boss multiplier x players' part x your hits / the average hitter's
+points = (1 + map's boss points x boss multiplier x your hits / the average hitter's, 10 at most) x the win's part
 ```
 
 | Part | Key | |
 |---|---|---|
 | `1` | `boss_fight_skill_points` | For everybody who hit it at least once |
-| map's boss points | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (8) |
+| map's boss points | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (5) |
 | boss multiplier | `boss_multiplier` | **Points multiplier** on the boss's page, else by its record: a boss that wins half its fights is x1, one that nearly always wins close to x2 |
 | your hits | `boss_hits_factor` | 1 for as much as the average hitter, at most 2 (`boss_max_hits_percent`) |
+| `10` | `boss_max_points` | The most a boss gives, where a win gives 25 |
+| the win's part | `boss_win_share` | What a round win pays there of its 25: the map's part x the players' part, or 3 of 25 on a Nemesis or Knife map |
 
-On a boss that is x1, with 8 boss points:
+On a boss that is x1, with 5 boss points, on a map that pays 100%:
 
-| You hit it | 40 players | 20 players |
+| You hit it | 64 players | 32 players |
 |---|---|---|
 | once, by accident | 1 | 1 |
-| half as much as the average | 5 | 3 |
-| as much as the average | 9 | 5 |
-| twice as much, or more | 17 | 9 |
+| half as much as the average | 4 | 2 |
+| as much as the average | 6 | 3 |
+| twice as much, or more | 10 | 5 |
+
+Whoever hit it gets the point of taking part at least, on the most played map too.
 
 **The boss earns points too**, for the ranking of the bosses: 2 for each human it kills (`boss_human_kill_points`) and, when it
-wipes them, 25 with 40 players in the fight, 13 with 20 and 6 with 10 or fewer (`boss_wipe_payout`).
+wipes them, 25 with 64 players in the fight, 13 with 32 and 6 with 16 or fewer (`boss_wipe_payout`).
 
 ### 4. The side
 

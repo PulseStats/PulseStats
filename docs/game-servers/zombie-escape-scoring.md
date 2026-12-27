@@ -20,10 +20,10 @@ part = players / crowd_full_players      held between crowd_min_percent and 100%
 
 | Key | Default | |
 |---|---|---|
-| `crowd_full_players` | `40` | How many players it takes to pay in full. `0`: always in full. |
+| `crowd_full_players` | `64` | How many players it takes to pay in full. `0`: always in full. |
 | `crowd_min_percent` | `25` | The least a quiet server pays. |
 
-With 20 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending gives
+With 32 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending gives
 its points for more damage instead: 2500 rather than `human_damage_required` (1250), 4000 rather than 2000 on a Nemesis or a Knife map. The players are the ones `MinPlayers`
 counts: playing, not spectating or AFK, and no bots (`MinPlayersActive`, `MinPlayersBot`). They are counted when the
 round ends, the boss falls or the hit lands.
@@ -47,8 +47,8 @@ points = map_win_points x min(100%, 9% + rank x 1%)
 `rank` is the map's place by times played among the maps of its [category](#mapchooser-extended) - Nemesis, Knife, MG or
 Normal, each with a ranking of its own: the most played pays 10%, the second 11%, and from the 91st
 on 100%. A map played for the first time pays 100%. A map played fewer than 5 times (`new_map_plays`) pays the same part of a
-lower base, 15 instead of 25 (`new_map_win_points`), and its solo, duo and trio wins and its podiums shrink by as much; the
-bosses do not. The place is worked out when the map starts and kept until it ends.
+lower base, 15 instead of 25 (`new_map_win_points`), and its solo, duo and trio wins, its podiums and its bosses shrink by
+as much. The place is worked out when the map starts and kept until it ends.
 
 | Key | Default | |
 |---|---|---|
@@ -84,7 +84,7 @@ The top defender and the top infector of a round (srcdslab's TopDefenders and To
 | Top infector | `top_infector_skill_points` (25) x the map's part | `fixed_top_infector_points` (5) | the same (5) |
 | The other places | `top_defender_podium_points`, `top_infector_podium_points` (8) x the map's part | `fixed_podium_points` (1) | 1 for the infectors, 0 for the defenders |
 
-Both pay in full with `crowd_full_players` (40) players in the round and [their part of it](#the-players-on-the-server)
+Both pay in full with `crowd_full_players` (64) players in the round and [their part of it](#the-players-on-the-server)
 with fewer. `pulsestats_zombie` says how many there were on each side when the round ended, dead or alive and without the
 bots (`humans_count`, `zombies_count`).
 
@@ -95,7 +95,8 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 ```text
 multiplier = 2 x (wins + 2) / (wins + defeats + 4)      held between 0.25 and 2.5
-points     = 1 + boss points of the map x multiplier x the part above x (your hits / the average hitter's, 2 at most)
+points     = (1 + boss points of the map x multiplier x (your hits / the average hitter's, 2 at most), 10 at most)
+             x what a round win pays there of its 25 points
 ```
 
 | The boss won | Multiplier |
@@ -110,13 +111,16 @@ points     = 1 + boss points of the map x multiplier x the part above x (your hi
 - **The rest goes by your hits** (the damage, or the hits of a counter): who did as much as the average hitter gets the
   boss's points, who did half gets half, and who did twice as much twice, which is the most
   (`boss_max_hits_percent`, `200`). `boss_top_hitter_skill_points` (`0`) can add a bonus for the first.
-- **The boss points of the map** are `boss_kill_skill_points` (`8`), or the **Boss points** typed on the map's page.
+- **Never more than** `boss_max_points` (`10`), where a round win gives `map_win_points` (`25`). Like the win, the boss pays its
+  part of it by the map and by the players on the server (`boss_win_share`): when a win pays 13 a boss pays 5 at most, and on a
+  Nemesis or a Knife map, where a win is 3, a boss is 1.
+- **The boss points of the map** are `boss_kill_skill_points` (`5`), or the **Boss points** typed on the map's page.
 - `boss_reward_who` `team` gives every human the boss's points instead, and who hit it the point of taking part on top.
 - **Bosses beaten** counts the ones a player helped with: at least `boss_helper_min_percent` (`10`) percent of what the
   average hitter did.
 - **The boss earns points too**, for the ranking of the bosses: `boss_human_kill_points` (`2`) for each human it kills and
   `boss_wipe_points` (`25`) for wiping them, [by the players](#the-players-on-the-server) in the fight when it began: 13
-  against 20, 6 against 10 or fewer.
+  against 32, 6 against 16 or fewer.
 - **By hand**: a **Points multiplier** typed on the boss's page wins. `0` pays nothing, `-1` works it out.
 - **A boss the map removed** with more than `boss_max_health_left` (`50`) percent of its health left pays nobody.
 - **Each map's boss is its own**: "Bahamut" on two maps is two bosses. Two bosses with one name on the same map are one.

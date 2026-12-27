@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 154 stats, 27 events, 99 formulas, 18 awards |
+| Holds | 154 stats, 27 events, 102 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -31,7 +31,7 @@ The tables are the pack's defaults. A server changes any of them on its **Config
 | Round end | each player it pays (*Mother Zombie wins given*) | [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout) |
 | Round end | each player it pays (*Map win points given*) | [Points of a human who won a round](#c-css-zescape-map-win-payout) or [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout) |
 | Round end | each player it pays (*Solo, duo and trio points given*) | [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout) |
-| Boss defeated | each player it pays (*Players rewarded*) | [Points of the boss](#c-css-zescape-boss-worth-points) |
+| Boss defeated | each player it pays (*Players rewarded*) | [Points of a boss for the whole team](#c-css-zescape-boss-team-payout) |
 | Player fought a boss | the attacker | [Points of a player who hit the boss](#c-css-zescape-boss-helper-points) |
 | Top defender of the round | the player | [Points of a top defender](#c-css-zescape-top-defender-payout) |
 | Top infector of the round | the player | [Points of a top infector](#c-css-zescape-top-infector-payout) |
@@ -55,7 +55,7 @@ On the server's **Configuration** page.
 | <span id="c-milestoneannounce"></span>`MilestoneAnnounce` | `true` | Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): "Alice just reached 1,000 zombie kills!", and when a player earns a badge: "Alice just earned the Veteran badge!". false turns them all off. |
 | <span id="c-milestonekills"></span>`MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | The zombie kills announced as milestones: a list ("100, 500, 1000"), or one number for each multiple of it (1000). Empty: none. |
 | <span id="c-pausestatsname"></span>`PauseStatsName` | `MG maps do not count` | What the pause of PauseStatsWhen is called: in chat at every round start, and in !ps_status. |
-| <span id="c-css-zescape-crowd-full-players"></span>`css_zescape.crowd_full_players` | `40` | How many players (as MinPlayers counts them: playing, no bots) it takes for a win, a boss and defending to pay in full. Fewer pay their part of it. 0: always in full. |
+| <span id="c-css-zescape-crowd-full-players"></span>`css_zescape.crowd_full_players` | `64` | How many players (as MinPlayers counts them: playing, no bots) it takes for a win, a boss and defending to pay in full. Fewer pay their part of it. 0: always in full. |
 | <span id="c-css-zescape-crowd-min-percent"></span>`css_zescape.crowd_min_percent` | `25` | The least they pay with few players on the server, in percent. |
 | <span id="c-css-zescape-human-damage-required"></span>`css_zescape.human_damage_required` | `1250` | Damage a human deals to zombies for each payout of human_damage_points, on a full server (crowd_full_players). On a Nemesis, Knife or MG map: special_map_damage_required. |
 | <span id="c-css-zescape-special-map-damage-required"></span>`css_zescape.special_map_damage_required` | `2000` | The same on a Nemesis, Knife or MG map, where a zombie takes far more damage. |
@@ -110,10 +110,11 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | Name | Key | Default | What it does |
 |---|---|---|---|
 | <span id="c-css-zescape-boss-fight-skill-points"></span>Points for taking part in a boss fight | `css_zescape.boss_fight_skill_points` | **1** | Skill of everybody who hit a boss that was taken down (BossHP), however little. |
-| <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **8** | Boss points of a map none are typed on: what the average hitter of a boss gets, before its multiplier. Who hit it twice as much gets twice that. |
+| <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **5** | Boss points of a map none are typed on: what the average hitter of a boss gets, before its multiplier. Who hit it twice as much gets twice that. |
 | <span id="c-css-zescape-boss-top-hitter-skill-points"></span>Points for the top hitter of a boss | `css_zescape.boss_top_hitter_skill_points` | **0** | Extra skill of the human who hit a defeated boss the most. 0: their hits are their reward. |
 | <span id="c-css-zescape-boss-human-kill-points"></span>Points for a boss kill of a human | `css_zescape.boss_human_kill_points` | **2** | Boss points a boss gets for each human it kills. |
 | <span id="c-css-zescape-boss-wipe-points"></span>Points for a boss wipe | `css_zescape.boss_wipe_points` | **25** | Boss points a boss gets for wiping out the humans, with a full server in the fight (crowd_full_players). |
+| <span id="c-css-zescape-boss-max-points"></span>Most points a boss gives a player | `css_zescape.boss_max_points` | **10** | The most a boss gives a player, on a full server and a map that pays 100%. The rest pays its part of it, as a round win does: a win there gives map_win_points. |
 
 *Round*
 
@@ -124,7 +125,7 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-top-infector-skill-points"></span>Points for the top infector of a round | `css_zescape.top_infector_skill_points` | **25** | Skill of the round's top infector (TopInfectors' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-top-infector-podium-points"></span>Points for the podium of top infectors | `css_zescape.top_infector_podium_points` | **8** | Skill of the other places of the top infectors' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-mother-zombie-win-points"></span>Points for a mother zombie whose zombies won | `css_zescape.mother_zombie_win_points` | **5** | Skill of each Mother Zombie of a round the zombies win (alive or not at the end), on a full server. |
-| <span id="c-css-zescape-new-map-win-points"></span>Points for winning a round on a new map | `css_zescape.new_map_win_points` | **15** | What a win is worth on such a map when it pays 100%. The solo, duo and trio wins and both podiums shrink by as much. |
+| <span id="c-css-zescape-new-map-win-points"></span>Points for winning a round on a new map | `css_zescape.new_map_win_points` | **15** | What a win is worth on such a map when it pays 100%. The solo, duo and trio wins, both podiums and the bosses shrink by as much. |
 | <span id="c-css-zescape-map-win-points"></span>Points for winning a round | `css_zescape.map_win_points` | **25** | Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing. |
 | <span id="c-css-zescape-solo-win-points"></span>Points for a solo win | `css_zescape.solo_win_points` | **15** | Skill on top of the win for the only human alive at its end, on a map that pays 100% with a full server. A Normal map pays its part of it, as for a win. 0: nothing. |
 | <span id="c-css-zescape-duo-win-points"></span>Points for a duo win | `css_zescape.duo_win_points` | **10** | The same for each of the last two humans alive. |
@@ -216,7 +217,7 @@ Used by: [Points of a top infector](#c-css-zescape-top-infector-payout).
 
 `css_zescape.podium_crowd_factor`
 
-The part of its points a podium or a boss that wins gets, by the players of both sides its event counted: 20 of crowd_full_players' 40 is 0.5.
+The part of its points a podium or a boss that wins gets, by the players of both sides its event counted: 32 of crowd_full_players' 64 is 0.5.
 
 - **The players on the server do not matter**: when `config.css_zescape.crowd_full_players <= 0`, `1`
 - when `event.humans_count + event.zombies_count > 0`, `max(1, config.css_zescape.crowd_min_percent, min(100, (event.humans_count + event.zombies_count) * 100 / config.css_zescape.crowd_full_players)) / 100`
@@ -311,13 +312,13 @@ Used by: Bosses: Points multiplier, on Boss Start.
 
 `css_zescape.boss_helper_points`
 
-What a player who hit a boss that was taken down gets: a point for taking part, and the boss's points by how much they hit it.
+What a player who hit a boss that was taken down gets: a point for taking part and the boss's points by how much they hit it, boss_max_points at most, times the part a round win pays (boss_win_share).
 
 - **Not really taken down, or a boss that pays nothing**: when `not config.css_zescape.boss_beaten or boss.stats.worth == 0`, `0`
 - **The boss's points go to the whole team**: when `config.css_zescape.boss_reward_who == 'team'`, `config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0)`
-- otherwise `config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0) + int(config.css_zescape.boss_worth_points * config.css_zescape.boss_hits_factor + 0.5)`
+- otherwise `max(config.css_zescape.boss_fight_skill_points, int(min(config.css_zescape.boss_max_points, config.css_zescape.boss_fight_skill_points + (config.css_zescape.boss_top_hitter_skill_points if event.rank == 1 else 0) + config.css_zescape.boss_worth_points * config.css_zescape.boss_hits_factor) * config.css_zescape.boss_win_share + 0.5))`
 
-Reads: [Was the boss taken down](#c-css-zescape-boss-beaten), [Points for taking part in a boss fight](#c-css-zescape-boss-fight-skill-points), [How much a player hit the boss](#c-css-zescape-boss-hits-factor), [`css_zescape.boss_reward_who`](#c-css-zescape-boss-reward-who), [Points for the top hitter of a boss](#c-css-zescape-boss-top-hitter-skill-points), [Points of the boss](#c-css-zescape-boss-worth-points).
+Reads: [Was the boss taken down](#c-css-zescape-boss-beaten), [Points for taking part in a boss fight](#c-css-zescape-boss-fight-skill-points), [How much a player hit the boss](#c-css-zescape-boss-hits-factor), [Most points a boss gives a player](#c-css-zescape-boss-max-points), [`css_zescape.boss_reward_who`](#c-css-zescape-boss-reward-who), [Points for the top hitter of a boss](#c-css-zescape-boss-top-hitter-skill-points), [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share), [Points of the boss](#c-css-zescape-boss-worth-points).
 
 Used by: Players: Skill, on Player fought a boss.
 
@@ -338,15 +339,43 @@ Used by: [Points of the boss](#c-css-zescape-boss-worth-points).
 
 `css_zescape.boss_worth_points`
 
-What this boss gives the average hitter: the map's boss points x the boss's multiplier x the part the players on the server pay.
+What this boss gives the average hitter on a full server and a map that pays 100%: the map's boss points x the boss's multiplier.
 
 ```text
-config.css_zescape.boss_base_points * boss.stats.worth * config.css_zescape.crowd_factor
+config.css_zescape.boss_base_points * boss.stats.worth
 ```
 
-Reads: [Boss points of the map being played](#c-css-zescape-boss-base-points), [Part of the points paid, by the players on](#c-css-zescape-crowd-factor).
+Reads: [Boss points of the map being played](#c-css-zescape-boss-base-points).
 
-Used by: Teams: Players rewarded, on Boss defeated; [Points of a player who hit the boss](#c-css-zescape-boss-helper-points).
+Used by: [Points of a player who hit the boss](#c-css-zescape-boss-helper-points); [Points of a boss for the whole team](#c-css-zescape-boss-team-payout).
+
+#### Part of its points a boss pays, as a win does { #c-css-zescape-boss-win-share }
+
+`css_zescape.boss_win_share`
+
+The part of its points a boss pays: the same a round the humans win pays of map_win_points, by the map and the players on the server.
+
+- **The map is not known**: when `not map`, `config.css_zescape.crowd_factor`
+- **Nemesis, Knife and MG maps**: when `config.css_zescape.win_is_fixed and config.css_zescape.map_win_points > 0`, `min(1, config.css_zescape.fixed_human_win_points / config.css_zescape.map_win_points)`
+- otherwise `map.stats.worth * config.css_zescape.crowd_factor`
+
+Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Human win points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-human-win-points), [Points for winning a round](#c-css-zescape-map-win-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
+
+Used by: [Points of a player who hit the boss](#c-css-zescape-boss-helper-points); [Points of a boss for the whole team](#c-css-zescape-boss-team-payout).
+
+#### Points of a boss for the whole team { #c-css-zescape-boss-team-payout }
+
+`css_zescape.boss_team_payout`
+
+With boss_reward_who at team: what every human gets for a boss, before the point of taking part.
+
+```text
+int(max(0, min(config.css_zescape.boss_max_points - config.css_zescape.boss_fight_skill_points, config.css_zescape.boss_worth_points)) * config.css_zescape.boss_win_share + 0.5)
+```
+
+Reads: [Points for taking part in a boss fight](#c-css-zescape-boss-fight-skill-points), [Most points a boss gives a player](#c-css-zescape-boss-max-points), [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share), [Points of the boss](#c-css-zescape-boss-worth-points).
+
+Used by: Teams: Players rewarded, on Boss defeated.
 
 #### How much a player hit the boss { #c-css-zescape-boss-hits-factor }
 
@@ -391,14 +420,14 @@ Used by: [Map points multiplier](#c-css-zescape-map-multiplier).
 
 `css_zescape.crowd_factor`
 
-The part of the points the players on the server make them pay: 20 of 40 is 0.5.
+The part of the points the players on the server make them pay: 32 of 64 is 0.5.
 
 - **The players on the server do not matter**: when `config.css_zescape.crowd_full_players <= 0`, `1`
 - otherwise `max(1, config.css_zescape.crowd_min_percent, min(100, server.counting.players * 100 / config.css_zescape.crowd_full_players)) / 100`
 
 Reads: [`css_zescape.crowd_full_players`](#c-css-zescape-crowd-full-players), [`css_zescape.crowd_min_percent`](#c-css-zescape-crowd-min-percent).
 
-Used by: [Damage for each defending payout](#c-css-zescape-human-damage-needed); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Points of the boss](#c-css-zescape-boss-worth-points); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message.
+Used by: [Damage for each defending payout](#c-css-zescape-human-damage-needed); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message.
 
 #### Damage for a defending payout on a full server { #c-css-zescape-human-damage-base }
 
@@ -493,7 +522,7 @@ Whether the map being played pays the fixed points (true or false).
 
 Reads: [`css_zescape.knife_fixed_win`](#c-css-zescape-knife-fixed-win), [`css_zescape.mg_fixed_win`](#c-css-zescape-mg-fixed-win), [`css_zescape.nemesis_fixed_win`](#c-css-zescape-nemesis-fixed-win).
 
-Used by: [Points of a top defender on a full server](#c-css-zescape-top-defender-base); [Points of a top infector on a full server](#c-css-zescape-top-infector-base); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message.
+Used by: [Points of a top defender on a full server](#c-css-zescape-top-defender-base); [Points of a top infector on a full server](#c-css-zescape-top-infector-base); [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a zombie who won a round](#c-css-zescape-zombie-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout) and 1 more.
 
 #### Points of a solo, duo or trio win { #c-css-zescape-small-win-payout }
 
