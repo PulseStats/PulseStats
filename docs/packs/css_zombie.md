@@ -90,7 +90,7 @@ config.css_zombie.zombie_kill_skill_points
 
 Reads: [Points for killing a zombie](#c-css-zombie-zombie-kill-skill-points).
 
-Used by: Players: Skill, on Player death.
+Used by: Players: Skill, on Player death; [`css_zombie.points_list.humans`](#c-css-zombie-points-list-humans).
 
 #### Points of a top defender { #c-css-zombie-top-defender-payout }
 
@@ -104,7 +104,7 @@ int((config.css_zombie.top_defender_skill_points if event.rank == 1 else config.
 
 Reads: [Part of a podium's points paid, by the players](#c-css-zombie-podium-crowd-factor), [Points for the podium of top defenders](#c-css-zombie-top-defender-podium-points), [Points for the top defender of a round](#c-css-zombie-top-defender-skill-points).
 
-Used by: Players: Skill, on Top defender of the round.
+Used by: Players: Skill, on Top defender of the round; [`css_zombie.points_list.humans`](#c-css-zombie-points-list-humans).
 
 #### Part of a podium's points paid, by the players { #c-css-zombie-podium-crowd-factor }
 
@@ -132,7 +132,7 @@ int((config.css_zombie.top_infector_skill_points if event.rank == 1 else config.
 
 Reads: [Part of a podium's points paid, by the players](#c-css-zombie-podium-crowd-factor), [Points for the podium of top infectors](#c-css-zombie-top-infector-podium-points), [Points for the top infector of a round](#c-css-zombie-top-infector-skill-points).
 
-Used by: Players: Skill, on Top infector of the round.
+Used by: Players: Skill, on Top infector of the round; [`css_zombie.points_list.zombies`](#c-css-zombie-points-list-zombies).
 
 ??? note "Kept from the pack it is built on, read by nothing here"
 
@@ -165,6 +165,16 @@ What the tab of a server's page tells, a sentence per event ([how it is written]
 | <span id="c-activity-infections-player-infect"></span>`activity.infections.player_infect` | <code>{attacker} {'killed' if event.killed else 'infected'} {victim} &#124;&#124; {victim} {'became the Mother Zombie' if event.mother else 'was infected'}</code> | What the Activity tab says of an infection. Empty: not shown. |
 | <span id="c-activity-rounds-round-top-defender"></span>`activity.rounds.round_top_defender` | `{player} was #{event.rank} of the round's defenders` | What the Activity tab says of the round's defenders. Empty: not shown. |
 | <span id="c-activity-rounds-round-top-infector"></span>`activity.rounds.round_top_infector` | `{player} was #{event.rank} of the round's infectors` | What the Activity tab says of the round's infectors. Empty: not shown. |
+
+## What !pointsinfo lists { data-search-exclude }
+
+The points of each action, told in game ([how it is written](../guides/game-packs.md#what-pointsinfo-lists)).
+
+| Key | Default | What it does |
+|---|---|---|
+| <span id="c-css-zombie-points-groups"></span>`css_zombie.points_groups` | <code>humans: As a human &#124; zombies: As a zombie</code> | The groups of the game's !pointsinfo, in order: group: name, \| between them. |
+| <span id="c-css-zombie-points-list-humans"></span>`css_zombie.points_list.humans` | <code>Killing a zombie: {config.css_zombie.zombie_kill_payout} &#124; Damage to zombies: {config.css_zombie.human_damage_points} per {format_num(config.css_zombie.human_damage_required)} &#124; Top defender [rank=1]: {config.css_zombie.top_defender_payout} &#124; The other top defenders [rank=2]: {config.css_zombie.top_defender_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
+| <span id="c-css-zombie-points-list-zombies"></span>`css_zombie.points_list.zombies` | <code>Infecting a human: {config.css_zombie.infect_skill_points} &#124; Killing a human: {config.css_zombie.human_kill_skill_points} &#124; Who you infected infects: {config.css_zombie.super_infect_skill_points} &#124; Top infector [rank=1]: {config.css_zombie.top_infector_payout} &#124; The other top infectors [rank=2]: {config.css_zombie.top_infector_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 
 ## Chat messages { data-search-exclude }
 

@@ -4948,6 +4948,11 @@
         "activity.nominations.map_vote_won": "{map} won the map vote",
         "activity.nominations.map_extended": "The players voted to extend {map}",
         "activity.maps.next_map": "The next map is {map}",
+        "css_zescape.points_groups": "round: Winning a round | boss: Bosses | humans: As a human | zombies: As a zombie",
+        "css_zescape.points_list.round": "Round win: {config.css_zescape.map_win_payout} | Solo win, on top [small_win_alive=1]: {config.css_zescape.small_win_payout} | Duo win, on top [small_win_alive=2]: {config.css_zescape.small_win_payout} | Trio win, on top [small_win_alive=3]: {config.css_zescape.small_win_payout} | Zombies win: {config.css_zescape.zombie_win_payout} | Mother Zombie, the zombies win: {config.css_zescape.mother_zombie_payout}",
+        "css_zescape.points_list.boss": "Boss taken down, at most: {max(config.css_zescape.boss_fight_skill_points, int(config.css_zescape.boss_max_points * config.css_zescape.boss_win_share + 0.5))} | Hitting it once: {config.css_zescape.boss_fight_skill_points}",
+        "css_zescape.points_list.humans": "Damage to zombies: {config.css_zescape.human_damage_points} per {format_num(config.css_zescape.human_damage_needed)} | Killing a zombie: {config.css_zescape.zombie_kill_payout} | Killing a zombie with a knife [weapon=knife]: {config.css_zescape.zombie_kill_payout} | Top defender [rank=1]: {config.css_zescape.top_defender_payout} | The other top defenders [rank=2]: {config.css_zescape.top_defender_payout}",
+        "css_zescape.points_list.zombies": "Infecting a human: {config.css_zescape.infect_payout} | Killing a human: {config.css_zescape.human_kill_skill_points} | Who you infected infects: {config.css_zescape.super_infect_skill_points} | Top infector [rank=1]: {config.css_zescape.top_infector_payout} | The other top infectors [rank=2]: {config.css_zescape.top_infector_payout}",
         "css_zescape.infect_skill_points": 1,
         "css_zescape.knife_map_infect_points": 2,
         "css_zescape.infect_payout": [
@@ -5104,6 +5109,11 @@
         "css_zescape.map_step_percent": 1
     },
     "server_config_descriptions": {
+        "css_zescape.points_groups": "The groups of the game's !pointsinfo, in order: group: name, | between them.",
+        "css_zescape.points_list.round": "What !pointsinfo lists of this group: label: value, | between them. [field=value] after a label is the event it is about. A line that gives 0 is left out. Empty: no group.",
+        "css_zescape.points_list.boss": "What !pointsinfo lists of this group: label: value, | between them. [field=value] after a label is the event it is about. A line that gives 0 is left out. Empty: no group.",
+        "css_zescape.points_list.humans": "What !pointsinfo lists of this group: label: value, | between them. [field=value] after a label is the event it is about. A line that gives 0 is left out. Empty: no group.",
+        "css_zescape.points_list.zombies": "What !pointsinfo lists of this group: label: value, | between them. [field=value] after a label is the event it is about. A line that gives 0 is left out. Empty: no group.",
         "activity_more.boss_start": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
         "activity_more.boss_dead": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",
         "activity_more.boss_win": "What the Activity tab's View more says of it: label: value, | between them. Empty: nothing.",

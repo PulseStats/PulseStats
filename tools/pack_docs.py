@@ -35,6 +35,7 @@ CONFIG_KEY = re.compile(r"config\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-
 GIVEN = re.compile(r"set_entity_stat\('player', player, '(\w+)', 'increment', ((?:config|variables)\.[\w.]+)\)")
 # the config keys with a section of their own on the page
 ACTIVITY = ("activity.", "activity_")
+POINTS = re.compile(r"(?:\w+\.)?points_(?:groups$|list\.)")
 NOTIFY = "notify."
 # the config keys the daemon reads itself: no rule names them
 DAEMON_KEYS = {"MainPlayerStat", "PauseStatsWhen", "PauseStatsName", "ChatTag"}
@@ -363,8 +364,9 @@ class PackPage:
 
     def render(self) -> str:
         used = [key for key in self.config if key in DAEMON_KEYS or self.readers.get(key)]
-        unused = [key for key in self.config if key not in used and not key.startswith((NOTIFY, *ACTIVITY))]
-        plain = [key for key in used if key not in self.formulas and not key.startswith((NOTIFY, *ACTIVITY))]
+        unused = [key for key in self.config if key not in used and not key.startswith((NOTIFY, *ACTIVITY)) and not POINTS.match(key)]
+        plain = [key for key in used if key not in self.formulas and not key.startswith((NOTIFY, *ACTIVITY))
+                 and not POINTS.match(key)]
         worked_out = [key for key in plain if is_formula(self.config[key])]
         settings = [key for key in plain if key not in worked_out]
         formulas = [key for key in self.formulas if key in used]
@@ -397,6 +399,10 @@ class PackPage:
             out += ["## The Activity tab { data-search-exclude }", "", "What the tab of a server's page tells, a sentence per "
                     "event ([how it is written](../guides/game-packs.md#what-the-activity-tab-says)).", "",
                     *self.config_table(activity)]
+        listed = [key for key in self.config if POINTS.match(key)]
+        if listed:
+            out += ["## What !pointsinfo lists { data-search-exclude }", "", "The points of each action, told in game "
+                    "([how it is written](../guides/game-packs.md#what-pointsinfo-lists)).", "", *self.config_table(listed)]
         messages = self.pack.get("notifications") or {}
         if messages:
             out += ["## Chat messages { data-search-exclude }", "", "On the server's **Notifications** page: its words, its colours "
