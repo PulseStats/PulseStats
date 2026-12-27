@@ -4991,11 +4991,16 @@
         "css_zescape.human_damage_required": 1250,
         "css_zescape.human_damage_per_zombie": 100,
         "css_zescape.human_damage_most": 4000,
-        "css_zescape.special_map_damage_required": 5000,
-        "css_zescape.knife_map_damage_required": 10000,
+        "css_zescape.fixed_map_damage_least": 5000,
+        "css_zescape.special_map_damage_required": 10000,
+        "css_zescape.knife_map_damage_required": 20000,
+        "css_zescape.fixed_map_damage_growth": [
+            {"if": "config.css_zescape.crowd_factor >= 1", "then": 1, "label": "A full server"},
+            {"else": "(config.css_zescape.crowd_factor * 100 - config.css_zescape.crowd_min_percent) / (100 - config.css_zescape.crowd_min_percent)"}
+        ],
         "css_zescape.human_damage_needed": [
-            {"if": "server.infos.current_map and server.infos.current_map.infos.category == 'Knife'", "then": "int(config.css_zescape.knife_map_damage_required * config.css_zescape.crowd_factor)", "label": "Knife maps, by the players"},
-            {"elif": "server.infos.current_map and server.infos.current_map.infos.category in ['Nemesis', 'MG']", "then": "int(config.css_zescape.special_map_damage_required * config.css_zescape.crowd_factor)", "label": "Nemesis and MG maps, by the players"},
+            {"if": "server.infos.current_map and server.infos.current_map.infos.category == 'Knife'", "then": "int(config.css_zescape.fixed_map_damage_least + (config.css_zescape.knife_map_damage_required - config.css_zescape.fixed_map_damage_least) * config.css_zescape.fixed_map_damage_growth + 0.5)", "label": "Knife maps, by the players"},
+            {"elif": "server.infos.current_map and server.infos.current_map.infos.category in ['Nemesis', 'MG']", "then": "int(config.css_zescape.fixed_map_damage_least + (config.css_zescape.special_map_damage_required - config.css_zescape.fixed_map_damage_least) * config.css_zescape.fixed_map_damage_growth + 0.5)", "label": "Nemesis and MG maps, by the players"},
             {"else": "max(config.css_zescape.human_damage_required, min(config.css_zescape.human_damage_most, event.zombies_count * config.css_zescape.human_damage_per_zombie))", "label": "Normal maps, by the zombies there are"}
         ],
         "css_zescape.human_damage_points": 1,
@@ -5161,8 +5166,10 @@
         "css_zescape.human_damage_required": "The least damage to zombies for each payout of human_damage_points on a Normal map. With more zombies: human_damage_per_zombie for each.",
         "css_zescape.human_damage_per_zombie": "Damage each payout takes on a Normal map for every zombie there is, from human_damage_required to human_damage_most: more zombies are more to hit. 0: always human_damage_required.",
         "css_zescape.human_damage_most": "The most damage a payout takes on a Normal map, however many zombies there are.",
-        "css_zescape.knife_map_damage_required": "The same on a Knife map with a full server (crowd_full_players); fewer players need their part of it. The knife's own damage never counts.",
-        "css_zescape.special_map_damage_required": "The same on a Nemesis or MG map with a full server (crowd_full_players); fewer players need their part of it. However many zombies there are: a Nemesis takes far more damage.",
+        "css_zescape.knife_map_damage_required": "The same on a Knife map with a full server (crowd_full_players). Fewer players need less, down to fixed_map_damage_least. The knife's own damage never counts.",
+        "css_zescape.fixed_map_damage_least": "Damage for each payout on a Nemesis, Knife or MG map with few players (crowd_min_percent of a full server: 16 of 64). More players need more.",
+        "css_zescape.fixed_map_damage_growth": "How far the damage of a Nemesis, Knife or MG map is from fixed_map_damage_least (0) to a full server's (1), by the players on.",
+        "css_zescape.special_map_damage_required": "The same on a Nemesis or MG map with a full server (crowd_full_players). Fewer players need less, down to fixed_map_damage_least.",
         "css_zescape.human_damage_needed": "Damage to zombies each payout takes now: by the zombies on a Normal map, by the players on the others. Fewer people, less damage.",
         "css_zescape.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_needed.",
         "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",

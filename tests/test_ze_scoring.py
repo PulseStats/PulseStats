@@ -408,9 +408,9 @@ class ScoringTests(ZeServer):
         self.server.config.set_override("css_zescape.human_damage_per_zombie", 0)
         self.assertTrue(await takes(1250, 20))
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
-        for name, full in (("ze_nem", 5000), ("ze_knife", 10000)):                # 4 playing of 4, of 8 and of 64
+        for name, full, half in (("ze_nem", 10000, 6667), ("ze_knife", 20000, 10000)):
             await self.push("map_start", map=name)
-            for players, damage in ((4, full), (8, full // 2), (64, full // 4)):
+            for players, damage in ((4, full), (8, half), (16, 5000), (64, 5000)):  # 4 playing of so many
                 self.server.config.set_override("css_zescape.crowd_full_players", players)
                 self.assertTrue(await takes(damage, 3), (name, players))
 
@@ -418,7 +418,7 @@ class ScoringTests(ZeServer):
         await self.start()
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
         paid = 0
-        for name, damage in (("ze_nem", 5000), ("ze_knife", 10000), ("ze_test", 1250)):
+        for name, damage in (("ze_nem", 10000), ("ze_knife", 20000), ("ze_test", 1250)):
             await self.push("map_start", map=name)
             self.entities.set_entity_stat("player", BOB, "damage_total", "absolute", 0)
             await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=damage - 1, hits=1)
