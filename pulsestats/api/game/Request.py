@@ -27,6 +27,7 @@ from pulsestats.Constants import (
     ValueType,
     display_value,
 )
+from pulsestats.api.game import points
 from pulsestats.core.Batch import STAT_CHANGE_REASON
 from pulsestats.entity import breakdown, combined
 from pulsestats.event.builtin import RANKING_PAUSE_EVENT
@@ -549,6 +550,7 @@ class GetRequest(Request):
       {"method":"get","get":{"type":"compare","targets":["7656...","7656..."]}}   (2 to 4 players side by side)
       {"method":"get","get":{"type":"group","entity_type":"clan","player":"7656..."}}    (or "target_name": the clan)
       {"method":"get","get":{"type":"groups","entity_type":"clan","limit":10}}
+      {"method":"get","get":{"type":"points"}}                 (what each action gives on this map, now)
       {"method":"get","get":{"type":"leaderboard","entity_type":"country"}}     (a group type: get groups)
       {"method":"get","get":{"type":"leaderboard","entity_type":"nemesis_maps"}}  (a filter sub-type: the maps, narrowed)
     """
@@ -571,11 +573,12 @@ class GetRequest(Request):
             "group": self._get_group,
             "groups": self._get_groups,
             "counting": self._get_counting,
+            "points": self._get_points,
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
             raise RequestError("'type' must be one of: entity, leaderboard, server, rank, badge, awards, period, session, "
-                               "compare, group, groups, counting")
+                               "compare, group, groups, counting, points")
         return await handler(get_data)
 
     async def _get_counting(self, get: dict[str, Any]) -> Response:
@@ -586,6 +589,10 @@ class GetRequest(Request):
         if "warmup" in get:
             self.server.warmup = get["warmup"] is True
         return self.ok(self.server.counting_context())
+
+    async def _get_points(self, get: dict[str, Any]) -> Response:
+        """What each action gives on the map being played, with the players on (api/game/points.py)."""
+        return self.ok(points.points(self.server))
 
     # ----------------------------------------------------------------------------------
     # Shared by rank / awards / period

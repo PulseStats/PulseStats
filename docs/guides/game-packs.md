@@ -124,6 +124,27 @@ numbers and best players by itself.
 A server changes one, or hides it with an empty text, on its *Configuration* page. An event that is not saved (`dont_save`) cannot be told, nor
 what was played while the stats were paused.
 
+### What !pointsinfo lists
+
+`!pointsinfo` tells the players what each action gives now. A pack writes it as `<prefix>.points_list.<group>`, one config key per group:
+`label: value`, with `|` between the lines.
+
+```json
+"css_zescape.points_groups": "round: Winning a round | humans: As a human",
+"css_zescape.points_list.round": "Round win: {config.css_zescape.map_win_payout}",
+"css_zescape.points_list.humans": "Top defender [rank=1]: {config.css_zescape.top_defender_payout}"
+```
+
+- A value reads `config`, `server` and `map` (the one being played), so naming the formula the rule uses keeps the list right when a
+  server changes it.
+- `[rank=1]` after a label is the event the line is about, for a formula that reads `event.rank` (or `variables.rank`). With commas for
+  several. Every other field is 0 or empty.
+- A line that gives 0 is left out, and so is one that cannot be worked out.
+- The packs of a game share their config, so the prefix is the pack's own: a list is told on the servers whose player stats read
+  `config.<prefix>.`. A server's own `points_list.<group>`, without a prefix, is always told.
+- `points_groups` names the groups and gives their order.
+- A pack without a list shows its `skill.<event>` amounts, by the names they have on the Formulas page.
+
 ### Categories (sections)
 
 Every stat and info is shown in one **category** of its type: a tab of its pages on the website, a menu of

@@ -22,6 +22,7 @@
  *   sm_ps_help                         every command here, in a menu that runs the one picked
  *   sm_ps_status                       whether the stats are counted right now, and why not when they are paused
  *                                      (sm_statspaused is the same)
+ *   sm_pointsinfo                      what each action gives now: on this map, with the players on
  *   sm_ps_settings                     manage your public rank and profile visibility
  *
  * The first five read all-time totals. The last three are the three things the daemon knew and never told
@@ -89,6 +90,7 @@ char g_sHelp[][][] =
 	{ "countries", "the best countries" },
 	{ "getstats", "any map, weapon, boss..." },
 	{ "getserver", "this server's stats" },
+	{ "pointsinfo", "the points each action gives now" },
 	{ "ps_status", "are the stats counting now" },
 	{ "ps_settings", "hide your rank or profile" }
 };
@@ -164,6 +166,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_pshelp", Command_Help, "sm_pshelp - sm_ps_help");
 	RegConsoleCmd("sm_ps_status", Command_Counting, "sm_ps_status - whether the stats are counted right now, and why not");
 	RegConsoleCmd("sm_statspaused", Command_Counting, "sm_statspaused - sm_ps_status");
+	RegConsoleCmd("sm_pointsinfo", Command_PointsInfo, "sm_pointsinfo - the points each action gives now, on this map");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
 	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
 	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
@@ -171,6 +174,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_psrank", Command_Stats, "sm_psrank [player] - sm_stats");
 	RegConsoleCmd("sm_pspoints", Command_Stats, "sm_pspoints [player] - sm_stats");
 	RegConsoleCmd("sm_psgetsession", Command_GetSession, "sm_psgetsession <player or SteamID> - sm_getsession");
+	RegConsoleCmd("sm_pspointsinfo", Command_PointsInfo, "sm_pspointsinfo - sm_pointsinfo");
 	RegConsoleCmd("sm_psbadge", Command_Badge, "sm_psbadge [player] - sm_badge");
 	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
 	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
@@ -574,6 +578,17 @@ public Action Command_Counting(int client, int args)
 	get.SetString("type", "counting");
 	get.SetBool("warmup", GetFeatureStatus(FeatureType_Native, "PulseStats_IsWarmup") == FeatureStatus_Available && PulseStats_IsWarmup());
 	Send(client, get, OnCounting, NewReply(client));
+	return Plugin_Handled;
+}
+
+/** sm_pointsinfo: get points, what each action gives on this map with the players on (the pack's points_list). */
+public Action Command_PointsInfo(int client, int args)
+{
+	if (!CanRun(client))
+		return Plugin_Handled;
+	PulseStatsJson get = new PulseStatsJson();
+	get.SetString("type", "points");
+	Send(client, get, OnPointsInfo, NewReply(client));
 	return Plugin_Handled;
 }
 
@@ -2115,6 +2130,75 @@ public void OnServer(int request_id, bool success, const char[] response, any da
 		PrintValues(client, result.GetObject("stats"), null);
 		PrintValues(client, result.GetObject("infos"), null);
 		PrintValues(client, result.GetObject("config"), null);
+	}
+	if (reply != null)
+		PulseStats_CloseJson(reply);
+	SetCmdReplySource(previous);
+}
+
+/** The groups of the pack's list under their headings: a menu, or lines in the console. */
+public void OnPointsInfo(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJsonArray groups = result != null ? view_as<PulseStatsJsonArray>(result.GetObject("groups")) : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else if (groups == null || groups.Length == 0)
+		Reply(client, "This server does not say what its actions give.");
+	else
+	{
+		char mapName[PS_MENU_NAME_BYTES + 1];
+		if (!result.GetString("map_name", mapName, sizeof(mapName)))
+			mapName[0] = '\0';                // the daemon does not know the map yet
+		char head[PS_MENU_ITEM_LENGTH];
+		FormatEx(head, sizeof(head), "%s%s%d playing", mapName, mapName[0] != '\0' ? "  ·  " : "", result.GetInt("players"));
+		Menu menu = null;
+		if (client > 0)
+		{
+			menu = new Menu(MenuHandler_ReadOnly);
+			MenuTitle(menu, "Points", head);
+		}
+		else
+			Reply(client, "Points: %s", head);
+		char label[PS_MENU_ITEM_LENGTH];
+		char value[PS_MENU_ITEM_LENGTH];
+		char line[PS_MENU_ITEM_LENGTH];
+		for (int i = 0; i < groups.Length; i++)
+		{
+			PulseStatsJson group = groups.GetObject(i);
+			PulseStatsJsonArray lines = group != null ? view_as<PulseStatsJsonArray>(group.GetObject("lines")) : null;
+			if (lines == null)
+				continue;
+			GetJsonString(group, "name", label, sizeof(label));
+			if (menu != null)
+				MenuSection(menu, label);
+			else
+				Reply(client, "%s", label);
+			for (int j = 0; j < lines.Length; j++)
+			{
+				PulseStatsJson row = lines.GetObject(j);
+				if (row == null)
+					continue;
+				GetJsonString(row, "label", label, sizeof(label));
+				GetJsonString(row, "value", value, sizeof(value));
+				FormatEx(line, sizeof(line), "%s:  %s", label, value);
+				if (menu != null)
+					MenuLine(menu, line);
+				else
+					Reply(client, "  %s", line);
+			}
+		}
+		if (menu != null)
+			DisplayPulseMenu(client, menu);
 	}
 	if (reply != null)
 		PulseStats_CloseJson(reply);

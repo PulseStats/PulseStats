@@ -3026,6 +3026,9 @@
         "activity.infections.player_infect": "{attacker} {'killed' if event.killed else 'infected'} {victim} || {victim} {'became the Mother Zombie' if event.mother else 'was infected'}",
         "activity.rounds.round_top_defender": "{player} was #{event.rank} of the round's defenders",
         "activity.rounds.round_top_infector": "{player} was #{event.rank} of the round's infectors",
+        "css_zombie.points_groups": "humans: As a human | zombies: As a zombie",
+        "css_zombie.points_list.humans": "Killing a zombie: {config.css_zombie.zombie_kill_payout} | Damage to zombies: {config.css_zombie.human_damage_points} per {format_num(config.css_zombie.human_damage_required)} | Top defender [rank=1]: {config.css_zombie.top_defender_payout} | The other top defenders [rank=2]: {config.css_zombie.top_defender_payout}",
+        "css_zombie.points_list.zombies": "Infecting a human: {config.css_zombie.infect_skill_points} | Killing a human: {config.css_zombie.human_kill_skill_points} | Who you infected infects: {config.css_zombie.super_infect_skill_points} | Top infector [rank=1]: {config.css_zombie.top_infector_payout} | The other top infectors [rank=2]: {config.css_zombie.top_infector_payout}",
         "css_zombie.infect_skill_points": 2,
         "css_zombie.human_kill_skill_points": 2,
         "css_zombie.super_infect_skill_points": 2,
@@ -3061,6 +3064,9 @@
         "notify.connections.player_connect.broadcast": "{config.ChatTag} {green}{player.current_name} {default}({format_num(player.stats.skill)}) connected from {green}{player.infos.country.target_name}"
     },
     "server_config_descriptions": {
+        "css_zombie.points_groups": "The groups of the game's !pointsinfo, in order: group: name, | between them.",
+        "css_zombie.points_list.humans": "What !pointsinfo lists of this group: label: value, | between them. [field=value] after a label is the event it is about. A line that gives 0 is left out. Empty: no group.",
+        "css_zombie.points_list.zombies": "What !pointsinfo lists of this group: label: value, | between them. [field=value] after a label is the event it is about. A line that gives 0 is left out. Empty: no group.",
         "activity.infections.player_infect": "What the Activity tab says of an infection. Empty: not shown.",
         "activity.rounds.round_top_defender": "What the Activity tab says of the round's defenders. Empty: not shown.",
         "activity.rounds.round_top_infector": "What the Activity tab says of the round's infectors. Empty: not shown.",
