@@ -3,7 +3,7 @@
 !!! abstract "In short"
     - Every round the humans win pays the ones alive, by how often the map is played. A boss pays the players who hit it, by how much they did and by how often it wins.
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
-    - A human gets a point for every 100 damage per zombie there is, from 1250 (`human_damage_required`) to 4000 (`human_damage_most`). On a Nemesis map it takes 5000 (`special_map_damage_required`) and on a Knife map 10000 (`knife_map_damage_required`) with 64 players, and less with fewer.
+    - A human gets a point for every 100 damage per zombie there is, from 1250 (`human_damage_required`) to 4000 (`human_damage_most`). On a Nemesis or a Knife map it takes 5000 with 16 players or fewer (`fixed_map_damage_least`), growing to 10000 (`special_map_damage_required`) and 20000 (`knife_map_damage_required`) with 64.
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
 

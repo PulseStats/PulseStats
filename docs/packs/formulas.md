@@ -163,8 +163,8 @@ On a Nemesis map the first defender's 25 is a 2, on a Knife map a 0, and the fir
 
 ```text
 Normal    100 x zombies, from 1250 to 4000
-Nemesis   5000 x players' part
-Knife     10000 x players' part
+Nemesis   5000 with 16 players or fewer, growing to 10000 with 64
+Knife     5000 with 16 players or fewer, growing to 20000 with 64
 ```
 
 | Damage for 1 point | |
@@ -174,13 +174,14 @@ Knife     10000 x players' part
 | Normal, 30 zombies | 3000 |
 | Normal, 40 zombies or more | 4000 |
 
-| Damage for 1 point | 64 players | 32 players | 16 or fewer |
-|---|---|---|---|
-| Nemesis | 5000 | 2500 | 1250 |
-| Knife (the knife's own damage never counts) | 10000 | 5000 | 2500 |
+| Damage for 1 point | 16 or fewer | 32 players | 48 players | 64 players |
+|---|---|---|---|---|
+| Nemesis | 5000 | 6667 | 8333 | 10000 |
+| Knife (the knife's own damage never counts) | 5000 | 10000 | 15000 | 20000 |
 
 The keys: `human_damage_per_zombie` (100), `human_damage_required` (1250), `human_damage_most` (4000),
-`special_map_damage_required` (5000) and `knife_map_damage_required` (10000).
+`fixed_map_damage_least` (5000, both kinds of map), `special_map_damage_required` (10000, Nemesis) and
+`knife_map_damage_required` (20000).
 
 ### 3. The boss
 
