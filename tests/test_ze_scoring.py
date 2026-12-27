@@ -129,7 +129,7 @@ class ScoringTests(ZeServer):
         self.assertAlmostEqual(self.stat("boss", "ze_test_Bahamut", "win_rate"), 33.3)
 
     async def test_more_hits_are_more_points(self):
-        await self.start()
+        await self.start(boss_by_record=False)
         await self.fight({BOB: 6000, CARL: 3000, DAVE: 1500})
         self.assertEqual(self.points(), (10, 6, 3))                                # 1 + 9, 1 + 4.5, 1 + 2.25
         # a fight of its own: the top hitter of the last one is not this one's
@@ -193,7 +193,7 @@ class ScoringTests(ZeServer):
         shipped = load_pack("css_ze.json")["server_config"]
         self.assertEqual([shipped[f"css_zescape.{key}"] for key in ("crowd_full_players", "map_win_points", "boss_max_points")],
                          [64, 25, 10])
-        await self.start(crowd_full_players=4)
+        await self.start(crowd_full_players=4, boss_by_record=False)
 
         async def most(players=4, worth=1.0):
             """What the top hitter of a boss gets, and a human who wins the round."""
@@ -225,14 +225,20 @@ class ScoringTests(ZeServer):
         await self.fight({BOB: 3000, CARL: 1000}, old=True)
         self.assertEqual(self.points(), (6, 6, 1))
 
-    async def test_a_boss_that_wins_pays_more(self):
-        await self.start(boss_by_record=True)
-        for _ in range(4):
-            await self.fight({BOB: 100}, won=False, left=2000)
-        await self.fight({BOB: 100, CARL: 50})
-        self.assertEqual(self.stat("boss", "ze_test_Bahamut", "worth"), 1.5)       # 2 x (4 + 2) / (4 + 4)
-        self.assertEqual(self.points()[1], 8)                                  # 1 + 9 x 1.5 x 0.5
-        self.assertEqual(await self.told("wiped the humans (3 of them) with 40% health left"), 4)
+    async def test_a_boss_the_humans_usually_beat_pays_less(self):
+        await self.start()
+        await self.fight({BOB: 100, CARL: 50}, won=False, left=2000)
+        self.assertEqual(await self.told("wiped the humans (3 of them) with 40% health left"), 1)
+        boss = self.entity("boss", "ze_test_Bahamut")
+        paid = []
+        for wins, defeats in ((0, 0), (10, 10), (15, 5), (5, 15), (1, 19), (0, 100)):
+            boss.set_stat_value("wins", wins)
+            boss.set_stat_value("fights_count", defeats)
+            before = self.points()
+            await self.fight({BOB: 100, CARL: 50})
+            paid.append((boss.get_stat_value("worth"), *(now - then for now, then in zip(self.points(), before, strict=True))))
+        # x1 for a new boss and from half its fights won: never more than 10. The one who hit half as much is always under
+        self.assertEqual(paid, [(1.0, 10, 6, 1), (1.0, 10, 6, 1), (1.0, 10, 6, 1), (0.79, 8, 5, 1), (0.62, 7, 4, 1), (0.52, 6, 3, 1)])
 
     async def test_a_boss_that_wins_gets_its_points_by_the_players_it_beat(self):
         await self.start(crowd_full_players=40)

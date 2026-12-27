@@ -99,7 +99,8 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 ## What a boss pays
 
 ```text
-points = (1 + 9 x your hits / the top hitter's, 10 at most) x what a round win pays there of its 25 points
+record = 0.5 + (wins + 2) / (wins + defeats + 4)      1 at most
+points = (1 + 9 x your hits / the top hitter's x record, 10 at most) x what a round win pays there of its 25 points
 ```
 
 - **Every human** gets `boss_fight_skill_points` (`1`), dead or alive, whether they hit it or not. A hitter who was turned since gets
@@ -110,15 +111,16 @@ points = (1 + 9 x your hits / the top hitter's, 10 at most) x what a round win p
   part of it by the map and by the players on the server (`boss_win_share`): when a win pays 13 a boss pays 5 at most, and on a
   Nemesis or a Knife map, where a win is 3, a boss is 1.
 - **The boss points of the map** are those 9, or the **Boss points** typed on the map's page.
-- **Every boss is worth the same.** With `boss_by_record` at `true` its record multiplies the points of the hits: 2 x (wins + 2) /
-  (wins + defeats + 4), so x0.25 for one that nearly always loses, x1 for one that wins half its fights and x1.75 for 19 of 20.
+- **A boss the humans usually beat pays less** for the same hits: x0.5 (`boss_multiplier_min`) for one that never wins, x0.62 for 1 of
+  20 fights, x0.79 for 5 of 20, and x1, the most, from half its fights won. A new boss is x1, and a few fights count little. It is
+  worked out when the fight starts. `boss_by_record` at `false` makes every boss worth the same.
 - `boss_reward_who` `team` gives every human the boss's points instead, and who hit it the point of taking part on top.
 - **Bosses beaten** counts the ones a player helped with: at least `boss_helper_min_percent` (`10`) percent of what the
   average hitter did.
 - **The boss earns points too**, for the ranking of the bosses: `boss_human_kill_points` (`2`) for each human it kills and
   `boss_wipe_points` (`25`) for wiping them, [by the players](#the-players-on-the-server) in the fight when it began: 13
   against 32, 6 against 16 or fewer.
-- **By hand**: a **Points multiplier** typed on the boss's page wins. `0` pays nothing, `-1` is none.
+- **By hand**: a **Points multiplier** typed on the boss's page wins. `0` pays nothing, `-1` works it out from the record.
 - **A boss the map removed** with more than `boss_max_health_left` (`50`) percent of its health left pays nobody.
 - **Each map's boss is its own**: "Bahamut" on two maps is two bosses. Two bosses with one name on the same map are one.
 - Its page says whether its health is damage (a breakable) or hits (a counter), and the hits it takes per human.
