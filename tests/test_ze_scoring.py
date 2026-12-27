@@ -91,8 +91,8 @@ class ScoringTests(ZeServer):
     async def test_only_the_players_who_helped_are_paid(self):
         await self.start()
         await self.fight({BOB: 3000, CARL: 1000})
-        # a new boss is x1: 1 for taking part, and 8 x how much they hit it next to the average hitter (1.5 and 0.5)
-        self.assertEqual(self.points(), (13, 5, 0))
+        # a new boss is x1: 1 for taking part, and 5 x how much they hit it next to the average hitter (1.5 and 0.5)
+        self.assertEqual(self.points(), (9, 4, 0))
         self.assertEqual([self.stat("player", one, "bosses_beaten") for one in (BOB, CARL, DAVE)], [1, 1, 0])
 
     async def test_a_sides_win_rate_counts_the_rounds_the_other_side_won(self):
@@ -128,7 +128,7 @@ class ScoringTests(ZeServer):
     async def test_a_stray_bullet_is_no_help(self):
         await self.start()
         await self.fight({BOB: 3000, CARL: 3000, DAVE: 20})
-        self.assertEqual(self.points(), (13, 13, 1))                               # the point of taking part
+        self.assertEqual(self.points(), (8, 8, 1))                                 # the point of taking part
         self.assertEqual(self.stat("player", DAVE, "bosses_beaten"), 0)
         self.assertEqual(self.stat("player", DAVE, "bosses_fights_count"), 1)      # they were in the fight
 
@@ -138,24 +138,48 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.stat("player", DAVE, "bosses_beaten"), 1)
 
     async def test_the_hits_are_held_and_the_top_hitter_can_have_a_bonus(self):
-        await self.start(boss_top_hitter_skill_points=5)
+        await self.start(boss_top_hitter_skill_points=5, boss_max_points=30)
         await self.fight({BOB: 9000, CARL: 500, DAVE: 500})                        # 2.7 times the average: 2 at most
-        self.assertEqual(self.points(), (1 + 5 + 16, 1 + 1, 1 + 1))
+        self.assertEqual(self.points(), (1 + 5 + 10, 2, 2))
 
     async def test_the_boss_points_typed_on_the_map(self):
         await self.start()
         self.entity("map", "ze_test").set_info_value("boss_points", 20.0)
         await self.fight({BOB: 100, CARL: 100})
-        self.assertEqual(self.points(), (21, 21, 0))
+        self.assertEqual(self.points(), (10, 10, 0))                               # boss_max_points
         self.entity("map", "ze_test").set_info_value("boss_points", 0.0)
         await self.fight({BOB: 100, CARL: 100}, boss="ze_test_Shiva")
-        self.assertEqual(self.points(), (22, 22, 0))
+        self.assertEqual(self.points(), (11, 11, 0))
 
     async def test_the_whole_team_when_the_server_says_so(self):
         await self.start(boss_reward_who="team")
         await self.fight({BOB: 3000, CARL: 1000})
-        self.assertEqual(self.points(), (8 + 1, 8 + 1, 8))
+        self.assertEqual(self.points(), (5 + 1, 5 + 1, 5))
         self.assertEqual([self.stat("player", one, "bosses_beaten") for one in (BOB, CARL, DAVE)], [1, 1, 1])
+
+    async def test_a_boss_pays_at_most_10_and_the_part_a_win_pays(self):
+        shipped = load_pack("css_ze.json")["server_config"]
+        self.assertEqual([shipped[f"css_zescape.{key}"] for key in ("crowd_full_players", "map_win_points", "boss_max_points")],
+                         [64, 25, 10])
+        await self.start(crowd_full_players=4, boss_multiplier_min=1)              # its record keeps it at x1
+
+        async def most(players=4, worth=1.0):
+            """What the top hitter of a boss gets, and a human who wins the round."""
+            self.server.config.set_override("css_zescape.crowd_full_players", players)
+            self.entity("map", "ze_test").set_stat_value("worth", worth)
+            before = self.points()[0]
+            await self.fight({BOB: 9000, CARL: 100, DAVE: 100})
+            boss = self.points()[0]
+            await self.win(alive=(BOB,))
+            return boss - before, self.points()[0] - boss
+
+        self.assertEqual(await most(), (10, 25))                                  # a full server, a map that pays 100%
+        self.assertEqual(await most(players=8), (5, 13))                          # half full
+        self.assertEqual(await most(worth=0.5), (5, 13))                          # a map that pays half
+        self.assertEqual(await most(players=8, worth=0.5), (3, 6))
+        self.assertEqual(await most(worth=0.1), (1, 3))                           # the most played map
+        await self.describe(ze_test="Nemesis")
+        self.assertEqual(await most(players=400), (1, 3))                         # fixed: 3 of 25, so 1 of 10
 
     async def test_a_boss_the_map_removed_pays_nobody(self):
         await self.start()
@@ -167,7 +191,7 @@ class ScoringTests(ZeServer):
     async def test_an_older_bosshp_pays_every_hitter_the_same(self):
         await self.start()
         await self.fight({BOB: 3000, CARL: 1000}, old=True)
-        self.assertEqual(self.points(), (9, 9, 0))
+        self.assertEqual(self.points(), (6, 6, 0))
 
     async def test_a_boss_that_wins_pays_more(self):
         await self.start()
@@ -175,7 +199,7 @@ class ScoringTests(ZeServer):
             await self.fight({BOB: 100}, won=False, left=2000)
         await self.fight({BOB: 100, CARL: 100})
         self.assertEqual(self.stat("boss", "ze_test_Bahamut", "worth"), 1.5)       # 2 x (4 + 2) / (4 + 4)
-        self.assertEqual(self.points()[1], 1 + 12)
+        self.assertEqual(self.points()[1], 9)                                  # 1 + 5 x 1.5
         self.assertEqual(await self.told("wiped the humans (3 of them) with 40% health left"), 4)
 
     async def test_a_boss_that_wins_gets_its_points_by_the_players_it_beat(self):
@@ -199,7 +223,7 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.points(), (0, 0, 0))
         self.entity("boss", "ze_test_Bahamut").set_info_value("multiplier", 3.0)
         await self.fight({BOB: 100, CARL: 100})
-        self.assertEqual(self.points()[1], 1 + 24)
+        self.assertEqual(self.points()[1], 10)                                 # 1 + 5 x 3, 10 at most
 
     # ---- the maps ------------------------------------------------------------------------------------
     async def win(self, winner="humans", alive=(BOB,), duration=300, map_name="ze_test"):
@@ -303,7 +327,7 @@ class ScoringTests(ZeServer):
         await self.win(alive=(BOB,))
         self.assertEqual(self.points(), (13, 0, 0))                               # half of 25
         await self.fight({CARL: 100, DAVE: 100})
-        self.assertEqual(self.points(), (13, 5, 5))                               # the point of taking part, and half of 8
+        self.assertEqual(self.points(), (13, 3, 3))                               # half of 1 + 5, as the win is half
         await self.push("player_infect", victim=ALICE, mother=True)
         await self.win(winner="zombies", alive=(ALICE,))
         self.assertEqual(self.stat("player", ALICE, "skill"), 1003)               # half of 5
