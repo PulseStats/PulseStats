@@ -77,6 +77,7 @@
 char g_sHelp[][][] =
 {
 	{ "stats", "your stats, rank and favourites" },
+	{ "pointsinfo", "the points each action gives now" },
 	{ "badge", "your badge and the next one" },
 	{ "session", "what you did since you joined" },
 	{ "awards", "the awards you have won" },
@@ -90,7 +91,6 @@ char g_sHelp[][][] =
 	{ "countries", "the best countries" },
 	{ "getstats", "any map, weapon, boss..." },
 	{ "getserver", "this server's stats" },
-	{ "pointsinfo", "the points each action gives now" },
 	{ "ps_status", "are the stats counting now" },
 	{ "ps_settings", "hide your rank or profile" }
 };
