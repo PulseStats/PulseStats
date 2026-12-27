@@ -1728,7 +1728,7 @@ class ZombieEscapeTests(unittest.TestCase):
         The issue's own shape (#225): boss_dead is pushed ONCE and the humans team's loop over the players who
         are on the server gives each of them the points - and tells each of them, because a stat changed
         through entity_manager is not one of the event's changes and so has no notification of its own.
-        Only with css_zescape.boss_reward_who at team: the default pays the players who helped.
+        Its whole points with css_zescape.boss_reward_who at team; the default gives every human a point there.
         """
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
         stats = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
