@@ -82,7 +82,9 @@ The top defender and the top infector of a round (srcdslab's TopDefenders and To
 |---|---|---|---|
 | Top defender | `top_defender_skill_points` (25) x the map's part | `fixed_top_defender_points` (2) | `knife_top_defender_points` (0) |
 | Top infector | `top_infector_skill_points` (25) x the map's part | `fixed_top_infector_points` (5) | the same (5) |
-| The other places | `top_defender_podium_points`, `top_infector_podium_points` (8) x the map's part | `fixed_podium_points` (1) | 1 for the infectors, 0 for the defenders |
+
+That is the first place's. The second gets half of it and the third a third (`podium_place_factor`, `1 / event.rank`): 25, 13 and 8
+on a full server, 13, 6 and 4 with 32 players. A place that pays gives 1 point at least.
 
 Both pay in full with `crowd_full_players` (64) players in the round and [their part of it](#the-players-on-the-server)
 with fewer. `pulsestats_zombie` says how many there were on each side when the round ended, dead or alive and without the

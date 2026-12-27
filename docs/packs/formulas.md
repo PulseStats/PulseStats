@@ -144,9 +144,20 @@ The last humans alive get more on top: **15** for a solo win, **10** each for a 
 `duo_win_points`, `trio_win_points`), times the map's part and the players' as the win itself. On a Nemesis or Knife map they
 are fixed too: **3**, **2** and **1** (`fixed_solo_win_points`...).
 
-The same goes for the **podiums**: 25 for the first and 8 for the others on a map that pays 100% (15 and 5 on one played fewer
-than 5 times), times the map's part, times the players' part. On a Nemesis map the first defender gets 2 and the others 1, times
-the players' part.
+The top defenders and the top infectors of a round are paid like the win, and each place its part of the first one's:
+
+```text
+points = 25 x map's part x players' part / place      1 at least
+```
+
+| On a map that pays 100% | 64 players | 48 | 32 | 16 |
+|---|---|---|---|---|
+| #1 | 25 | 19 | 13 | 6 |
+| #2 | 13 | 9 | 6 | 3 |
+| #3 | 8 | 6 | 4 | 2 |
+
+On a Nemesis map the first defender's 25 is a 2, on a Knife map a 0, and the first infector's a 5 on both. The part of a place is
+`podium_place_factor`.
 
 **Defending** gives 1 point for each 1250 damage with 64 players, for each 2500 with 32 and for each 5000 with 16 or fewer
 (`human_damage_needed`): the damage grows instead of the point shrinking.

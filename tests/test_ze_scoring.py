@@ -293,25 +293,25 @@ class ScoringTests(ZeServer):
         await self.maps(5, played=lambda n: 1000 - n)
 
         async def podium(event, name):
-            """What Bob (first) and Carl (second) get."""
+            """What Bob (first), Carl (second) and Dave (third) get."""
             before = self.points()
-            for rank, one in enumerate((BOB, CARL), start=1):
+            for rank, one in enumerate((BOB, CARL, DAVE), start=1):
                 await self.push(event, player=one, team="humans", map=name, rank=rank)
-            return tuple(after - first for after, first in zip(self.points(), before, strict=True))[:2]
+            return tuple(after - first for after, first in zip(self.points(), before, strict=True))
 
-        self.assertEqual(await podium("round_top_defender", "ze_test"), (25, 8))      # never played before: 100%
+        self.assertEqual(await podium("round_top_defender", "ze_test"), (25, 13, 8))  # never played before: 100%
         self.entity("map", "ze_test").set_stat_value("played", 5000)
         await self.push("map_start", map="ze_test")
         for event in ("round_top_defender", "round_top_infector"):
-            self.assertEqual(await podium(event, "ze_test"), (3, 1))                  # the most played: 10%
+            self.assertEqual(await podium(event, "ze_test"), (3, 1, 1))               # the most played: 10%
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
-        for name, defender, infector in (("ze_nem", (2, 1), (5, 1)), ("ze_knife", (0, 0), (5, 1))):
+        for name, defender, infector in (("ze_nem", (2, 1, 1), (5, 3, 2)), ("ze_knife", (0, 0, 0), (5, 3, 2))):
             await self.push("map_start", map=name)
             self.assertEqual(await podium("round_top_defender", name), defender)
             self.assertEqual(await podium("round_top_infector", name), infector)
         self.assertEqual(self.stat("player", BOB, "top_defender_rounds"), 4)          # counted, whatever it pays
         self.server.config.set_override("css_zescape.knife_fixed_win", False)         # like the Normal maps, both podiums
-        self.assertEqual(await podium("round_top_defender", "ze_knife"), (25, 8))
+        self.assertEqual(await podium("round_top_defender", "ze_knife"), (25, 13, 8))
 
     async def test_a_server_with_few_maps_has_the_same_curve(self):
         await self.start()
@@ -350,6 +350,23 @@ class ScoringTests(ZeServer):
             self.assertEqual([await first(event, humans_count=humans, zombies_count=zombies)
                               for humans, zombies in ((30, 20), (5, 15), (1, 3))], [25, 13, 6])
             self.assertEqual(await first(event), 6)                               # an older plugin: the 4 who are on
+
+    async def test_every_place_pays_its_part_by_the_players_of_the_round(self):
+        await self.start(crowd_full_players=64)
+
+        async def places(event, players, worth=1.0):
+            self.entity("map", "ze_test").set_stat_value("worth", worth)
+            got = []
+            for rank in (1, 2, 3):
+                before = self.points()[0]
+                await self.push(event, player=BOB, team="humans", map="ze_test", rank=rank, humans_count=players - 5, zombies_count=5)
+                got.append(self.points()[0] - before)
+            return got
+
+        for event in ("round_top_defender", "round_top_infector"):
+            self.assertEqual([await places(event, players) for players in (64, 48, 32, 16)],
+                             [[25, 13, 8], [19, 9, 6], [13, 6, 4], [6, 3, 2]])
+            self.assertEqual(await places(event, 16, worth=0.1), [1, 1, 1])        # a place is worth a point at least
 
     async def test_defending_takes_more_damage_with_few_players(self):
         await self.start(crowd_full_players=8)
@@ -540,12 +557,12 @@ class ScoringTests(ZeServer):
         self.assertAlmostEqual(self.stat("map", "ze_new", "worth"), 0.1 if self.stat("map", "ze_new", "popularity_rank") == 1 else 0.11)
         self.assertLess(paid[4], paid[5])
         self.assertEqual(paid[5], paid[6])
-        # the podiums the same way: 25 and 8 are 15 and 5 on a map never played
+        # the podiums the same way: 25 and 13 are 15 and 8 on a map never played
         await self.push("map_start", map="ze_other")
         before = self.points()
         for player, rank in ((BOB, 1), (CARL, 2)):
             await self.push("round_top_defender", player=player, rank=rank, map="ze_other", team="humans")
-        self.assertEqual(tuple(now - then for now, then in zip(self.points(), before, strict=True))[:2], (15, 5))
+        self.assertEqual(tuple(now - then for now, then in zip(self.points(), before, strict=True))[:2], (15, 8))
         await self.push("round_start", map="ze_other")
         self.assertEqual(await self.told("A win on ze_other pays 15 points (60%)"), 1)
 

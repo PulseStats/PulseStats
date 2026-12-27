@@ -1687,7 +1687,10 @@ class ZombieEscapeTests(unittest.TestCase):
                         theirs_rule = json.loads(json.dumps(theirs_rule).replace("infect_payout", "infect_skill_points"))
                     self.assertEqual(normalized(rule), normalized(theirs_rule))
 
-        for key in zombie["server_config"]:
+        # the escape pack pays every place of a podium from one formula (podium_place_factor), not an amount for the others
+        other_places = {"css_zombie.top_defender_podium_points", "css_zombie.top_infector_podium_points"}
+        self.assertIn("css_zescape.podium_place_factor", escape["server_config"])
+        for key in zombie["server_config"].keys() - other_places:
             with self.subTest(config=key):
                 self.assertIn(key.replace("css_zombie.", "css_zescape."), escape["server_config"])
 
