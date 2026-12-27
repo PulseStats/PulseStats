@@ -38,7 +38,7 @@ class ZePointsTests(ZeServer):
         self.assertNotIn("Killing a zombie", listed)
         before = self.points()[0]
         await self.push("round_top_defender", player=BOB, team="humans", map="ze_test", rank=1)
-        self.assertEqual(str(self.points()[0] - before), listed["Top defender"])
+        self.assertEqual(str(self.points()[0] - before), listed["Top defender #1"])
         await self.push("player_infect", attacker=ALICE, victim=BOB)
         self.assertEqual(self.stat("player", ALICE, "skill"), 1000 + int(listed["Infecting a human"]))
 
@@ -49,7 +49,7 @@ class ZePointsTests(ZeServer):
         listed = await self.listed()
         self.assertEqual((listed["Round win"], listed["Zombies win"], listed["Infecting a human"],
                           listed["Killing a zombie with a knife"]), ("3", "1", "2", "2"))
-        self.assertNotIn("Top defender", listed)
+        self.assertNotIn("Top defender #1", listed)
 
     async def test_a_server_words_and_hides_its_lines(self):
         await self.start()

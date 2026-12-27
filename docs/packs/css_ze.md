@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 154 stats, 27 events, 102 formulas, 18 awards |
+| Holds | 154 stats, 27 events, 100 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -121,9 +121,7 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | Name | Key | Default | What it does |
 |---|---|---|---|
 | <span id="c-css-zescape-top-defender-skill-points"></span>Points for the top defender of a round | `css_zescape.top_defender_skill_points` | **25** | Skill of the round's top defender (TopDefenders' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
-| <span id="c-css-zescape-top-defender-podium-points"></span>Points for the podium of top defenders | `css_zescape.top_defender_podium_points` | **8** | Skill of the other places of the top defenders' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-top-infector-skill-points"></span>Points for the top infector of a round | `css_zescape.top_infector_skill_points` | **25** | Skill of the round's top infector (TopInfectors' first place). On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
-| <span id="c-css-zescape-top-infector-podium-points"></span>Points for the podium of top infectors | `css_zescape.top_infector_podium_points` | **8** | Skill of the other places of the top infectors' podium. On a map that pays 100%: a Normal map pays its part of it, by how often it is played, as for a win. |
 | <span id="c-css-zescape-mother-zombie-win-points"></span>Points for a mother zombie whose zombies won | `css_zescape.mother_zombie_win_points` | **5** | Skill of each Mother Zombie of a round the zombies win (alive or not at the end), on a full server. |
 | <span id="c-css-zescape-new-map-win-points"></span>Points for winning a round on a new map | `css_zescape.new_map_win_points` | **15** | What a win is worth on such a map when it pays 100%. The solo, duo and trio wins, both podiums and the bosses shrink by as much. |
 | <span id="c-css-zescape-map-win-points"></span>Points for winning a round | `css_zescape.map_win_points` | **25** | Skill of a round the humans win, on a map that pays 100%. 0: a win pays nothing. |
@@ -138,7 +136,6 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-fixed-top-defender-points"></span>Top defender points on Nemesis and MG maps | `css_zescape.fixed_top_defender_points` | **2** | Skill of the round's top defender on a map that pays the fixed points (Nemesis, MG). |
 | <span id="c-css-zescape-knife-top-defender-points"></span>Top defender points on Knife maps | `css_zescape.knife_top_defender_points` | **0** | Skill of the round's top defender on a Knife map that pays the fixed points. 0: nothing, for the whole podium. |
 | <span id="c-css-zescape-fixed-top-infector-points"></span>Top infector points on Nemesis, Knife and MG maps | `css_zescape.fixed_top_infector_points` | **5** | Skill of the round's top infector on a map that pays the fixed points (Nemesis, Knife, MG). |
-| <span id="c-css-zescape-fixed-podium-points"></span>Podium points on Nemesis, Knife and MG maps | `css_zescape.fixed_podium_points` | **1** | Skill of the other places of both podiums on a map that pays the fixed points. |
 
 ### Worked out
 
@@ -174,28 +171,40 @@ Used by: Players: Skill, on Player death; [`css_zescape.points_list.humans`](#c-
 
 `css_zescape.top_defender_payout`
 
-What a place on the round's podium of defenders gives, by the players of the round.
+What a place of the round's top defenders gives: the first place's points x the place's part x the players' part, 1 at least.
 
 ```text
-int(config.css_zescape.top_defender_base * config.css_zescape.podium_crowd_factor + 0.5)
+max(1, int(config.css_zescape.top_defender_base * config.css_zescape.podium_place_factor * config.css_zescape.podium_crowd_factor + 0.5)) if config.css_zescape.top_defender_base > 0 else 0
 ```
 
-Reads: [Part of the points paid, by the players of the round](#c-css-zescape-podium-crowd-factor), [Points of a top defender on a full server](#c-css-zescape-top-defender-base).
+Reads: [Part of the points paid, by the players of the round](#c-css-zescape-podium-crowd-factor), [Part of the points of each podium place](#c-css-zescape-podium-place-factor), [Points of a top defender on a full server](#c-css-zescape-top-defender-base).
 
 Used by: Players: Skill, on Top defender of the round; [`css_zescape.points_list.humans`](#c-css-zescape-points-list-humans).
+
+#### Part of the points of each podium place { #c-css-zescape-podium-place-factor }
+
+`css_zescape.podium_place_factor`
+
+The part of the first place's points each place gets: 1 / its place, so #2 a half and #3 a third.
+
+```text
+1 / max(1, event.rank)
+```
+
+Used by: [Points of a top defender](#c-css-zescape-top-defender-payout); [Points of a top infector](#c-css-zescape-top-infector-payout).
 
 #### Points of a top defender on a full server { #c-css-zescape-top-defender-base }
 
 `css_zescape.top_defender_base`
 
-What a place on the round's podium of defenders is worth on this map, on a full server.
+What the first place of the round's top defenders is worth on this map, on a full server.
 
-- when `not map`, `config.css_zescape.top_defender_skill_points if event.rank == 1 else config.css_zescape.top_defender_podium_points`
-- **Knife maps**: when `config.css_zescape.win_is_fixed and map.infos.category == 'Knife'`, `config.css_zescape.knife_top_defender_points if event.rank == 1 else min(config.css_zescape.knife_top_defender_points, config.css_zescape.fixed_podium_points)`
-- **Nemesis maps**: when `config.css_zescape.win_is_fixed`, `config.css_zescape.fixed_top_defender_points if event.rank == 1 else config.css_zescape.fixed_podium_points`
-- otherwise `(config.css_zescape.top_defender_skill_points if event.rank == 1 else config.css_zescape.top_defender_podium_points) * map.stats.worth`
+- when `not map`, `config.css_zescape.top_defender_skill_points`
+- **Knife maps**: when `config.css_zescape.win_is_fixed and map.infos.category == 'Knife'`, `config.css_zescape.knife_top_defender_points`
+- **Nemesis maps**: when `config.css_zescape.win_is_fixed`, `config.css_zescape.fixed_top_defender_points`
+- otherwise `config.css_zescape.top_defender_skill_points * map.stats.worth`
 
-Reads: [Podium points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-podium-points), [Top defender points on Nemesis and MG maps](#c-css-zescape-fixed-top-defender-points), [Top defender points on Knife maps](#c-css-zescape-knife-top-defender-points), [Points for the podium of top defenders](#c-css-zescape-top-defender-podium-points), [Points for the top defender of a round](#c-css-zescape-top-defender-skill-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
+Reads: [Top defender points on Nemesis and MG maps](#c-css-zescape-fixed-top-defender-points), [Top defender points on Knife maps](#c-css-zescape-knife-top-defender-points), [Points for the top defender of a round](#c-css-zescape-top-defender-skill-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
 
 Used by: [Points of a top defender](#c-css-zescape-top-defender-payout).
 
@@ -203,13 +212,13 @@ Used by: [Points of a top defender](#c-css-zescape-top-defender-payout).
 
 `css_zescape.top_infector_base`
 
-What a place on the round's podium of infectors is worth on this map, on a full server.
+What the first place of the round's top infectors is worth on this map, on a full server.
 
-- when `not map`, `config.css_zescape.top_infector_skill_points if event.rank == 1 else config.css_zescape.top_infector_podium_points`
-- **Nemesis and Knife maps**: when `config.css_zescape.win_is_fixed`, `config.css_zescape.fixed_top_infector_points if event.rank == 1 else config.css_zescape.fixed_podium_points`
-- otherwise `(config.css_zescape.top_infector_skill_points if event.rank == 1 else config.css_zescape.top_infector_podium_points) * map.stats.worth`
+- when `not map`, `config.css_zescape.top_infector_skill_points`
+- **Nemesis and Knife maps**: when `config.css_zescape.win_is_fixed`, `config.css_zescape.fixed_top_infector_points`
+- otherwise `config.css_zescape.top_infector_skill_points * map.stats.worth`
 
-Reads: [Podium points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-podium-points), [Top infector points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-top-infector-points), [Points for the podium of top infectors](#c-css-zescape-top-infector-podium-points), [Points for the top infector of a round](#c-css-zescape-top-infector-skill-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
+Reads: [Top infector points on Nemesis, Knife and MG maps](#c-css-zescape-fixed-top-infector-points), [Points for the top infector of a round](#c-css-zescape-top-infector-skill-points), [Does this map pay fixed points](#c-css-zescape-win-is-fixed).
 
 Used by: [Points of a top infector](#c-css-zescape-top-infector-payout).
 
@@ -231,13 +240,13 @@ Used by: [Points of a top defender](#c-css-zescape-top-defender-payout); [Points
 
 `css_zescape.top_infector_payout`
 
-What a place on the round's podium of infectors gives, by the players of the round.
+What a place of the round's top infectors gives: the first place's points x the place's part x the players' part, 1 at least.
 
 ```text
-int(config.css_zescape.top_infector_base * config.css_zescape.podium_crowd_factor + 0.5)
+max(1, int(config.css_zescape.top_infector_base * config.css_zescape.podium_place_factor * config.css_zescape.podium_crowd_factor + 0.5)) if config.css_zescape.top_infector_base > 0 else 0
 ```
 
-Reads: [Part of the points paid, by the players of the round](#c-css-zescape-podium-crowd-factor), [Points of a top infector on a full server](#c-css-zescape-top-infector-base).
+Reads: [Part of the points paid, by the players of the round](#c-css-zescape-podium-crowd-factor), [Part of the points of each podium place](#c-css-zescape-podium-place-factor), [Points of a top infector on a full server](#c-css-zescape-top-infector-base).
 
 Used by: Players: Skill, on Top infector of the round; [`css_zescape.points_list.zombies`](#c-css-zescape-points-list-zombies).
 
@@ -592,8 +601,8 @@ The points of each action, told in game ([how it is written](../guides/game-pack
 | <span id="c-css-zescape-points-groups"></span>`css_zescape.points_groups` | <code>round: Winning a round &#124; boss: Bosses &#124; humans: As a human &#124; zombies: As a zombie</code> | The groups of the game's !pointsinfo, in order: group: name, \| between them. |
 | <span id="c-css-zescape-points-list-round"></span>`css_zescape.points_list.round` | <code>Round win: {config.css_zescape.map_win_payout} &#124; Solo win, on top [small_win_alive=1]: {config.css_zescape.small_win_payout} &#124; Duo win, on top [small_win_alive=2]: {config.css_zescape.small_win_payout} &#124; Trio win, on top [small_win_alive=3]: {config.css_zescape.small_win_payout} &#124; Zombies win: {config.css_zescape.zombie_win_payout} &#124; Mother Zombie, the zombies win: {config.css_zescape.mother_zombie_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 | <span id="c-css-zescape-points-list-boss"></span>`css_zescape.points_list.boss` | <code>Boss taken down, at most: {max(config.css_zescape.boss_fight_skill_points, int(config.css_zescape.boss_max_points * config.css_zescape.boss_win_share + 0.5))} &#124; Hitting it once: {config.css_zescape.boss_fight_skill_points}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
-| <span id="c-css-zescape-points-list-humans"></span>`css_zescape.points_list.humans` | <code>Damage to zombies: {config.css_zescape.human_damage_points} per {format_num(config.css_zescape.human_damage_needed)} &#124; Killing a zombie: {config.css_zescape.zombie_kill_payout} &#124; Killing a zombie with a knife [weapon=knife]: {config.css_zescape.zombie_kill_payout} &#124; Top defender [rank=1]: {config.css_zescape.top_defender_payout} &#124; The other top defenders [rank=2]: {config.css_zescape.top_defender_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
-| <span id="c-css-zescape-points-list-zombies"></span>`css_zescape.points_list.zombies` | <code>Infecting a human: {config.css_zescape.infect_payout} &#124; Killing a human: {config.css_zescape.human_kill_skill_points} &#124; Who you infected infects: {config.css_zescape.super_infect_skill_points} &#124; Top infector [rank=1]: {config.css_zescape.top_infector_payout} &#124; The other top infectors [rank=2]: {config.css_zescape.top_infector_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
+| <span id="c-css-zescape-points-list-humans"></span>`css_zescape.points_list.humans` | <code>Damage to zombies: {config.css_zescape.human_damage_points} per {format_num(config.css_zescape.human_damage_needed)} &#124; Killing a zombie: {config.css_zescape.zombie_kill_payout} &#124; Killing a zombie with a knife [weapon=knife]: {config.css_zescape.zombie_kill_payout} &#124; Top defender #1 [rank=1]: {config.css_zescape.top_defender_payout} &#124; Top defender #2 [rank=2]: {config.css_zescape.top_defender_payout} &#124; Top defender #3 [rank=3]: {config.css_zescape.top_defender_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
+| <span id="c-css-zescape-points-list-zombies"></span>`css_zescape.points_list.zombies` | <code>Infecting a human: {config.css_zescape.infect_payout} &#124; Killing a human: {config.css_zescape.human_kill_skill_points} &#124; Who you infected infects: {config.css_zescape.super_infect_skill_points} &#124; Top infector #1 [rank=1]: {config.css_zescape.top_infector_payout} &#124; Top infector #2 [rank=2]: {config.css_zescape.top_infector_payout} &#124; Top infector #3 [rank=3]: {config.css_zescape.top_infector_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 
 ## Chat messages { data-search-exclude }
 
