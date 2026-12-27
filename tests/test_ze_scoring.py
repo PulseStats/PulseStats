@@ -354,9 +354,25 @@ class ScoringTests(ZeServer):
         await self.start()
         await self.push("round_start", map="ze_test")
         self.assertEqual(await self.told("A win on ze_test pays 25 points (100%)"), 1)
+        # every round start of the map, not only the first minutes': it moves with the players
         self.entity("map", "ze_test").set_stat_value("last_played", int(time.time()) - 600)
         await self.push("round_start", map="ze_test")
-        self.assertEqual(await self.told("A win on"), 1)
+        self.assertEqual(await self.told("A win on"), 2)
+        self.server.config.set_override("css_zescape.map_announce_seconds", 240)   # only the map's first 4 minutes
+        await self.push("round_start", map="ze_test")
+        self.assertEqual(await self.told("A win on"), 2)
+        self.server.config.set_override("css_zescape.map_announce_seconds", 0)     # never
+        self.entity("map", "ze_test").set_stat_value("last_played", int(time.time()))
+        await self.push("round_start", map="ze_test")
+        self.assertEqual(await self.told("A win on"), 2)
+
+    async def test_a_round_that_does_not_count_says_no_win_points(self):
+        await self.start(map_announce_seconds=-1)
+        self.server.config.set_override("PauseStatsWhen", "scope.type == 'map'")
+        await self.push("map_start", map="ze_test")
+        await self.push("round_start", map="ze_test")
+        self.assertTrue(self.server.stats_held)
+        self.assertEqual(await self.told("A win on"), 0)
 
     async def test_the_maps_are_split_by_their_description(self):
         await self.start()

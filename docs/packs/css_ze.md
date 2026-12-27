@@ -67,7 +67,7 @@ On the server's **Configuration** page.
 | <span id="c-css-zescape-boss-multiplier-min"></span>`css_zescape.boss_multiplier_min` | `0.25` | The least a worked out boss multiplier can be. |
 | <span id="c-css-zescape-boss-multiplier-max"></span>`css_zescape.boss_multiplier_max` | `2.5` | The most a worked out boss multiplier can be. |
 | <span id="c-css-zescape-map-win-who"></span>`css_zescape.map_win_who` | `alive` | Who a won round pays. alive: the winners still alive, the humans who escaped. team: the whole side, dead or alive. |
-| <span id="c-css-zescape-map-announce-seconds"></span>`css_zescape.map_announce_seconds` | `240` | Tell everybody what a win pays at the round starts of the first seconds of a map. 0: never. |
+| <span id="c-css-zescape-map-announce-seconds"></span>`css_zescape.map_announce_seconds` | `-1` | How long into a map its round starts tell everybody what a win pays, in seconds. -1: every round of the map. 0: never. |
 | <span id="c-css-zescape-boss-max-hits-percent"></span>`css_zescape.boss_max_hits_percent` | `200` | The most a player's hits can multiply the boss points by, in percent of the average hitter's. 200: twice the points. |
 | <span id="c-css-zescape-new-map-plays"></span>`css_zescape.new_map_plays` | `5` | A map played fewer times than this pays from new_map_win_points instead of map_win_points. 0: every map pays from map_win_points. |
 | <span id="c-css-zescape-nemesis-fixed-win"></span>`css_zescape.nemesis_fixed_win` | `true` | Whether a win and the podiums on a Nemesis map pay the fixed points. false: like a Normal map, by how often it is played. |

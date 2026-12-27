@@ -1596,8 +1596,8 @@
                     }
                 },
                 {
-                    "description": "What a win on this map pays, told at the round starts of the map's first css_zescape.map_announce_seconds.",
-                    "enabled": "server.counting.counted and map and now - map.stats.last_played < config.css_zescape.map_announce_seconds and config.css_zescape.map_win_payout > 0",
+                    "description": "What a win on this map pays with the players on now, told at every round start that counts (css_zescape.map_announce_seconds).",
+                    "enabled": "server.counting.reason == '' and map and (config.css_zescape.map_announce_seconds < 0 or now - map.stats.last_played < config.css_zescape.map_announce_seconds) and config.css_zescape.map_win_payout > 0",
                     "notification": {
                         "broadcast": {
                             "key": "notify.map_worth.round_start.broadcast"
@@ -5033,7 +5033,7 @@
         "css_zescape.boss_multiplier_min": 0.25,
         "css_zescape.boss_multiplier_max": 2.5,
         "css_zescape.map_win_who": "alive",
-        "css_zescape.map_announce_seconds": 240,
+        "css_zescape.map_announce_seconds": -1,
         "css_zescape.boss_beaten": "event.health_left * 100 <= config.css_zescape.boss_max_health_left * event.max_health",
         "css_zescape.boss_helped": "config.css_zescape.boss_beaten and (event.hitters == 0 or event.share * event.hitters * 100 >= config.css_zescape.boss_helper_min_percent)",
         "css_zescape.boss_record_factor": "2 * (boss.stats.wins + 2) / (boss.stats.wins + boss.stats.fights_count + 4)",
@@ -5163,7 +5163,7 @@
         "css_zescape.boss_multiplier_min": "The least a worked out boss multiplier can be.",
         "css_zescape.boss_multiplier_max": "The most a worked out boss multiplier can be.",
         "css_zescape.map_win_who": "Who a won round pays. alive: the winners still alive, the humans who escaped. team: the whole side, dead or alive.",
-        "css_zescape.map_announce_seconds": "Tell everybody what a win pays at the round starts of the first seconds of a map. 0: never.",
+        "css_zescape.map_announce_seconds": "How long into a map its round starts tell everybody what a win pays, in seconds. -1: every round of the map. 0: never.",
         "css_zescape.boss_beaten": "Whether the boss was really taken down (true or false).",
         "css_zescape.boss_helped": "Whether a hitter helped take down the boss, so it is one they beat (true or false).",
         "css_zescape.boss_record_factor": "A boss's difficulty by its record: 1 when it wins half of its fights (or is new), 2 when it always wins, near 0 when it never does.",
