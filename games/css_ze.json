@@ -1611,7 +1611,11 @@
             ]
         },
         {
-            "event_name": "round_end"
+            "event_name": "round_end",
+            "event_data": {
+                "alive": {"type": "string", "default": ""},
+                "alive_more": {"type": "string", "default": ""}
+            }
         },
         {
             "event_name": "team_score"
@@ -3774,11 +3778,11 @@
                                             "for": "player in server.online_players",
                                             "do": [
                                                 {
-                                                    "if": "player.is_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
+                                                    "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'human_wins', 'increment', 1)"
                                                 },
                                                 {
-                                                    "elif": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                    "elif": "config.css_zescape.round_alive and player.infos.current_team.target_name == event.winner",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'zombie_wins', 'increment', 1)"
                                                 }
                                             ]
@@ -3848,7 +3852,7 @@
                                         "for": "player in server.online_players",
                                         "do": [
                                             {
-                                                "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == event.winner",
                                                 "then": 1
                                             }
                                         ]
@@ -3866,11 +3870,11 @@
                                             "for": "player in server.online_players",
                                             "do": [
                                                 {
-                                                    "if": "player.is_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
+                                                    "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == event.winner and event.winner == 'humans'",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'human_' + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
                                                 },
                                                 {
-                                                    "elif": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                    "elif": "config.css_zescape.round_alive and player.infos.current_team.target_name == event.winner",
                                                     "then": "entity_manager.set_entity_stat('player', player, 'zombie_' + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
                                                 }
                                             ]
@@ -4447,7 +4451,7 @@
                                     "for": "player in server.online_players",
                                     "do": [
                                         {
-                                            "if": "player.infos.current_team.target_name == event.winner and (player.is_alive or config.css_zescape.map_win_who == 'team')",
+                                            "if": "player.infos.current_team.target_name == event.winner and (config.css_zescape.round_alive or config.css_zescape.map_win_who == 'team')",
                                             "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' points{default} {grey}(', format_num(player.stats.skill + variables.map_win_payout), '){default} for winning the round')) or True)"
                                         }
                                     ]
@@ -4479,7 +4483,7 @@
                                         "for": "player in server.online_players",
                                         "do": [
                                             {
-                                                "if": "player.is_alive and player.infos.current_team.target_name == 'humans'",
+                                                "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == 'humans'",
                                                 "then": 1
                                             }
                                         ]
@@ -4506,7 +4510,7 @@
                                     "for": "player in server.online_players",
                                     "do": [
                                         {
-                                            "if": "player.is_alive and player.infos.current_team.target_name == 'humans'",
+                                            "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == 'humans'",
                                             "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.small_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.small_win_payout), ' more point' if variables.small_win_payout == 1 else ' more points', '{default} for a {olive}', ['solo', 'duo', 'trio'][variables.small_win_alive - 1], ' win')) or True)"
                                         }
                                     ]
@@ -4957,6 +4961,10 @@
         "css_zescape.points_list.boss": "Boss taken down, at most: {max(config.css_zescape.boss_fight_skill_points, int(config.css_zescape.boss_max_points * config.css_zescape.boss_win_share + 0.5))} | Hitting it once: {config.css_zescape.boss_fight_skill_points}",
         "css_zescape.points_list.humans": "Damage, up to 12 zombies [zombies_count=12]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} | Damage, 25 zombies [zombies_count=25]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} | Damage, 40 zombies or more [zombies_count=40]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} | Damage to zombies: {config.css_zescape.human_damage_points if map and map.infos.category != 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} | Killing a zombie: {config.css_zescape.zombie_kill_payout} | Killing a zombie with a knife [weapon=knife]: {config.css_zescape.zombie_kill_payout} | Top defender #1 [rank=1]: {config.css_zescape.top_defender_payout} | Top defender #2 [rank=2]: {config.css_zescape.top_defender_payout} | Top defender #3 [rank=3]: {config.css_zescape.top_defender_payout}",
         "css_zescape.points_list.zombies": "Infecting a human: {config.css_zescape.infect_payout} | Killing a human: {config.css_zescape.human_kill_skill_points} | Who you infected infects: {config.css_zescape.super_infect_skill_points} | Top infector #1 [rank=1]: {config.css_zescape.top_infector_payout} | Top infector #2 [rank=2]: {config.css_zescape.top_infector_payout} | Top infector #3 [rank=3]: {config.css_zescape.top_infector_payout}",
+        "css_zescape.round_alive": [
+            {"if": "event.alive == ''", "then": "player.is_alive", "label": "An older plugin: who is alive when the event arrives"},
+            {"else": "contains(event.alive, concat(',', player.session.userid, ',')) or contains(event.alive_more, concat(',', player.session.userid, ','))"}
+        ],
         "css_zescape.infect_skill_points": 1,
         "css_zescape.knife_map_infect_points": 2,
         "css_zescape.infect_payout": [
@@ -5136,6 +5144,7 @@
         "activity.nominations.map_vote_won": "What the Activity tab says of a vote's winner. Empty: not shown.",
         "activity.nominations.map_extended": "What the Activity tab says of an extension. Empty: not shown.",
         "activity.maps.next_map": "What the Activity tab says when the next map is set. Empty: not shown.",
+        "css_zescape.round_alive": "Whether a player was alive when the round was won, as the plugin saw it at that moment (true or false). Dying or respawning after it changes nothing.",
         "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human. On a Knife map: knife_map_infect_points.",
         "css_zescape.knife_map_infect_points": "Skill a zombie gets for infecting a human on a Knife map (the maps with Knife in their Description).",
         "css_zescape.infect_payout": "What an infection gives on the map being played.",

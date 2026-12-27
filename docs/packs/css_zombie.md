@@ -48,6 +48,17 @@ On the server's **Configuration** page.
 | <span id="c-css-zombie-crowd-min-percent"></span>`css_zombie.crowd_min_percent` | `25` | The least the podiums pay with few players on the server, in percent. |
 | <span id="c-milestoneinfections"></span>`MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | The infections announced as milestones, written like MilestoneKills. |
 
+#### `css_zombie.round_alive` { #c-css-zombie-round-alive }
+
+`css_zombie.round_alive`
+
+Whether a player was alive when the round was won, as the plugin saw it at that moment (true or false). Dying or respawning after it changes nothing.
+
+- **An older plugin: who is alive when the event arrives**: when `event.alive == ''`, `player.is_alive`
+- otherwise `contains(event.alive, concat(',', player.session.userid, ',')) or contains(event.alive_more, concat(',', player.session.userid, ','))`
+
+Used by: Servers: Round wins given, on Round end; Servers: Solo, duo and trio wins given, on Round end.
+
 ## Formulas
 
 On the server's **Formulas** page: the values the rules score with. [How formulas work](formulas.md).
@@ -611,7 +622,7 @@ What the plugins send. A rule reads a role as `attacker.stats.kills` and a field
 | Player death | `player_death` | attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here). headshot is the game's own, sent with the attacker only. | `attacker`, `victim`, `weapon`, `srv` | `headshot` |
 | Player team | `player_team` |  | `player`, `team`, `oldteam` | - |
 | Round start | `round_start` |  | `srv`, `map` | - |
-| Round end | `round_end` | winner: ct, t or none (humans, zombies or none on the zombie packs). duration: how long the round lasted, in whole seconds, from the plugin's own round_start (0: not measured). A round shorter than MinRoundSeconds counts nothing. | `srv`, `team`, `map` | `winner`, `duration` |
+| Round end | `round_end` | winner: ct, t or none (humans, zombies or none on the zombie packs). duration: how long the round lasted, in whole seconds, from the plugin's own round_start (0: not measured). A round shorter than MinRoundSeconds counts nothing. | `srv`, `team`, `map` | `winner`, `duration`, `alive`, `alive_more` |
 | Team score | `team_score` | The team's score on the game's own scoreboard, pushed at the start of a round and once the one that just ended has been counted | `team` | `score` |
 | Player score | `player_score` | One player's score on the game's own scoreboard, pushed with the team scores | `player` | `score`, `deaths` |
 | Map started | `map_start` | Opens the 'map' period. The map role is the map name, e.g. {"map": "de_dust2"} | `map`, `srv` | `is_change` |

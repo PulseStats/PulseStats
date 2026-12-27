@@ -1558,6 +1558,22 @@ class ZombieEscapeTests(unittest.TestCase):
         hooks = re.findall(r'HookEvent\("round_end",[^)]*\)', source)
         self.assertEqual(hooks, ['HookEvent("round_end", Event_RoundEnd, EventHookMode_Pre)'])
 
+    def test_a_round_says_who_was_alive_when_it_was_won(self):
+        """A spawn is told at once and round_end waits in the queue: the living are read in the hook, not on arrival."""
+        self.assertIn("SetAlivePlayers(data, winner);", self.zombie.code["Event_RoundEnd"][1])
+        body = self.zombie.code["SetAlivePlayers"][1]
+        self.assertIn("!IsPlayerAlive(client)", body)
+        self.assertIn('data.SetString("alive", alive[0])', body)
+        # a full server of the longest userids: two fields hold them, within what a text and an event may be
+        size = int(dict(DEFINE_RE.findall(read(SCRIPTING / self.zombie.name)))["PS_ALIVE_SIZE"])
+        self.assertLessEqual(size, 255)
+        self.assertGreaterEqual(2 * ((size - 2) // len("65535,")), 64)
+        for name in ("css_ze.json", "css_zombie.json"):
+            pack = imp.load_pack(ROOT / "games" / name)
+            fields = next(event for event in pack["events"] if event["event_name"] == "round_end")["event_data"]
+            self.assertLessEqual({"winner", "duration", "alive", "alive_more"}, set(fields))
+            self.assertNotIn("player.is_alive", json.dumps(pack["stats"]))
+
     # ---- the podiums ---------------------------------------------------------------------------------
     def test_the_podium_that_is_rewarded_is_the_one_the_plugin_crowned(self):
         """
