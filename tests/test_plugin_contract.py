@@ -1848,6 +1848,26 @@ class CommandPluginTests(unittest.TestCase):
         self.assertLessEqual(title + 1 + 2 * (int(defines["PS_MENU_LINE_BYTES"]) + 6) + 2 * 5
                              + int(defines["PS_MENU_CONTROLS"]), 511)
 
+    def test_an_open_menu_is_closed_before_the_plugin_is_unloaded(self):
+        """
+        SourceMod frees a menu left open while it destroys the plugin, which crashes the game server: OnPluginEnd
+        closes the ones this plugin has open, and only those (a CancelClientMenu would close another plugin's).
+        """
+        source = code(SCRIPTING / "pulsestats_commands.sp")
+        commands = functions(source)
+        self.assertIn("if (menu.Display(client, MENU_TIME_FOREVER))\n\t\tg_hOpenMenu[client] = menu;",
+                      commands["DisplayPulseMenu"][1])
+        self.assertIn("g_hOpenMenu[client].Cancel();", commands["OnPluginEnd"][1])
+        self.assertNotIn("CancelClientMenu", source)
+        # every handler frees its menu in the one place that forgets it: a handle kept after it is an error in OnPluginEnd
+        self.assertEqual(source.count("delete menu;"), 1)
+        free = commands["FreePulseMenu"][1]
+        self.assertLess(free.index("g_hOpenMenu[client] = null;"), free.index("delete menu;"))
+        for name, (params, body) in commands.items():
+            if params == ["menu", "action", "client", "item"]:
+                with self.subTest(handler=name):
+                    self.assertRegex(body, r"action == MenuAction_End\)\s*\{?\s*FreePulseMenu\(menu\);")
+
     def test_ps_help_lists_every_command_once(self):
         """Every command but the other names of one (the callback it shares with a command that is listed)."""
         source = read(SCRIPTING / "pulsestats_commands.sp")
