@@ -1143,6 +1143,38 @@ class WriteRoutesTests(WebBase):
         self.assertIn("auth.login", actions)
         self.assertEqual(payload["items"][0]["username"], "admin")
 
+    async def test_an_update_is_audited_and_installed_once_at_a_time(self):
+        admin = await self.as_admin()
+        started, finish, installs = threading.Event(), threading.Event(), []
+
+        def install(_log):
+            installs.append(1)
+            started.set()
+            finish.wait(10)
+            return "9.9.9"
+
+        with mock.patch("pulsestats.updater.install", install), \
+                mock.patch("pulsestats.updater.request_restart", lambda _delay: True):
+            first = asyncio.create_task(admin.post("/api/update"))
+            await asyncio.to_thread(started.wait, 10)
+            second = asyncio.create_task(admin.post("/api/update"))
+            await asyncio.wait({second}, timeout=1)
+            finish.set()
+            self.assertEqual(((await second).status, (await first).status), (409, 200))
+        self.assertEqual(len(installs), 1)
+        items = (await admin.get("/api/audit", action="update.")).json()["items"]
+        self.assertEqual([(item["action"], item["target"], item["username"], item["ip"]) for item in items],
+                         [("update.install", "version:9.9.9", "admin", "127.0.0.1")])
+
+    async def test_an_update_that_fails_is_audited_and_does_not_block_the_next(self):
+        admin = await self.as_admin()
+        with mock.patch("pulsestats.updater.install", side_effect=RuntimeError("no asset")):
+            for _ in range(2):
+                self.assertEqual((await admin.post("/api/update")).status, 502)
+        items = (await admin.get("/api/audit", action="update.")).json()["items"]
+        self.assertEqual([(item["action"], item["detail"]) for item in items],
+                         [("update.failed", {"error": "no asset"})] * 2)
+
     async def test_the_audit_log_does_not_keep_a_credential(self):
         admin, key = await self.as_admin(), "Steam.WebAPIKey"
         masked = "************7890"

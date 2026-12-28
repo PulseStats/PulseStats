@@ -118,6 +118,7 @@ class WebContext:
         self.login_slots = asyncio.Semaphore(max(1, min(2, workers // 2)))
         self._touched: dict[int, float] = {}
         self.users_lock = asyncio.Lock()
+        self.update_lock = asyncio.Lock()       # one update is installed at a time (routes/admin.py update_install)
         # pictures as `data:` URIs, for the places a URL cannot be followed - a signature SVG is sealed when a
         # browser loads it through <img>, so an avatar has to be part of the document (#238). One per app, so
         # its cache is shared and a run of signatures for one player is one read or one GET.

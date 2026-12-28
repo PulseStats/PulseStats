@@ -517,17 +517,25 @@ async def update_status(context: WebContext = Depends(get_context), refresh: boo
 
 
 @router.post("/update")
-async def update_install(context: WebContext = Depends(get_context), viewer: Viewer = Depends(require("settings.manage"))) -> dict:
+async def update_install(request: Request, context: WebContext = Depends(get_context),
+                         viewer: Viewer = Depends(require("settings.manage"))) -> dict:
     """
     Install the latest release and restart. Only a full administrator: it runs new code. The release goes to
     `updates/<version>/`, nothing of the installation, the database or the uploads is overwritten (updater.py).
+    One at a time: two would share a staging folder and delete each other's files.
     """
     if not perms.has_permission(viewer.granted, perms.WILDCARD):
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only an administrator ('{perms.WILDCARD}') can install an update")
+    if context.update_lock.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, "An update is already being installed")
     log: list[str] = []
-    try:
-        version = await context.run(updater.install, log)
-    except Exception as e:  # noqa: BLE001 - every failure is the operator's to read
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The update failed: {e}") from e
+    async with context.update_lock:
+        try:
+            version = await context.run(updater.install, log)
+        except Exception as e:  # noqa: BLE001 - every failure is the operator's to read
+            await context.audit(viewer, "update.failed", "update", {"error": str(e)}, client_ip(request))
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The update failed: {e}") from e
+        # written before the restart, which this entry explains
+        await context.audit(viewer, "update.install", f"version:{version}", {"from": __version__}, client_ip(request))
     restarting = updater.request_restart(2.0)
     return {"version": version, "log": log, "restarting": restarting}
