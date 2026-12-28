@@ -1786,7 +1786,7 @@ class CommandPluginTests(unittest.TestCase):
         source = read(SCRIPTING / "pulsestats_commands.sp")
         for command in ("sm_stats", "sm_rank", "sm_top", "sm_getstats", "sm_getserver", "sm_awards",
                         "sm_session", "sm_periods", "sm_ps_settings", "sm_clan", "sm_clans", "sm_country",
-                        "sm_countries", "sm_badge", "sm_psbadge", "sm_compare", "sm_pscompare"):
+                        "sm_countries", "sm_badge", "sm_psbadge", "sm_badges", "sm_psbadges", "sm_compare", "sm_pscompare"):
             with self.subTest(command=command):
                 self.assertIn(f'RegConsoleCmd("{command}"', source)
         self.assertIn("ShowEntityMenu(client, title", source)
@@ -1879,6 +1879,14 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn("AddViewer(get, client)", commands["RequestGroupTop"][1])
         self.assertIn('"rankable"', commands["ShowGroup"][1])
         self.assertIn("RequestGroupTop(client, parts[1], parts[2], pieces[2], section)", commands["MenuHandler_Group"][1])
+
+    def test_badges_opens_a_ladder_then_who_wears_one(self):
+        """!badges: the ladders, the badges of one, the best players who wear it; Back goes the same way."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn('get.SetString("type", "badges")', commands["RequestBadges"][1])
+        self.assertIn("RequestGroupTop(client, parts[0], parts[1], parts[2], PS_MENU_BADGES)",
+                      commands["MenuHandler_Badges"][1])
+        self.assertIn("RequestBadges(client, parts[2], false)", commands["MenuHandler_Group"][1])
 
     def test_stats_has_the_players_favourites(self):
         commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))

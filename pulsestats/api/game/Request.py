@@ -566,6 +566,7 @@ class GetRequest(Request):
             "server": self._get_server,
             "rank": self._get_rank,
             "badge": self._get_badge,
+            "badges": self._get_badges,
             "awards": self._get_awards,
             "period": self._get_period,
             "session": self._get_session,
@@ -577,8 +578,8 @@ class GetRequest(Request):
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
-            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, badge, awards, period, session, "
-                               "compare, group, groups, counting, points")
+            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, badge, badges, awards, period, "
+                               "session, compare, group, groups, counting, points")
         return await handler(get_data)
 
     async def _get_counting(self, get: dict[str, Any]) -> Response:
@@ -816,6 +817,38 @@ class GetRequest(Request):
         first = found[0]
         return self.ok({"target_name": entity.target_name, "name": entity.display_name, "badges": first["badges"],
                         "badge": first["badge"], "next": first["next"], "ladders": found})
+
+    async def _get_badges(self, get: dict[str, Any]) -> Response:
+        """
+        Every ladder of this server with all of its badges, lowest first, and how many players wear each: !badges.
+        Who wears one is `get leaderboard` with the badge as its `group`, by `rank_stat` - the stat the badge is
+        about, so the wearers of a playtime badge are ranked by their playtime (the main stat when it cannot rank them).
+        """
+        em = self.server.entity_manager
+        player_stats = em.player_entity_type.stats
+        main = self.server.main_stat(em.player_entity_type)
+        await self.server.flush()                 # a badge just earned counts
+        found = []
+        for definition, ladder in self._ladders():
+            steps = self._badge_ladder(ladder)
+            if not steps or ladder.is_hidden or ladder.is_restricted:
+                continue
+            rows = await asyncio.to_thread(self.handler.repository.group_totals, definition.id, None, None, "sum", None)
+            worn = {str(row["target_name"]): int(row.get("members") or 0) for row in rows}
+            badges = []
+            for place, (_key, badge, stat_key, needed) in enumerate(steps, start=1):
+                stat = player_stats.get(stat_key)
+                ranked = stat if stat is not None and _group_rankable(stat) else main
+                badges.append({"target_name": badge.target_name, "name": badge.display_name, "place": place,
+                               "stat_key": stat_key, "stat_name": stat.display_name if stat is not None else stat_key,
+                               "needed": needed, "needed_text": _plain(stat.stat_type if stat is not None else None, needed),
+                               "rank_stat": ranked.stat_key if ranked is not None else "",
+                               "players": worn.get(badge.target_name, 0)})
+            found.append({"info_key": definition.info_key, "entity_type": ladder.code, "name": ladder.display_name,
+                          "players": sum(badge["players"] for badge in badges), "badges": badges})
+        if not found:
+            raise RequestError("This server has no badges")
+        return self.ok({"ladders": found})
 
     async def _get_compare(self, get: dict[str, Any]) -> Response:
         """
