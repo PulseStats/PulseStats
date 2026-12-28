@@ -239,6 +239,9 @@ async def main() -> int:
     check("deaths stored (3)", value("deaths", B) == 3, value("deaths", B))
     check("infections stored (2)", value("infections", A) == 2, value("infections", A))
     check("events logged", int(one(db, "SELECT COUNT(*) FROM pulsestats_events WHERE server_id = %s", (srv,))) >= len(events))
+    order = db.fetch_all("SELECT server_seq, occurred_at FROM pulsestats_events WHERE server_id = %s ORDER BY id", (srv,))
+    check("events stored in the order they happened, the daemon's own (no seq) among the plugin's",
+          [row["occurred_at"] for row in order] == sorted(row["occurred_at"] for row in order), order)
     check("participants logged", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_participants p JOIN pulsestats_events e ON e.id = p.event_id WHERE e.server_id = %s", (srv,))) > 0)
     stored = one(db, "SELECT event_data FROM pulsestats_events WHERE server_id = %s AND server_seq = %s", (srv, odd["seq"]))
     stored = json.loads(stored) if stored is not None else None
