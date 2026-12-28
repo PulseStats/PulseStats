@@ -110,9 +110,17 @@ jobs:
       - name: Smoke test against MySQL
         run: python tools/ci_db_smoke.py
 
+  # the whole suite, on a tag only: its image is `latest`, what install.sh and docker-compose.yml run
+  tests:
+    name: Tests of a tag
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/tests.yml
+
   docker:
     name: Docker image
-    needs: [lint, panel, mysql-integration]
+    needs: [lint, panel, mysql-integration, tests]
+    # `tests` is skipped on a push to main and on a PR, and a skipped need would skip this job too
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

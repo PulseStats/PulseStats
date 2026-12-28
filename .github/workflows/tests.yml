@@ -3,13 +3,15 @@ name: Tests
 # The test suite (Python 3.13 only) runs on demand, never on every push, to save Actions minutes:
 #   - a PR review that APPROVES it, on any branch;
 #   - the `run-tests` label added to a PR (GitHub does not let you approve your own PR);
-#   - by hand: Actions -> Tests -> Run workflow.
+#   - by hand: Actions -> Tests -> Run workflow;
+#   - for a tag v*: release.yml and ci.yml call it, and publish nothing (release, Docker image) unless it passes.
 on:
   pull_request_review:
     types: [submitted]
   pull_request:
     types: [labeled]
   workflow_dispatch:
+  workflow_call:     # release.yml and ci.yml, on a tag
 
 permissions:
   contents: read
@@ -17,9 +19,11 @@ permissions:
 # One run per PR, a newer one cancelling the older. But every label added to a PR and every review is an event
 # here, and the job of most of them is skipped: in the PR's group, adding `performance` or `area: web` next to
 # `run-tests` cancelled the real run a second later. Those events get a group of their own (their run id).
+# github.workflow is the caller's name in a called workflow: a tag starts Release and CI on the same ref, and without
+# it in the group one of the two would cancel the tests of the other.
 concurrency:
   group: >-
-    tests-${{ github.event.pull_request.number || github.ref }}-${{
+    tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
     ((github.event_name == 'pull_request' && github.event.label.name != 'run-tests')
     || (github.event_name == 'pull_request_review' && github.event.review.state != 'approved'))
     && github.run_id || 'run' }}
@@ -28,8 +32,10 @@ concurrency:
 jobs:
   test:
     name: Tests (Python 3.13)
+    # `push` is the event of the caller: this workflow has no push trigger of its own
     if: >-
       github.event_name == 'workflow_dispatch'
+      || github.event_name == 'push'
       || (github.event_name == 'pull_request_review' && github.event.review.state == 'approved')
       || (github.event_name == 'pull_request' && github.event.label.name == 'run-tests')
     runs-on: ubuntu-latest
