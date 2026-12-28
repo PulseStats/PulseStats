@@ -166,6 +166,13 @@ async def main() -> int:
     except Exception:                                                  # noqa: BLE001
         pass
     check("a failed migration keeps none of its writes", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
+    recorded = one(reader, "SELECT version FROM pulsestats_schema_migrations LIMIT 1")
+    try:
+        db._run_statements(["INSERT INTO smoke_tx (id) VALUES (4)"], recorded)          # its version is there already
+    except Exception:                                                  # noqa: BLE001
+        pass
+    check("a migration that cannot be recorded keeps none of its writes",
+          int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
     db.execute("KILL %s", (int(first["id"]),))                         # the reader's only connection
     after_kill = reader.fetch_one(session)
     check("a read on a killed connection reconnects", int(after_kill["id"]) != int(first["id"]), after_kill)
