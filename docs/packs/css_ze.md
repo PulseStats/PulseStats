@@ -1256,7 +1256,7 @@ In **bold**, the ones players and things can be ranked by.
 | Mother Zombie wins given | `mother_zombie_winners` | Mother Zombie wins given at round_end: when the zombies win, ONE loop over the online players gives each one who was a Mother Zombie this round (round_mz, alive or not) a mother_zombie_wins and css_zescape.mother_zombie_payout of skill, and tells them. |
 | Penalties given | `penalties_given` | How many times a player lost points. ONE rule per event takes them (css_zescape.\*\_loss), never more than css_zescape.loss_room leaves, adds them to the player's points_lost and tells the player why. |
 | Solo, duo and trio wins given | `small_team_winners` | Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their &lt;side&gt;\_solo/duo/trio_wins. |
-| Map win points given | `map_winners_rewarded` | At round_end, ONE loop gives the winners css_zescape.map_win_payout (the humans) or css_zescape.zombie_win_payout (the zombies) and tells them. Who: css_zescape.map_win_who. |
+| Map win points given | `map_winners_rewarded` | At round_end, ONE loop gives the winners css_zescape.map_win_payout (the humans) or css_zescape.zombie_win_payout (the zombies) and tells them. Who: css_zescape.map_win_who, but no human who was a zombie this round. |
 | Solo, duo and trio points given | `small_wins_rewarded` | At round_end, when the humans win with 1 to 3 of them alive, ONE loop gives each of those css_zescape.small_win_payout on top of the win, and tells them. |
 
 *Bosses*
@@ -1364,6 +1364,7 @@ What is known about a player, a map or a team, next to what is counted.
 | Players | Points lost this round | `round_points_lost` | The points they lost in the round being played: css_zescape.loss_round_most is the most. Cleared when a round starts. |
 | Players | In a boss fight | `boss_fighter` | Whether they were a living human when the last boss fight of the round began: who loses points when that boss wipes the humans. |
 | Players | Was a human this round | `round_human` | Whether they were a human the round took (infected, killed) or who went to spectate. They lose points with a round lost on an easy map, as the humans still alive do. Never a Mother Zombie, nor who joined or spawned as a zombie. |
+| Players | Turned into a zombie this round | `round_zombie` | Whether they turned into a zombie this round, Mother Zombies too. Back as a human, the humans' win gives them no points. Not a human a zombie killed without infecting them. |
 | Players | Defending points this round | `round_defending_points` | The points defending damage gave them in the round being played: css_zescape.defending_round_limit is the most. Counted by the rule that gives them (the skill, on player_hurt), cleared when a round starts. |
 | Servers | Current map | `current_map` | The map the game server is currently running |
 | Servers | Next map | `next_map` | The map Mapchooser Extended changes to next (pulsestats_mce): set by the vote or an admin, empty once a map starts. |
