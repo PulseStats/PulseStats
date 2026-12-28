@@ -55,6 +55,21 @@ class HLstatsImportBody(HLstatsConnectionBody):
     dry_run: bool = False
 
 
+# ---- badge ladders ---------------------------------------------------------------------------------
+class BadgeStepBody(Body):
+    target_name: str | None = Field(None, max_length=128, description="The badge there is; none for a new one")
+    name: str = Field(min_length=1, max_length=64)
+    needed: float = Field(ge=0, le=1e15, allow_inf_nan=False, description="How much of the stat it takes (a time: seconds)")
+    image: str | None = Field(None, max_length=256)
+
+
+class BadgeLadderBody(Body):
+    name: str = Field(min_length=1, max_length=64, description="Kill badges")
+    stat: str = Field(min_length=1, max_length=64, description="The player stat it climbs")
+    announce: bool = Field(True, description="Tell everybody in chat when a player earns one")
+    badges: list[BadgeStepBody] = Field(min_length=1, max_length=40)
+
+
 # ---- users and roles --------------------------------------------------------------------------------
 class UserCreateBody(Body):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_.\-]+$")

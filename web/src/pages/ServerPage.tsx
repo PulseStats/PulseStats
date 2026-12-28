@@ -80,7 +80,7 @@ import {
 } from "../components/ui";
 
 import { imageSource } from "../components/ui";
-import BadgeLadder from "../components/BadgeLadder";
+import { OverviewLadders } from "../components/BadgeLadder";
 interface OnlinePayload {
   source: "daemon" | "database";
   players_online: number;
@@ -634,28 +634,8 @@ export default function ServerPage() {
                   </div>
       </>
     ),
-    // the ladders of badges (BadgeLadder.tsx): what there is to climb here, and who wears what - one card per
-    // ladder (the badges, the playtime badges); a daemon that names none has the one ladder of type "badge"
-    ladder: server.data.badges?.on_overview === false ? null : (server.data.badges?.ladders ?? []).length > 1 ? (
-      <div className="stack">
-        {(server.data.badges?.ladders ?? []).map((ladder) => (
-          <BadgeLadder
-            key={ladder.entity_type}
-            serverRef={serverRef}
-            stats={server.data?.badges?.stats ?? {}}
-            entityType={ladder.entity_type}
-            title={ladder.display_name}
-          />
-        ))}
-      </div>
-    ) : (
-      <BadgeLadder
-        serverRef={serverRef}
-        stats={server.data.badges?.stats ?? {}}
-        entityType={server.data.badges?.ladders?.[0]?.entity_type}
-        title={server.data.badges?.ladders?.[0]?.display_name}
-      />
-    ),
+    // the ladders of badges (BadgeLadder.tsx): what there is to climb here, and who wears what - one card per ladder
+    ladder: server.data.badges?.on_overview === false ? null : <OverviewLadders serverRef={serverRef} />,
     type_counts: (
       <>
         {/* One count per type — 3 MAPS, 29 WEAPONS, 4 TEAMS — instead of one "entities" figure. The sum of every
