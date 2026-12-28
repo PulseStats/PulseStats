@@ -13,7 +13,7 @@ import { serverPath } from "../api/client";
 import { useApi, useStored } from "../hooks/useApi";
 import PlaytimeSplit from "./PlaytimeSplit";
 import { SearchMultiPicker } from "./SearchPicker";
-import { Card, Empty, ErrorBox, LiveDuration, OnlineDot, Pager, Spinner, formatDate, formatDuration, formatTypedValue } from "./ui";
+import { Card, Empty, ErrorBox, LiveDuration, OnlineDot, Pager, Spinner, Unfold, formatDate, formatDuration, formatTypedValue, usePresence } from "./ui";
 
 interface SessionStat {
   stat_key: string;
@@ -193,6 +193,7 @@ function SessionLines({
   serverRef: string;
 }) {
   const [opened, setOpened] = useState(false);
+  const { shown: detailed } = usePresence(opened, 200);       // its row stays until the details have folded away
   const live = session.disconnected_at === null;
   const shown = new Set([main?.stat_key, ...stats.map((stat) => stat.stat_key)]);
   // the columns too, which a phone has no room for: hidden from here anywhere else
@@ -236,47 +237,49 @@ function SessionLines({
           {more.length > 0 && <span className="muted"> +{more.length}</span>}
         </td>
       </tr>
-      {opened && (
+      {detailed && (
         <tr className="session-details">
           <td colSpan={3 + (main ? 1 : 0) + stats.length}>
-            <div className="session-details-body">
-              <section>
-                <h4>Time</h4>
-                <PlaytimeSplit seconds={session.seconds ?? undefined} />
-                {session.identity === "unvalidated" && <p className="muted">Steam had not validated who this was.</p>}
-              </section>
-              {session.played.length > 0 && (
+            <Unfold open={opened}>
+              <div className="session-details-body">
                 <section>
-                  <h4>{session.played.length === 1 ? "Map" : `${session.played.length} maps`}</h4>
-                  <ol>
-                    {session.played.map((map) => (
-                      <li key={`${map.entity_type}:${map.target_name}`}>
-                        <MapLink map={map} serverRef={serverRef} />
-                      </li>
-                    ))}
-                  </ol>
+                  <h4>Time</h4>
+                  <PlaytimeSplit seconds={session.seconds ?? undefined} />
+                  {session.identity === "unvalidated" && <p className="muted">Steam had not validated who this was.</p>}
                 </section>
-              )}
-              <section className="session-others">
-                <h4>Everything else it moved</h4>
-                {elsewhere.length === 0 && <p className="muted session-nothing">Nothing else.</p>}
-                {others.length > 0 && (
-                  <dl>
-                    {others.map((stat) => (
-                      <div key={stat.stat_key} className={shown.has(stat.stat_key) ? "session-in-column" : undefined}>
-                        <dt>{stat.display_name}</dt>
-                        <dd>{formatTypedValue(session.stats[stat.stat_key].gained, stat.type)}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                {session.played.length > 0 && (
+                  <section>
+                    <h4>{session.played.length === 1 ? "Map" : `${session.played.length} maps`}</h4>
+                    <ol>
+                      {session.played.map((map) => (
+                        <li key={`${map.entity_type}:${map.target_name}`}>
+                          <MapLink map={map} serverRef={serverRef} />
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
                 )}
-                {session.estimated && (
-                  <p className="muted">
-                    Worked out from the maps it overlapped: this session is from before sessions kept their own numbers.
-                  </p>
-                )}
-              </section>
-            </div>
+                <section className="session-others">
+                  <h4>Everything else it moved</h4>
+                  {elsewhere.length === 0 && <p className="muted session-nothing">Nothing else.</p>}
+                  {others.length > 0 && (
+                    <dl>
+                      {others.map((stat) => (
+                        <div key={stat.stat_key} className={shown.has(stat.stat_key) ? "session-in-column" : undefined}>
+                          <dt>{stat.display_name}</dt>
+                          <dd>{formatTypedValue(session.stats[stat.stat_key].gained, stat.type)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {session.estimated && (
+                    <p className="muted">
+                      Worked out from the maps it overlapped: this session is from before sessions kept their own numbers.
+                    </p>
+                  )}
+                </section>
+              </div>
+            </Unfold>
           </td>
         </tr>
       )}
@@ -334,7 +337,7 @@ export function AllSessions({ serverRef, targetName }: { serverRef: string; targ
       }
       bodyClassName="flush"
     >
-      {choosing && (
+      <Unfold open={choosing}>
         <div className="session-choose">
           <span className="muted">The columns after {main?.display_name ?? "the time"}, for every player of this server. Kept in this browser.</span>
           <SearchMultiPicker
@@ -350,7 +353,7 @@ export function AllSessions({ serverRef, targetName }: { serverRef: string; targ
             </button>
           )}
         </div>
-      )}
+      </Unfold>
       {items.length === 0 ? (
         <Empty>No session yet.</Empty>
       ) : (

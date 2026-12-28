@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { BUILTIN_COLUMNS, builtinsOf, columnKey, type ColumnRef } from "./RankingColumns";
 import { SearchMultiPicker, type PickOption } from "./SearchPicker";
+import { Unfold, usePresence } from "./ui";
 
 /** The most the API takes at once. */
 const MAX_EXTRA = 12;
@@ -77,18 +78,22 @@ export function ExtraColumnsButton({ count, open, onToggle }: { count: number; o
   );
 }
 
-export function useExtraPanel(): [boolean, () => void] {
+/** [open, toggle, drawn]: `drawn` is true while the panel folds away too, so what it is made of stays until then. */
+export function useExtraPanel(): [boolean, () => void, boolean] {
   const [open, setOpen] = useState(false);
-  return [open, () => setOpen((was) => !was)];
+  const { shown } = usePresence(open, 300);
+  return [open, () => setOpen((was) => !was), shown];
 }
 
 /** What the button opens, over the table: the added columns, a search for another one, and a way back. */
 export function ExtraColumnsPanel({
+  open,
   options,
   shown,
   value,
   onChange,
 }: {
+  open: boolean;
   options: PickOption[];
   /** what the table shows without them: not offered again */
   shown: string[];
@@ -98,23 +103,25 @@ export function ExtraColumnsPanel({
 }) {
   const offered = options.filter((option) => value.includes(option.value) || !shown.includes(option.value));
   return (
-    <div className="extra-columns">
-      <span className="muted">
-        Any stat or info, for you. A stat you add ranks the table; click any header, an info's too, to rank by it.
-      </span>
-      <SearchMultiPicker
-        ariaLabel="Add a column to the table"
-        placeholder={value.length >= MAX_EXTRA ? `${MAX_EXTRA} at most` : "Add a column…"}
-        searchPlaceholder="Defending damage, headshots…"
-        options={value.length >= MAX_EXTRA ? offered.filter((option) => value.includes(option.value)) : offered}
-        values={value}
-        onChange={(next) => onChange(next, next.find((one) => !value.includes(one)))}
-      />
-      {value.length > 0 && (
-        <button type="button" className="button quiet small" onClick={() => onChange([])}>
-          Remove them all
-        </button>
-      )}
-    </div>
+    <Unfold open={open}>
+      <div className="extra-columns">
+        <span className="muted">
+          Any stat or info, for you. A stat you add ranks the table; click any header, an info's too, to rank by it.
+        </span>
+        <SearchMultiPicker
+          ariaLabel="Add a column to the table"
+          placeholder={value.length >= MAX_EXTRA ? `${MAX_EXTRA} at most` : "Add a column…"}
+          searchPlaceholder="Defending damage, headshots…"
+          options={value.length >= MAX_EXTRA ? offered.filter((option) => value.includes(option.value)) : offered}
+          values={value}
+          onChange={(next) => onChange(next, next.find((one) => !value.includes(one)))}
+        />
+        {value.length > 0 && (
+          <button type="button" className="button quiet small" onClick={() => onChange([])}>
+            Remove them all
+          </button>
+        )}
+      </div>
+    </Unfold>
   );
 }

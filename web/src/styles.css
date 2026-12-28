@@ -2948,6 +2948,23 @@ a + .dot-label {
   animation: fold 0.2s cubic-bezier(0.4, 0, 1, 1) both;
 }
 
+/* anything else a button opens in the page (Unfold in ui.tsx): a session's details, the columns to add */
+.unfold {
+  animation: unfold 0.24s cubic-bezier(0.2, 0, 0, 1) both;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+
+.unfold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.unfold.leaving {
+  animation: fold 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 @keyframes unfold {
   from {
     grid-template-rows: 0fr;
@@ -2976,6 +2993,7 @@ a + .dot-label {
   .modal-backdrop,
   .modal,
   .advanced-panel,
+  .unfold,
   .advanced-caret {
     animation: none;
     transition: none;
@@ -8402,11 +8420,16 @@ td:not(.numeric) > .bar-cell {
 }
 
 .search-picker-panel {
+  animation: mh-pop-in 0.14s ease-out;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
   padding: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-picker-panel { animation: none; }
 }
 
 .search-picker-list {

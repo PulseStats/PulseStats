@@ -540,6 +540,20 @@ export function usePresence(open: boolean, ms = 180): { shown: boolean; leaving:
 }
 
 /**
+ * What a button opens in the page: it unfolds to its own height, pushing down what is under it, and folds away again
+ * (.unfold). Its content is mounted while it is open or leaving, not before.
+ */
+export function Unfold({ open, children }: { open: boolean; children: ReactNode }) {
+  const { shown, leaving } = usePresence(open, 200);
+  if (!shown) return null;
+  return (
+    <div className={leaving ? "unfold leaving" : "unfold"} inert={leaving}>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+/**
  * A modal dialog: `role="dialog"`, `aria-modal`, the first control focused on open, Tab kept inside, Escape and a
  * click on the backdrop close it, and the focus goes back to what had it before.
  *
