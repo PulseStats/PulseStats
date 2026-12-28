@@ -138,6 +138,7 @@ class PlayerSession:
     # the snapshot was taken on a resume (a daemon restart mid-visit), so it covers from there, not from the
     # moment they sat down - `get session` says so rather than overstating what it knows
     start_is_resume: bool = False
+    active_counted: int = 0            # its active seconds the open periods have already (PeriodManager.count_active)
     # remove_player() is ending this visit: a second call must not fire its player_disconnect again
     closing: bool = False
     # The ranking pause of an event (#753): its seconds are no part of the visit's. `paused_seconds` is the time
@@ -1404,6 +1405,7 @@ class PlayerManager:
             raise
         if self.sessions.get(session.unique_id) is not session:
             return session    # replaced while the event was processed (the player connected again)
+        self.server.period_manager.count_active([session])       # the last of what they played on this map
         del self.sessions[session.unique_id]
         self._bots_without_entity.discard(session.unique_id)
         if session.userid is not None and self._by_userid.get(session.userid) == session.unique_id:
@@ -1581,6 +1583,7 @@ class PlayerManager:
         Refresh last_seen and the seconds per state of every open session: after a crash the sessions are closed at
         this time, with these seconds.
         """
+        self.server.period_manager.count_active()
         now = time.monotonic()
         seconds = {s.db_id: s.totals(now) for s in self.sessions.values() if s.db_id is not None}
         if seconds:

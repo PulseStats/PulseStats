@@ -494,6 +494,29 @@ async def main() -> int:
           repo.favourites_by_stats([(kills.id, "ak47", 1.0)]) == {int(row["entity_id"]): "ak47" for row in fav_rows
                                                                   if int(row["entity_id"]) in seen}, fav_rows)
     fav_map = server.entity_manager.get_entity_type(code="map")
+    # the time played on a map is the time playing: what the daemon counted, else the active part of the sessions
+    played_there = lambda: {row["player_id"]: row["seconds"] for row in repo.breakdown_presence(srv, "map", fav_map.id, utcnow())}
+    presence_now = utcnow().replace(microsecond=0)
+    fav_period = repo.insert_period(srv, "map", repo.get_or_create_entity(srv, fav_map.id, "ze_active"), presence_now - timedelta(seconds=1000))
+    db.execute("INSERT INTO pulsestats_period_players (period_id, player_id, active_seconds) VALUES (%s, %s, 123)", (fav_period, alice))
+    check("the active seconds of a period come back", repo.load_period_players(fav_period) == {alice: 123}, repo.load_period_players(fav_period))
+    before_active = played_there().get(alice, 0)
+    db.execute("UPDATE pulsestats_period_players SET active_seconds = NULL WHERE period_id = %s", (fav_period,))
+    away = repo.open_player_session(srv, alice, presence_now - timedelta(seconds=800))
+    repo.close_player_session(away, presence_now, {"total": 800, "active": 200, "afk": 600, "spec": 0})
+    repo.close_period(fav_period, presence_now, {}, [], [], [], [], server.entity_manager.player_entity_type.id)
+    closed_row = lambda: int(one(db, "SELECT b.seconds FROM pulsestats_breakdown_players b JOIN pulsestats_entities e ON e.id = b.scope_entity_id "
+                                     "WHERE e.target_name = 'ze_active' AND b.player_id = %s", (alice,)))
+    check("the time played on a map is the active time", before_active == 123 and closed_row() == 200, (before_active, closed_row()))
+    # migration 042 on totals from before it: each by the part of their sessions the player was active
+    parts = db.fetch_one("SELECT SUM(JSON_EXTRACT(session_seconds, '$.active') + 0) AS a, SUM(JSON_EXTRACT(session_seconds, '$.total') + 0) AS t "
+                         "FROM pulsestats_player_sessions WHERE player_id = %s AND JSON_EXTRACT(session_seconds, '$.active') IS NOT NULL", (alice,))
+    db.execute("UPDATE pulsestats_breakdown_players SET seconds = 1000 WHERE player_id = %s", (alice,))
+    db._run_statements(split_sql_statements((ROOT / "migrations" / "042_map_time_is_active.sql").read_text(encoding="utf-8")))
+    check("the maps' totals become active time (042)", abs(closed_row() - 1000 * float(parts["a"]) / float(parts["t"])) <= 1, (closed_row(), parts))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (away,))
+    db.execute("DELETE FROM pulsestats_periods WHERE id = %s", (fav_period,))
+    db.execute("DELETE FROM pulsestats_entities WHERE target_name = 'ze_active'")
     fav_presence = repo.breakdown_presence(srv, "map", fav_map.id, utcnow())
     fav_maps = repo.favourites_by_breakdown(srv, "map", fav_map.id, utcnow(), {"periods": 1.0, kills.id: 0.5}, {kills.id: 1.0})
     check("the favourite by breakdown", set(fav_maps) == {row["player_id"] for row in fav_presence} & seen

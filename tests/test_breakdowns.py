@@ -112,8 +112,52 @@ class RollUpTests(BreakdownBase):
         self.assertIsNotNone(self.repo.periods[pid]["ended_at"])
         self.assertEqual(self.totals("ze_a", A, "kills"), 1.0)
 
-    async def test_the_time_played_is_the_sessions_inside_the_period(self):
+    async def test_the_time_played_is_the_time_they_were_playing(self):
+        """Not AFK, not spectating; and only what was played on that map."""
+        sessions = self.server.player_manager.sessions
+        await self.play_a_map("ze_a", kills=((A, C),))
+
+        def passes(player, active=0, afk=0, spec=0):
+            session = sessions[player]
+            session.connected_at -= active + afk + spec
+            session.seconds["afk"] += afk
+            session.seconds["spec"] += spec
+
+        passes(A, active=600, afk=300)
+        passes(B, active=100, spec=800)
+        await self.server.player_manager.heartbeat()
+        await self.server.flush()
+        live = {row["player_id"]: row["seconds"] for row in self.repo.breakdown_presence(
+            1, "map", self.server.entity_manager.get_entity_type(code="map").id, utcnow())}
+        self.assertAlmostEqual(live[self.entity_id("player", A)], 600, delta=5)          # the map being played
+        passes(A, active=50)
+        passes(C, active=70)
+        await self.server.player_manager.remove_player(C)                                # left before the map ended
+        await self.end_map()
+        for player, seconds in ((A, 650), (B, 100), (C, 70)):
+            self.assertAlmostEqual(self.presence("ze_a", player)["seconds"], seconds, delta=5)
+
+        passes(A, active=1000)                                                           # between two maps: no map's
+        await self.play_a_map("ze_b", kills=())
+        passes(A, active=30)
+        await self.end_map("ze_b")
+        self.assertAlmostEqual(self.presence("ze_b", A)["seconds"], 30, delta=5)
+        self.assertAlmostEqual(self.presence("ze_a", A)["seconds"], 650, delta=5)
+
+    async def test_a_map_resumed_after_a_restart_keeps_the_time_played_before_it(self):
         pid = await self.play_a_map("ze_a", kills=((A, C),))
+        self.server.player_manager.sessions[A].connected_at -= 400
+        self.pm.count_active()
+        await self.server.flush()
+        row = {"id": pid, "kind": "map", "started_at": utcnow(), "scope_entity_id": self.entity_id("map", "ze_a"),
+               "scope_target": "ze_a"}
+        self.assertAlmostEqual(self.pm._load_period(row).active[self.entity_id("player", A)], 400, delta=5)
+
+    async def test_a_period_from_before_the_time_was_kept_reads_the_sessions_inside_it(self):
+        pid = await self.play_a_map("ze_a", kills=((A, C),))
+        await self.server.flush()
+        self.repo.period_active.clear()
+        self.pm.open["map"].active.clear()
         now = utcnow()
         started = now - timedelta(minutes=10)
         self.repo.periods[pid]["started_at"] = started
