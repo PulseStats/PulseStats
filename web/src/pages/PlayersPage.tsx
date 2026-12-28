@@ -132,6 +132,9 @@ interface PlayersPayload extends Page<PlayerRow> {
 type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "active_playtime" | "activity";
 const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name", "playtime", "active_playtime", "activity"];
 
+type DaySort = Sort | "sessions";
+const DAY_SORTS: DaySort[] = [...SORTS, "sessions"];
+
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
   const date = new Date(value);
@@ -213,6 +216,8 @@ export default function PlayersPage({
   const day = url.day;
   const setDay = (value: string) => setUrl({ day: value });
   const debounced = useDebounced(search);
+  // a day's table sorts by every column it has, its sessions too, from the highest or the lowest
+  const daySort: DaySort = DAY_SORTS.includes(url.sort as DaySort) ? (url.sort as DaySort) : "stat";
 
   // the days there is something to rank, for the picker: the same endpoint, asked for a single row
   const calendar = useApi<DailyRanking>(serverPath(serverRef, "/players/daily"), { limit: 1 });
@@ -228,6 +233,8 @@ export default function PlayersPage({
     search: debounced || undefined,
     stat: statKey || undefined,
     who: url.who || undefined,
+    sort: daySort,
+    order: filters.order,
     limit: 50,
     offset,
   });
@@ -330,9 +337,8 @@ export default function PlayersPage({
   const statColumn = (column: (typeof columns)[number]) => ({
     label: column.display_name,
     align: "right" as const,
-    // a computed stat (a KPD) sorts too: the API computes it for the whole listing and orders by that. A day
-    // ranks by what a stored stat gained, and nothing increments a formula
-    sort: day && column.is_derived ? undefined : column.stat_key,
+    // a computed stat (a KPD) sorts too: the API computes it for the whole listing and orders by that
+    sort: column.stat_key,
   });
   const statCell = (player: PlayerRow, column: (typeof columns)[number]) => {
     const stat = statOf(player, column.stat_key);
@@ -417,8 +423,6 @@ export default function PlayersPage({
   const headOf = (column: PlannedColumn) => {
     if (column.kind === "stat") return statColumn(column.stat);
     if (column.kind === "info") return { label: column.info.display_name };
-    // a day is ranked by a stat's gain alone: its other headers say what they are and sort nothing
-    if (day) return { ...builtinHead(column), sort: undefined };
     return builtinHead(column);
   };
   const builtinHead = (column: PlannedColumn) => {
@@ -440,7 +444,8 @@ export default function PlayersPage({
       case "activity":
         return { label: "Activity", sort: "activity" };
       case "sessions":
-        return { label: "Sessions", align: "right" as const };
+        // of a day only: how many there ever were is no order the all-time listing has
+        return { label: "Sessions", align: "right" as const, sort: day ? "sessions" : undefined };
       case "ip":
         return { label: "IP" };
       default:
@@ -591,13 +596,17 @@ export default function PlayersPage({
     },
   };
 
-  // a day ranks by one stat at a time, best first: a header click picks the stat, there is no "lowest first"
+  // a day sorts by any of its columns too, both ways: a stat's header ranks by what it gained that day
+  const sortDay = (by: string) => {
+    setUrl(allColumns.some((column) => column.kind === "stat" && column.key === by) ? { sort: "stat", stat: by } : { sort: by });
+    setOffset(0);
+  };
   const dailySort: SortState = {
-    by: daily.data?.ranked_by ?? null,
-    desc: true,
-    onSort: (by) => {
-      if (by) setStatKey(by);
-      setOffset(0);
+    by: daySort === "stat" ? (daily.data?.ranked_by ?? null) : daySort,
+    desc: filters.order !== "asc",
+    onSort: (by, desc) => {
+      if (by) sortDay(by);
+      setUrl({ order: desc ? "desc" : "asc" });
     },
   };
 
@@ -614,8 +623,10 @@ export default function PlayersPage({
                 {(daily.data?.total ?? 0).toLocaleString()} player(s) ranked for {dayLabel(day)}
                 {daily.data?.stat && (
                   <>
-                    {" · by what they gained in "}
-                    <strong>{daily.data.stat.display_name}</strong>
+                    {daySort === "stat" ? " · by what they gained in " : " · sorted by "}
+                    <strong>
+                      {daySort === "stat" ? daily.data.stat.display_name : daySort.replace("_", " ")}
+                    </strong>
                   </>
                 )}
               </p>
@@ -719,6 +730,45 @@ export default function PlayersPage({
             <option value="">Gained or lost</option>
             <option value="all">Everyone who played</option>
             <option value="unchanged">No change</option>
+          </select>
+        )}
+        {day && (
+          <select
+            className="input input-narrow"
+            aria-label="Sort by"
+            value={dailySort.by ?? ""}
+            onChange={(event) => sortDay(event.target.value)}
+          >
+            <optgroup label="Gained that day">
+              {allColumns.map(
+                (column) =>
+                  column.kind === "stat" && (
+                    <option key={column.key} value={column.key}>
+                      {column.stat.display_name}
+                    </option>
+                  ),
+              )}
+            </optgroup>
+            <optgroup label="The player">
+              <option value="active_playtime">Active playtime</option>
+              <option value="playtime">Playtime</option>
+              <option value="sessions">Sessions</option>
+              <option value="activity">Activity</option>
+              <option value="last_seen">Last seen</option>
+              <option value="first_joined">First joined</option>
+              <option value="name">Name</option>
+            </optgroup>
+          </select>
+        )}
+        {day && (
+          <select
+            className="input input-narrow"
+            aria-label="Order"
+            value={filters.order}
+            onChange={(event) => change("order", event.target.value as Filters["order"])}
+          >
+            <option value="desc">Highest first</option>
+            <option value="asc">Lowest first</option>
           </select>
         )}
         {!day && (
