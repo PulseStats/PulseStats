@@ -1575,7 +1575,7 @@ def _forget_entity(server: Any, entity_type: Any, target_name: str, entity_id: i
         if not entity_type.is_player:
             server.entity_manager.info_manager.ladders_stale = True      # it may have been a badge: who wears it moves
     server.period_manager.forget_entity(entity_id)
-    server.forget_event_breakdowns({int(entity_id)})          # #776: nothing of it left for the next flush to write
+    server.forget_deleted_entities({int(entity_id)})          # nothing of it left for the next flush to write
 
 
 async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> None:

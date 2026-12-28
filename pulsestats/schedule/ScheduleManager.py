@@ -147,6 +147,8 @@ class ScheduleManager:
                     self._forget(entity_type, safe)
                     for entity_id in set(safe) & self.server.period_manager.held_entity_ids():
                         self.server.period_manager.forget_entity(entity_id)
+                    # an event that changes no stat (below MinPlayers) leaves what it names neither dirty nor held
+                    self.server.forget_deleted_entities(set(safe))
             total += len(safe)
             # a full batch of candidates that must all wait would come back as the same batch: stop for this run
             if len(candidates) < DELETE_BATCH_SIZE or not safe:
