@@ -1319,15 +1319,8 @@ class WebRepository:
                      f"AND s6.disconnected_at IS NULL) {direction}, p.last_seen IS NULL, p.last_seen {direction}")
             key = "p.last_seen"
         else:
-            column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name",
-                      # every closed session's seconds (#315), what the Playtime column shows minus a live sitting
-                      "playtime": "(SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(s5.session_seconds, "
-                                  "'$.total')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s5 "
-                                  "WHERE s5.player_id = e.id)",
-                      # only the seconds they were playing: not AFK, not spectating
-                      "active_playtime": "(SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(s7.session_seconds, "
-                                         "'$.active')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s7 "
-                                         "WHERE s7.player_id = e.id)"}.get(sort, "p.last_seen")
+            column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined",
+                      "name": "p.current_name"}.get(sort, "p.last_seen")
             order = f"{column} {direction}"
             if column in _PLAYER_INDEXES:
                 key = column
@@ -1956,6 +1949,19 @@ class WebRepository:
                                         "active_playtime": int(row["active_playtime"] or 0),
                                         "active_days": int(row["active_days"] or 0)}
                 for row in rows}
+
+    def players_playtimes(self, player_type_id: int) -> list[dict[str, Any]]:
+        """
+        [{id, playtime, active_playtime}] of every player of a server: the seconds of their closed sessions (#315), as
+        players_activity() counts them, 0 without one. It reads every session (listings.playtime_order keeps it).
+        """
+        return self.db.fetch_all(
+            "SELECT e.id, COALESCE(t.playtime, 0) AS playtime, COALESCE(t.active_playtime, 0) AS active_playtime "
+            "FROM pulsestats_entities e LEFT JOIN (SELECT player_id, "
+            "SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED)) AS playtime, "
+            "SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.active')) AS UNSIGNED)) AS active_playtime "
+            "FROM pulsestats_player_sessions GROUP BY player_id) t ON t.player_id = e.id WHERE e.type_id = %s",
+            (int(player_type_id),))
 
     def online_players(self, server_id: int) -> list[dict[str, Any]]:
         """The open sessions of a server: the fallback for a daemon that is not connected to the server."""

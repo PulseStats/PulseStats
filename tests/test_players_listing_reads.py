@@ -208,8 +208,7 @@ class PageFromIndexTests(unittest.TestCase):
                               ("first_joined", dict(seen_since=since)), ("stat", dict(seen_before=since)),
                               ("name", dict(joined_since=since)), ("last_seen", dict(entity_ids=[5, 6])),
                               ("name", dict(search="name1")), ("first_joined", dict(descending=False)),
-                              ("activity", dict(online=True)), ("activity", dict(joined_since=since)),
-                              ("playtime", {}), ("active_playtime", {})):
+                              ("activity", dict(online=True)), ("activity", dict(joined_since=since))):
             with self.subTest(sort=sort, **{name: str(value) for name, value in filters.items()}):
                 db = RecordingDb()
                 WebRepository(db).list_players(1, 3, sort=sort, sort_stat_id=9 if sort == "stat" else None,
@@ -313,6 +312,29 @@ class PlayersTotalTests(WebBase):
         await self.game_client.connect_player(B, "Bob", 2)
         await self.game_client.push_events(death(1, A, B), death(2, B, A))
         await self.server.flush()
+
+    async def test_the_order_by_playtime_is_kept_and_who_is_listed_is_not(self):
+        """It adds up every session of the server: seconds of work, at every page of the listing."""
+        ids = {target: eid for (_type, target), eid in self.repo.entities.items()}
+        now = datetime(2026, 12, 18, 12, 0)
+        for target, total, active in ((A, 100, 10), (B, 60, 50)):
+            self.repo.sessions[900 + total] = {
+                "id": 900 + total, "server_id": 1, "player_id": ids[target], "connected_at": now, "disconnected_at": now,
+                "last_seen": now, "state": "active", "live_seconds": None,
+                "session_seconds": {"total": total, "active": active}, "session_stats": None}
+        reads = mock.Mock(wraps=self.web_repo.players_playtimes)
+        self.web_repo.players_playtimes = reads
+
+        async def listed(**query):
+            payload = (await self.web.get("/api/servers/test1/players", **query)).json()
+            return [row["target_name"] for row in payload["items"]], payload["total"]
+        for sort, first, last in (("playtime", A, B), ("active_playtime", B, A)):
+            self.assertEqual(await listed(sort=sort), ([first, last], 2))
+            self.assertEqual(await listed(sort=sort, order="asc"), ([last, first], 2))
+            self.assertEqual(await listed(sort=sort, limit=1, offset=1), ([last], 2))
+        self.repo.update_player_privacy(ids[A], True, False)                    # hidden since the order was made
+        self.assertEqual(await listed(sort="playtime"), ([B], 1))
+        self.assertEqual(reads.call_count, 1)
 
     async def test_the_total_is_counted_once_a_minute_and_never_below_the_rows(self):
         url = "/api/servers/test1/players"

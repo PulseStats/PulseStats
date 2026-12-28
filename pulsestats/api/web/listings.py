@@ -381,12 +381,32 @@ async def info_order(context: WebContext, repository: WebRepository, entity_type
                        kept, compute))[descending]
 
 
+PLAYTIME_ORDER_SECONDS = 300.0
+
+
+async def playtime_order(context: WebContext, repository: WebRepository, player_type: Any, sort: str,
+                         descending: bool) -> list[int]:
+    """
+    Every player by their playtime, or by the active part of it (`sort`). It adds up every session the server ever had,
+    seconds of work on a million of them, so both orders are made in one read, kept, and made again meanwhile.
+    """
+    async def compute() -> dict[str, dict[bool, list[int]]]:
+        rows = await context.run(repository.players_playtimes, player_type.id)
+        return {key: await context.run(_formula_orders, {int(row["id"]): int(row[key] or 0) for row in rows})
+                for key in ("playtime", "active_playtime")}
+
+    return (await context.refreshed_async(("playtime_order", player_type.id), PLAYTIME_ORDER_SECONDS,
+                                          compute))[sort][descending]
+
+
 async def _formula_order(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
                          descending: bool) -> list[int]:
     """
     Every entity of the type ranked by a derived stat, made again every FORMULA_ORDER_SECONDS (refreshed_async) - or by
     an info, which has no order of its own in SQL either (info_order).
     """
+    if isinstance(definition, str):
+        return await playtime_order(context, repository, entity_type, definition, descending)
     if isinstance(definition, EntityInfoDefinition):
         return await info_order(context, repository, entity_type, definition, descending)
     key = ("formula_order", entity_type.id, definition.id, entity_type.definitions_version)
@@ -425,7 +445,7 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     One page of a listing ranked by a derived stat, and how many it has: the best KPD first (or last), in the order
     a stored stat gets from SQL. `listing` is list_players or list_entities with the filters of the request. Each
     row gets its `value`, computed now: like a stored stat's, it can be ahead of the position. `definition` may be an
-    info too (?sort_info=): its rows have no `value`.
+    info too (?sort_info=), or "playtime" / "active_playtime" (?sort=): its rows have no `value`.
     """
     order = await _formula_order(context, repository, entity_type, definition, descending)
     found, total = await context.run(listing, ids_only=True)
@@ -433,7 +453,7 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     if not page:
         return [], total
     rows, _ = await context.run(listing, limit=len(page), offset=0, entity_ids=page)
-    if not isinstance(definition, EntityInfoDefinition):
+    if not isinstance(definition, (EntityInfoDefinition, str)):
         values = await derived_values(context, repository, entity_type, definition, rows)
         for row in rows:
             row["value"] = values[int(row["id"])]

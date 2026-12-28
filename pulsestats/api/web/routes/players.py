@@ -269,7 +269,9 @@ async def list_players(
                                 f"{around} is not in this ranking (a bot, or not seen for too long, are not ranked)")
         offset = position // paging.limit * paging.limit
     # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
-    by_formula = by_info is not None or (ranked is not None and ranked.is_derived)
+    # - and so is the playtime's, a sum over every session
+    ordered_by = by_info or (sort if sort in ("playtime", "active_playtime") else ranked)
+    by_formula = by_info is not None or isinstance(ordered_by, str) or (ranked is not None and ranked.is_derived)
     stored = ranked if ranked is not None and not by_formula else None
     # an old name always finds them; an address only for who may see addresses, and only when it is one (#778)
     search_ips = bool(search) and _sensitive(viewer) and looks_like_ip(search)
@@ -284,7 +286,7 @@ async def list_players(
                                 sort_stat_id=stored.id if stored else None,
                                 sort_column=stored.stat_type.column if stored else None, **filters)
     if by_formula:
-        rows, total = await listings.page_by_formula(context, repository, player_type, by_info or ranked, listing,
+        rows, total = await listings.page_by_formula(context, repository, player_type, ordered_by, listing,
                                                      order == "desc", offset, paging.limit)
     else:
         # the total counts every player the filters keep: kept a minute, by the filters (the rules' active_since

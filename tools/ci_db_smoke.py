@@ -551,7 +551,7 @@ async def main() -> int:
     check("what two players did to each other: Alice killed Bob 3 times and infected him twice",
           duel_counts == {duel_types[0]: 3, duel_types[1]: 2} and not duels_capped, duels)
     # a page of players in every order: the page is chosen in a derived table, then ordered again with its sessions
-    orders = [(sort, {}) for sort in ("last_seen", "first_joined", "name", "playtime", "active_playtime", "activity")]
+    orders = [(sort, {}) for sort in ("last_seen", "first_joined", "name", "activity")]
     orders.append(("stat", {"sort_stat_id": kills.id, "sort_column": kills.stat_type.column}))
     for sort, ranked_by in orders:
         whole, count = web.list_players(srv, player_type.id, sort=sort, **ranked_by)
@@ -560,6 +560,12 @@ async def main() -> int:
               count >= 2 and [row for rows in paged for row in rows] == whole
               and all(int(row["sessions_count"]) == int(one(db, "SELECT COUNT(*) FROM pulsestats_player_sessions WHERE "
                                                                 "player_id = %s", (row["id"],))) for row in whole), whole)
+    # what the players are ordered by for their playtime: the sums each row shows, 0 without a session
+    played = {int(row["id"]): (int(row["playtime"]), int(row["active_playtime"])) for row in web.players_playtimes(player_type.id)}
+    shown = web.players_activity(list(played))
+    check("the players' playtimes, added up for their order, are the ones their rows show",
+          alice in played and played == {one: tuple((shown.get(one) or {}).get(key, 0) for key in ("playtime", "active_playtime"))
+                                         for one in played}, (played, shown))
     # the page read from its sort column's index (#752) is the page read as before: every order, both ways, page by
     # page, with filters, on players tied on every key - one last_seen, one first_joined, names that differ only by
     # case or a trailing space, equal values, a NULL value and none at all
