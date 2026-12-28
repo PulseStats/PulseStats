@@ -1252,7 +1252,7 @@ _IDENTITY = ("image", "name", "target_name")
 
 
 def listing_columns(entity_type: EntityType, server: Server | None = None, include_hidden: bool = False,
-                    leaderboard: bool = False, table: str | None = None,
+                    leaderboard: bool = False, table: str | None = None, extra: Iterable[tuple[str, str]] = (),
                     ) -> tuple[list[EntityStatDefinition], list[EntityInfoDefinition], list[dict[str, Any]]]:
     """
     (stats, infos, columns) of a type's ranking table: `table` is "players" (the players page), "entities" (a
@@ -1263,6 +1263,8 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
     players page's playtime / activity / sessions / IP), each table keeping the ones it has. A choice that names
     none of the picture, the name or the target name (one saved before those could be chosen) gets the table's
     default ones in front, so a row always says what it is. Without a choice, the defaults every table had.
+
+    `extra` are the columns the reader asked for on top (?columns=), after the others: the same (kind, key) as a choice.
 
     `columns` is the order, [{"kind": "stat" | "info" | "builtin", "key"}], for the page to lay the row out by; a
     stat or an info that is gone, or hidden from this viewer, is left out of it.
@@ -1288,6 +1290,27 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         how = combined_aggregate(definition)
         # an average is only one of a stat that adds up: a point in time or a formula has none
         return how == "sum" if average else how is not None
+
+    def add(kind: str, key: str) -> None:
+        """One chosen column, unless it is gone, hidden from this viewer, not this table's or there already."""
+        if {"kind": kind, "key": key} in columns:
+            return
+        if kind == "stat":
+            stat = entity_type.stats.get(key)
+            if stat is None or (stat.is_hidden and not include_hidden):
+                return
+            stats.append(stat)
+        elif kind == "info":
+            info = entity_type.infos.get(key)
+            if info is None or (info.is_hidden and not include_hidden):
+                return
+            infos.append(info)
+        elif kind in ("member", "member_avg"):
+            if not member(key, kind == "member_avg"):
+                return
+        elif key not in allowed or (key == "players" and link is None):
+            return
+        columns.append({"kind": kind, "key": key})
 
     chosen = entity_type.ranking_columns
     if chosen is None:
@@ -1315,25 +1338,13 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
                 for definition in listing_columns(link[0], server, include_hidden)[0] if member(definition.stat_key)]
             group = [*builtin("players"), *members] if link is not None else []
             columns = [*identity, *stat_refs, *info_refs, *group, *builtin("created", "updated")]
+        stats, infos = list(stats), list(infos)
+        for kind, key in extra:
+            add(kind, key)
         return stats, infos, columns
     stats, infos, columns = [], [], []
     for kind, key in chosen:
-        if kind == "stat":
-            stat = entity_type.stats.get(key)
-            if stat is None or (stat.is_hidden and not include_hidden):
-                continue
-            stats.append(stat)
-        elif kind == "info":
-            info = entity_type.infos.get(key)
-            if info is None or (info.is_hidden and not include_hidden):
-                continue
-            infos.append(info)
-        elif kind in ("member", "member_avg"):
-            if not member(key, kind == "member_avg"):
-                continue
-        elif key not in allowed or (key == "players" and link is None):
-            continue
-        columns.append({"kind": kind, "key": key})
+        add(kind, key)
     if not any(column["kind"] == "builtin" and column["key"] in _IDENTITY for column in columns):
         # a choice made before the row's own columns could be chosen: the ones the table always had stay, the
         # picture and the name in front, and what used to close the row after it
@@ -1342,6 +1353,8 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         front = [column for column in identity if column["key"] not in chosen_builtins]
         back = [column for column in builtin(*tail[table]) if column["key"] not in chosen_builtins]
         columns = [*front, *columns, *back]
+    for kind, key in extra:
+        add(kind, key)
     return stats, infos, columns
 
 

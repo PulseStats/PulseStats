@@ -10127,7 +10127,8 @@ td .message-preview {
 }
 .session-more .session-stats { padding-top: var(--space-2); }
 .session-note { font-size: var(--fs-xs); }
-.session-choose {
+.session-choose,
+.extra-columns {
   align-items: flex-start;
   border-bottom: 1px solid var(--border);
   display: flex;

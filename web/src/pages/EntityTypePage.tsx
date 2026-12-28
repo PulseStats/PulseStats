@@ -30,6 +30,7 @@ import type {
   TrendMeta, Section } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { ExtraColumnsButton, ExtraColumnsPanel, extraOptions, readExtra, useExtraPanel, writeExtra } from "../components/ExtraColumns";
 import { FavouriteCount, useFavouriteHolders } from "../components/FavouriteOf";
 import { favouriteLabel } from "../components/Favourites";
 import { useUrlState } from "../hooks/useUrlState";
@@ -142,6 +143,8 @@ const ENTITIES_SEARCH = {
   around: "",
   /** Only the entities of one filter sub-type of this type (#319): the Nemesis maps. */
   subtype: "",
+  /** the columns the reader added (ExtraColumns): "damage,info:slot" */
+  cols: "",
 };
 
 const NO_FILTERS: Filters = {
@@ -223,6 +226,8 @@ export default function EntityTypePage() {
   const infoFilters = url.infos ? url.infos.split("\n") : [];
   const debouncedInfoFilters = useDebounced(url.infos).split("\n").filter(isSetInfoFilter);
   const around = Number(url.around) > 0 ? url.around : "";
+  const extra = readExtra(url.cols);
+  const [choosingExtra, toggleExtra] = useExtraPanel();
   const stat = params.get("stat") ?? "";
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
   const playersStat = params.get("players_stat") ?? "";
@@ -258,7 +263,7 @@ export default function EntityTypePage() {
   const type = part ? superType : own;
   // a group's (a country, a clan) members' type, while its table's columns are edited: their stats are columns too
   const membersType = useApi<EntityTypeDetail>(
-    editingColumns && own.data?.subtype?.groups
+    (editingColumns || choosingExtra) && own.data?.subtype?.groups
       ? serverPath(serverRef, `/entity-types/${encodeURIComponent(own.data.subtype.of)}`)
       : null,
   );
@@ -321,6 +326,7 @@ export default function EntityTypePage() {
       stat: stat || undefined,
       subtype: subtypeFilter || undefined,
       order: filters.order,
+      columns: extra,
       // the search and the filters of the Entities tab; what they find keeps its place in the whole ranking
       search: debounced || undefined,
       min_value: stat ? filters.minValue || undefined : undefined,
@@ -361,6 +367,7 @@ export default function EntityTypePage() {
       players_stat: playersStat || undefined,
       by_players_count: byPlayersCount || undefined,
       players_how: playersHow || undefined,
+      columns: extra,
       order: filters.order,
       min_value: stat ? filters.minValue || undefined : undefined,
       max_value: stat ? filters.maxValue || undefined : undefined,
@@ -627,16 +634,56 @@ export default function EntityTypePage() {
       </td>
     ));
   // where the columns are changed: on the table itself, not in the definitions of the stats and infos
-  const columnsButton = schemaEditor ? (
-    <button
-      type="button"
-      className="button ghost small"
-      title="Choose this table's columns and their order"
-      onClick={() => setEditingColumns(true)}
-    >
-      Columns
-    </button>
-  ) : undefined;
+  const columnsButton = (
+    <div className="row">
+      <ExtraColumnsButton count={extra.length} open={choosingExtra} onToggle={toggleExtra} />
+      {schemaEditor && (
+        <button
+          type="button"
+          className="button ghost small"
+          title="Choose this table's columns and their order, for everybody"
+          onClick={() => setEditingColumns(true)}
+        >
+          Columns
+        </button>
+      )}
+    </div>
+  );
+  // ...and what a reader adds for themselves, over the table
+  const extraPanel = choosingExtra && (
+    <ExtraColumnsPanel
+      options={extraOptions({
+        stats: detail.stats,
+        infos: detail.infos,
+        members: isCountry
+          ? (membersType.data?.stats ?? []).filter(
+              (one) => one.is_derived || ["int", "float", "duration", "time"].includes(one.type),
+            )
+          : [],
+        isPlayer: detail.is_player,
+        isGroup: isCountry,
+      })}
+      shown={((tab === "ranking" && !groupRanks ? ranking.data?.columns : entities.data?.columns) ?? []).map((ref) =>
+        ref.kind === "builtin" && ref.key === "value" && ranking.data ? ranking.data.stat.stat_key : columnKey(ref),
+      )}
+      value={extra}
+      onChange={(next, added) => {
+        setUrl({ cols: writeExtra(next), around: "" });
+        if (!added) return;
+        // a stat is added to be ranked by: the top of it comes first
+        if (detail.stats.some((one) => one.stat_key === added)) {
+          setStat(added);
+          setUrl({ order: "desc" });
+        } else if (/^member(_avg)?:/.test(added)) {
+          const memberStat = membersType.data?.stats.find((one) => one.stat_key === added.split(":")[1]);
+          if (memberStat && !memberStat.is_derived) {
+            setStat("", memberStat.stat_key, false, added.startsWith("member_avg:") ? "average" : "total");
+            setUrl({ order: "desc" });
+          }
+        }
+      }}
+    />
+  );
   // the Ranking tab: its rank, picture, name and the ranked stat ("value") are columns like the others; an API that
   // does not send them lays the row out the way it always was
   const rankingColumns: OrderedColumn[] = ranking.data?.columns
@@ -939,7 +986,7 @@ export default function EntityTypePage() {
                   entities.data?.columns ??
                   ranking.data?.columns ??
                   []
-                ).map(({ kind, key }) =>
+                ).filter((ref) => !extra.includes(columnKey(ref))).map(({ kind, key }) =>
                   kind === "builtin" && key === "value" && ranking.data
                     ? { kind: "stat" as const, key: ranking.data.stat.stat_key }
                     : { kind, key },
@@ -1159,6 +1206,7 @@ export default function EntityTypePage() {
             action={columnsButton}
             bodyClassName="flush"
           >
+            {extraPanel}
             {ranking.error ? (
               <ErrorBox error={ranking.error} onRetry={ranking.reload} />
             ) : ranking.loading && !ranking.data ? (
@@ -1386,6 +1434,7 @@ export default function EntityTypePage() {
             }
             bodyClassName="flush"
           >
+            {!isLog && extraPanel}
             {entities.error ? (
               <ErrorBox error={entities.error} onRetry={entities.reload} />
             ) : entities.loading && !entities.data ? (

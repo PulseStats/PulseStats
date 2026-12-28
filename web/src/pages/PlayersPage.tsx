@@ -71,6 +71,7 @@ import { imageSource } from "../components/ui";
 import { useFavouriteHolders } from "../components/FavouriteOf";
 import { favouriteLabel } from "../components/Favourites";
 import { SearchPicker } from "../components/SearchPicker";
+import { ExtraColumnsButton, ExtraColumnsPanel, extraOptions, readExtra, useExtraPanel, writeExtra } from "../components/ExtraColumns";
 import Podium from "../components/Podium";
 interface Filters {
   online: "" | "true" | "false";
@@ -115,6 +116,8 @@ const PLAYERS_SEARCH = {
   joined_since: "",
   joined_before: "",
   favourite: "",
+  /** the columns the reader added (ExtraColumns): "damage_total,info:country" */
+  cols: "",
   order: "desc",
   /** "Go to page" (#342): the ranking opened at the page that holds this player (a target name). */
   around: "",
@@ -228,6 +231,9 @@ export default function PlayersPage({
   // a day's table sorts by every column it has, its sessions too, from the highest or the lowest
   const daySort: DaySort = DAY_SORTS.includes(url.sort as DaySort) ? (url.sort as DaySort) : "stat";
 
+  // the columns this reader added to the table (ExtraColumns)
+  const extra = readExtra(url.cols);
+  const [choosingExtra, toggleExtra] = useExtraPanel();
   // the days there is something to rank, for the picker: the same endpoint, asked for a single row
   const calendar = useApi<DailyRanking>(serverPath(serverRef, "/players/daily"), { limit: 1 });
   const days = calendar.data?.days ?? [];
@@ -244,6 +250,7 @@ export default function PlayersPage({
     who: url.who || undefined,
     sort: daySort,
     order: filters.order,
+    columns: extra,
     limit: 50,
     offset,
   });
@@ -265,6 +272,7 @@ export default function PlayersPage({
     joined_since: asMoment(filters.joinedSince),
     joined_before: asMoment(filters.joinedBefore),
     favourite: filters.favourite || undefined,
+    columns: extra,
     // "Go to page" (#342): the API picks the page of the ranking that holds them, so no offset goes with it
     around: around || undefined,
     limit: 50,
@@ -277,7 +285,9 @@ export default function PlayersPage({
     .find(({ holders, entity }) => `${holders.group}:${entity.target_name}` === filters.favourite);
   // the admin's editor of the table's columns (data.ranking_columns): the player type's stats and infos to pick from
   const [editingColumns, setEditingColumns] = useState(false);
-  const playerType = useApi<EntityTypeDetail>(editingColumns ? serverPath(serverRef, "/entity-types/player") : null);
+  const playerType = useApi<EntityTypeDetail>(
+    editingColumns || choosingExtra ? serverPath(serverRef, "/entity-types/player") : null,
+  );
 
   const activeFilters = useMemo(
     () =>
@@ -627,6 +637,22 @@ export default function PlayersPage({
     },
   };
 
+  // the button and the panel of the reader's own columns, on the table of a day and on the all-time one
+  const extraButton = <ExtraColumnsButton count={extra.length} open={choosingExtra} onToggle={toggleExtra} />;
+  const extraPanel = choosingExtra && playerType.data && (
+    <ExtraColumnsPanel
+      options={extraOptions({ stats: playerType.data.stats, infos: playerType.data.infos, isPlayer: true, sensitive })}
+      shown={laidOut.map(columnKey)}
+      value={extra}
+      onChange={(next, added) => {
+        const stat = added && playerType.data!.stats.some((one) => one.stat_key === added);
+        // a stat is added to be ranked by: the top of it comes first
+        setUrl({ cols: writeExtra(next), ...(stat ? { sort: "stat", stat: added, order: "desc", around: "" } : {}) });
+        if (stat) setOffset(0);
+      }}
+    />
+  );
+
   return (
     <>
       {heading !== undefined ? (
@@ -699,7 +725,10 @@ export default function PlayersPage({
           isPlayer
           stats={playerType.data.stats}
           infos={playerType.data.infos}
-          current={laidOut.map(({ kind, key }) => ({ kind, key }))}
+          // what everybody sees, not what this admin added for themselves
+          current={laidOut
+            .filter((column) => !extra.includes(columnKey(column)))
+            .map(({ kind, key }) => ({ kind, key }))}
           chosen={Array.isArray(playerType.data.data?.ranking_columns)}
           bars={((playerType.data.data?.ranking_bars ?? playerType.data.data?.pack_ranking_bars) as
             | Record<string, BarSpec>
@@ -920,18 +949,22 @@ export default function PlayersPage({
         <Card
           bodyClassName="flush"
           action={
-            can("definitions.manage") ? (
-              <button
-                type="button"
-                className="button ghost small"
-                title="Choose this table's columns and their order"
-                onClick={() => setEditingColumns(true)}
-              >
-                Columns
-              </button>
-            ) : undefined
+            <div className="row">
+              {extraButton}
+              {can("definitions.manage") && (
+                <button
+                  type="button"
+                  className="button ghost small"
+                  title="Choose this table's columns and their order, for everybody"
+                  onClick={() => setEditingColumns(true)}
+                >
+                  Columns
+                </button>
+              )}
+            </div>
           }
         >
+          {extraPanel}
           {daily.error ? (
             <ErrorBox error={daily.error} onRetry={daily.reload} />
           ) : daily.loading && !daily.data ? (
@@ -986,18 +1019,22 @@ export default function PlayersPage({
         <Card
           bodyClassName="flush"
           action={
-            can("definitions.manage") ? (
-              <button
-                type="button"
-                className="button ghost small"
-                title="Choose this table's columns and their order"
-                onClick={() => setEditingColumns(true)}
-              >
-                Columns
-              </button>
-            ) : undefined
+            <div className="row">
+              {extraButton}
+              {can("definitions.manage") && (
+                <button
+                  type="button"
+                  className="button ghost small"
+                  title="Choose this table's columns and their order, for everybody"
+                  onClick={() => setEditingColumns(true)}
+                >
+                  Columns
+                </button>
+              )}
+            </div>
           }
         >
+          {extraPanel}
           {error ? (
             <ErrorBox error={error} onRetry={reload} />
           ) : loading && !data ? (
