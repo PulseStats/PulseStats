@@ -36,7 +36,8 @@ The installer is described in the [Quick start](../getting-started/quick-start.m
 | `--local-only` | Publish the website on `127.0.0.1` only (a reverse proxy on this machine serves it). |
 | `--build` | [Build the image](#build-the-image-yourself) from the code in this folder instead of downloading it. |
 
-You can run it again at any time: an existing `.env` is kept, the last release is downloaded and the containers are
+You can run it again at any time: an existing `.env` is kept (options such as `--local-only` or `--web-port 9000` change
+their line in it), the last release is downloaded and the containers are
 restarted. That is how you [update](upgrading.md#docker). It runs the release, not the code in the folder: if you
 changed the code, use `--build` once ([Build the image yourself](#build-the-image-yourself)).
 
