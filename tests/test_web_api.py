@@ -3118,6 +3118,7 @@ class DailyRankingTests(WebBase):
         self.assertFalse(live["items"][0]["estimated"])
         self.assertIn("kills", [column["stat_key"] for column in live["stats"]])
         self.assertEqual(live["totals"]["kills"], 1)
+        self.assertEqual(live["main_stat"], "skill")
         self.assertEqual(live["items"][0]["played"], [{"entity_type": "map", "target_name": "ze_a", "name": "ze_a"}])
         # every stat a session can say the gain of can be chosen, not only what moved on this page
         available = [column["stat_key"] for column in live["available"]]
