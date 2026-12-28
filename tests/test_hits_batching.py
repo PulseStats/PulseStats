@@ -211,8 +211,9 @@ class CssDefaultBatchingTests(BatchingBase):
 
 class CssZeBatchingTests(BatchingBase):
     PACK_FILE = "css_ze.json"
-    # a full server: a payout takes human_damage_required, whoever is on (crowd_factor, tests/test_ze_scoring.py)
-    CONFIG = {**ZE_CONFIG, "css_zescape.human_damage_needed": ZE_CONFIG["css_zescape.human_damage_required"]}
+    # a payout takes human_damage_required, whoever is on, and a round has no limit in reach (tests/test_ze_scoring.py)
+    CONFIG = {**ZE_CONFIG, "css_zescape.human_damage_needed": ZE_CONFIG["css_zescape.human_damage_required"],
+              "css_zescape.defending_round_limit": 1000}
 
     def game(self):
         """Humans Alice and Bob shooting zombies Carl and Dave: enough damage to cross the defending milestones."""

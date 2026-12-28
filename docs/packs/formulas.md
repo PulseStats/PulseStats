@@ -165,36 +165,38 @@ points = the place's points x map's part x players' part      1 at least
 On a Nemesis map the first defender gets 2, on a Knife map 0, and the first infector 5 on both, whoever won: the second half
 of it and the third a third (`podium_place_factor`).
 
-**Defending** gives 1 point for so much damage (`human_damage_needed`), by the active players and the place of the map:
+**Defending** gives 1 point for so much damage (`human_damage_needed`), and so many points a round at most. Both follow the
+**active** players: each one counts, and spectators, AFK players and bots do not. The knife's own damage never counts.
 
-```text
-damage for 1 point = the players' amount x the map's times
-```
+| Damage for 1 point | 32 players or fewer | 40 | 48 | 56 | 64 |
+|---|---|---|---|---|---|
+| Normal, the 91st most played on | 2167 | 2625 | 3083 | 3542 | 4000 |
+| Normal, the 41st | 3370 | 4083 | 4796 | 5509 | 6222 |
+| Normal, the 24th | 3780 | 4579 | 5379 | 6178 | 6978 |
+| Normal, the most played | 4333 | 5250 | 6167 | 7083 | 8000 |
+| Nemesis, the 11th on | 6667 | 7500 | 8333 | 9167 | 10000 |
+| Nemesis, the most played | 13333 | 15000 | 16667 | 18333 | 20000 |
+| Knife, the 11th on | 10000 | 12500 | 15000 | 17500 | 20000 |
+| Knife, the most played | 20000 | 25000 | 30000 | 35000 | 40000 |
 
-The knife's own damage never counts.
+- **The players**: a quiet server needs what 32 players do (`damage_least_players`), so it is no place to farm. Each one more needs a
+  little more.
+- **The map**: the most played of its kind takes twice the damage (`damage_map_first`), going down evenly to once at the 91st place
+  (`damage_map_places`), the 11th for the Nemesis and Knife maps (`fixed_map_damage_places`). A map played for the first time takes
+  it once. `damage_by_map` at `false` leaves the map out.
 
-| The players' amount | 16 or fewer | 32 players | 48 players | 64 players |
-|---|---|---|---|---|
-| Normal | 1250 | 2167 | 3083 | 4000 |
-| Nemesis | 5000 | 6667 | 8333 | 10000 |
-| Knife | 5000 | 10000 | 15000 | 20000 |
+| Active players | The most points from damage in a round |
+|---|---|
+| 12 or fewer | 1 |
+| 13 to 25 | 2 |
+| 26 to 38 | 3 |
+| 39 to 51 | 4 |
+| 52 or more | 5 |
 
-**A Normal map takes as many times more as a win there pays less.** Where a win pays 10%, a point takes 10 times the damage:
-
-| Damage for 1 point on a Normal map | A win pays | 16 or fewer | 32 players | 64 players |
-|---|---|---|---|---|
-| The most played | 10% | 12500 | 21667 | 40000 |
-| The 11th | 20% | 6250 | 10833 | 20000 |
-| The 24th | 33% | 3788 | 6566 | 12121 |
-| The 41st | 50% | 2500 | 4333 | 8000 |
-| The 91st on, or played for the first time | 100% | 1250 | 2167 | 4000 |
-
-There are few **Nemesis** and **Knife** maps and a win on one is fixed, so their place counts less: twice the amount on the most
-played one of its kind, 0.1 less for each next one, and the amount itself from the 11th on.
-
-The keys: `human_damage_required` (1250) and `human_damage_most` (4000) for a Normal map, `fixed_map_damage_least` (5000, both other
-kinds), `special_map_damage_required` (10000, Nemesis), `knife_map_damage_required` (20000), `fixed_map_damage_first` (2) and
-`fixed_map_damage_step` (0.1). `damage_by_map` at `false` leaves the map out.
+That is `defending_round_most` (5) x the players / 64, rounded up, 1 at least; `0` is no limit. What is past it still counts for the
+damage stats and the top defenders. The amounts: `human_damage_required` (1250) and `human_damage_most` (4000) for a Normal map,
+`fixed_map_damage_least` (5000), `special_map_damage_required` (10000, Nemesis) and `knife_map_damage_required` (20000), from a quarter of
+a full server to a full one.
 
 ### 3. The boss
 
