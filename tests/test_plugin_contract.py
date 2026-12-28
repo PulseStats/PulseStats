@@ -1241,6 +1241,23 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('push.SetString("action", "name")', helper)
         self.assertIn('PulseStats_SendJson("push", push)', helper)
 
+    def test_a_chat_line_is_named_by_who_typed_it_and_belongs_to_its_map(self):
+        """
+        The lines wait up to sm_pulsestats_chat_batch_interval seconds: whoever left meanwhile - everybody, at a map
+        change - had no client to look up any more, and their last lines were thrown away.
+        """
+        source = code(SCRIPTING / "include" / "pulsestats_game.inc")
+        self.assertRegex(source, r"enum struct PulseStatsChatMessage\n\{\n\tchar playerId\[32\];")
+        self.assertIn("PulseStats_GetClientId(client, message.playerId", HELPERS["PulseStats_Event_PlayerSay"][1])
+        flush = HELPERS["PulseStats_FlushChatBuffer"][1]
+        self.assertNotIn("GetClientOfUserId", flush)
+        self.assertIn("PulseStats_PushChatMessage(message.playerId, message.text)", flush)
+        self.assertIn('event.SetString("player", playerId);', HELPERS["PulseStats_PushChatMessage"][1])
+        # before map_end, which closes the map's period
+        push = HELPERS["PulseStats_PushMapEvent"][1]
+        self.assertIn('StrEqual(name, "map_end")', push)
+        self.assertLess(push.index("PulseStats_FlushChatBuffer();"), push.index("new PulseStatsEvent(name)"))
+
     def test_hits_and_shots_are_added_up_and_sent_before_what_should_see_them(self):
         # issue #161: one player_hurt per line of added-up hits, one weapon_fire per shooter, never one per bullet
         helper = HELPERS["PulseStats_AddHit"][1]

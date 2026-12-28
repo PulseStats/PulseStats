@@ -72,6 +72,17 @@ class ChatPerPeriodTests(WebBase):
         self.assertEqual(self.said(payload), ["gg"])
         self.assertTrue(payload["period"]["is_open"])
 
+    async def test_the_last_line_of_somebody_who_left_is_kept(self):
+        """The plugin sends its lines a few seconds later: their player may be gone by then."""
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                         "player": {"unique_id": B}}})
+        await self.c.push_events({"name": "chat_message", "data": {"player": B, "chat": "m4", "text": "bye"}})
+        await self.server.flush()
+        payload = await self.listing()
+        self.assertIn("bye", self.said(payload))
+        line = next(row for row in payload["items"] if row["target_name"] == "m4")
+        self.assertIn(B, str(next(info["value"] for info in line["infos"] if info["info_key"] == "player")))
+
     async def test_no_period_is_the_whole_log(self):
         payload = await self.listing()
         self.assertEqual(self.said(payload), ["gg", "gl hf", "rush B"])
