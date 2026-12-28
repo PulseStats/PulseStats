@@ -506,7 +506,7 @@ class Server:
             self.ranking_paused, self.ranking_paused_since = True, min(stamp, now_wall) if stamp is not None else started
             self.player_manager.pause_sessions(now - lag)
             self.logger.info("[%s] ranking paused%s", self.short_name, "" if announce else " (restored)")
-            await self.period_manager.close_event_periods(started)     # guards each close itself
+            await self.period_manager.close_event_periods(started, restored=not announce)     # guards each close itself
             if announce:
                 await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": True, "seconds": 0})
             return True

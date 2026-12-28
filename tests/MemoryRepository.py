@@ -551,6 +551,9 @@ class MemoryRepository:
                 for role, entity_id in event.participants.items():
                     self.participants.append((event_id, role, entity_id))
             self._write_period_rows(batch.period_stats, batch.period_infos, batch.period_players)
+            for period_id in batch.interrupted_periods:
+                if self.periods[period_id]["ended_at"] is None:
+                    self.periods[period_id]["data"] = {"interrupted": True}
             for row in batch.stat_changes:
                 self.stat_changes.append({"id": len(self.stat_changes) + 1, "server_id": row.server_id,
                                           "entity_id": row.entity_id, "stat_id": row.stat_id, "reason": row.reason,
@@ -775,7 +778,7 @@ class MemoryRepository:
         with self._lock:
             names = {eid: t for (_, t), eid in self.entities.items()}
             return [{"id": p["id"], "kind": p["kind"], "parent_id": p["parent_id"], "scope_entity_id": p["scope_entity_id"],
-                     "started_at": p["started_at"], "scope_target": names.get(p["scope_entity_id"])}
+                     "started_at": p["started_at"], "data": p["data"], "scope_target": names.get(p["scope_entity_id"])}
                     for p in self.periods.values() if p["server_id"] == server_id and p["ended_at"] is None]
 
     def load_period_counters(self, period_id):

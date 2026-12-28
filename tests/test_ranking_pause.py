@@ -374,6 +374,34 @@ class PausePeriodTests(PeriodEventBase):
         await self.c.push_events(marker(None, False), {"name": "map_start", "data": {"map": "ze_c"}})
         self.assertIn("map", self.pm.open)
 
+    async def test_the_map_opens_again_when_the_daemon_restarted_during_the_pause(self):
+        await self.play_a_map("ze_a")
+        await self.c.push_events(marker(None))
+        await self.handler.shutdown()
+        self.handler = await self.make_handler(self.repo)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        pm, c = self.server.period_manager, await self.client()
+        await c.request(server_push(ranking_paused=True))
+        await c.request({"method": "push", "push": {"type": "info", "entity_type": "server", "info_key": "current_map",
+                                                    "value": "ze_b"}})          # another map by now
+        self.assertNotIn("map", pm.open)
+        await c.push_events(marker(None, False))
+        self.assertEqual(pm.open["map"].scope_target, "ze_b")
+        self.assertTrue(pm.open["map"].interrupted)
+
+    async def test_a_map_that_ended_during_the_pause_does_not_open_again_after_a_restart(self):
+        await self.play_a_map("ze_a")
+        await self.c.push_events(marker(None))
+        await self.handler.shutdown()
+        self.handler = await self.make_handler(self.repo)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        c = await self.client()
+        await c.request(server_push(ranking_paused=True))
+        await c.request({"method": "push", "push": {"type": "info", "entity_type": "server", "info_key": "current_map",
+                                                    "value": "ze_a"}})
+        await c.push_events(paused({"name": "map_end", "data": {"map": "ze_a"}}), marker(None, False))
+        self.assertNotIn("map", self.server.period_manager.open)
+
     async def test_the_map_and_the_round_played_at_the_resume_open_again(self):
         pid = await self.play_a_map()
         await self.c.push_events(marker(None), paused({"name": "map_end", "data": {"map": "ze_a"}}),
