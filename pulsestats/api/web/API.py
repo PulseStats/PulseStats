@@ -34,12 +34,15 @@ from typing import Any, AsyncIterator, TYPE_CHECKING
 
 import fastapi
 import uvicorn
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from pulsestats import updater
+from pulsestats.api.web.body_limit import BodyLimit
 from pulsestats.api.web.context import ADMIN_PASSWORD_ENV, WebContext
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes import ROUTERS
@@ -68,6 +71,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
 # header, and a cross-origin fetch() that adds one needs a CORS preflight that only CORSOrigins pass. The session
 # cookie is SameSite=Lax, which already blocks most of it; this also covers sibling subdomains (same site).
 CSRF_HEADER = "x-requested-with"
+# how many mistakes a 422 lists: enough for a form, not for a list of a million wrong items
+_MAX_VALIDATION_ERRORS = 50
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 DESCRIPTION = """
@@ -151,6 +156,15 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
         """A ValueError from the daemon (an invalid stat value, an unknown entity type) is the caller's mistake."""
         return JSONResponse(status_code=400, content={"detail": str(error)})
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request_handler(_request: fastapi.Request, error: RequestValidationError) -> JSONResponse:
+        """FastAPI's 422 without `input`: it sent the refused value back, a password included, whatever its size."""
+        found = [{key: item[key] for key in ("type", "loc", "msg") if key in item}
+                 for item in error.errors()[:_MAX_VALIDATION_ERRORS]]
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(found)})
+
+    # outside everything that reads a body
+    app.add_middleware(BodyLimit)
     # added last, so it is the outermost: every route below sees a GET
     app.add_middleware(_HeadAsGet)
 
