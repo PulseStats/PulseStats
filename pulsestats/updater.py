@@ -12,13 +12,15 @@ when it is newer than the installed code. So:
   served before the installation's own folder, which still answers for the uploads and anything else
   (`images_folders`);
 * rebuilding the Docker image or `git pull` of a newer version simply wins (it is newer), and an older folder in
-  `updates/` is then ignored; deleting `updates/<version>/` goes back to the installed code.
+  `updates/` is then ignored; deleting `updates/<version>/` goes back to the installed code;
+* a new release that never manages to start is given up after a few tries (`relaunch`), for the one that ran before.
 
 Python only (stdlib): it runs before anything else is imported.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -37,6 +39,9 @@ RESTART_EXIT_CODE = 75
 _ENV_RELEASE = "PULSESTATS_RELEASE"     # set in a relaunched daemon: the release folder it runs from
 _ENV_ORIGIN = "PULSESTATS_ORIGIN"       # ...and the installation it was launched from
 _ENV_UPDATES = "PULSESTATS_UPDATES"     # where releases are installed (default: <installation>/updates)
+# In a release's folder: how many times it was started without ever being ready, or "ok" once it was (started()).
+_STARTS_FILE = ".starts"
+_MAX_STARTS = 3
 
 _restart_requested = False
 _main_task: asyncio.Task | None = None
@@ -74,14 +79,60 @@ def _installed_releases() -> list[tuple[tuple[int, ...], Path]]:
     return sorted(found)
 
 
+def _starts(release: Path) -> int | None:
+    """How many times a release was started and never was ready; None for one that was ready once."""
+    try:
+        text = (release / _STARTS_FILE).read_text().strip()
+    except OSError:
+        return 0
+    return int(text) if text.isdigit() else None
+
+
+def _note_starts(release: Path, value: int | str) -> None:
+    try:
+        (release / _STARTS_FILE).write_text(f"{value}\n")
+    except OSError:
+        pass                                             # updates/ is read-only: nothing is counted, nothing given up
+
+
+def started() -> None:
+    """The daemon is ready: the release it runs from works, and no later failure to start is held against it."""
+    if release := running_release():
+        _note_starts(release, "ok")
+
+
+def start_not_counted() -> None:
+    """This start failed for a reason that is not the release's (the database is not there yet): do not count it."""
+    release = running_release()
+    if release and (starts := _starts(release)):
+        _note_starts(release, starts - 1)
+
+
+def _release_to_run() -> Path | None:
+    """
+    The newest installed release that is newer than this code. One that was started _MAX_STARTS times and never was
+    ready is skipped: the service manager would start it again forever, while the version before it works.
+    """
+    for version, folder in reversed(_installed_releases()):
+        if version <= parse(__version__):
+            break
+        if (_starts(folder) or 0) < _MAX_STARTS:
+            return folder.resolve()
+        print(f"PulseStats: the update in {folder} did not start {_MAX_STARTS} times in a row, it is not used any more "
+              "(install it again from the website to retry)", file=sys.stderr, flush=True)
+    return None
+
+
 def relaunch() -> None:
     """Run the newest installed release instead of this code, when there is a newer one. Returns when there is not."""
     if running_release():
         return
-    releases = _installed_releases()
-    if not releases or releases[-1][0] <= parse(__version__):
+    release = _release_to_run()
+    if release is None:
         return
-    release = releases[-1][1].resolve()
+    starts = _starts(release)
+    if starts is not None:
+        _note_starts(release, starts + 1)
     env = dict(os.environ)
     paths = [str(release)] + ([str(release / "deps")] if (release / "deps").is_dir() else [])
     env["PYTHONPATH"] = os.pathsep.join(paths + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
@@ -139,13 +190,14 @@ def asset_name(version: str) -> str:
 
 
 def latest_release() -> dict[str, Any]:
-    """The newest published release: {version, tag, url, notes, published_at, asset_url}."""
+    """The newest published release: {version, tag, url, notes, published_at, asset_url, asset_digest}."""
     data = json.loads(_get(f"https://api.github.com/repos/{_repo()}/releases/latest"))
     version = str(data.get("tag_name", "")).lstrip("v")
     asset = next((a for a in data.get("assets", []) if a.get("name") == asset_name(version)), None)
     return {"version": version, "tag": data.get("tag_name"), "url": data.get("html_url"),
             "notes": data.get("body") or "", "published_at": data.get("published_at"),
-            "asset_url": asset.get("browser_download_url") if asset else None}
+            "asset_url": asset.get("browser_download_url") if asset else None,
+            "asset_digest": asset.get("digest") if asset else None}
 
 
 def status() -> dict[str, Any]:
@@ -171,6 +223,13 @@ def _requirements(root: Path) -> str:
         return ""
 
 
+def _check_digest(data: bytes, digest: str | None) -> None:
+    """The archive is the one GitHub lists ("sha256:<hex>"; a release published before mid-2025 has no digest)."""
+    algorithm, _, expected = str(digest or "").partition(":")
+    if algorithm == "sha256" and hashlib.sha256(data).hexdigest() != expected.lower():
+        raise RuntimeError("the downloaded archive is not the published one (its sha256 differs): try again")
+
+
 def install(log: list[str]) -> str:
     """Download and install the latest release into updates/<version>/. Returns the version; raises on failure."""
     latest = latest_release()
@@ -182,15 +241,16 @@ def install(log: list[str]) -> str:
     base = updates_dir()
     base.mkdir(parents=True, exist_ok=True)
     staging = base / f".staging-{version}"
+    archive = base / f".{asset_name(version)}"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir()
     try:
-        archive = staging.parent / f".{asset_name(version)}"
         log.append(f"Downloading {latest['asset_url']}")
-        archive.write_bytes(_get(latest["asset_url"], timeout=120))
+        data = _get(latest["asset_url"], timeout=120)
+        _check_digest(data, latest["asset_digest"])
+        archive.write_bytes(data)
         with tarfile.open(archive) as tar:
             tar.extractall(staging, filter="data")       # refuses absolute paths, '..', links out of the folder
-        archive.unlink(missing_ok=True)
         if not (staging / "pulsestats" / "__init__.py").is_file():
             raise RuntimeError("the archive holds no pulsestats/ package")
         current_code = running_release() or origin_root()
@@ -210,6 +270,8 @@ def install(log: list[str]) -> str:
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    finally:
+        archive.unlink(missing_ok=True)
     # keep the new release and the one running now (a way back); older ones go
     keep = {target.resolve(), (running_release() or target).resolve()}
     for _, folder in _installed_releases():
