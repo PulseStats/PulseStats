@@ -49,6 +49,9 @@ Moderator role (and any role of your own that is staff) in the role editor. **Hi
 choice, for `hidden.view` only: the event log leaves such a type's roles out for a role that reads the log without it.
 Either survives the plugin applying its pack again on the next connect.
 
+What a period is about is always public: with the maps' type kept for staff or hidden, the periods, their awards and the
+charts still name the map each one was played on. Only the type's own pages and listings are closed.
+
 A filter sub-type (the Nemesis maps of the maps) follows the type it filters. What another entity says about itself
 stays: a player's `clan` is an info of the player, with its own hidden flag.
 
