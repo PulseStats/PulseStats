@@ -1026,6 +1026,26 @@
             }
         },
         {
+            "event_name": "player_suicide",
+            "event_displayname": "Player killed themselves",
+            "event_entity_type": "player",
+            "description": "A player used the kill command during a round (pulsestats_zombie). Not an admin's slay, nor a death to the map.",
+            "roles": {
+                "player": "player",
+                "srv": "server"
+            }
+        },
+        {
+            "event_name": "mother_zombie_left",
+            "event_displayname": "Mother Zombie left",
+            "event_entity_type": "player",
+            "description": "A Mother Zombie left the server by themselves before the round ended (pulsestats_zombie). Not a crash, a timeout, a kick or a map change.",
+            "roles": {
+                "player": "player",
+                "srv": "server"
+            }
+        },
+        {
             "event_name": "player_hurt",
             "event_displayname": "Human damaged a zombie",
             "event_entity_type": "player",

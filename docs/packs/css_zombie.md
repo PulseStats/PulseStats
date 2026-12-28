@@ -11,7 +11,7 @@ Counter-Strike: Source zombie-mod pack (zombiereloaded): infections, super-infec
 | Pack | `games/css_zombie.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 108 stats, 16 events, 54 formulas, 10 awards |
+| Holds | 108 stats, 18 events, 54 formulas, 10 awards |
 
 Also read: [Zombie mods: how points are given](formulas.md#zombie-mods).
 
@@ -618,6 +618,8 @@ What the plugins send. A rule reads a role as `attacker.stats.kills` and a field
 | ranking_pause | `ranking_pause` |  |  | - |
 | player_connect | `player_connect` |  |  | - |
 | Zombie infected a human | `player_infect` | victim: the newly infected player. attacker: absent for the Mother Zombie's own infection. super: the player who infected 'attacker' within the super-infection window, only present on a chain infection. killed: killed, not infected (Nemesis). | `attacker`, `victim`, `super`, `srv` | `mother`, `killed` |
+| Player killed themselves | `player_suicide` | A player used the kill command during a round (pulsestats_zombie). Not an admin's slay, nor a death to the map. | `player`, `srv` | - |
+| Mother Zombie left | `mother_zombie_left` | A Mother Zombie left the server by themselves before the round ended (pulsestats_zombie). Not a crash, a timeout, a kick or a map change. | `player`, `srv` | - |
 | Human damaged a zombie | `player_hurt` | Human -&gt; zombie damage only, added up per attacker, victim, weapon and hitgroup: 'hits' is how many hits the event stands for, 'damage' their total. 'humans_count' / 'zombies_count': the players of each side then, bots left out (0: an older plugin). | `attacker`, `victim`, `hitgroup`, `srv`, `weapon` | `damage`, `hits`, `humans_count`, `zombies_count` |
 | Player death | `player_death` | attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here). headshot is the game's own, sent with the attacker only. | `attacker`, `victim`, `weapon`, `srv` | `headshot` |
 | Player team | `player_team` |  | `player`, `team`, `oldteam` | - |

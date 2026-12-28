@@ -28,7 +28,7 @@ class ZePointsTests(ZeServer):
         self.entity("map", "ze_test").set_stat_value("worth", 1.0)
         listed = await self.listed()
         self.assertEqual([group["name"] for group in self.answer["groups"]],
-                         ["Winning a round", "Bosses", "As a human", "As a zombie"])
+                         ["Winning a round", "Bosses", "As a human", "As a zombie", "Points you lose"])
         self.assertEqual((self.answer["map"], self.answer["players"]), ("ze_test", 4))
         self.assertEqual({key: listed[key] for key in ("Round win", "Solo win, on top", "Duo win, on top", "Trio win, on top",
                                                        "Top hitter, a hard boss")},
@@ -56,7 +56,7 @@ class ZePointsTests(ZeServer):
         self.server.config.set_override("css_zescape.points_list.boss", "")
         self.server.config.set_override("css_zescape.points_list.humans", "Defending: {config.no_such_key.x} | Playing: {1 + 1} a round")
         listed = await self.listed()
-        self.assertEqual([group["group"] for group in self.answer["groups"]], ["round", "humans", "zombies"])
+        self.assertEqual([group["group"] for group in self.answer["groups"]], ["round", "humans", "zombies", "losses"])
         self.assertEqual(listed["Playing"], "2 a round")
         self.assertNotIn("Defending", listed)                                      # a line that cannot be worked out
 
@@ -102,7 +102,7 @@ class PackPointsTests(unittest.IsolatedAsyncioTestCase):
             context = {**points._context(server), "map": points.ContextResolver.to_view(
                 server.entity_manager.get_entity_type(code="map").get_entity_by_targetname("ze_test"))}
             prefix, listed = points.lists(server)
-            self.assertEqual((prefix, len(listed)), {"css_ze.json": ("css_zescape.", 4), "css_zombie.json": ("css_zombie.", 2)}[name])
+            self.assertEqual((prefix, len(listed)), {"css_ze.json": ("css_zescape.", 5), "css_zombie.json": ("css_zombie.", 2)}[name])
             for value in listed.values():
                 for line in value.split("|"):
                     given = points._GIVEN.search(line.partition(":")[0])

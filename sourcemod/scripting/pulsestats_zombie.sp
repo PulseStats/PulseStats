@@ -16,6 +16,10 @@
  *
  * MinPlayers (#254): while the daemon counts nothing, the infection, the kill and the damage are not sent at
  * all - they are points. What carries state still goes: the map, the round, the team, the scoreboard, the chat.
+ *   player_suicide  a player typed kill (or explode) during a round: an admin's slay, a fall and the map are not one
+ *   mother_zombie_left  a Mother Zombie left the server by themselves before the round ended: "Disconnect by user", not
+ *                   a crash, a timeout, a kick or a map change. Its player is named by the id they were infected
+ *                   with, because the core has already closed their session
  *   round_start / round_end    winner: "humans", "zombies" or "none"
  *   team_score / player_score  the game's own scoreboard: each team's score, and each player's score and
  *                   deaths, at the start of a round and once the round that just ended has been counted
@@ -102,6 +106,14 @@ bool g_bTeamChanged[MAXPLAYERS + 1];
 int g_iTeamBefore[MAXPLAYERS + 1];
 Handle g_hWonTimer;
 
+// a round is being played: from round_start until a team wins it or it is a draw
+bool g_bRoundLive;
+// when this player last typed a suicide command (GetGameTime), 0 when they have not: their death right after it is one
+float g_fKillTyped[MAXPLAYERS + 1];
+// this round's Mother Zombies: their userid (0 = not one) and the id the daemon knows them by, for the one who leaves
+int g_iMother[MAXPLAYERS + 1];
+char g_sMotherId[MAXPLAYERS + 1][32];
+
 // the victim's health just before the hit being dealt (OnTakeDamageAlive), read back by that hit's player_hurt
 int g_iHealthBeforeHit[MAXPLAYERS + 1];
 
@@ -120,6 +132,11 @@ public void OnPluginStart()
 	HookEvent("round_end", Event_RoundEnd, EventHookMode_Pre);
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
+	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
+	AddCommandListener(Command_Suicide, "kill");
+	AddCommandListener(Command_Suicide, "explode");
+	AddCommandListener(Command_Suicide, "killvector");
+	AddCommandListener(Command_Suicide, "explodevector");
 	PulseStats_HookChat();
 	PulseStats_InitHits();
 	CreateTimer(PulseStats_HitsInterval(), Timer_FlushHits);
@@ -134,6 +151,8 @@ public void OnPluginStart()
 public void OnClientPutInServer(int client)
 {
 	g_iHealthBeforeHit[client] = 0;
+	g_fKillTyped[client] = 0.0;
+	g_iMother[client] = 0;
 	SDKHook(client, SDKHook_OnTakeDamageAlive, OnTakeDamageAlive);
 }
 
@@ -227,6 +246,7 @@ public void OnMapEnd()
 	// the map's damage belongs to the map period map_end closes (best_defender is a map award)
 	FlushHits();
 	SendWonRound();
+	g_bRoundLive = false;                         // whoever does not come along to the next map left no round
 	PulseStats_PushMapEvent("map_end", g_sMap);
 }
 
@@ -247,6 +267,8 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	// between a server that was too empty to count and the same round once it is not.
 	if (PulseStats_ShouldPushPoints("player_infect"))
 		SendInfection(client, attacker, motherInfect, false);
+	if (motherInfect && !IsFakeClient(client) && PulseStats_GetClientId(client, g_sMotherId[client], sizeof(g_sMotherId[])))
+		g_iMother[client] = GetClientUserId(client);
 	g_iInfectedBy[client] = (attacker > 0 && attacker != client) ? GetClientUserId(attacker) : 0;
 	g_fInfectedAt[client] = GetGameTime();
 }
@@ -293,6 +315,55 @@ void SendInfection(int client, int attacker, bool motherInfect, bool killed)
 	data.Send();
 }
 
+/** The command that kills whoever types it. zombiereloaded may block it: then no death follows, and nothing is sent. */
+public Action Command_Suicide(int client, const char[] command, int args)
+{
+	if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsPlayerAlive(client))
+		g_fKillTyped[client] = GetGameTime();
+	return Plugin_Continue;
+}
+
+/** player_suicide, when this death is the one the player just asked for: an admin's slay looks the same but typed nothing. */
+void SendSuicide(int client)
+{
+	float typed = g_fKillTyped[client];
+	g_fKillTyped[client] = 0.0;
+	if (typed <= 0.0 || GetGameTime() - typed > 0.5 || !g_bRoundLive || IsFakeClient(client)
+		|| !PulseStats_ShouldPushPoints("player_suicide"))
+		return;
+	PulseStatsEvent data = new PulseStatsEvent("player_suicide");
+	if (!data.SetClient("player", client))
+	{
+		data.Cancel();
+		return;
+	}
+	data.Send();
+}
+
+/**
+ * A Mother Zombie who leaves before the round ends. The core closes the session in its own hook of this event, which may
+ * run first, so the player is named by the id they had when they turned, and found by their userid.
+ */
+public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int userid = event.GetInt("userid");
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (userid <= 0 || g_iMother[client] != userid)
+			continue;
+		g_iMother[client] = 0;
+		char reason[128];
+		event.GetString("reason", reason, sizeof(reason));
+		if (!g_bRoundLive || StrContains(reason, "by user", false) == -1
+			|| !PulseStats_ShouldPushPoints("mother_zombie_left"))
+			return;
+		PulseStatsEvent data = new PulseStatsEvent("mother_zombie_left");
+		data.SetString("player", g_sMotherId[client]);
+		data.Send();
+		return;
+	}
+}
+
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
@@ -305,7 +376,10 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// a suicide - an admin's slay included, attacker == victim - is nobody's kill: pushed, it gave the slain
 	// player the zombie kill's points for killing themselves
 	if (attacker == victim)
+	{
+		SendSuicide(victim);
 		return;
+	}
 	// the hits that killed the zombie, before the kill: player_hurt fires before player_death, so they are pending
 	FlushHits(victim);
 	// A living zombie's victim. zombiereloaded (srcdslab's zr/infect.inc, InfectHumanToZombie) infects in this
@@ -453,8 +527,10 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	{
 		g_iInfectedBy[client] = 0;
 		g_fInfectedAt[client] = 0.0;
+		g_iMother[client] = 0;
 	}
 
+	g_bRoundLive = true;
 	g_fRoundStartedAt = GetGameTime();
 	PulseStatsEvent data = new PulseStatsEvent("round_start");
 	data.SetString("map", g_sMap);
@@ -522,6 +598,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
 	// the round's damage belongs to the round period round_end closes
 	FlushHits();
+	g_bRoundLive = false;
 	int winner = event.GetInt("winner");
 	g_bRoundEndPaused = PulseStats_IsPausedNow();
 	// how long the round lasted; not sent for a round whose start this plugin did not see (loaded mid-round)
