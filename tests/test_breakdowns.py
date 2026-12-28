@@ -13,7 +13,8 @@ from datetime import timedelta
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.API import create_app
 from pulsestats.core.Config import Config
-from pulsestats.entity.EntityType import EntityType
+from pulsestats.entity import breakdown
+from pulsestats.entity.EntityType import EntityType, FavouriteSpec
 from pulsestats.utils.common import utcnow
 from tests.MemoryWebRepository import MemoryWebRepository
 from tests.WebClient import WebClient
@@ -298,6 +299,22 @@ class BreakdownWebTests(BreakdownBase):
         self.assertIn("map", {row["group"] for row in payload["favourites"]})
         payload = (await self.web.get("/api/servers/test1/entities/map/ze_a")).json()
         self.assertEqual(payload["breakdown"], {"period": "map"})
+
+    async def test_a_groups_players_are_added_up_and_only_the_stats_of_the_score_are_read(self):
+        """A country of thousands read every stat of every member on every map to name its favourite map."""
+        player_type = self.server.entity_manager.player_entity_type
+        spec = FavouriteSpec("map", breakdown="map", multiply={"kills": 1.0})
+        wanted = breakdown.favourite_stat_ids(player_type, spec)
+        self.assertEqual(wanted, [self.stat_id("kills")])
+        members = [self.entity_id("player", player) for player in (A, B)]
+        map_type = self.server.entity_manager.get_entity_type(code="map")
+        presence, stats = breakdown.read_players(self.repo, 1, map_type.id, "map", members, utcnow(), wanted)
+        self.assertEqual({row["scope_target"]: row["periods"] for row in presence},
+                         {name: sum(self.read(player).get(name, (0, 0))[0] for player in (A, B))
+                          for name in {*self.read(A), *self.read(B)}})
+        self.assertEqual({(row["scope_entity_id"], row["stat_id"]): row["value"] for row in stats},
+                         {(self.entity_id("map", name), self.stat_id("kills")): kills
+                          for name, kills in (("ze_a", 4.0), ("ze_b", 1.0))})
 
     async def test_a_hidden_profile_is_hidden_here_too(self):
         await self.c.set_player_privacy(B, hide_rank=False, hide_profile=True)

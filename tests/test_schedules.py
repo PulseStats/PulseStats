@@ -37,6 +37,20 @@ class ScheduleTests(IntegrationBase):
         kills_id = self.server.entity_manager.player_entity_type.stats["kills"].id
         self.assertNotIn((player.id, kills_id), self.repo.stat_values)   # reset at the database too
 
+    async def test_a_reset_during_a_visit_is_not_a_loss_of_that_visit(self):
+        c = await self.client()
+        await c.push_events(*(death(seq, A, B) for seq in range(1, 6)))
+        await c.connect_player(A, "Alice", 1)                                # comes with 5 kills
+        skill = self.stat("player", A, "skill")
+        await c.push_events(death(6, A, B))
+        self.add_schedule(entity_type="player", action="reset_stats", target_name=None, stat_keys=["kills"])
+        await self.server.schedule_manager.run_due()
+        await c.push_events(death(7, A, B))
+        session = self.server.player_manager.sessions[A]
+        self.assertEqual(session.stat_gains()["kills"], 1)
+        self.assertEqual(session.moved_stats()["kills"], {"gained": 1, "total": 1})
+        self.assertEqual(session.start_stats["skill"], skill)                # not reset: still where they started
+
     async def test_reset_stats_resets_every_entity_of_the_type_when_target_name_is_none(self):
         c = await self.client()
         await c.connect_player(A, "Alice", 1)
@@ -136,6 +150,57 @@ class ScheduleTests(IntegrationBase):
         await c.push_events(death(2, A, B))
         await self.server.flush()                                        # nothing of a deleted id to write
         self.assertEqual(self.stat("player", A, "kills"), 2)
+
+    async def test_a_buffered_event_no_longer_names_a_deleted_entity(self):
+        """
+        Below MinPlayers a kill changes no stat: its weapon is neither dirty nor held, and it was deleted while the
+        event that names it still waited for the flush, which the foreign key then refused every time (1452).
+        """
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        await c.push_events(death(1, A, B, weapon="scout"))
+        await self.server.flush()
+        weapon_type = self.server.entity_manager.get_entity_type(code="weapon")
+        scout = weapon_type.get_entity_by_targetname("scout")
+        self.repo.entity_created_at[scout.id] = self.repo.entity_updated_at[scout.id] = utcnow() - timedelta(days=40)
+        self.server.config.set_overrides({"MinPlayers": 5})
+        await c.push_events(death(2, A, B, weapon="scout"))
+        self.assertIn(scout.id, self.server.event_buffer[-1].participants.values())
+
+        self.add_schedule(entity_type="weapon", action="delete_entities", older_than_days=28)
+        await self.server.schedule_manager.run_due()
+        self.assertNotIn((weapon_type.id, "scout"), self.repo.entities)
+        await self.server.flush()
+        stored = self.repo.events[-1]
+        self.assertEqual(stored["server_seq"], 2)                        # the event itself is kept, with its players
+        roles = {role: entity_id for event_id, role, entity_id in self.repo.participants if event_id == stored["id"]}
+        self.assertEqual(sorted(roles), ["attacker", "victim"])
+
+    async def test_delete_entities_spares_what_a_period_being_closed_holds(self):
+        """A close waits for the flush lock: a delete that had it first must see what that period is about to write."""
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        await c.push_events(death(1, A, B))
+        await self.server.flush()
+        player_type = self.server.entity_manager.player_entity_type
+        bob = player_type.get_entity_by_targetname(B).id
+        self.repo.entity_created_at[bob] = self.repo.entity_updated_at[bob] = utcnow() - timedelta(days=100)
+        periods = self.server.period_manager
+        week = periods.open["week_test"] = Period(id=990, kind="week_test", started_at=utcnow())
+        week.players.add(bob)
+        week.dirty_players.add(bob)
+        written = []
+        self.add_schedule(entity_type="player", action="delete_entities", older_than_days=90)
+        with mock.patch.object(self.repo, "close_period", side_effect=lambda *args: written.append(args)):
+            async with self.server._flush_lock:                          # a flush is being written
+                deleting = asyncio.create_task(self.server.schedule_manager.run_due())
+                await asyncio.sleep(0.1)
+                closing = asyncio.create_task(periods.close_period("week_test", utcnow()))
+                await asyncio.sleep(0.1)
+            await asyncio.gather(deleting, closing)
+        self.assertIn((player_type.id, B), self.repo.entities)
+        self.assertEqual([args[0] for args in written], [990])
+        self.assertNotIn(bob, periods.held_entity_ids())                 # closed: it holds nothing any more
 
     async def test_delete_entities_stops_on_a_full_batch_that_must_all_wait(self):
         c = await self.client()

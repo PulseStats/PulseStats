@@ -679,17 +679,20 @@ class CoreRankingPauseTests(unittest.TestCase):
         zombie = functions(read(SCRIPTING / "pulsestats_zombie.sp"))
         self.assertIn("g_bRoundEndPaused = PulseStats_IsPausedNow();", zombie["Event_RoundEnd"][1])
         self.assertTrue(zombie["Frame_PushPodiums"][1].lstrip().startswith("if (g_bRoundEndPaused)"))
-        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
+        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp", "pulsestats_source/stream.sp"):
             with self.subTest(plugin=name):
                 timer = functions(read(SCRIPTING / name))["Timer_PushScores"]
                 self.assertEqual(timer[0], ["timer", "roundEndPaused"])
                 self.assertIn("if (!roundEndPaused || PulseStats_IsPausedNow())", timer[1])
 
     def test_the_game_plugins_drop_what_they_were_adding_up(self):
-        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
+        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp", "pulsestats_source/stream.sp"):
             with self.subTest(plugin=name):
                 body = functions(read(SCRIPTING / name))["PulseStats_OnRankingPauseChanged"][1]
                 self.assertIn("delete PulseStats_TakeHits();", body)
+                if name != "pulsestats_zombie.sp":                     # it has no streaks and no shots
+                    self.assertIn("g_iKillStreak[client] = 0;", body)
+                    self.assertIn("g_iShots[client] = 0;", body)
 
 
 class CoreStartHoldTests(unittest.TestCase):
@@ -1238,6 +1241,23 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('push.SetString("action", "name")', helper)
         self.assertIn('PulseStats_SendJson("push", push)', helper)
 
+    def test_a_chat_line_is_named_by_who_typed_it_and_belongs_to_its_map(self):
+        """
+        The lines wait up to sm_pulsestats_chat_batch_interval seconds: whoever left meanwhile - everybody, at a map
+        change - had no client to look up any more, and their last lines were thrown away.
+        """
+        source = code(SCRIPTING / "include" / "pulsestats_game.inc")
+        self.assertRegex(source, r"enum struct PulseStatsChatMessage\n\{\n\tchar playerId\[32\];")
+        self.assertIn("PulseStats_GetClientId(client, message.playerId", HELPERS["PulseStats_Event_PlayerSay"][1])
+        flush = HELPERS["PulseStats_FlushChatBuffer"][1]
+        self.assertNotIn("GetClientOfUserId", flush)
+        self.assertIn("PulseStats_PushChatMessage(message.playerId, message.text)", flush)
+        self.assertIn('event.SetString("player", playerId);', HELPERS["PulseStats_PushChatMessage"][1])
+        # before map_end, which closes the map's period
+        push = HELPERS["PulseStats_PushMapEvent"][1]
+        self.assertIn('StrEqual(name, "map_end")', push)
+        self.assertLess(push.index("PulseStats_FlushChatBuffer();"), push.index("new PulseStatsEvent(name)"))
+
     def test_hits_and_shots_are_added_up_and_sent_before_what_should_see_them(self):
         # issue #161: one player_hurt per line of added-up hits, one weapon_fire per shooter, never one per bullet
         helper = HELPERS["PulseStats_AddHit"][1]
@@ -1629,7 +1649,7 @@ class ZombieEscapeTests(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertIn(f'PulseStats_ShouldPushPoints("{event}")', podiums)
                 self.assertEqual(self.zombie.pushed_events()[event],
-                                 {"player", "team", "map", "rank", "winner", "humans_count", "zombies_count"})
+                                 {"player", "team", "map", "rank", "winner", "humans_count", "zombies_count", "duration"})
 
     # ---- the two packs -------------------------------------------------------------------------------
     def test_the_escape_pack_is_the_zombie_pack_plus_the_escape_half(self):
@@ -1845,6 +1865,26 @@ class CommandPluginTests(unittest.TestCase):
         self.assertLessEqual(title + 1 + 2 * (int(defines["PS_MENU_LINE_BYTES"]) + 6) + 2 * 5
                              + int(defines["PS_MENU_CONTROLS"]), 511)
 
+    def test_an_open_menu_is_closed_before_the_plugin_is_unloaded(self):
+        """
+        SourceMod frees a menu left open while it destroys the plugin, which crashes the game server: OnPluginEnd
+        closes the ones this plugin has open, and only those (a CancelClientMenu would close another plugin's).
+        """
+        source = code(SCRIPTING / "pulsestats_commands.sp")
+        commands = functions(source)
+        self.assertIn("if (menu.Display(client, MENU_TIME_FOREVER))\n\t\tg_hOpenMenu[client] = menu;",
+                      commands["DisplayPulseMenu"][1])
+        self.assertIn("g_hOpenMenu[client].Cancel();", commands["OnPluginEnd"][1])
+        self.assertNotIn("CancelClientMenu", source)
+        # every handler frees its menu in the one place that forgets it: a handle kept after it is an error in OnPluginEnd
+        self.assertEqual(source.count("delete menu;"), 1)
+        free = commands["FreePulseMenu"][1]
+        self.assertLess(free.index("g_hOpenMenu[client] = null;"), free.index("delete menu;"))
+        for name, (params, body) in commands.items():
+            if params == ["menu", "action", "client", "item"]:
+                with self.subTest(handler=name):
+                    self.assertRegex(body, r"action == MenuAction_End\)\s*\{?\s*FreePulseMenu\(menu\);")
+
     def test_ps_help_lists_every_command_once(self):
         """Every command but the other names of one (the callback it shares with a command that is listed)."""
         source = read(SCRIPTING / "pulsestats_commands.sp")
@@ -1999,6 +2039,34 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn("g_fNextMenuStep[client] = now + g_cvMenuCooldown.FloatValue;", can_run)
         # nothing skips it: the only way past is not being a player (the console)
         self.assertNotIn("&& enforceCooldown", can_run)
+
+    def test_a_privacy_choice_waits_like_every_other_menu_step(self):
+        """Each choice is a request and a write in the daemon; one refused shows the menu again as it was."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        handler = commands["MenuHandler_Privacy"][1]
+        refused = handler.index("if (!CanRun(client, false))")
+        self.assertLess(refused, handler.index("ShowPrivacyMenu("))
+        self.assertLess(handler.index("ShowPrivacyMenu("), handler.index("PushPlayerSettings("))
+        # the first line of the menu holds the rank turned over and the profile as it is: read back the same way
+        self.assertIn(r'FormatEx(info, sizeof(info), "%d\t%d", !hideRank, hideProfile);', commands["ShowPrivacyMenu"][1])
+        self.assertIn("ShowPrivacyMenu(client, StringToInt(values[0]) == 0, StringToInt(values[1]) != 0);", handler)
+
+    def test_a_quoted_name_can_be_followed_by_a_category(self):
+        """!stats "Bob Smith" weapons: the closing quote of the name was left in front of the category."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        for name in ("PlayerAndSection", "Command_GetSession"):
+            with self.subTest(function=name):
+                self.assertIn("SplitFirstArg(", commands[name][1])
+                self.assertNotIn("StrContains(", commands[name][1])
+        split = commands["SplitFirstArg"][1]
+        # the line is cut as it was typed: without its quotes, "Bob Smith" is two arguments
+        self.assertLess(split.index("BreakString(line, first, firstLength)"), split.index("StripQuotes(rest)"))
+        self.assertNotIn("StripQuotes(line)", split)
+
+    def test_a_reply_goes_to_a_player_in_game_only(self):
+        """PrintToChat throws for a client who is loading: the rest of the callback, its JSON to free included, did not run."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn("client > 0 && IsClientInGame(client) ? client : -1", commands["ReadReplyTarget"][1])
 
     def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")

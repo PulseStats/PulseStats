@@ -118,6 +118,8 @@ class Server:
 
         # only one flush at a time (periodic loop, disconnect and shutdown can all ask for one)
         self._flush_lock = asyncio.Lock()
+        # held while the sessions of a connection that ended are closed: the next one's handshake waits for it
+        self.lifecycle_lock = asyncio.Lock()
         self.connection: Connection | None = None
         # When the server went offline, None while it is connected. It starts offline: after a daemon restart it is
         # offline until the plugin reconnects, and the period manager closes its event periods if that never happens.
@@ -147,6 +149,10 @@ class Server:
         # id, stat id) -> what the events added, and (scope entity id, player id) -> when the last of them did
         self.event_breakdown_stats: dict[tuple[int, int, int], float] = {}
         self.event_breakdown_players: dict[tuple[int, int], datetime] = {}
+        # a failed flush that may be stored after all (_settle_failed_flush): the seq it wrote, its rows, which are
+        # back in the buffers, and what it adds to the breakdowns, which waits here
+        self._failed_flush: tuple[int, list[BufferedEvent], list[StatChangeRow],
+                                  dict[tuple[int, int, int], float]] | None = None
         # what MAX_BUFFERED_EVENTS dropped since the last warning about it, and when that warning was (monotonic)
         self._dropped: dict[str, int] = {"events": 0, "stat changes": 0}
         self._dropped_logged_at: float | None = None
@@ -261,13 +267,16 @@ class Server:
             # the stats' event index and the awards are rebuilt once for all the stats (EntityStatManager.deferred),
             # and before the events: registering one checks its roles against that index
             with em.stat_manager.deferred() if key == "stats" else contextlib.nullcontext():
-                for item in items:
+                for index, item in enumerate(items):
+                    if not isinstance(item, Mapping):
+                        errors.append(f"{key}[{index}]: must be an object")
+                        continue
                     try:
                         await handler(item)
                         counts[key] += 1
                     except ValueError as e:
                         label = (item.get("code") or item.get("stat_key") or item.get("info_key")
-                                 or item.get("event_name")) if isinstance(item, dict) else "?"
+                                 or item.get("event_name"))
                         errors.append(f"{key}[{label}]: {e}")
         # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
         await em.ensure_builtin_infos()
@@ -291,6 +300,7 @@ class Server:
         it; nothing is lost and nothing is written twice. After a successful write, offline players leave the cache.
         """
         async with self._flush_lock:
+            await self._settle_failed_flush()
             batch = FlushBatch()
             restore = self.entity_manager.collect_dirty(batch)
             period_restore = self.period_manager.collect_dirty(batch)      # counters, values and players of the open periods
@@ -307,6 +317,7 @@ class Server:
                 batch.server_seqs[self.id] = self.processed_seq
 
             if batch.is_empty:
+                await self.player_manager.retry_closes()
                 self._evict_after_flush()
                 return 0
             try:
@@ -316,6 +327,9 @@ class Server:
                 self.period_manager.restore_dirty(period_restore)
                 self.requeue_events(events)
                 self._requeue(self.stat_change_buffer, stat_changes, "stat changes")
+                if self.id in batch.server_seqs:
+                    self._failed_flush = (batch.server_seqs[self.id], events, stat_changes, breakdown_stats)
+                    breakdown_stats = {}
                 self._restore_event_breakdowns(breakdown_stats, breakdown_players)
                 raise
 
@@ -324,10 +338,36 @@ class Server:
             if self._dropped_logged_at is not None:
                 self._log_dropped()                 # the rest of the count, and the next outage warns at once
                 self._dropped_logged_at = None
+            await self.player_manager.retry_closes()    # after the write: the visits' seconds are stored by now
             self._evict_after_flush()
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
                     + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes)
                     + len(batch.breakdown_stats) + len(batch.breakdown_players))
+
+    async def _settle_failed_flush(self) -> None:
+        """
+        Was the flush that failed stored all the same? The connection can be lost after the database committed and
+        before it said so. The seq written in that transaction tells: when it is there, so is the rest, and the rows
+        that add up (the stat log, the breakdowns) must not be written again. Everything else a flush writes is the
+        same written twice. A flush without a new seq cannot be told apart, and is written again.
+
+        While the database cannot be asked this raises, like the flush it comes before: nothing was taken yet.
+        """
+        if self._failed_flush is None:
+            return
+        seq, events, stat_changes, breakdown_stats = self._failed_flush
+        stored = await asyncio.to_thread(self.repository.stored_seq, self.id)
+        self._failed_flush = None
+        if stored < seq:
+            self._restore_event_breakdowns(breakdown_stats, {})
+            return
+        self.logger.info("[%s] The last flush was stored although the database did not confirm it", self.short_name)
+        self.flushed_seq = max(self.flushed_seq, seq)
+        written = {id(row) for row in (*events, *stat_changes)}
+        for buffer in (self.event_buffer, self.stat_change_buffer):
+            kept = [row for row in buffer if id(row) not in written]
+            buffer.clear()
+            buffer.extend(kept)
 
     def _restore_event_breakdowns(self, stats: dict[tuple[int, int, int], float],
                                   players: dict[tuple[int, int], datetime]) -> None:
@@ -506,7 +546,7 @@ class Server:
             self.ranking_paused, self.ranking_paused_since = True, min(stamp, now_wall) if stamp is not None else started
             self.player_manager.pause_sessions(now - lag)
             self.logger.info("[%s] ranking paused%s", self.short_name, "" if announce else " (restored)")
-            await self.period_manager.close_event_periods(started)     # guards each close itself
+            await self.period_manager.close_event_periods(started, restored=not announce)     # guards each close itself
             if announce:
                 await self.event_manager.fire_builtin(RANKING_PAUSE_EVENT, {"paused": True, "seconds": 0})
             return True
@@ -754,7 +794,8 @@ class Server:
         is not undone by the next flush, and a deleted entity leaves no row its foreign key refuses. `as_scope`
         says which side of the (scope, player) totals they are on; None, either.
         """
-        if not entity_ids or not (self.event_breakdown_stats or self.event_breakdown_players):
+        waiting = self._failed_flush[3] if self._failed_flush is not None else {}
+        if not entity_ids or not (self.event_breakdown_stats or self.event_breakdown_players or waiting):
             return
         def hit(scope: int, player: int) -> bool:
             if as_scope is None:
@@ -764,6 +805,21 @@ class Server:
                                       if not hit(key[0], key[1])}
         self.event_breakdown_players = {key: at for key, at in self.event_breakdown_players.items()
                                         if not hit(*key)}
+        for key in [key for key in waiting if hit(key[0], key[1])]:
+            del waiting[key]
+
+    def forget_deleted_entities(self, entity_ids: set[int]) -> None:
+        """
+        These entities were deleted: nothing that waits for the next flush may name them, or the database refuses
+        the row (foreign key) and with it the whole flush, every time. An event stays, without that participant.
+        """
+        self.forget_event_breakdowns(entity_ids)
+        for event in self.event_buffer:
+            if not entity_ids.isdisjoint(event.participants.values()):
+                event.participants = {role: entity_id for role, entity_id in event.participants.items()
+                                      if entity_id not in entity_ids}
+        if any(row.entity_id in entity_ids for row in self.stat_change_buffer):
+            self.stat_change_buffer = deque(row for row in self.stat_change_buffer if row.entity_id not in entity_ids)
 
     def take_buffered_events(self) -> list[BufferedEvent]:
         events = list(self.event_buffer)

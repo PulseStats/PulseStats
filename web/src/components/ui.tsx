@@ -553,9 +553,14 @@ export function Unfold({ open, children }: { open: boolean; children: ReactNode 
   );
 }
 
+/** The open dialogs, the last opened at the end: only that one answers the keyboard. */
+const openModals: object[] = [];
+
 /**
  * A modal dialog: `role="dialog"`, `aria-modal`, the first control focused on open, Tab kept inside, Escape and a
  * click on the backdrop close it, and the focus goes back to what had it before.
+ *
+ * A dialog may open another one (a confirmation): Escape closes the one on top, and Tab stays inside it.
  *
  * It comes in (the backdrop fades, the dialog rises into place; a sheet slides up on a phone) and goes out the
  * same way: while it leaves it shows what it showed when it was last open, because a caller's content usually
@@ -597,7 +602,11 @@ export function Modal({
     const first = box.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? box.current)?.focus();
 
+    const self = {};
+    openModals.push(self);
+
     function onKey(event: KeyboardEvent) {
+      if (openModals[openModals.length - 1] !== self) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
@@ -617,6 +626,7 @@ export function Modal({
     }
     document.addEventListener("keydown", onKey);
     return () => {
+      openModals.splice(openModals.indexOf(self), 1);
       document.removeEventListener("keydown", onKey);
       previous?.focus();
     };
@@ -1379,10 +1389,11 @@ export function Thumb({
    */
   fit?: "contain" | "cover";
 }) {
-  const [broken, setBroken] = useState(false);
+  // the address that failed, not "it failed": another picture is given its chance
+  const [broken, setBroken] = useState<string | undefined>();
   const initials = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 2) || "?";
   const href = imageSource(src);
-  const showing = Boolean(href) && !broken;
+  const showing = Boolean(href) && broken !== href;
   return (
     <span
       className={`thumb ${size} fit-${fit}${showing ? "" : " tinted"}`}
@@ -1393,7 +1404,7 @@ export function Thumb({
       title={name}
     >
       {showing ? (
-        <img src={href} alt="" loading="lazy" onError={() => setBroken(true)} />
+        <img src={href} alt="" loading="lazy" onError={() => setBroken(href)} />
       ) : (
         <span className="thumb-fallback" aria-hidden="true">
           {initials}
@@ -1421,12 +1432,12 @@ export function SoftImage({ src, className }: { src?: string | null; className?:
  * text readable over whatever it turns out to be.
  */
 export function Banner({ src, children }: { src?: string | null; children: ReactNode }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | undefined>();
   const href = imageSource(src);
-  const showing = Boolean(href) && !broken;
+  const showing = Boolean(href) && broken !== href;
   return (
     <div className={`banner${showing ? " has-image" : ""}`}>
-      {showing && <img src={href} alt="" onError={() => setBroken(true)} />}
+      {showing && <img src={href} alt="" onError={() => setBroken(href)} />}
       {showing && <div className="banner-shade" />}
       <div className="banner-body">{children}</div>
     </div>
@@ -1670,17 +1681,6 @@ export function CopyValue({ value, label }: { value: string; label?: string }) {
       </span>
       <span className="visually-hidden">{done ? "Copied" : "Copy"}</span>
     </button>
-  );
-}
-
-/** A placeholder shaped like what is loading, for a page that already knows its layout. */
-export function Skeleton({ rows = 3 }: { rows?: number }) {
-  return (
-    <div className="stack tight" aria-hidden="true">
-      {Array.from({ length: rows }, (_item, index) => (
-        <div key={index} className="skeleton" style={{ width: `${100 - index * 12}%` }} />
-      ))}
-    </div>
   );
 }
 

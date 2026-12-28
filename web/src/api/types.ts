@@ -401,8 +401,9 @@ export interface FavouriteDetail extends Favourite {
 
 /** One player another player's stat was counted against: GET .../players/{name}/opponents. */
 export interface Opponent {
-  entity_id: number;
-  target_name: string;
+  /** Null, as `target_name`, for a player who hid their profile: `name` says "Hidden player". */
+  entity_id: number | null;
+  target_name: string | null;
   name: string;
   /** Their picture, resolved like every player's: their own avatar or the player type's default. */
   image: string | null;
@@ -2097,19 +2098,6 @@ export interface RuleCheck {
   /** Events the rule names that this server does not have — a warning, not an error. */
   unknown_events?: string[];
   is_derived?: boolean;
-}
-
-/** `GET /api/servers/{ref}/schema`: the whole schema, in the shape of a game pack file. */
-export interface SchemaExport {
-  server: { short_name: string; name: string; game: string };
-  entity_types: {
-    code: string;
-    display_name: string;
-    data: Record<string, unknown>;
-    stats: Record<string, unknown>[];
-    infos: Record<string, unknown>[];
-  }[];
-  event_types: Record<string, unknown>[];
 }
 
 /**

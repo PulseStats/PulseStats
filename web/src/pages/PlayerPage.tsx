@@ -752,9 +752,11 @@ function PlayerStatsTab({
   onFind: (value: string) => void;
   renderRow: (stat: EntityDetail["stats"][number]) => ReactNode;
 }) {
-  const [section, setSection] = useState("");
+  const [chosen, setSection] = useState("");
   const main = stats.find((stat) => stat.stat_key === mainStat);
   const groups = groupBySection(stats, sections, mainStat);
+  // the search can leave the chosen category with nothing, and without its tab: every match shows then
+  const section = groups.some((group) => group.key === chosen) ? chosen : "";
   const shown = section ? groups.filter((group) => group.key === section) : groups;
   const head = ["Stat", "Value", "Changed"];
   return (

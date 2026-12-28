@@ -166,6 +166,13 @@ async def main() -> int:
     except Exception:                                                  # noqa: BLE001
         pass
     check("a failed migration keeps none of its writes", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
+    recorded = one(reader, "SELECT version FROM pulsestats_schema_migrations LIMIT 1")
+    try:
+        db._run_statements(["INSERT INTO smoke_tx (id) VALUES (4)"], recorded)          # its version is there already
+    except Exception:                                                  # noqa: BLE001
+        pass
+    check("a migration that cannot be recorded keeps none of its writes",
+          int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
     db.execute("KILL %s", (int(first["id"]),))                         # the reader's only connection
     after_kill = reader.fetch_one(session)
     check("a read on a killed connection reconnects", int(after_kill["id"]) != int(first["id"]), after_kill)
@@ -521,6 +528,15 @@ async def main() -> int:
     fav_maps = repo.favourites_by_breakdown(srv, "map", fav_map.id, utcnow(), {"periods": 1.0, kills.id: 0.5}, {kills.id: 1.0})
     check("the favourite by breakdown", set(fav_maps) == {row["player_id"] for row in fav_presence} & seen
           and set(fav_maps.values()) <= {row["scope_target"] for row in fav_presence}, (fav_maps, fav_presence))
+    together, together_stats = repo.breakdown_together(srv, "map", fav_map.id, utcnow(), list(seen), [kills.id])
+    apart: dict = {}
+    for row in repo.breakdown_stats(srv, "map", fav_map.id, list(seen)):
+        if row["stat_id"] == kills.id:
+            apart[row["scope_entity_id"]] = apart.get(row["scope_entity_id"], 0.0) + row["value"]
+    check("the breakdowns of a group's players add up in the database",
+          {row["scope_entity_id"]: row["value"] for row in together_stats} == apart
+          and sum(row["periods"] for row in together) == sum(row["periods"] for row in fav_presence if row["player_id"] in seen),
+          (together, together_stats, apart))
     gained, gained_total = web.period_ranking([period["id"]] if period else [], kills.id, player_type.id)
     check("a period's ranking is who gained the most in it, Alice first",
           gained_total >= 1 and gained[0]["target_name"] == A and float(gained[0]["value"]) == 3.0, gained)
@@ -716,6 +732,9 @@ async def main() -> int:
         "SELECT entity_id, SUM(delta) AS total, COUNT(*) AS changes FROM pulsestats_stat_changes sc WHERE server_id = %s "
         "AND stat_id = %s AND reason = 'player_death' GROUP BY entity_id", (srv, kills.id))}
     ranking, ranked = web.stat_change_ranking(srv, kills.id, "player_death", players_id)
+    everything, _ = web.stat_change_ranking(srv, kills.id, None, players_id)
+    check("the ranking of the whole log, read in its own order",
+          bool(everything) and int(everything[0]["entity_id"]) == int(ranking[0]["entity_id"]), everything)
     check("the ranking of a reason", ranked == len(added_up) > 0 and added_up == {
         int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in ranking}, (ranking, added_up))
     check("a page past its end still says how many there are",

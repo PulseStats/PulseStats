@@ -168,7 +168,13 @@ class ServerManager:
         return self.servers.get(server_id)
 
     async def connect(self, server: Server, connection: Connection) -> None:
-        """Make `connection` THE connection of `server`, closing a previous one (reconnect)."""
+        """
+        Make `connection` THE connection of `server`, closing a previous one (reconnect).
+
+        `server.connection` is set before anything is awaited, so a token rotation or a disabled server finds this
+        connection to close. The rest waits for the cleanup of a connection that dropped just before (disconnect):
+        the plugin announces the players after the handshake, and that cleanup would end the sessions it opened.
+        """
         previous = server.connection
         server.connection = connection
         # #254: nothing may send a counting frame until this connection's handshake has gone out - the plugin
@@ -182,22 +188,23 @@ class ServerManager:
         if server.connected_since is None or self._offline_longer_than_the_grace(server):
             server.connected_since = utcnow()
         server.offline_since = None                            # back within the grace: its event periods go on
-        if previous is not None and previous is not connection:
-            self.logger.warning("Server %s reconnected, closing its previous connection", server)
-            await previous.close()
-            # The old connection's own cleanup sees it was replaced and does nothing, and the plugin announces every
-            # player again after the handshake. So the sessions of the old connection end here: a player who left
-            # while the connection was down would otherwise stay online (and keep adding playtime) until the server
-            # disconnects for good.
-            await server.player_manager.clear()
+        async with server.lifecycle_lock:
+            if previous is not None and previous is not connection:
+                self.logger.warning("Server %s reconnected, closing its previous connection", server)
+                await previous.close()
+                # The old connection's own cleanup sees it was replaced and does nothing, and the plugin announces
+                # every player again after the handshake. So the sessions of the old connection end here: a player who
+                # left while the connection was down would otherwise stay online (and keep adding playtime) until the
+                # server disconnects for good.
+                await server.player_manager.clear()
 
-        repo = self.pulsestats_handler.repository
-        try:
-            await self.load_server_config(server)
-            await asyncio.to_thread(repo.update_server_runtime, server.id, is_online=1, last_connected=utcnow())
-        except Exception:
-            self.logger.exception("Could not refresh server %s from the database", server)
-        await self.ensure_server_entity(server)
+            repo = self.pulsestats_handler.repository
+            try:
+                await self.load_server_config(server)
+                await asyncio.to_thread(repo.update_server_runtime, server.id, is_online=1, last_connected=utcnow())
+            except Exception:
+                self.logger.exception("Could not refresh server %s from the database", server)
+            await self.ensure_server_entity(server)
 
     async def disconnect(self, server: Server, connection: Connection) -> None:
         """
@@ -211,12 +218,13 @@ class ServerManager:
         went_offline = utcnow()
         server.connected_since = None                          # it has no uptime while it is not up
         server.forget_counting()                               # #254: the next handshake carries the state again
-        await server.player_manager.clear()
-        try:
-            await server.flush()
-            await server.save_runtime(is_online=0)             # nobody is online any more: the count is 0 too
-        except Exception:
-            self.logger.exception("Error while cleaning up server %s", server)
+        async with server.lifecycle_lock:                      # a new connection waits for this (connect)
+            await server.player_manager.clear()
+            try:
+                await server.flush()
+                await server.save_runtime(is_online=0)         # nobody is online any more: the count is 0 too
+            except Exception:
+                self.logger.exception("Error while cleaning up server %s", server)
         # Set once the players' disconnects are counted, so a period closed for it has them. A daemon that stops
         # closes every connection too, but the game servers are still running their maps: that is not them going
         # offline, and their periods are resumed by the next start (PeriodManager.load). Nor is a server that

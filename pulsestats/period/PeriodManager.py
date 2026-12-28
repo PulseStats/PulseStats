@@ -168,6 +168,7 @@ class Period:
     offline: bool = False                                                    # closed because its server went offline (data.offline)
     paused: bool = False                                                     # closed because the ranking was paused (data.paused, #753)
     interrupted: bool = False                                                # a pause held it, all of it or a part: no awards
+    interrupted_saved: bool = False                                          # ...and its row says so (data.interrupted), for a restart
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -296,6 +297,7 @@ class PeriodManager:
         self._award_stats: set[int] = set()                        # stat ids an award reads: always tracked (tracks())
         self._untracked_warned: set[int] = set()                   # period_tracked: false overruled, logged once
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
+        self._writing: dict[int, Period] = {}                      # closes being written, or waiting for the flush lock
         self._webhook_tasks: set[asyncio.Task] = set()             # announcements being posted (kept: asyncio holds weakly)
         self.pause_rules: list[PauseRule] = []                     # the stat pauses of the panel (pulsestats_stat_pauses)
         # kind -> what scope_pause (PauseStatsWhen) last worked out for it: (what it was about, whether it holds)
@@ -303,6 +305,9 @@ class PeriodManager:
         self._scope_pause_warned: set[str] = set()
         # kind -> scope of what is being played while the ranking is paused (#753): reopened at the resume
         self._under_pause: dict[str, Entity | None] = {}
+        # the kinds a pause closed before this daemon started: what is played is the server's current map
+        # (reopen_event_periods), until an event of the pause says otherwise
+        self._pause_restored: set[str] = set()
 
     # ----------------------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -355,6 +360,7 @@ class PeriodManager:
         played = self.repository.load_period_players(row["id"])
         period.players.update(played)
         period.active.update({player_id: seconds for player_id, seconds in played.items() if seconds is not None})
+        period.interrupted = period.interrupted_saved = bool((row.get("data") or {}).get("interrupted"))
         return period
 
     def _scope_type(self, ptype: PeriodType) -> str | None:
@@ -435,7 +441,7 @@ class PeriodManager:
         """
         if not entity_ids:
             return
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for store in (period.counters, period.values):
                 for key in [key for key in store if key[0] in entity_ids]:
                     del store[key]
@@ -622,9 +628,17 @@ class PeriodManager:
         """True while the close of `period` failed to be written and waits for tick() to retry it."""
         return any(waiting is period for waiting, _end, _replaced in self._closing)
 
+    def _held_periods(self) -> list[Period]:
+        """
+        The periods whose rows a flush or a close may still write: open, being closed, or waiting for a retry. One
+        that waited for the flush lock was in none of the lists: what was deleted before its turn stayed in it, and
+        its close was refused forever.
+        """
+        return [*self.open.values(), *self._writing.values(), *(p for p, _end, _replaced in self._closing)]
+
     def scopes_entity(self, entity_id: int) -> Period | None:
         """The open (or closing) period scoped to this entity, if any."""
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             if period.scope_entity_id == entity_id:
                 return period
         return None
@@ -635,7 +649,7 @@ class PeriodManager:
         same reason as forget_entity - its period rows went with the definition (ON DELETE CASCADE), and a flush
         that still held them would write rows for a stat id that no longer exists.
         """
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for store in (period.counters, period.values):
                 for key in [key for key in store if key[1] == stat_id]:
                     del store[key]
@@ -643,7 +657,7 @@ class PeriodManager:
 
     def forget_info(self, info_id: int) -> None:
         """forget_stat() for an info definition."""
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for key in [key for key in period.infos if key[1] == info_id]:
                 del period.infos[key]
             period.dirty_infos = {key for key in period.dirty_infos if key[1] != info_id}
@@ -655,7 +669,7 @@ class PeriodManager:
         would write their rows again otherwise (forget_entity is the other way, for a delete asked by hand).
         """
         held: set[int] = set()
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             if period.scope_entity_id is not None:
                 held.add(period.scope_entity_id)
             for store in (period.counters, period.values, period.infos):
@@ -671,7 +685,7 @@ class PeriodManager:
         are already gone (ON DELETE CASCADE); keeping its counters, values or player id would make the next flush,
         and the period close, write rows that reference a missing entity, which the database refuses forever.
         """
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for store in (period.counters, period.values, period.infos):
                 for key in [key for key in store if key[0] == entity_id]:
                     del store[key]
@@ -687,7 +701,7 @@ class PeriodManager:
     def collect_dirty(self, batch) -> list[tuple[Period, set, set, set]]:
         """Move what changed into the flush batch. Returns what is needed to undo it if the write fails."""
         restore = []
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             if not (period.dirty or period.dirty_infos or period.dirty_players):
                 continue
             stats, infos, players = period.dirty, period.dirty_infos, period.dirty_players
@@ -696,6 +710,11 @@ class PeriodManager:
             batch.period_infos.extend((period.id, e, i, *period.infos[(e, i)]) for e, i in infos)
             batch.period_players.extend((period.id, player_id, period.active.get(player_id)) for player_id in players)
             restore.append((period, stats, infos, players))
+        for period in self.open.values():
+            if period.interrupted and not period.interrupted_saved:
+                batch.interrupted_periods.append(period.id)
+                period.interrupted_saved = True
+                restore.append((period, set(), set(), set()))
         return restore
 
     def restore_dirty(self, restore: list[tuple[Period, set, set, set]]) -> None:
@@ -703,6 +722,7 @@ class PeriodManager:
             period.dirty |= stats
             period.dirty_infos |= infos
             period.dirty_players |= players
+            period.interrupted_saved = False              # written again: it may have been in this batch
 
     @staticmethod
     def _stat_row(period: Period, key: tuple[int, int]) -> tuple:
@@ -1074,20 +1094,24 @@ class PeriodManager:
         return em.player_entity_type.id
 
     async def _write_close(self, period: Period, ended_at: datetime, replaced: bool) -> bool:
-        async with self.server._flush_lock:        # no older flush may overwrite the final counters
-            rows = self._close_rows(period, ended_at, replaced)
-            try:
-                await asyncio.to_thread(self.repository.close_period, period.id, ended_at, *rows,
-                                        self.breakdown_type_id(period))
-            except Exception:
-                # its counters stay dirty, so the normal flush still saves them until the close works
-                self.logger.exception("[%s] could not close period #%d (%s), retrying on the next tick",
-                                      self.server.short_name, period.id, period.kind)
-                self._closing.append((period, ended_at, replaced))
-                return False
-            period.dirty.clear()                   # the close wrote the last unflushed counters, values and players
-            period.dirty_infos.clear()
-            period.dirty_players.clear()
+        self._writing[period.id] = period          # it still holds its entities while it waits for the lock
+        try:
+            async with self.server._flush_lock:        # no older flush may overwrite the final counters
+                rows = self._close_rows(period, ended_at, replaced)
+                try:
+                    await asyncio.to_thread(self.repository.close_period, period.id, ended_at, *rows,
+                                            self.breakdown_type_id(period))
+                except Exception:
+                    # its counters stay dirty, so the normal flush still saves them until the close works
+                    self.logger.exception("[%s] could not close period #%d (%s), retrying on the next tick",
+                                          self.server.short_name, period.id, period.kind)
+                    self._closing.append((period, ended_at, replaced))
+                    return False
+                period.dirty.clear()                   # the close wrote the last unflushed counters, values and players
+                period.dirty_infos.clear()
+                period.dirty_players.clear()
+        finally:
+            self._writing.pop(period.id, None)
         await self._announce_close(period, ended_at, rows[0], rows[4])     # outside the lock: the events change stats
         return True
 
@@ -1239,9 +1263,9 @@ class PeriodManager:
             await asyncio.gather(*late, return_exceptions=True)
 
     async def retry_closes(self) -> None:
-        pending, self._closing = self._closing, []
-        for period, ended_at, replaced in pending:
-            await self._write_close(period, ended_at, replaced)      # queued again if it fails again
+        for _ in range(len(self._closing)):                          # one at a time: the others stay in _held_periods()
+            if self._closing:
+                await self._write_close(*self._closing.pop(0))       # queued again if it fails again
 
     async def close_offline_periods(self, now: datetime) -> list[Period]:
         """
@@ -1264,6 +1288,7 @@ class PeriodManager:
         if (now - since).total_seconds() < grace:
             return []
         self._under_pause.clear()               # nor is what was played during a ranking pause still played
+        self._pause_restored.clear()
         order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
         kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
         closed = []
@@ -1277,17 +1302,20 @@ class PeriodManager:
         closed = [period for period in closed if period is not None]
         return closed
 
-    async def close_event_periods(self, ended_at: datetime) -> list[Period]:
+    async def close_event_periods(self, ended_at: datetime, restored: bool = False) -> list[Period]:
         """
         The ranking was paused (#753): close every period an EVENT opened (map, round...), ended at `ended_at`,
         narrowest first, the way close_offline_periods does. What they counted until then is kept, but they give no
         awards (compute_awards): the map was not played to its end. What is played during the pause is no period's.
         The calendar windows stay open (tick). What is still being played when the ranking resumes opens again then
-        (reopen_event_periods).
+        (reopen_event_periods). `restored`: the pause is not news, the plugin says on a new connection that it is on. A
+        daemon that started during it has no open period to learn from what is being played.
         """
         order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
         kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
         self._under_pause = {kind: self._scope_of(self.open[kind]) for kind in kinds}
+        self._pause_restored = {ptype.kind for ptype in self.types.values() if restored and ptype.open_event
+                                and ptype.scope_role and ptype.kind not in self.open}
         closed = []
         for kind in sorted(kinds, key=lambda k: order.get(k, -1)):
             period = self.open.get(kind)
@@ -1305,6 +1333,8 @@ class PeriodManager:
 
     def note_paused_event(self, event_name: str, participants: dict[str, Entity]) -> None:
         """An event of the ranking pause opens and closes no period: remember what it starts and ends (handle_event)."""
+        self._pause_restored -= {ptype.kind for ptype in self.types.values()
+                                 if event_name in (ptype.open_event, ptype.close_event)}
         active = [ptype for ptype in self.types.values() if ptype.is_active]
         for ptype in active:
             if ptype.close_event == event_name:
@@ -1313,6 +1343,16 @@ class PeriodManager:
             if ptype.open_event == event_name and (not ptype.requires_kind or ptype.requires_kind in self._under_pause):
                 self._under_pause[ptype.kind] = participants.get(ptype.scope_role) if ptype.scope_role else None
 
+    async def _current_scope(self, kind: str) -> Entity | None:
+        """What a period of that kind is about now, from the server's `current_map` info. None: not a kind of map."""
+        server, ptype = self.server.entity, self.types.get(kind)
+        info = server.type.infos.get("current_map") if server is not None else None
+        entity_type = info.value_entity_type if info is not None else None
+        if ptype is None or entity_type is None or entity_type.code != self._scope_type(ptype):
+            return None
+        name = server.get_info_value("current_map")
+        return await self.server.entity_manager.get_or_create_entity(entity_type, str(name)) if name else None
+
     async def reopen_event_periods(self, started_at: datetime) -> list[Period]:
         """
         The ranking resumed (#753): the map and the round being played had their open event during the pause, or before
@@ -1320,6 +1360,11 @@ class PeriodManager:
         awards, as any map a pause cut (compute_awards).
         """
         playing, self._under_pause = self._under_pause, {}
+        restored, self._pause_restored = self._pause_restored, set()
+        for kind in restored:
+            scope = await self._current_scope(kind)
+            if scope is not None:
+                playing[kind] = scope
         opened = []
         for ptype in widest_first(self.types.values()):
             if (ptype.kind not in playing or ptype.kind in self.open or not ptype.is_active or ptype.interval_days

@@ -998,7 +998,19 @@ class WebRepository:
         )
         return {int(row["id"]): {**row, "data": json_loads_maybe(row["data"], {}) or {}} for row in rows}
 
-    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+    def hidden_profiles(self, type_id: int, target_names: Collection[str]) -> set[str]:
+        """Which of these players hid their profile: one query for a whole page of names."""
+        if not target_names:
+            return set()
+        names = sorted({str(one) for one in target_names})
+        rows = self.db.fetch_all(
+            f"SELECT e.target_name FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE e.type_id = %s AND e.target_name IN ({_placeholders(names)}) AND p.hide_profile = 1",
+            (int(type_id), *names),
+        )
+        return {str(row["target_name"]) for row in rows}
+
+    def entity_ids_named(self, type_id: int, search: str, hidden: bool = True) -> list[str]:
         """
         The target names of a type whose name matches `search` - a player's current name or an entity's
         `data.display_name`, as well as the target name itself.
@@ -1006,12 +1018,14 @@ class WebRepository:
         This is what makes "search the chat for a player" work. A chat message's own row holds the sender's
         SteamID, not their name, so a LIKE over the message rows can never match "Alice": the matching players
         have to be found first and their SteamIDs used as the filter. Capped, because it feeds an IN clause.
+        Without `hidden`, a player who hid their profile is not found: the search would say who they are.
         """
         rows = self.db.fetch_all(
             "SELECT e.target_name FROM pulsestats_entities e "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "WHERE e.type_id = %s AND (e.target_name LIKE %s OR p.current_name LIKE %s "
-            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s" + _steam_match(search)[0] + ") LIMIT 500",
+            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s" + _steam_match(search)[0] + ") "
+            + ("" if hidden else "AND COALESCE(p.hide_profile, 0) = 0 ") + "LIMIT 500",
             (int(type_id), f"%{search}%", f"%{search}%", f"%{search}%", *_steam_match(search)[1]),
         )
         return [str(row["target_name"]) for row in rows]
@@ -1806,13 +1820,17 @@ class WebRepository:
             conditions += f" AND sc.period_id IN ({_placeholders(period_ids)})"
             params += period_ids
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
+        # nothing narrows it: the log is read from one end to the other. Left to itself, the database looks each change
+        # up from an index, millions of them, for several times as long (MariaDB 10.11, 28/12/2026)
+        whole = reason is None and entity_ids is None and since is None and until is None and period_ids is None
+        table = "pulsestats_stat_changes sc" + (" FORCE INDEX (PRIMARY)" if whole else "")
         # added up first, then who they are: the joins are per entity, not per change. Counted in the same pass.
         ranked = (
             "SELECT g.entity_id, g.total, g.gained, g.lost, g.changes, COUNT(*) OVER () AS ranked FROM ("
             "  SELECT sc.entity_id, SUM(sc.delta) AS total, "
             "  SUM(CASE WHEN sc.delta > 0 THEN sc.delta ELSE 0 END) AS gained, "
             "  SUM(CASE WHEN sc.delta < 0 THEN -sc.delta ELSE 0 END) AS lost, COUNT(*) AS changes "
-            f"  FROM pulsestats_stat_changes sc WHERE {conditions} GROUP BY sc.entity_id) g "
+            f"  FROM {table} WHERE {conditions} GROUP BY sc.entity_id) g "
             "JOIN pulsestats_entities e ON e.id = g.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.type_id = %s {visibility}")
         params.append(int(type_id))
@@ -2885,14 +2903,19 @@ class WebRepository:
         return self.db.execute(
             "INSERT INTO pulsestats_settings (setting_key, setting_value, description) VALUES (%s, %s, %s) "
             "ON DUPLICATE KEY UPDATE setting_key = setting_key",
-            (key, json.dumps(value), description),
+            # cut to its column, as the daemon's own seeding (INSERT IGNORE) does: a few are longer
+            (key, json.dumps(value), description and description[:255]),
         )
 
     def update_setting(self, key: str, value: Any) -> int:
-        """Only an EXISTING key (the daemon seeds every known setting on start), so a typo cannot create one."""
-        return self.db.execute(
+        """
+        Only an EXISTING key (the daemon seeds every known setting on start), so a typo cannot create one: 0 means
+        there is no such row. MySQL counts the rows it changed, and a value saved again as it was changes none.
+        """
+        updated = self.db.execute(
             "UPDATE pulsestats_settings SET setting_value = %s WHERE setting_key = %s", (json.dumps(value), key)
         )
+        return updated or len(self.db.fetch_all("SELECT 1 FROM pulsestats_settings WHERE setting_key = %s", (key,)))
 
     def server_config_rows(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
@@ -3395,29 +3418,45 @@ class WebRepository:
         """
         if mode not in PERIOD_PLAYER_MODES:
             raise ValueError(f"mode is one of {', '.join(PERIOD_PLAYER_MODES)}, not {mode!r}")
-        params: list[Any] = []
-        if mode == "all":
-            counted = "(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id)"
-        else:
-            # the moment: its start, or its end - and the one still open ends now
-            moment = "p.started_at" if mode == "start" else "COALESCE(p.ended_at, %s)"
-            now = utcnow()
-            params = [] if mode == "start" else [now, now]
-            ended = "s.disconnected_at > p.started_at" if mode == "start" else f"s.disconnected_at >= {moment}"
-            counted = (f"(SELECT COUNT(DISTINCT s.player_id) FROM pulsestats_player_sessions s "
-                       f"WHERE s.server_id = p.server_id AND s.connected_at <= {moment} "
-                       f"AND (s.disconnected_at IS NULL OR {ended}))")
+        counted = ("(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id)" if mode == "all"
+                   else "0")
         rows = self.db.fetch_all(
             "SELECT p.id, p.started_at, p.ended_at, p.data, e.target_name AS scope_target_name, "
             f"{counted} AS players "
             "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             "WHERE p.server_id = %s AND p.kind = %s "
             "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
-            (*params, server_id, kind, int(limit)),
+            (server_id, kind, int(limit)),
         )
+        if mode != "all" and rows:
+            present = self._players_present(server_id, rows, mode)
+            for row in rows:
+                row["players"] = present.get(int(row["id"]), 0)
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return list(reversed(rows))
+
+    def _players_present(self, server_id: int, periods: Sequence[Mapping[str, Any]], mode: str) -> dict[int, int]:
+        """
+        period id -> how many players were on the server when it started or ended (a period_player_counts() mode).
+
+        The sessions are read once for all the periods, from the oldest of those moments on. Counted period by
+        period, each point of the graph read every session of the server: seconds, on a million of them.
+        """
+        now = utcnow()
+        # the moment: its start, or its end - and the one still open ends now
+        moments = [row["started_at"] if mode == "start" else row["ended_at"] or now for row in periods]
+        moment = "p.started_at" if mode == "start" else "COALESCE(p.ended_at, %s)"
+        after = ">" if mode == "start" else ">="
+        ids = [int(row["id"]) for row in periods]
+        rows = self.db.fetch_all(
+            "SELECT p.id, COUNT(DISTINCT s.player_id) AS players "
+            "FROM pulsestats_player_sessions s FORCE INDEX (idx_sessions_open) JOIN pulsestats_periods p "
+            f"ON s.connected_at <= {moment} AND (s.disconnected_at IS NULL OR s.disconnected_at {after} {moment}) "
+            "WHERE s.server_id = %s AND (s.disconnected_at IS NULL OR s.disconnected_at >= %s) AND s.connected_at <= %s "
+            f"AND p.id IN ({_placeholders(ids)}) GROUP BY p.id",
+            (*(() if mode == "start" else (now, now)), int(server_id), min(moments), max(moments), *ids))
+        return {int(row["id"]): int(row["players"]) for row in rows}
 
     def players_tracked(self, server_ids: Sequence[int]) -> int:
         """How many players these servers have ever seen (#341): the dashboard's "tracking N players"."""

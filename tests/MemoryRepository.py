@@ -551,6 +551,9 @@ class MemoryRepository:
                 for role, entity_id in event.participants.items():
                     self.participants.append((event_id, role, entity_id))
             self._write_period_rows(batch.period_stats, batch.period_infos, batch.period_players)
+            for period_id in batch.interrupted_periods:
+                if self.periods[period_id]["ended_at"] is None:
+                    self.periods[period_id]["data"] = {"interrupted": True}
             for row in batch.stat_changes:
                 self.stat_changes.append({"id": len(self.stat_changes) + 1, "server_id": row.server_id,
                                           "entity_id": row.entity_id, "stat_id": row.stat_id, "reason": row.reason,
@@ -565,6 +568,10 @@ class MemoryRepository:
                 for server in self.servers:
                     if server["id"] == server_id:
                         server["last_event_seq"] = max(server["last_event_seq"], seq)
+
+    def stored_seq(self, server_id):
+        with self._lock:
+            return next((server["last_event_seq"] for server in self.servers if server["id"] == server_id), 0)
 
     def cleanup_stat_changes(self, older_than_days, batch_size=5000):
         with self._lock:
@@ -775,7 +782,7 @@ class MemoryRepository:
         with self._lock:
             names = {eid: t for (_, t), eid in self.entities.items()}
             return [{"id": p["id"], "kind": p["kind"], "parent_id": p["parent_id"], "scope_entity_id": p["scope_entity_id"],
-                     "started_at": p["started_at"], "scope_target": names.get(p["scope_entity_id"])}
+                     "started_at": p["started_at"], "data": p["data"], "scope_target": names.get(p["scope_entity_id"])}
                     for p in self.periods.values() if p["server_id"] == server_id and p["ended_at"] is None]
 
     def load_period_counters(self, period_id):
@@ -904,6 +911,21 @@ class MemoryRepository:
                         out[key] = out.get(key, 0.0) + value
             return [{"scope_entity_id": scope, "player_id": player, "stat_id": stat, "value": float(value)}
                     for (scope, player, stat), value in out.items()]
+
+    def breakdown_together(self, server_id, kind, scope_type_id, now, player_ids, stat_ids=None):
+        presence, stats = {}, {}
+        for row in self.breakdown_presence(server_id, kind, scope_type_id, now, player_ids=player_ids):
+            entry = presence.setdefault(row["scope_entity_id"],
+                                        {**row, "player_id": None, "periods": 0, "seconds": 0, "last_at": None})
+            entry["periods"] += row["periods"]
+            entry["seconds"] += row["seconds"]
+            entry["last_at"] = max(filter(None, (entry["last_at"], row["last_at"])), default=None)
+        for row in self.breakdown_stats(server_id, kind, scope_type_id, player_ids=player_ids):
+            if stat_ids is None or row["stat_id"] in stat_ids:
+                key = (row["scope_entity_id"], row["stat_id"])
+                stats[key] = stats.get(key, 0.0) + row["value"]
+        return list(presence.values()), [{"scope_entity_id": scope, "player_id": None, "stat_id": stat, "value": value}
+                                         for (scope, stat), value in stats.items()]
 
     def _favourite_players(self, hide_bots):
         names = {eid: name for (_tid, name), eid in self.entities.items()}

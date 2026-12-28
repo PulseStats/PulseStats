@@ -93,6 +93,16 @@ class SecurityTests(IntegrationBase):
         self.assertEqual(perms.unknown_permissions(["servers.view", "nonsense.view"]), ["nonsense.view"])
         self.assertIn(perms.PERM_SERVERS_MANAGE, perms.expand(["*"]))
 
+    async def test_what_a_group_wildcard_does_not_grant(self):
+        """
+        A few permissions are shown in a group whose wildcard does not give them. The role editor saves them by name
+        with "Everything" (RolesPage.tsx); widening the wildcard instead would hand roles.manage to existing roles.
+        """
+        self.assertEqual({(group, name) for group, entry in perms.CATALOG.items() for name in entry["permissions"]
+                          if not perms.has_permission([f"{group}.*"], name)},
+                         {("panel", perms.PERM_HIDDEN_VIEW), ("users", perms.PERM_ROLES_VIEW),
+                          ("users", perms.PERM_ROLES_MANAGE), ("users", perms.PERM_AUDIT_VIEW)})
+
     async def test_every_builtin_role_is_valid(self):
         for name, _description, granted in perms.DEFAULT_ROLES:
             self.assertEqual(perms.unknown_permissions(granted), [], name)
@@ -281,6 +291,19 @@ class PermissionTests(WebBase):
         self.assertEqual((await self.web.get("/api/servers/test1")).status, 404)
         admin = await self.as_admin()
         self.assertEqual((await admin.get("/api/servers/test1")).status, 200)
+
+    async def test_a_hidden_server_is_not_written_without_hidden_view(self):
+        self.web_repo.create_role("Server admin", "", [perms.PERM_PANEL_VIEW, "servers.*"])
+        client = await self.as_role("Server admin", "serveradmin", "serveradmin-password")
+        self.server.hidden = True
+        settings = f"/api/servers/{self.server.id}/settings"
+        self.assertEqual((await client.patch(settings, {"hidden": False})).status, 404)
+        deleted = await client.request("DELETE", "/api/servers/test1", params={"confirm": "test1"})
+        self.assertEqual(deleted.status, 404, deleted.text)
+        self.assertTrue(self.server.hidden)
+        self.assertIs(self.context.find_server("test1"), self.server)
+        manager = await self.as_role("Manager", "manager", "manager-password")
+        self.assertEqual((await manager.patch(settings, {"hidden": False})).status, 200)
 
     async def test_hiding_a_game_hides_its_servers(self):
         game_client = await self.client_with_player()
@@ -926,6 +949,48 @@ class WriteRoutesTests(WebBase):
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(len(self.web_repo.deleted_entities), 1)
 
+    async def player_leaves(self):
+        await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "disconnect", "player": {"unique_id": A}}})
+
+    async def test_a_player_takes_the_players_permissions(self):
+        """entities.manage alone neither deletes a player nor reads one back through an edit."""
+        base = [perms.PERM_PANEL_VIEW, perms.PERM_SERVERS_VIEW]
+        self.web_repo.create_role("Mapper", "", [*base, "entities.*"])
+        self.web_repo.create_role("Corrector", "", [*base, "entities.*", perms.PERM_PLAYERS_VIEW])
+        self.web_repo.create_role("Remover", "", [*base, "entities.*", perms.PERM_PLAYERS_MANAGE])
+        self.web_repo.create_role("Privacy", "", [*base, perms.PERM_PLAYERS_MANAGE])
+        mapper, corrector, remover, privacy = [await self.as_role(name, name.lower(), f"{name}-password")
+                                               for name in ("Mapper", "Corrector", "Remover", "Privacy")]
+        await self.player_leaves()
+        player, weapon = f"/api/servers/test1/entities/player/{A}", "/api/servers/test1/entities/weapon/ak47"
+        edit = {"stats": {"kills": 42}}
+
+        for client, name in ((mapper, perms.PERM_PLAYERS_VIEW), (privacy, perms.PERM_ENTITIES_MANAGE)):
+            refused = await client.patch(player, edit)
+            self.assertEqual(refused.status, 403, refused.text)
+            self.assertIn(name, refused.json()["detail"])
+        self.assertEqual((await corrector.patch(player, edit)).status, 200)
+
+        for client in (mapper, corrector):
+            refused = await client.delete(player)
+            self.assertEqual(refused.status, 403, refused.text)
+            self.assertIn(perms.PERM_PLAYERS_MANAGE, refused.json()["detail"])
+        self.assertEqual((await privacy.delete(player)).status, 403)
+        self.assertEqual((await privacy.delete(weapon)).status, 403)
+        self.assertEqual((await WebClient(self.app).delete(player)).status, 401)
+        self.assertEqual(self.web_repo.deleted_entities, [])
+
+        self.assertEqual((await remover.delete(player)).status, 200)
+        self.assertEqual((await mapper.delete(weapon)).status, 200)
+
+    async def test_the_builtin_roles_delete_players_as_before(self):
+        for role, status in (("Moderator", 403), ("Manager", 200)):
+            await self.player_leaves()
+            client = await self.as_role(role, role.lower(), f"{role}-password")
+            deleted = await client.delete(f"/api/servers/test1/entities/player/{A}")
+            self.assertEqual(deleted.status, status, f"{role}: {deleted.text}")
+
     async def test_the_server_entity_cannot_be_deleted(self):
         admin = await self.as_admin()
         response = await admin.delete("/api/servers/test1/entities/server/test1")
@@ -1130,6 +1195,22 @@ class WriteRoutesTests(WebBase):
                                                      "ip": self.server.ip, "port": self.server.port})
         self.assertEqual(response.status, 409)
 
+    async def test_a_rename_to_a_taken_name_or_address_is_refused(self):
+        admin = await self.as_admin()
+        await admin.post("/api/games", {"name": "Two", "short_name": "g2"})
+        made = await admin.post("/api/servers", {"game": "css", "name": "Two", "short_name": "test2",
+                                                 "ip": self.server.ip, "port": self.server.port + 1})
+        self.assertEqual(made.status, 201, made.text)
+        game, server = "/api/games/css", "/api/servers/test1/settings"
+        for path, body in ((game, {"short_name": "g2"}), (server, {"short_name": "test2"}),
+                           (server, {"port": self.server.port + 1})):
+            refused = await admin.patch(path, body)
+            self.assertEqual(refused.status, 409, f"{path} {body}: {refused.text}")
+        # its own values are not taken: the panel sends the whole form back
+        for path, body in ((game, {"short_name": "css"}),
+                           (server, {"short_name": "test1", "ip": self.server.ip, "port": self.server.port})):
+            self.assertEqual((await admin.patch(path, body)).status, 200, f"{path} {body}")
+
     async def test_a_game_with_servers_cannot_be_deleted(self):
         admin = await self.as_admin()
         self.assertEqual((await admin.delete("/api/games/css")).status, 409)
@@ -1142,6 +1223,38 @@ class WriteRoutesTests(WebBase):
         self.assertIn("settings.update", actions)
         self.assertIn("auth.login", actions)
         self.assertEqual(payload["items"][0]["username"], "admin")
+
+    async def test_an_update_is_audited_and_installed_once_at_a_time(self):
+        admin = await self.as_admin()
+        started, finish, installs = threading.Event(), threading.Event(), []
+
+        def install(_log):
+            installs.append(1)
+            started.set()
+            finish.wait(10)
+            return "9.9.9"
+
+        with mock.patch("pulsestats.updater.install", install), \
+                mock.patch("pulsestats.updater.request_restart", lambda _delay: True):
+            first = asyncio.create_task(admin.post("/api/update"))
+            await asyncio.to_thread(started.wait, 10)
+            second = asyncio.create_task(admin.post("/api/update"))
+            await asyncio.wait({second}, timeout=1)
+            finish.set()
+            self.assertEqual(((await second).status, (await first).status), (409, 200))
+        self.assertEqual(len(installs), 1)
+        items = (await admin.get("/api/audit", action="update.")).json()["items"]
+        self.assertEqual([(item["action"], item["target"], item["username"], item["ip"]) for item in items],
+                         [("update.install", "version:9.9.9", "admin", "127.0.0.1")])
+
+    async def test_an_update_that_fails_is_audited_and_does_not_block_the_next(self):
+        admin = await self.as_admin()
+        with mock.patch("pulsestats.updater.install", side_effect=RuntimeError("no asset")):
+            for _ in range(2):
+                self.assertEqual((await admin.post("/api/update")).status, 502)
+        items = (await admin.get("/api/audit", action="update.")).json()["items"]
+        self.assertEqual([(item["action"], item["detail"]) for item in items],
+                         [("update.failed", {"error": "no asset"})] * 2)
 
     async def test_the_audit_log_does_not_keep_a_credential(self):
         admin, key = await self.as_admin(), "Steam.WebAPIKey"
@@ -1216,6 +1329,22 @@ class ReviewFixesTests(WebBase):
             self.assertNotIn(weapon_id, period.meta)
         finally:
             self.server.period_manager.open.pop("review", None)
+
+    async def test_an_event_that_comes_while_an_entity_is_deleted_does_not_name_it(self):
+        from pulsestats.core.Batch import BufferedEvent
+        from pulsestats.utils.common import utcnow
+
+        admin = await self.as_admin()
+        weapon_id = int((await admin.get("/api/servers/test1/entities/weapon/ak47")).json()["entity_id"])
+        original = self.web_repo.delete_entity
+
+        def slow_delete(entity_id):
+            self.server.buffer_event(BufferedEvent(self.server.id, 1, 99, {}, utcnow(), {"weapon": weapon_id, "victim": 7}))
+            return original(entity_id)
+        with mock.patch.object(self.web_repo, "delete_entity", side_effect=slow_delete):
+            response = await admin.delete("/api/servers/test1/entities/weapon/ak47")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual([event.participants for event in self.server.event_buffer if event.seq == 99], [{"victim": 7}])
 
     async def test_editing_an_unknown_entity_is_404_and_creates_nothing(self):
         admin = await self.as_admin()
@@ -1453,6 +1582,24 @@ class ReviewFixesTests(WebBase):
         create = await client.post("/api/roles", {"name": "Sneaky", "permissions": ["users.manage"]})
         self.assertEqual(create.status, 403, create.text)
 
+    async def test_every_permission_but_the_wildcard_cannot_hand_out_the_wildcard(self):
+        client = await self.custom_role("Nearly", list(perms.ALL_PERMISSIONS), "nearly")
+        me = (await client.get("/api/auth/me")).json()
+        administrator = self.web_repo.get_role_by_name(perms.ADMINISTRATOR_ROLE)
+        admin = self.web_repo.get_user_by_username("admin")
+        for method, path, body in (
+                ("PATCH", f"/api/users/{me['id']}", {"role": perms.ADMINISTRATOR_ROLE}),
+                ("PATCH", f"/api/users/{admin['id']}", {"password": "taken-over-1"}),
+                ("POST", "/api/users", {"username": "bob", "password": "bob-password-1",
+                                        "role": perms.ADMINISTRATOR_ROLE}),
+                ("POST", "/api/roles", {"name": "Sneaky", "permissions": ["*"]}),
+                ("PATCH", f"/api/roles/{administrator['id']}", {"description": "Mine"})):
+            response = await client.request(method, path, json_body=body)
+            self.assertEqual(response.status, 403, f"{method} {path}: {response.text}")
+        # what it holds, it may still hand out
+        created = await client.post("/api/roles", {"name": "Servers", "permissions": ["servers.*"]})
+        self.assertEqual(created.status, 201, created.text)
+
     async def test_settings_manage_cannot_change_who_gets_in(self):
         client = await self.custom_role("Settings admins", ["panel.view", "settings.view", "settings.manage"], "settingsadmin")
         response = await client.put("/api/settings", {"values": {"WebAPI.AnonymousRole": perms.ADMINISTRATOR_ROLE}})
@@ -1494,6 +1641,39 @@ class ReviewFixesTests(WebBase):
         self.assertEqual((await client.login("mallory", "mallory-password")).status, 200)
         await client.login("admin", "wrong")
         self.assertEqual((await client.login("admin", ADMIN_PASSWORD)).status, 429)
+
+    async def test_a_name_the_database_finds_loosely_is_not_another_way_in(self):
+        """MySQL finds 'admin' for 'admin ': the throttle counts them apart, so only the name itself signs in."""
+        exact = self.web_repo.get_user_by_username
+        with mock.patch.object(self.web_repo, "get_user_by_username", lambda name: exact(name.rstrip(" ").lower())):
+            self.assertEqual((await self.web.login("admin  ", ADMIN_PASSWORD)).status, 401)
+            # another case is the same name for the throttle: whether it exists is up to the column's collation
+            self.assertEqual((await self.web.login("Admin", ADMIN_PASSWORD)).status, 200)
+            self.assertEqual((await self.web.login("admin", ADMIN_PASSWORD)).status, 200)
+
+    async def test_the_current_password_of_a_change_is_throttled(self):
+        client = await self.as_role(perms.VIEWER_ROLE)
+        self.context.throttle.max_attempts = 3
+
+        async def change(current: str) -> int:
+            return (await client.post("/api/auth/password", {"current_password": current,
+                                                             "new_password": "a-new-password"})).status
+
+        with self.assertLogs("pulsestats.webapi", "INFO") as logs:
+            self.assertEqual([await change("wrong") for _ in range(3)], [403] * 3)
+        self.assertIn("wrong current password for 'tester'", logs.output[0])
+        self.assertEqual(await change("tester-password"), 429)
+
+    async def test_a_right_current_password_clears_the_wrong_ones(self):
+        client = await self.as_role(perms.VIEWER_ROLE)
+        self.context.throttle.max_attempts = 3
+        body = {"current_password": "wrong", "new_password": "a-new-password"}
+        for _ in range(2):
+            self.assertEqual((await client.post("/api/auth/password", body)).status, 403)
+        changed = await client.post("/api/auth/password", {**body, "current_password": "tester-password"})
+        self.assertEqual(changed.status, 200, changed.text)
+        for _ in range(3):
+            self.assertEqual((await client.post("/api/auth/password", body)).status, 403)
 
     async def test_nobody_can_lock_the_administrator_out(self):
         """
@@ -4568,6 +4748,21 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
         response = await self.patch_type(data)
         self.assertEqual(response.status, 200, response.text)
         self.assertIsNone(self.players().favourite_specs)
+
+    async def test_saving_them_leaves_the_rest_of_the_type_as_it_is(self):
+        """The editor sends the favourites alone: the whole `data` as its page read it undid what was saved since."""
+        admin = await self.as_admin()
+        path = "/api/servers/test1/entity-types/player"
+        await admin.patch(path, {"ranking_columns": ["deaths"]})
+        others = {key: value for key, value in self.players().data.items() if key != "favourites"}
+        for sent, stored in (({"gun": {"group": "weapon"}}, ["gun"]), ({}, None)):       # {}: none declared
+            response = await admin.patch(path, {"favourites": sent})
+            self.assertEqual(response.status, 200, response.text)
+            specs = self.players().favourite_specs
+            self.assertEqual(specs and [spec.key for spec in specs], stored)
+            self.assertEqual({key: value for key, value in self.players().data.items() if key != "favourites"}, others)
+        response = await admin.patch(path, {"favourites": {"weapon": {}}})
+        self.assertEqual(response.status, 400, response.text)
 
     async def test_a_favourite_that_cannot_be_one_is_refused_with_the_reason(self):
         for favourites, expected in (

@@ -118,6 +118,8 @@ ConVar g_cvMenuCooldown;
 ConVar g_cvTopCount;
 float g_fNextCommand[MAXPLAYERS + 1];
 float g_fNextMenuStep[MAXPLAYERS + 1];
+// the menu of ours this client has open, null when none is (another plugin's menu is not in it): OnPluginEnd
+Menu g_hOpenMenu[MAXPLAYERS + 1];
 
 // The two `!stats` entries that are not a stat, sitting where an entity type code goes. A '#' starts no
 // valid entity type code, so neither can ever collide with a real one.
@@ -196,6 +198,19 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_pscountries", Command_Countries, "sm_pscountries - sm_countries");
 }
 
+/**
+ * Unloaded with one of our menus open, SourceMod frees that menu while it is destroying the plugin and the game
+ * server crashes: they are closed first. Only ours - another plugin's menu on the same screen stays.
+ */
+public void OnPluginEnd()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_hOpenMenu[client] != null)
+			g_hOpenMenu[client].Cancel();         // its handler frees it (MenuAction_End, FreePulseMenu)
+	}
+}
+
 public void OnClientDisconnect(int client)
 {
 	g_fNextCommand[client] = 0.0;
@@ -244,14 +259,13 @@ bool PlayerAndSection(int client, int args, int &target, char[] section, int sec
 		else if (args > 1)
 		{
 			char first[MAX_NAME_LENGTH];
-			GetCmdArg(1, first, sizeof(first));
+			char rest[64];
+			SplitFirstArg(first, sizeof(first), rest, sizeof(rest));
 			found = MatchPlayer(client, first);
 			if (found > 0)
 			{
 				target = found;
-				int rest = StrContains(pattern, first) + strlen(first);
-				strcopy(section, sectionLength, pattern[rest]);
-				TrimString(section);
+				strcopy(section, sectionLength, rest);
 			}
 			else
 				strcopy(section, sectionLength, pattern);
@@ -265,6 +279,24 @@ bool PlayerAndSection(int client, int args, int &target, char[] section, int sec
 		return false;
 	}
 	return true;
+}
+
+/**
+ * The command's first argument and what follows it, each without the quotes it was typed in: "Bob Smith" weapons.
+ * Read off the whole line as it was typed: StripQuotes on that line only takes a pair around all of it.
+ */
+void SplitFirstArg(char[] first, int firstLength, char[] rest, int restLength)
+{
+	char line[256];
+	GetCmdArgString(line, sizeof(line));
+	rest[0] = '\0';
+	int next = BreakString(line, first, firstLength);
+	if (next == -1)
+		return;
+	strcopy(rest, restLength, line[next]);
+	TrimString(rest);
+	StripQuotes(rest);
+	TrimString(rest);
 }
 
 /** The one player online `pattern` names (not a bot), 0 when none or several do - without saying so. */
@@ -369,19 +401,8 @@ public Action Command_GetSession(int client, int args)
 		return Plugin_Handled;
 	}
 	char who[MAX_NAME_LENGTH];
-	GetCmdArg(1, who, sizeof(who));
 	char section[64];
-	section[0] = '\0';
-	if (args > 1)
-	{
-		char pattern[MAX_NAME_LENGTH];
-		GetCmdArgString(pattern, sizeof(pattern));
-		StripQuotes(pattern);
-		TrimString(pattern);
-		int rest = StrContains(pattern, who) + strlen(who);
-		strcopy(section, sizeof(section), pattern[rest]);
-		TrimString(section);
-	}
+	SplitFirstArg(who, sizeof(who), section, sizeof(section));
 	char id[32];
 	char name[MAX_NAME_LENGTH];
 	int target = MatchPlayer(client, who);
@@ -569,7 +590,7 @@ public Action Command_Help(int client, int args)
 public int MenuHandler_Help(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
-		delete menu;
+		FreePulseMenu(menu);
 	else if (action == MenuAction_Select)
 	{
 		char command[64];
@@ -1417,7 +1438,7 @@ public int MenuHandler_Badges(Menu menu, MenuAction action, int client, int item
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack && client > 0)
@@ -1898,7 +1919,7 @@ public int MenuHandler_Group(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	char info[PS_MENU_ITEM_LENGTH];
@@ -2284,7 +2305,7 @@ public int MenuHandler_Compare(Menu menu, MenuAction action, int client, int ite
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -2796,7 +2817,7 @@ public int MenuHandler_Session(Menu menu, MenuAction action, int client, int ite
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3507,7 +3528,20 @@ void DisplayPulseMenu(int client, Menu menu)
 	if (!HasSlotItem(menu))
 		menu.AddItem("", " ", ITEMDRAW_SPACER);
 	FitPages(menu);
-	menu.Display(client, MENU_TIME_FOREVER);
+	// the menu it replaces ends inside Display, so this one is remembered after it
+	if (menu.Display(client, MENU_TIME_FOREVER))
+		g_hOpenMenu[client] = menu;
+}
+
+/** Every handler's MenuAction_End: the menu is over, for whatever reason (picked, closed, replaced, the player left). */
+void FreePulseMenu(Menu menu)
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_hOpenMenu[client] == menu)
+			g_hOpenMenu[client] = null;
+	}
+	delete menu;
 }
 
 /**
@@ -3560,7 +3594,7 @@ bool HasSlotItem(Menu menu)
 public int MenuHandler_ReadOnly(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
-		delete menu;
+		FreePulseMenu(menu);
 	return 0;
 }
 
@@ -3568,7 +3602,7 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3617,7 +3651,7 @@ public int MenuHandler_Period(Menu menu, MenuAction action, int client, int item
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3640,7 +3674,7 @@ public int MenuHandler_Privacy(Menu menu, MenuAction action, int client, int ite
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3655,6 +3689,15 @@ public int MenuHandler_Privacy(Menu menu, MenuAction action, int client, int ite
 	char values[2][8];
 	if (ExplodeString(info, "\t", values, sizeof(values), sizeof(values[])) != 2)
 		return 0;
+	// each choice is a request and a write in the daemon: the same cooldown as every other menu step. The menu is over
+	// once something is picked, so it is shown again as it was (its first line is the rank, turned over)
+	if (!CanRun(client, false))
+	{
+		menu.GetItem(0, info, sizeof(info));
+		if (ExplodeString(info, "\t", values, sizeof(values), sizeof(values[])) == 2)
+			ShowPrivacyMenu(client, StringToInt(values[0]) == 0, StringToInt(values[1]) != 0);
+		return 0;
+	}
 	PushPlayerSettings(client, values[0], values[1]);
 	return 0;
 }
@@ -3663,7 +3706,7 @@ public int MenuHandler_Leaderboard(Menu menu, MenuAction action, int client, int
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3817,7 +3860,10 @@ DataPack NewReply(int client)
 	return pack;
 }
 
-/** Reads what NewReply wrote: the client to answer (0 = the server console), or -1 when the player left. */
+/**
+ * Reads what NewReply wrote: the client to answer (0 = the server console), or -1 when the player left. Or is loading
+ * the next map: PrintToChat throws for a client who is not in game, and the callback stopped there.
+ */
 int ReadReplyTarget(DataPack pack, ReplySource &source)
 {
 	pack.Reset();
@@ -3826,7 +3872,7 @@ int ReadReplyTarget(DataPack pack, ReplySource &source)
 	if (userid == 0)
 		return 0;
 	int client = GetClientOfUserId(userid);
-	return client > 0 ? client : -1;
+	return client > 0 && IsClientInGame(client) ? client : -1;
 }
 
 /** The console, generic admins and root admins (testing the bit of the generic flag would miss a root-only admin). */

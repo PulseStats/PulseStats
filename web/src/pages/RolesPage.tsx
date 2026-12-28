@@ -3,7 +3,8 @@
  *
  * The checkbox grid is built from the API's own catalog (`GET /api/roles/permissions`), so a permission added to
  * the daemon shows up here without touching the panel. A group header toggles the group wildcard (`servers.*`),
- * which is how a role says "everything about servers, including what we add later".
+ * which is how a role says "everything about servers, including what we add later". A permission is on when the
+ * API would grant it: by its name or by the wildcard of its own prefix, which is not always its group's.
  *
  * The Administrator role is shown read-only: the API refuses to take `*` away from it, because that is the one
  * change that could lock everyone out of the panel.
@@ -18,6 +19,11 @@ import { IconPlus } from "../components/icons";
 import { Badge, Can, Card, ErrorBox, Modal, Spinner, errorText, useConfirm, useToast } from "../components/ui";
 
 const EMPTY_DRAFT = { name: "", description: "", permissions: ["panel.view"] };
+
+/** Whether a role's list gives a permission through a wildcard: its own prefix's, as the API reads it. */
+function byWildcard(granted: string[], permission: string): boolean {
+  return granted.includes("*") || granted.includes(`${permission.split(".", 1)[0]}.*`);
+}
 
 export default function RolesPage() {
   const { refresh } = useAuth();
@@ -52,6 +58,18 @@ export default function RolesPage() {
       permissions: previous.permissions.includes(permission)
         ? previous.permissions.filter((item) => item !== permission)
         : [...previous.permissions, permission],
+    }));
+  }
+
+  // "Everything" in a group: its wildcard, and by name what the group shows under another prefix (roles.* and
+  // audit.view among the users), which that wildcard does not give
+  function toggleGroup(everything: string[], on: boolean) {
+    setDraft((previous) => ({
+      ...previous,
+      permissions: [
+        ...previous.permissions.filter((item) => !everything.includes(item)),
+        ...(on ? everything : []),
+      ],
     }));
   }
 
@@ -217,9 +235,15 @@ export default function RolesPage() {
               <div className="perm-groups">
                 {Object.entries(groups).map(([group, definition]) => {
                   const wildcard = `${group}.*`;
-                  const wholeGroup = draft.permissions.includes(wildcard);
                   const entries = Object.entries(definition.permissions);
-                  const on = wholeGroup ? entries.length : entries.filter(([permission]) => draft.permissions.includes(permission)).length;
+                  const everything = [
+                    wildcard,
+                    ...entries.map(([permission]) => permission).filter((permission) => !byWildcard([wildcard], permission)),
+                  ];
+                  const has = (permission: string) =>
+                    byWildcard(draft.permissions, permission) || draft.permissions.includes(permission);
+                  const wholeGroup = everything.every(has);
+                  const on = entries.filter(([permission]) => has(permission)).length;
                   return (
                     <fieldset key={group} className={`perm-group${on > 0 ? " some" : ""}${wholeGroup ? " all" : ""}`}>
                       <legend className="perm-group-head">
@@ -233,7 +257,7 @@ export default function RolesPage() {
                             className="toggle"
                             checked={wholeGroup}
                             disabled={editingAdministrator}
-                            onChange={() => toggle(wildcard)}
+                            onChange={() => toggleGroup(everything, !wholeGroup)}
                           />
                           Everything
                         </label>
@@ -243,8 +267,8 @@ export default function RolesPage() {
                           <input
                             type="checkbox"
                             className="toggle"
-                            checked={wholeGroup || draft.permissions.includes(permission)}
-                            disabled={wholeGroup || editingAdministrator}
+                            checked={has(permission)}
+                            disabled={wholeGroup || byWildcard(draft.permissions, permission) || editingAdministrator}
                             onChange={() => toggle(permission)}
                           />
                           <span>

@@ -436,12 +436,18 @@ class MemoryWebRepository:
             )
         return resolved
 
-    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+    def hidden_profiles(self, type_id: int, target_names: Collection[str]) -> set[str]:
+        return {str(name) for name in target_names
+                if self._profile_of(self.repository.entities.get((int(type_id), str(name)), 0))["hide_profile"]}
+
+    def entity_ids_named(self, type_id: int, search: str, hidden: bool = True) -> list[str]:
         found = []
         for (entity_type_id, target_name), entity_id in self.repository.entities.items():
             if entity_type_id != int(type_id):
                 continue
             profile = self.repository.players.get(entity_id) or {}
+            if profile.get("hide_profile") and not hidden:
+                continue
             data = self._data_of(entity_id)
             haystack = f"{target_name} {profile.get('current_name') or ''} {data.get('display_name') or ''}"
             if search.lower() in haystack.lower() or str(target_name) == search_steam64(search):

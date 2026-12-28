@@ -17,7 +17,8 @@ role editor renders.
 In the panel, **Users → New user** and **Roles → New role** / **Edit** open a form in a dialog. A new user is given
 a name, a username and a password (with a button to show it and a strength meter), and a role picked from cards that
 say what each one allows. A role's permissions are switches grouped by area, each group with an **Everything** switch
-(its wildcard, `servers.*`) and a count of what is on. What was done, or why the API refused it, comes as a
+(its wildcard, `servers.*`, plus by name the few that wildcard does not cover: `hidden.view` in the panel's group,
+`roles.view`, `roles.manage` and `audit.view` in the users') and a count of what is on. What was done, or why the API refused it, comes as a
 notification; a refusal while filling a form stays in the dialog, beside what can be fixed.
 
 The built-in roles are created on the first start (editable, not deletable):
@@ -33,6 +34,11 @@ The built-in roles are created on the first start (editable, not deletable):
 is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
 hidden servers and hidden stats are only ever serialized for someone holding `hidden.view` (hiding a game hides its
 servers too), and player IPs (plus the profiles of players who set `hide_profile`) need `players.view_sensitive`.
+Without it such a player is **Hidden player** wherever a row about somebody else has to stay (the opponents of a profile,
+the chat log), and no search or filter finds them by their name or their SteamID.
+
+**Players and the other entities.** Deleting an entity takes `entities.manage`; a player, whose whole history goes too, takes
+`players.manage` as well. Correcting a player's values takes `entities.manage` and `players.view`. So a role that looks after the weapons and the maps (`entities.manage`) cannot delete a player.
 
 **Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
 example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the
@@ -74,7 +80,8 @@ that is a credential (`Steam.WebAPIKey`) is masked there, down to its last four 
 A few rules keep the permissions honest:
 
 * A role or a user can only be given what the person doing it holds: `users.manage` or `roles.manage` alone cannot
-  create an administrator, and a user can only be edited by someone whose role covers theirs.
+  create an administrator, and a user can only be edited by someone whose role covers theirs. `*` is only covered by
+  `*`: a role with every single permission is not an administrator and cannot make one.
 * The `WebAPI.*`, `PulseStats.*` and `Logging.*` settings (who gets in, where the daemon listens and logs, which game
   servers may connect) can only be written by a role with `*`.
 * A browser write (session cookie) must carry an `X-Requested-With` header, which the panel always sends and another
@@ -84,7 +91,7 @@ A few rules keep the permissions honest:
   address and username: signing in to your own account clears your address, not the guesses it made at another
   one. An IPv6 address counts by its /64. A sign-in is counted as soon as it starts, so parallel requests do not
   get around it, and only a couple of passwords are checked at a time, so a burst of logins queues instead of
-  slowing the whole website down.
+  slowing the whole website down. The current password asked for when you change yours counts as a sign-in too.
 * A username is never locked for everybody: when it fails ten times the limit in a minute, from many addresses,
   only the addresses that already failed for it are refused. You can always sign in with the right password from
   an address that has not been guessing.
