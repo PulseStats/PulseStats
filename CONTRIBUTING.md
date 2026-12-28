@@ -19,7 +19,7 @@ Thanks for helping! This file is the short version; the docs have the rest:
    pip install -r requirements.txt -r requirements-dev.txt
    ruff check .
    python -m pytest tests/test_<what you changed>.py     # the whole suite is slow: run the files you touched
-   cd web && npm ci && npm run build                     # the website
+   cd web && npm ci && npm test && npm run build         # the website
    mkdocs build --strict                                 # the docs (pip install -r docs/requirements.txt)
    ```
 

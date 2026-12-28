@@ -16,6 +16,7 @@ The tests need no MySQL and no network: they start a real daemon (real TCP serve
 | the web API | `tests/test_web_api.py` (the biggest: several minutes) |
 | settings | `tests/test_config.py` |
 | the website's styles | `tests/test_panel_styles.py` |
+| the website's code | `cd web && npm test` (`web/tests`: what the editors write back, links, columns, formats) |
 
 ## What the special tests check
 
