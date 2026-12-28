@@ -62,7 +62,8 @@ as much. The place is worked out when the map starts and kept until it ends.
 | `map_announce_seconds` | `-1` | Says in chat what a win pays now, at every round start that counts. `240`: only in the map's first 4 minutes. `0`: never. |
 
 Alive means alive when the round is won **and a second later**: a human the winning nuke kills too is no winner, and one who
-respawns after it is not either.
+respawns after it is not either. Whoever turned into a zombie in the round, a Mother Zombie too, and is a human again at its end
+gets no points for the win, nor for a solo, duo or trio.
 
 **The last humans alive get more.** When the humans win with one, two or three of them alive, each of those gets this on top of
 the win:

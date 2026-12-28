@@ -1293,6 +1293,37 @@
         },
         {
             "entity_type": "player",
+            "info_key": "round_zombie",
+            "display_name": "Turned into a zombie this round",
+            "is_hidden": true,
+            "description": "Whether they turned into a zombie this round, Mother Zombies too. Back as a human, the humans' win gives them no points. Not a human a zombie killed without infecting them.",
+            "value_config": {
+                "section": "general",
+                "type": "bool",
+                "initial": false,
+                "events": {
+                    "player_infect": {
+                        "role": "victim",
+                        "absolute": [
+                            {
+                                "if": "not event.killed",
+                                "then": true
+                            }
+                        ]
+                    },
+                    "round_start": {
+                        "role": "this",
+                        "absolute": false
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": false
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "info_key": "round_defending_points",
             "display_name": "Defending points this round",
             "is_hidden": true,
@@ -4697,7 +4728,7 @@
             "entity_type": "server",
             "stat_key": "map_winners_rewarded",
             "display_name": "Map win points given",
-            "description": "At round_end, ONE loop gives the winners css_zescape.map_win_payout (the humans) or css_zescape.zombie_win_payout (the zombies) and tells them. Who: css_zescape.map_win_who.",
+            "description": "At round_end, ONE loop gives the winners css_zescape.map_win_payout (the humans) or css_zescape.zombie_win_payout (the zombies) and tells them. Who: css_zescape.map_win_who, but no human who was a zombie this round.",
             "value_config": {
                 "period_tracked": true,
                 "section": "teams",
@@ -4728,7 +4759,7 @@
                                     "for": "player in server.online_players",
                                     "do": [
                                         {
-                                            "if": "player.infos.current_team.target_name == event.winner and (config.css_zescape.round_alive or config.css_zescape.map_win_who == 'team')",
+                                            "if": "player.infos.current_team.target_name == event.winner and (config.css_zescape.round_alive or config.css_zescape.map_win_who == 'team') and not (event.winner == 'humans' and player.infos.round_zombie == true)",
                                             "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' points{default} {grey}(', format_num(player.stats.skill + variables.map_win_payout), '){default} for winning the round')) or True)"
                                         }
                                     ]
@@ -4787,7 +4818,7 @@
                                     "for": "player in server.online_players",
                                     "do": [
                                         {
-                                            "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == 'humans'",
+                                            "if": "config.css_zescape.round_alive and player.infos.current_team.target_name == 'humans' and player.infos.round_zombie != true",
                                             "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.small_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.small_win_payout), ' more point' if variables.small_win_payout == 1 else ' more points', '{default} for a {olive}', ['solo', 'duo', 'trio'][variables.small_win_alive - 1], ' win')) or True)"
                                         }
                                     ]

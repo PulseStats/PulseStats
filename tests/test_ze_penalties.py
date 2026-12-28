@@ -191,6 +191,31 @@ class PenaltyTests(ZeServer):
         self.assertEqual(self.skills()[1], 1999)
         self.assertEqual((await self.lose(30, 10))[1], 2)
 
+    async def test_a_zombie_who_is_back_as_a_human_gets_no_points_for_the_win(self):
+        await self.begin(map_win_points=25, trio_win_points=5, mother_loss_points_lost=0, infected_points_lost=0,
+                         infect_skill_points=0)
+        await self.infect(ALICE, attacker=None, mother=True)
+        await self.infect(BOB)
+        for player in (ALICE, BOB):
+            await self.push("player_team", player=player, team="zombies", oldteam="humans")
+            await self.spectate(player, "zombies", "humans")
+        await self.infect(CARL, killed=True)                                       # killed, never a zombie
+        await self.client.request({"method": "push", "push": {"type": "player", "action": "alive",
+                                                              "player": {"unique_id": DAVE, "alive": False}}})
+        before = self.skills()
+        await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
+        self.assertEqual([now - was for was, now in zip(before, self.skills(), strict=True)], [0, 0, 30, 0])
+        await self.push("round_start", map="ze_test")                              # the next round pays them again
+        before = self.skills()
+        await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
+        self.assertEqual([now - was for was, now in zip(before, self.skills(), strict=True)], [30, 30, 30, 0])
+
+    async def test_a_zombie_back_as_a_zombie_is_paid_for_the_zombies_win(self):
+        await self.begin(zombie_win_points=0, mother_zombie_win_points=5)
+        await self.infect(ALICE, attacker=None, mother=True)
+        await self.push("round_end", team="zombies", winner="zombies", map="ze_test", duration=300)
+        self.assertEqual(self.skills()[0], 2005)
+
     async def test_a_human_who_spectates_still_loses_the_round_on_an_easy_map(self):
         await self.begin(mother_zombie_win_points=0)
         await self.spectate(BOB, "humans")                                         # and stays there
