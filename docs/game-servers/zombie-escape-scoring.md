@@ -3,7 +3,7 @@
 !!! abstract "In short"
     - Every round the humans win pays the ones alive, by how often the map is played. A boss taken down pays every human 1 point, and the players who hit it up to 8 by how much they did.
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
-    - A human gets a point for every 100 damage per zombie there is, from 1250 (`human_damage_required`) to 4000 (`human_damage_most`). On a Nemesis or a Knife map it takes 5000 with 16 players or fewer (`fixed_map_damage_least`), growing to 10000 (`special_map_damage_required`) and 20000 (`knife_map_damage_required`) with 64.
+    - A human gets a point for so much damage to zombies (`human_damage_needed`), more with more active players and more on a map that is played more: 40000 on the most played Normal map with 64 players, 4000 on one that pays in full. [The tables](../packs/formulas.md#2-how-many-are-playing).
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
     - A few things cost points: being infected 1, a boss that wipes the humans 1 or 2, a round lost as a Mother Zombie 1, leaving as a Mother Zombie 5. Never more than 5 in a round, and nothing below 1500 points ([below](#what-costs-points)).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
@@ -25,7 +25,7 @@ part = players / crowd_full_players      held between crowd_min_percent and 100%
 | `crowd_min_percent` | `25` | The least a quiet server pays. |
 
 With 32 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending is
-the other way round: fewer people need less damage for a point, as [the tables](../packs/formulas.md#2-how-many-are-playing) say. The players are the ones `MinPlayers`
+the other way round: fewer people need less damage for a point, and a map played less does too, as [the tables](../packs/formulas.md#2-how-many-are-playing) say. The players are the ones `MinPlayers`
 counts: playing, not spectating or AFK, and no bots (`MinPlayersActive`, `MinPlayersBot`). They are counted when the
 round ends, the boss falls or the hit lands.
 
