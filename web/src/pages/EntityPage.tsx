@@ -313,6 +313,8 @@ export default function EntityPage() {
   }
 
   const editable = can("entities.manage");
+  // what the API asks for: a player and their history take one more permission
+  const deletable = editable && (data.type !== "player" || can("players.manage"));
   const pending = Object.keys(edits).length + Object.keys(infoEdits).length;
   const isPlayerLike = data.type === "player";
   const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
@@ -515,10 +517,12 @@ export default function EntityPage() {
             <button type="button" className="button ghost small" onClick={() => setEditingMedia(true)}>
               <IconImage /> Name and image
             </button>
+          </Can>
+          {deletable && (
             <button type="button" className="button danger ghost small" onClick={remove}>
               <IconTrash /> Delete
             </button>
-          </Can>
+          )}
         </div>
       </header>
 

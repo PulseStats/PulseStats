@@ -1441,6 +1441,8 @@ async def edit_entity_values(
     Correct an entity's stat/info values. This is the panel's version of the plugin's `edit` request: it goes
     through the daemon, so limits are applied, the value is what the game server sees from now on, and the change
     is written by the next flush. Nothing is logged as an event and no period counter moves (it is a correction).
+
+    A player needs `players.view` too: the answer is their whole page.
     """
     sent = body.model_dump(exclude_unset=True)
     media = [field for field in ("display_name", "image") if field in sent]
@@ -1458,6 +1460,8 @@ async def edit_entity_values(
     if not body.stats and not body.infos and not media and not own_links:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     entity_type = get_entity_type(server, code)
+    if entity_type.is_player:
+        _require(viewer, perms.PERM_PLAYERS_VIEW)
     # a correction, never a creation: edit_values() would create an unknown name of an auto-create type, so a typo
     # in the panel would insert a junk entity
     row = await context.run(repository.get_entity_row, entity_type.id, target_name)
@@ -1533,6 +1537,7 @@ async def delete_entity(
 ) -> dict:
     """
     Delete an entity and everything that belongs to it (values, sessions, period rows, awards: ON DELETE CASCADE).
+    A player takes `players.manage` as well: their whole history goes with them.
 
     It runs under the server's flush lock, so no flush can start in between, and in this order: what the entity
     already changed is written, the cached object and its counters in the open periods are forgotten, the row is
@@ -1540,6 +1545,8 @@ async def delete_entity(
     Otherwise the next flush or period close would write rows for an id that no longer exists, and keep failing.
     """
     entity_type = get_entity_type(server, code)
+    if entity_type.is_player:
+        _require(viewer, perms.PERM_PLAYERS_MANAGE)
     if entity_type.code == "server":
         raise HTTPException(status.HTTP_409_CONFLICT, "The server entity cannot be deleted")
 

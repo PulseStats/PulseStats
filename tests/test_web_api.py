@@ -939,6 +939,48 @@ class WriteRoutesTests(WebBase):
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(len(self.web_repo.deleted_entities), 1)
 
+    async def player_leaves(self):
+        await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "disconnect", "player": {"unique_id": A}}})
+
+    async def test_a_player_takes_the_players_permissions(self):
+        """entities.manage alone neither deletes a player nor reads one back through an edit."""
+        base = [perms.PERM_PANEL_VIEW, perms.PERM_SERVERS_VIEW]
+        self.web_repo.create_role("Mapper", "", [*base, "entities.*"])
+        self.web_repo.create_role("Corrector", "", [*base, "entities.*", perms.PERM_PLAYERS_VIEW])
+        self.web_repo.create_role("Remover", "", [*base, "entities.*", perms.PERM_PLAYERS_MANAGE])
+        self.web_repo.create_role("Privacy", "", [*base, perms.PERM_PLAYERS_MANAGE])
+        mapper, corrector, remover, privacy = [await self.as_role(name, name.lower(), f"{name}-password")
+                                               for name in ("Mapper", "Corrector", "Remover", "Privacy")]
+        await self.player_leaves()
+        player, weapon = f"/api/servers/test1/entities/player/{A}", "/api/servers/test1/entities/weapon/ak47"
+        edit = {"stats": {"kills": 42}}
+
+        for client, name in ((mapper, perms.PERM_PLAYERS_VIEW), (privacy, perms.PERM_ENTITIES_MANAGE)):
+            refused = await client.patch(player, edit)
+            self.assertEqual(refused.status, 403, refused.text)
+            self.assertIn(name, refused.json()["detail"])
+        self.assertEqual((await corrector.patch(player, edit)).status, 200)
+
+        for client in (mapper, corrector):
+            refused = await client.delete(player)
+            self.assertEqual(refused.status, 403, refused.text)
+            self.assertIn(perms.PERM_PLAYERS_MANAGE, refused.json()["detail"])
+        self.assertEqual((await privacy.delete(player)).status, 403)
+        self.assertEqual((await privacy.delete(weapon)).status, 403)
+        self.assertEqual((await WebClient(self.app).delete(player)).status, 401)
+        self.assertEqual(self.web_repo.deleted_entities, [])
+
+        self.assertEqual((await remover.delete(player)).status, 200)
+        self.assertEqual((await mapper.delete(weapon)).status, 200)
+
+    async def test_the_builtin_roles_delete_players_as_before(self):
+        for role, status in (("Moderator", 403), ("Manager", 200)):
+            await self.player_leaves()
+            client = await self.as_role(role, role.lower(), f"{role}-password")
+            deleted = await client.delete(f"/api/servers/test1/entities/player/{A}")
+            self.assertEqual(deleted.status, status, f"{role}: {deleted.text}")
+
     async def test_the_server_entity_cannot_be_deleted(self):
         admin = await self.as_admin()
         response = await admin.delete("/api/servers/test1/entities/server/test1")
