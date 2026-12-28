@@ -330,6 +330,8 @@ class PlayerManager:
         # (release_guess): the client still under it on this server is not them, and its events are not credited
         # to them (EventManager._resolve_role) until that id has a session here again. The last 256 are kept.
         self._released: dict[str, None] = {}
+        # the closes the database refused (it was down): the arguments of close_player_session, for retry_closes()
+        self._unclosed: list[tuple[int, datetime, dict, dict | None]] = []
         self._warned_mode: Any = None
 
     # ----------------------------------------------------------------------------------
@@ -1404,6 +1406,7 @@ class PlayerManager:
             session.closing = False      # nothing was removed: a later call may still end the visit
             raise
         if self.sessions.get(session.unique_id) is not session:
+            await self._close_row(session, totals)
             return session    # replaced while the event was processed (the player connected again)
         self.server.period_manager.count_active([session])       # the last of what they played on this map
         del self.sessions[session.unique_id]
@@ -1418,13 +1421,39 @@ class PlayerManager:
                 if session.trusted:
                     await asyncio.to_thread(self.server.repository.touch_player, player_id)
                     session.player.last_seen = utcnow()      # what touch_player wrote, while they stay cached
-                if session.db_id is not None:
-                    await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals,
-                                            session.moved_stats())
             except Exception:
-                self.logger.exception("Could not close the session of player %s", unique_id)
+                self.logger.exception("Could not write when player %s was last seen", unique_id)
+            await self._close_row(session, totals)
         await self.server.notify_counting()              # #254: one fewer player may be one too few to count
         return session
+
+    async def _close_row(self, session: PlayerSession, totals: dict) -> None:
+        """
+        Close the row of a visit whose player_disconnect was counted. A row left open would be taken for a visit
+        nobody ended, and the next start would add its seconds to the player's stats again (close_stale_sessions):
+        what the database refuses is kept for retry_closes().
+        """
+        if session.db_id is None:
+            return
+        close = (session.db_id, utcnow(), totals, session.moved_stats())
+        try:
+            await asyncio.to_thread(self.server.repository.close_player_session, *close)
+        except Exception:
+            self.logger.exception("Could not close the session of player %s, it is tried again", session.unique_id)
+            self._unclosed.append(close)
+
+    async def retry_closes(self) -> None:
+        """Close the rows _close_row() could not. Server.flush() calls it, under its lock, once its write worked."""
+        while self._unclosed:
+            close = self._unclosed[0]
+            try:
+                await asyncio.to_thread(self.server.repository.close_player_session, *close)
+            except Exception as e:
+                # behind the others, so that one row alone cannot hold them back
+                self._unclosed.append(self._unclosed.pop(0))
+                self.logger.warning("Could not close %d player session(s) yet: %s", len(self._unclosed), e)
+                return
+            self._unclosed.pop(0)
 
     async def _fire_disconnect(self, session: PlayerSession) -> dict:
         """The events that end a visit (player_team_time, player_disconnect). Returns the session's totals."""

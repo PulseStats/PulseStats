@@ -307,6 +307,7 @@ class Server:
                 batch.server_seqs[self.id] = self.processed_seq
 
             if batch.is_empty:
+                await self.player_manager.retry_closes()
                 self._evict_after_flush()
                 return 0
             try:
@@ -324,6 +325,7 @@ class Server:
             if self._dropped_logged_at is not None:
                 self._log_dropped()                 # the rest of the count, and the next outage warns at once
                 self._dropped_logged_at = None
+            await self.player_manager.retry_closes()    # after the write: the visits' seconds are stored by now
             self._evict_after_flush()
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
                     + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes)
