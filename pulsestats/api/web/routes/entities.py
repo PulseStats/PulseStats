@@ -140,6 +140,10 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
     inputs = ser.combined_inputs(player_type, definitions)
     totals = await context.run(repository.holders_stat_totals, definition.id, [stat.id for stat in inputs], [code])
     payload["players_stats"] = ser.combined_stats(player_type, definitions, players, totals.get(code, {}), inputs)
+    # the categories of the members' type, which is what `section` of each of those stats names
+    payload["players_sections"] = player_type.sections
+    main = server.main_stat(player_type)
+    payload["players_main_stat"] = main.stat_key if main is not None else None
     # The head of its page (#330): what the members' own ranking list shows of each of them - their main stats,
     # in that order - added up, and how long they played together. The defaults of its tiles (`tiles`, #545).
     combined = {stat["stat_key"] for stat in payload["players_stats"]}

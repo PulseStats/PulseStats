@@ -127,5 +127,7 @@ def combined_stats(entity_type: EntityType, definitions: Sequence[EntityStatDefi
             "is_main": definition.is_main,
             "is_leaderboard": definition.is_leaderboard,
             "is_derived": definition.is_derived,
+            # the members' type's category it is shown in, as on one member's page (entity/sections.py)
+            "section": entity_type.section_of(definition),
         })
     return combined

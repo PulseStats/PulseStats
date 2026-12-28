@@ -318,6 +318,11 @@ class CountryCombinedStatsTests(WebBase):
         for key in ("kills", "deaths", "playtime"):
             self.assertEqual(combined[key]["value"], self.together(key, A, B), key)
         self.assertEqual(combined["playtime"]["type"], "duration")       # formatted like a player's
+        # ...and in the categories of a player's page
+        self.assertEqual(payload["players_sections"], player_type.sections)
+        self.assertEqual({key: stat["section"] for key, stat in combined.items()},
+                         {key: player_type.section_of(player_type.stats[key]) for key in combined})
+        self.assertEqual(payload["players_main_stat"], self.server.main_stat(player_type).stat_key)
 
     async def test_a_derived_stat_is_its_formula_over_the_totals(self):
         """K/D of France is France's kills over France's deaths, not Alice's ratio plus Bob's."""
