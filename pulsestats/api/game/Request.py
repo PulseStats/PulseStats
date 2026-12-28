@@ -612,7 +612,7 @@ class GetRequest(Request):
     def _self_viewer(self, viewer_id: str | None) -> str | None:
         """
         The `viewer_id` a request may treat as "the player themself" (a hidden profile, their privacy, their own
-        row of a leaderboard), or None. #737: the id a client is counted under without Steam's word - an IP
+        hidden rank), or None. #737: the id a client is counted under without Steam's word - an IP
         match's guess, an id they announced, `ANON_<userid>` - is not them, whatever it says: their live session
         on this server must be a validated one. With no live session the id is taken as it was before.
         """
@@ -1355,6 +1355,8 @@ class GetRequest(Request):
 
         With `group` ({"entity_type": "clan", "target_name": ...}) only the members of that clan or country are
         ranked, by any stat its page shows that is stored (`rankable` in `get group`), not only the leaderboard ones.
+
+        A player who hides their rank or profile is in no ranking, for anybody: not for an admin, nor for themselves.
         """
         if get.get("group") is not None:
             return await self._get_group_top(get)
@@ -1381,7 +1383,6 @@ class GetRequest(Request):
             raise RequestError("Unknown stat, or it is not a leaderboard stat")
         limit = get.get("limit", 10)
         offset = get.get("offset", 0)
-        viewer_id, viewer_is_admin = self._viewer(get)
         if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (limit, offset)) or limit > 100:
             raise RequestError("limit must be 0-100 and offset >= 0")
 
@@ -1389,8 +1390,7 @@ class GetRequest(Request):
         await self.server.flush()
         rows = await asyncio.to_thread(
             self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset,
-            viewer_id,
-            entity_type.is_player and not viewer_is_admin, info_filter, stat_filter,
+            entity_type.is_player, info_filter, stat_filter,
             self.server.ranking_rules() if entity_type.is_player else None,
         )
         for row in rows:
@@ -1517,9 +1517,8 @@ class GetRequest(Request):
         members_limit = get.get("members_limit", 50)
         if not isinstance(members_limit, int) or isinstance(members_limit, bool) or not 0 <= members_limit <= 100:
             raise RequestError("'members_limit' must be 0-100")
-        viewer_id, _admin = self._viewer(get)
         members_type, _link = self.server.entity_manager.subtype_link(group_type)
-        members = await self._group_members(group_type, target, members_limit, viewer_id)
+        members = await self._group_members(group_type, target, members_limit)
         return self.ok({"entity_type": group_type.code, "group": True, "type_name": group_type.display_name,
                         **entry, "position": position, "total": len(rows), "ranking": self._group_how,
                         "stat_key": stat.stat_key if stat else None,
@@ -1532,8 +1531,7 @@ class GetRequest(Request):
                         "favourites": await self._group_favourites(group_type, target, entry["members"]),
                         "infos": await self._group_infos(group_type, target)})
 
-    async def _group_members(self, group_type: Any, target: str, limit: int,
-                             viewer_id: str | None) -> dict[str, Any]:
+    async def _group_members(self, group_type: Any, target: str, limit: int) -> dict[str, Any]:
         """
         The members of one group, best first by their own type's main stat (what their ranking list shows): the
         "Players" tab of a country's page. Players who hide their rank are left out, as on every leaderboard.
@@ -1544,7 +1542,7 @@ class GetRequest(Request):
         if main is None or main.is_derived or limit == 0:
             return {"members_stat": None, "members_list": []}
         rows = await asyncio.to_thread(self.handler.repository.get_leaderboard, main.id, main.stat_type, limit, 0,
-                                       viewer_id, members_type.is_player, (link.id, target), None,
+                                       members_type.is_player, (link.id, target), None,
                                        self.server.ranking_rules() if members_type.is_player else None)
         listed = []
         for row in rows:
@@ -1576,11 +1574,10 @@ class GetRequest(Request):
         limit = get.get("limit", 10)
         if not isinstance(limit, int) or isinstance(limit, bool) or not 0 <= limit <= 100:
             raise RequestError("limit must be 0-100")
-        viewer_id, viewer_is_admin = self._viewer(get)
         await self.server.flush()
         rows = await asyncio.to_thread(
-            self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, 0, viewer_id,
-            members_type.is_player and not viewer_is_admin, (link.id, target), None,
+            self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, 0,
+            members_type.is_player, (link.id, target), None,
             self.server.ranking_rules() if members_type.is_player else None)
         for row in rows:
             if not row.get("name"):

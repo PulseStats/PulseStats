@@ -135,7 +135,7 @@ out: it is always the server that sends the request, and another name is refused
   player with the type's initial values and `anonymous: true`, which the rules of its role run on so the others'
   formulas and messages read right, and which is thrown away with the event (nothing of it is stored, reported or
   counted in a period; the event log keeps the name in the event's data, with no participant row). A `viewer_id`
-  is never taken for the player themself (a hidden profile, `privacy`, their own leaderboard row) when it is
+  is never taken for the player themself (a hidden profile, `privacy`, their own hidden rank) when it is
   an `ANON_` name or the id of a session opened this way.
 - **Clans**: `clan_id` is the player's `cl_clanid`, sent on `connect` and by the `clan` action when it changes; `"0"`
   is no clan. A player's clan changes at most once every 5 minutes, reconnects included: a change that comes sooner

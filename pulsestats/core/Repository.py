@@ -894,7 +894,7 @@ class Repository:
 
     def get_leaderboard(
         self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,
-        viewer_id: str | None = None, exclude_hidden_players: bool = False,
+        exclude_hidden_players: bool = False,
         info_filter: tuple[int, str] | None = None, stat_filter: tuple[int, str, str, Any] | None = None,
         rules: RankingRules | None = None,
     ) -> list[dict[str, Any]]:
@@ -906,8 +906,7 @@ class Repository:
         conditions = ""
         params: list[Any] = [stat_id]
         if exclude_hidden_players:
-            conditions += "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0) OR e.target_name = %s) "
-            params.append(viewer_id or "")
+            conditions += "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
         if info_filter is not None:
             conditions += ("AND EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
                            "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s) ")
