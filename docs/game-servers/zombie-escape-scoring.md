@@ -121,7 +121,8 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 A map is **easy** when the humans won 60% of its rounds or more (`easy_map_win_percent`), over 10 rounds at least
 (`easy_map_rounds`): **Humans win (%)** on the map's page. Everybody the round took as a human loses it - infected, killed by a
-boss or by the map, gone to spectate, or still alive at its end - and never a Mother Zombie or somebody who joined or spawned as a zombie.
+boss or by the map, gone to spectate, or still alive at its end - and never a Mother Zombie, somebody who joined or spawned as a zombie,
+or somebody who joined too late to spawn.
 
 `0` turns one off. What limits them, for everybody:
 
