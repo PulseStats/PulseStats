@@ -65,6 +65,21 @@ class MainStatLogTests(WebBase):
         await self.server.flush()
         self.assertEqual(len(self.logged(A)), 1)
 
+    async def test_a_flush_stored_without_an_answer_logs_each_change_once(self):
+        await self.game.push_events(death(1, A, B))
+        write = self.repo.write_batch
+
+        def lost(batch):
+            write(batch)
+            raise RuntimeError("Lost connection to MySQL server during query")
+        self.repo.write_batch = lost
+        with self.assertRaises(RuntimeError):
+            await self.server.flush()
+        self.repo.write_batch = write
+        await self.game.push_events(death(2, A, B))
+        await self.server.flush()
+        self.assertEqual(len(self.logged(A)), 2)
+
     async def test_the_profile_says_where_the_points_came_from(self):
         await self.game.push_events(death(1, A, B), death(2, A, B))
         await self.game.request({"method": "push", "push": {

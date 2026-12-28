@@ -117,6 +117,48 @@ class EventBreakdownTests(unittest.IsolatedAsyncioTestCase):
         await self.server.flush()
         self.assertEqual(self.against("lasermachine", BOB)["boss_damage"], 1500)
 
+    async def lose_the_answer(self, stored):
+        """A flush that fails: after the database committed it when `stored`, before otherwise."""
+        write = self.repo.write_batch
+
+        def fail(batch):
+            if stored:
+                write(batch)
+            raise RuntimeError("Lost connection to MySQL server during query")
+        self.repo.write_batch = fail
+        with self.assertRaises(RuntimeError):
+            await self.server.flush()
+        self.repo.write_batch = write
+
+    async def test_a_flush_stored_without_an_answer_is_not_added_twice(self):
+        await self.fight("lasermachine", {BOB: 1000}, dead=False)
+        await self.lose_the_answer(stored=True)
+        await self.fight("lasermachine", {BOB: 500}, start=False, dead=False)
+        await self.server.flush()
+        self.assertEqual(self.against("lasermachine", BOB)["boss_damage"], 1500)
+        self.assertEqual(self.server.flushed_seq, self.seq)
+
+    async def test_a_reset_drops_what_a_failed_flush_still_holds(self):
+        await self.fight("lasermachine", {BOB: 1000}, dead=False)
+        await self.lose_the_answer(stored=False)
+        self.server.forget_event_breakdowns({self.ids("player", BOB)}, as_scope=False)
+        await self.server.flush()
+        self.assertEqual(self.against("lasermachine", BOB), {})
+
+    async def test_nothing_is_lost_while_the_database_cannot_be_asked(self):
+        await self.fight("lasermachine", {BOB: 1000}, dead=False)
+        await self.lose_the_answer(stored=False)
+        ask = self.repo.stored_seq
+
+        def down(server_id):
+            raise RuntimeError("the database is down")
+        self.repo.stored_seq = down
+        with self.assertRaises(RuntimeError):
+            await self.server.flush()
+        self.repo.stored_seq = ask
+        await self.server.flush()
+        self.assertEqual(self.against("lasermachine", BOB)["boss_damage"], 1000)
+
     async def test_a_reset_or_a_delete_drops_what_is_not_written_yet(self):
         await self.fight("lasermachine", {BOB: 1000}, dead=False)
         self.server.forget_event_breakdowns({self.ids("player", BOB)}, as_scope=False)
