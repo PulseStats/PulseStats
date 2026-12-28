@@ -118,6 +118,8 @@ ConVar g_cvMenuCooldown;
 ConVar g_cvTopCount;
 float g_fNextCommand[MAXPLAYERS + 1];
 float g_fNextMenuStep[MAXPLAYERS + 1];
+// the menu of ours this client has open, null when none is (another plugin's menu is not in it): OnPluginEnd
+Menu g_hOpenMenu[MAXPLAYERS + 1];
 
 // The two `!stats` entries that are not a stat, sitting where an entity type code goes. A '#' starts no
 // valid entity type code, so neither can ever collide with a real one.
@@ -194,6 +196,19 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_psclans", Command_Clans, "sm_psclans - sm_clans");
 	RegConsoleCmd("sm_pscountry", Command_Country, "sm_pscountry [player] - sm_country");
 	RegConsoleCmd("sm_pscountries", Command_Countries, "sm_pscountries - sm_countries");
+}
+
+/**
+ * Unloaded with one of our menus open, SourceMod frees that menu while it is destroying the plugin and the game
+ * server crashes: they are closed first. Only ours - another plugin's menu on the same screen stays.
+ */
+public void OnPluginEnd()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_hOpenMenu[client] != null)
+			g_hOpenMenu[client].Cancel();         // its handler frees it (MenuAction_End, FreePulseMenu)
+	}
 }
 
 public void OnClientDisconnect(int client)
@@ -569,7 +584,7 @@ public Action Command_Help(int client, int args)
 public int MenuHandler_Help(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
-		delete menu;
+		FreePulseMenu(menu);
 	else if (action == MenuAction_Select)
 	{
 		char command[64];
@@ -1417,7 +1432,7 @@ public int MenuHandler_Badges(Menu menu, MenuAction action, int client, int item
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack && client > 0)
@@ -1898,7 +1913,7 @@ public int MenuHandler_Group(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	char info[PS_MENU_ITEM_LENGTH];
@@ -2284,7 +2299,7 @@ public int MenuHandler_Compare(Menu menu, MenuAction action, int client, int ite
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -2796,7 +2811,7 @@ public int MenuHandler_Session(Menu menu, MenuAction action, int client, int ite
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3507,7 +3522,20 @@ void DisplayPulseMenu(int client, Menu menu)
 	if (!HasSlotItem(menu))
 		menu.AddItem("", " ", ITEMDRAW_SPACER);
 	FitPages(menu);
-	menu.Display(client, MENU_TIME_FOREVER);
+	// the menu it replaces ends inside Display, so this one is remembered after it
+	if (menu.Display(client, MENU_TIME_FOREVER))
+		g_hOpenMenu[client] = menu;
+}
+
+/** Every handler's MenuAction_End: the menu is over, for whatever reason (picked, closed, replaced, the player left). */
+void FreePulseMenu(Menu menu)
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_hOpenMenu[client] == menu)
+			g_hOpenMenu[client] = null;
+	}
+	delete menu;
 }
 
 /**
@@ -3560,7 +3588,7 @@ bool HasSlotItem(Menu menu)
 public int MenuHandler_ReadOnly(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
-		delete menu;
+		FreePulseMenu(menu);
 	return 0;
 }
 
@@ -3568,7 +3596,7 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3617,7 +3645,7 @@ public int MenuHandler_Period(Menu menu, MenuAction action, int client, int item
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3640,7 +3668,7 @@ public int MenuHandler_Privacy(Menu menu, MenuAction action, int client, int ite
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
@@ -3663,7 +3691,7 @@ public int MenuHandler_Leaderboard(Menu menu, MenuAction action, int client, int
 {
 	if (action == MenuAction_End)
 	{
-		delete menu;
+		FreePulseMenu(menu);
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)
