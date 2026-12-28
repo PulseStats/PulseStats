@@ -121,6 +121,41 @@ class RankingColumnsTests(WebBase):
             self.assertEqual((await self.web.get(PLAYERS, columns=wrong)).status, 400, wrong)
         self.assertEqual((await self.web.get(PLAYERS, columns=[f"s{n}" for n in range(13)])).status, 422)
 
+    async def test_any_table_ranks_by_an_info(self):
+        """A number by its size, a text by its letters, a badge by its place on the ladder; the ones without it last."""
+        weapons = self.server.entity_manager.get_entity_type(code="weapon")
+        for name, slot, multiplier in (("w_a", "rifle", 2.0), ("w_b", "", 0.5), ("w_c", "Knife", 7.0)):
+            await self.server.entity_manager.declare_entity(weapons, name, {})
+            await self.server.entity_manager.edit_values("weapon", name, {}, {"slot": slot, "multiplier": multiplier}, {})
+        await self.server.flush()
+
+        async def order(path, names, **params):
+            payload = (await self.web.get(f"/api/servers/test1/{path}", limit=200, **params)).json()
+            return [row["target_name"] for row in payload["items"] if row["target_name"] in names], payload
+
+        ours = ("w_a", "w_b", "w_c")
+        for tab in ("entity-types/weapon/entities", "entity-types/weapon/leaderboard"):
+            with self.subTest(tab=tab):
+                names, payload = await order(tab, ours, sort_info="multiplier")
+                self.assertEqual((names, payload["sorted_by_info"]), (["w_c", "w_a", "w_b"], "multiplier"))
+                self.assertIn("info:multiplier", keys(payload))                       # what it ranks by is shown
+                self.assertEqual((await order(tab, ours, sort_info="multiplier", order="asc"))[0], ["w_b", "w_a", "w_c"])
+                self.assertEqual((await order(tab, ours, sort_info="slot", order="asc"))[0][:2], ["w_c", "w_a"])
+                self.assertEqual((await self.web.get(f"/api/servers/test1/{tab}", sort_info="nope")).status, 400)
+        board = (await order("entity-types/weapon/leaderboard", ours, sort_info="multiplier"))[1]
+        self.assertTrue(all(row["value"] is not None for row in board["items"]))
+
+        # the players: by their badge, which is its rung and not its name, and by a text
+        players = self.server.entity_manager.player_entity_type
+        for target, badge in ((A, "soldier"), (B, "elite")):
+            players.get_entity_by_targetname(target).set_info_value("badge", badge)
+        for name, needed in (("soldier", 1500), ("elite", 3000)):
+            badges = self.server.entity_manager.get_entity_type(code="badge")
+            await self.server.entity_manager.declare_entity(badges, name, {})
+            badges.get_entity_by_targetname(name).set_info_value("needed", needed)
+        self.assertEqual((await order("players", (A, B), sort_info="badge"))[0], [B, A])
+        self.assertEqual((await order("players", (A, B), sort_info="badge", order="asc"))[0], [A, B])
+
     async def test_a_reader_cannot_add_a_hidden_stat(self):
         self.server.entity_manager.player_entity_type.stats["suicides"].is_hidden = True
         self.assertNotIn("stat:suicides", keys((await self.web.get(PLAYERS, columns="suicides")).json()))

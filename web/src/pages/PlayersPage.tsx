@@ -139,11 +139,17 @@ interface PlayersPayload extends Page<PlayerRow> {
   ranking_rules?: { hide_bots: boolean; inactive_days: number };
 }
 
-type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "active_playtime" | "activity";
+/** `info:country`: by one of their infos, from its column's header */
+type InfoSort = `info:${string}`;
+type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime" | "active_playtime" | "activity" | InfoSort;
 const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name", "playtime", "active_playtime", "activity"];
 
 type DaySort = Sort | "sessions";
 const DAY_SORTS: DaySort[] = [...SORTS, "sessions"];
+
+function isSort<S extends DaySort>(value: string, known: S[]): value is S {
+  return known.includes(value as S) || /^info:\w+$/.test(value);
+}
 
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
@@ -194,7 +200,9 @@ export default function PlayersPage({
   const around = url.around;
   // the ranking is the point of the page; "stat" is the server's own main stat unless one is named.
   // "Go to page" (?around=) only exists in the ranking (#645): a link that also carries another sort opens it anyway
-  const sort: Sort = around ? "stat" : SORTS.includes(url.sort as Sort) ? (url.sort as Sort) : "stat";
+  const sort: Sort = around ? "stat" : isSort(url.sort, SORTS) ? url.sort : "stat";
+  // the API takes an info apart from the other orders (?sort_info=)
+  const infoSort = sort.startsWith("info:") ? sort.slice(5) : undefined;
   const setSort = (value: Sort) => setUrl({ sort: value });
   // which stat `sort=stat` ranks by. Empty = the server's own main stat, which is what the page opens on.
   const statKey = url.stat;
@@ -229,7 +237,7 @@ export default function PlayersPage({
   const setDay = (value: string) => setUrl({ day: value });
   const debounced = useDebounced(search);
   // a day's table sorts by every column it has, its sessions too, from the highest or the lowest
-  const daySort: DaySort = DAY_SORTS.includes(url.sort as DaySort) ? (url.sort as DaySort) : "stat";
+  const daySort: DaySort = isSort(url.sort, DAY_SORTS) ? url.sort : "stat";
 
   // the columns this reader added to the table (ExtraColumns)
   const extra = readExtra(url.cols);
@@ -248,7 +256,8 @@ export default function PlayersPage({
     search: debounced || undefined,
     stat: statKey || undefined,
     who: url.who || undefined,
-    sort: daySort,
+    sort: infoSort ? undefined : daySort,
+    sort_info: infoSort,
     order: filters.order,
     columns: extra,
     limit: 50,
@@ -261,7 +270,8 @@ export default function PlayersPage({
     group: group?.target,
     // goToPage empties the search, but the debounced copy keeps the old one for a moment: never send both (#645)
     search: around ? undefined : debounced || undefined,
-    sort,
+    sort: infoSort ? undefined : sort,
+    sort_info: infoSort,
     stat: sort === "stat" ? statKey || undefined : undefined,
     order: filters.order,
     online: filters.online || undefined,
@@ -360,6 +370,7 @@ export default function PlayersPage({
   const ranking: PlayersPayload | DailyRanking | null | undefined = day ? daily.data : data;
   const columns = ranking?.stats ?? [];
   const trend = data?.trend;
+  const infoName = (ranking?.infos ?? []).find((info) => info.info_key === infoSort)?.display_name ?? infoSort;
   const ranked = (day ? daily.data?.ranked_by : data?.ranked_by) ?? null;
   const statColumn = (column: (typeof columns)[number]) => ({
     label: column.display_name,
@@ -430,7 +441,7 @@ export default function PlayersPage({
       : laidOut;
   const tableColumns = allColumns.filter(
     (column) =>
-      !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat" && !day) || (column.key === "ip" && !sensitive))),
+      !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat" && !infoSort && !day) || (column.key === "ip" && !sensitive))),
   );
   const planned = withPictures(tableColumns);
   // the podium: the first three of the plain ranking (no search, no filter, its first page, best first)
@@ -449,7 +460,7 @@ export default function PlayersPage({
   };
   const headOf = (column: PlannedColumn) => {
     if (column.kind === "stat") return statColumn(column.stat);
-    if (column.kind === "info") return { label: column.info.display_name };
+    if (column.kind === "info") return { label: column.info.display_name, sort: `info:${column.key}` };
     return builtinHead(column);
   };
   const builtinHead = (column: PlannedColumn) => {
@@ -668,7 +679,7 @@ export default function PlayersPage({
                   <>
                     {daySort === "stat" ? " · by what they gained in " : " · sorted by "}
                     <strong>
-                      {daySort === "stat" ? daily.data.stat.display_name : daySort.replace("_", " ")}
+                      {daySort === "stat" ? daily.data.stat.display_name : infoSort ? infoName : daySort.replace("_", " ")}
                     </strong>
                   </>
                 )}
@@ -686,6 +697,12 @@ export default function PlayersPage({
                     <button type="button" className="button quiet small" onClick={() => change("favourite", "")}>
                       Show everybody
                     </button>
+                  </>
+                )}
+                {infoSort && (
+                  <>
+                    {" · ranked by "}
+                    <strong>{infoName}</strong>
                   </>
                 )}
                 {sort === "stat" && ranked && columns.length > 0 && (
@@ -807,6 +824,14 @@ export default function PlayersPage({
               )}
             </optgroup>
             <optgroup label="The player">
+              {allColumns.map(
+                (column) =>
+                  column.kind === "info" && (
+                    <option key={column.key} value={`info:${column.key}`}>
+                      {column.info.display_name}
+                    </option>
+                  ),
+              )}
               <option value="active_playtime">Active playtime</option>
               <option value="playtime">Playtime</option>
               <option value="sessions">Sessions</option>
@@ -838,6 +863,7 @@ export default function PlayersPage({
               setOffset(0);
             }}
           >
+            {infoSort && <option value={sort}>{infoName}</option>}
             <option value="stat">Ranking</option>
             <option value="last_seen">Last seen</option>
             <option value="first_joined">First joined</option>

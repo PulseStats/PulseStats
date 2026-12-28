@@ -28,6 +28,8 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.Constants import ValueType
+from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.period.PeriodManager import wholes
 from pulsestats.utils.common import utcnow
 
@@ -266,6 +268,7 @@ async def group_members(context: WebContext, repository: WebRepository, server: 
 # reads that ranking within FORMULA_ORDER_SECONDS, whatever their filters and their page. A slice at a time, because
 # formulas are evaluated on the event loop (they read the live entities), which serves the game servers too.
 FORMULA_ORDER_SECONDS = 60.0
+INFO_ORDER_SECONDS = 3.0
 FORMULA_SLICE = 200
 # ...and the stats those formulas read, this many rows a query: one round trip per 200 rows was a tenth of the time
 # on 44,000 players
@@ -315,9 +318,77 @@ def _formula_orders(values: Mapping[int, Any]) -> dict[bool, list[int]]:
             for descending in (True, False)}
 
 
+def _info_orders(ids: Collection[int], keys: Mapping[int, Any]) -> dict[bool, list[int]]:
+    """descending -> the entity ids by their `keys`: whoever has none last from either end, ties by id."""
+    ids = sorted(ids)
+    held = [one for one in ids if keys.get(one) is not None]
+    blank = [one for one in ids if keys.get(one) is None]
+    return {descending: sorted(held, key=keys.__getitem__, reverse=descending) + blank for descending in (True, False)}
+
+
+async def info_order(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                     descending: bool) -> list[int]:
+    """
+    Every entity of the type ranked by one of its infos (a map's cooldown, a player's country): a number or a moment by
+    its size, a text by its letters, one that names an entity by that entity's name - or by its place when the named
+    type is a ladder (a badge by what it needs). One that says nothing (an empty text, a moment that never was) comes
+    last from either end.
+    """
+    target_type = definition.value_entity_type
+    ladder = target_type.ranked_by_info if target_type is not None else None
+
+    async def compute() -> dict[bool, list[int]]:
+        rows = await context.run(repository.entities_of_type, entity_type.id)
+        stored = await context.run(repository.info_values_of, definition.id)
+        values: dict[int, Any] = {}
+        for index, row in enumerate(rows):
+            # what the daemon holds is what the page shows: ahead of the database by a flush
+            entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
+            values[int(row["id"])] = (entity.get_info_value(definition.info_key) if entity is not None
+                                      else stored.get(int(row["id"]), definition.default_value))
+            if index % FORMULA_READ == 0:
+                await asyncio.sleep(0)
+        names: dict[Any, Any] = {}
+        if target_type is not None:
+            unknown = []
+            for name in {value for value in values.values() if isinstance(value, str) and value}:
+                target = target_type.get_entity_by_targetname(name)
+                if target is None:
+                    unknown.append((target_type.id, name))
+                elif ladder is not None:
+                    names[name] = target.get_info_value(ladder.info_key)
+                else:
+                    names[name] = target.display_name.casefold()
+            for start in range(0, len(unknown) if ladder is None else 0, 500):
+                found = await context.run(repository.entity_names_for, unknown[start:start + 500])
+                names |= {name: str(found.get((type_id, name), name)).casefold()
+                          for type_id, name in unknown[start:start + 500]}
+
+        def key(value: Any) -> Any:
+            if target_type is not None:
+                return names.get(value)
+            if definition.value_type.is_numeric or isinstance(value, bool):
+                number = float(value) if isinstance(value, (int, float)) else None
+                return None if definition.value_type is ValueType.TIME and not number else number
+            return str(value).casefold() if value not in (None, "") else None
+
+        return await context.run(_info_orders, list(values), {one: key(value) for one, value in values.items()})
+
+    # the players' is a big read, kept as a formula's is; any other type's is small, and its numbers are watched live
+    kept = FORMULA_ORDER_SECONDS if entity_type.is_player else INFO_ORDER_SECONDS
+    once = context.refreshed_async if entity_type.is_player else context.cached_async
+    return (await once(("info_order", entity_type.id, definition.id, entity_type.definitions_version),
+                       kept, compute))[descending]
+
+
 async def _formula_order(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
                          descending: bool) -> list[int]:
-    """Every entity of the type ranked by a derived stat, made again every FORMULA_ORDER_SECONDS (refreshed_async)."""
+    """
+    Every entity of the type ranked by a derived stat, made again every FORMULA_ORDER_SECONDS (refreshed_async) - or by
+    an info, which has no order of its own in SQL either (info_order).
+    """
+    if isinstance(definition, EntityInfoDefinition):
+        return await info_order(context, repository, entity_type, definition, descending)
     key = ("formula_order", entity_type.id, definition.id, entity_type.definitions_version)
 
     async def compute() -> dict[bool, list[int]]:
@@ -353,7 +424,8 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     """
     One page of a listing ranked by a derived stat, and how many it has: the best KPD first (or last), in the order
     a stored stat gets from SQL. `listing` is list_players or list_entities with the filters of the request. Each
-    row gets its `value`, computed now: like a stored stat's, it can be ahead of the position.
+    row gets its `value`, computed now: like a stored stat's, it can be ahead of the position. `definition` may be an
+    info too (?sort_info=): its rows have no `value`.
     """
     order = await _formula_order(context, repository, entity_type, definition, descending)
     found, total = await context.run(listing, ids_only=True)
@@ -361,9 +433,10 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     if not page:
         return [], total
     rows, _ = await context.run(listing, limit=len(page), offset=0, entity_ids=page)
-    values = await derived_values(context, repository, entity_type, definition, rows)
-    for row in rows:
-        row["value"] = values[int(row["id"])]
+    if not isinstance(definition, EntityInfoDefinition):
+        values = await derived_values(context, repository, entity_type, definition, rows)
+        for row in rows:
+            row["value"] = values[int(row["id"])]
     return sorted(rows, key=lambda row: page.index(int(row["id"]))), total
 
 

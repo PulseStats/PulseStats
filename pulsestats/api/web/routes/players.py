@@ -44,6 +44,8 @@ from pulsestats.api.web.dependencies import (
     get_viewer,
     require,
     restricted_allowed,
+    SORT_INFO,
+    sortable_info,
     web_repository,
     split_period_filter,
 )
@@ -182,6 +184,7 @@ async def list_players(
     favourite: str | None = Query(None, max_length=200,
                                   description="Only the players whose favourite this is, as <favourite>:<target name> "
                                               "(weapon:ak47, map:de_dust2): the ones GET .../players/favourites lists"),
+    sort_info: str | None = SORT_INFO,
     extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -206,13 +209,16 @@ async def list_players(
     """
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    by_info = sortable_info(player_type, sort_info, include_hidden)
+    if by_info is not None:
+        extra = [*extra, ("info", by_info.info_key)]
     # the columns: the admin's choice for the players' ranking table (data.ranking_columns), or the defaults
     definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden, extra=extra)
 
     group_id, group_value = _group_filter(server, viewer, country, clan, group_type, group)
 
     ranked = None
-    if sort == "stat":
+    if sort == "stat" and by_info is None:
         main = server.main_stat(player_type)
         ranked = player_type.stats.get(stat) if stat else (main if main is not None and not main.is_derived else next(
             (definition for definition in definitions if not definition.is_derived), None))
@@ -263,7 +269,7 @@ async def list_players(
                                 f"{around} is not in this ranking (a bot, or not seen for too long, are not ranked)")
         offset = position // paging.limit * paging.limit
     # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
-    by_formula = ranked is not None and ranked.is_derived
+    by_formula = by_info is not None or (ranked is not None and ranked.is_derived)
     stored = ranked if ranked is not None and not by_formula else None
     # an old name always finds them; an address only for who may see addresses, and only when it is one (#778)
     search_ips = bool(search) and _sensitive(viewer) and looks_like_ip(search)
@@ -278,7 +284,7 @@ async def list_players(
                                 sort_stat_id=stored.id if stored else None,
                                 sort_column=stored.stat_type.column if stored else None, **filters)
     if by_formula:
-        rows, total = await listings.page_by_formula(context, repository, player_type, ranked, listing,
+        rows, total = await listings.page_by_formula(context, repository, player_type, by_info or ranked, listing,
                                                      order == "desc", offset, paging.limit)
     else:
         # the total counts every player the filters keep: kept a minute, by the filters (the rules' active_since
@@ -334,6 +340,7 @@ async def list_players(
     payload["infos"] = ser.info_columns(shown_infos)
     payload["columns"] = columns
     payload["ranked_by"] = ranked.stat_key if ranked else None
+    payload["sorted_by_info"] = by_info.info_key if by_info is not None else None
     payload["country"] = country
     payload["clan"] = clan
     payload["trend"] = trend
@@ -471,6 +478,7 @@ async def daily_ranking(
     who: Literal["moved", "all", "unchanged"] = Query(
         "moved", description="moved: who gained or lost the stat that day; all: everybody who played; unchanged: who "
                              "played and ended the day where they began it"),
+    sort_info: str | None = SORT_INFO,
     extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -529,6 +537,9 @@ async def daily_ranking(
         (one for one in [*main_definitions, *player_type.stats.values()] if not one.is_derived), None)
     if counted is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "These players have no stat to rank by")
+    by_info = sortable_info(player_type, sort_info, include_hidden)
+    if by_info is not None:
+        extra = [*extra, ("info", by_info.info_key)]
     activity_days, grace_days, decay_per_day = await website.activity(context, repository)
     # the table is the all-time one's: the admin's columns (data.ranking_columns) or the defaults, in their order -
     # every stat being what it gained that day, and the playtime, sessions and the rest being that day's
@@ -548,6 +559,7 @@ async def daily_ranking(
     chosen = day or (days[0]["day"] if days else None)
     selected = next((entry for entry in days if entry["day"] == chosen), None)
     payload = {**empty, "days": days, "day": chosen, "ranked_by": ranked.stat_key, "sort": sort, "order": order,
+               "sorted_by_info": by_info.info_key if by_info is not None else None,
                "stat": ser.stat_definition(ranked), "stats": listings.stat_columns(definitions),
                "infos": ser.info_columns(shown_infos), "columns": columns, "activity_days": activity_days}
     if selected is None:
@@ -558,7 +570,7 @@ async def daily_ranking(
     period_ids = selected["period_ids"]
     # the server's ranking rules: no bots unless shown (nobody away for months gained anything today anyway)
     descending = order == "desc"
-    in_sql = sort == "stat" and not ranked.is_derived
+    in_sql = sort == "stat" and not ranked.is_derived and by_info is None
     ranking = functools.partial(repository.period_ranking, period_ids, counted.id, player_type.id,
                                 exclude_hidden_players=not _sensitive(viewer), search=search, info_id=group_id,
                                 info_value=group_value,
@@ -575,7 +587,12 @@ async def daily_ranking(
             await _day_formula(context, repository, player_type, ranked, period_ids, rows)
             if who != "all":
                 rows = [row for row in rows if bool(row["value"]) is (who == "moved")]
-        rows = await _day_order(context, repository, server, rows, sort, descending, day_start, day_end)
+        if by_info is not None:
+            places = {entity_id: place for place, entity_id in enumerate(
+                await listings.info_order(context, repository, player_type, by_info, descending))}
+            rows = sorted(rows, key=lambda row: (places.get(int(row["id"]), len(places)), int(row["id"])))
+        else:
+            rows = await _day_order(context, repository, server, rows, sort, descending, day_start, day_end)
         rows, total = rows[paging.offset:paging.offset + paging.limit], len(rows)
     entity_ids = [int(row["id"]) for row in rows]
     # a formula column (a KPD) is worked out from the day's own gains, so every stored stat it could read is asked for

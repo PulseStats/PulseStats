@@ -923,6 +923,11 @@ class WebRepository:
             values.setdefault(int(row["entity_id"]), {})[int(row["info_id"])] = json_loads_maybe(row["info_value"])
         return values
 
+    def info_values_of(self, info_id: int) -> dict[int, Any]:
+        """entity id -> the value of one info, of every entity that has one: a ranking by it (listings.info_order)."""
+        return {int(row["entity_id"]): json_loads_maybe(row["info_value"]) for row in self.db.fetch_all(
+            "SELECT entity_id, info_value FROM pulsestats_info_values WHERE info_id = %s", (int(info_id),))}
+
     def info_choices(self, info_id: int, limit: int = 50) -> list[dict[str, Any]]:
         """[{"value", "total"}]: the values the entities hold for one info, the most common first: what a filter offers."""
         rows = self.db.fetch_all(

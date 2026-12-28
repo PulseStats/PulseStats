@@ -100,7 +100,7 @@ export function ExtraColumnsPanel({
   return (
     <div className="extra-columns">
       <span className="muted">
-        Any stat or info, for you: the table is ranked by the stat you add. The link of the page keeps them.
+        Any stat or info, for you. A stat you add ranks the table; click any header, an info's too, to rank by it.
       </span>
       <SearchMultiPicker
         ariaLabel="Add a column to the table"
