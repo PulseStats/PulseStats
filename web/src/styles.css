@@ -4500,6 +4500,13 @@ a + .dot-label {
   break-inside: avoid;
 }
 
+/* a list with many stats is wider than a phone: it scrolls in its own box, not the page (on paper it cannot) */
+@media screen {
+  .sheet-table {
+    overflow-x: auto;
+  }
+}
+
 .summary-sheet table {
   border-collapse: collapse;
   font-size: 0.85rem;

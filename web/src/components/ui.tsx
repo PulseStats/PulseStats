@@ -1379,10 +1379,11 @@ export function Thumb({
    */
   fit?: "contain" | "cover";
 }) {
-  const [broken, setBroken] = useState(false);
+  // the address that failed, not "it failed": another picture is given its chance
+  const [broken, setBroken] = useState<string | undefined>();
   const initials = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 2) || "?";
   const href = imageSource(src);
-  const showing = Boolean(href) && !broken;
+  const showing = Boolean(href) && broken !== href;
   return (
     <span
       className={`thumb ${size} fit-${fit}${showing ? "" : " tinted"}`}
@@ -1393,7 +1394,7 @@ export function Thumb({
       title={name}
     >
       {showing ? (
-        <img src={href} alt="" loading="lazy" onError={() => setBroken(true)} />
+        <img src={href} alt="" loading="lazy" onError={() => setBroken(href)} />
       ) : (
         <span className="thumb-fallback" aria-hidden="true">
           {initials}
@@ -1421,12 +1422,12 @@ export function SoftImage({ src, className }: { src?: string | null; className?:
  * text readable over whatever it turns out to be.
  */
 export function Banner({ src, children }: { src?: string | null; children: ReactNode }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | undefined>();
   const href = imageSource(src);
-  const showing = Boolean(href) && !broken;
+  const showing = Boolean(href) && broken !== href;
   return (
     <div className={`banner${showing ? " has-image" : ""}`}>
-      {showing && <img src={href} alt="" onError={() => setBroken(true)} />}
+      {showing && <img src={href} alt="" onError={() => setBroken(href)} />}
       {showing && <div className="banner-shade" />}
       <div className="banner-body">{children}</div>
     </div>
