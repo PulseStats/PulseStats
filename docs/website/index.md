@@ -11,6 +11,7 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 | `/games` | The games and their servers. |
 | `/servers/<server>` | A server: who is online, its best, its badges, the periods running now, totals and how many of each type it knows. |
 | `/servers/<server>/players` | The players, ranked; click one for their profile (stats, sessions, awards). |
+| `/servers/<server>/badges` | Every badge ladder - skill, playtime, the ones you made -, what each badge takes and how many wear it. Staff with `definitions.manage` make, change and delete them here ([Badges](../guides/stat-presentation.md#badges-a-ladder-of-what-the-players-reach)). |
 | `/servers/<server>/compare?players=a,b` | Two to four players side by side: every stat with the leader of each row marked, their ranks, playtime and awards, and how many times they killed each other. A profile's **Compare** button opens it with that player picked. |
 | `/servers/<server>/types` | Every kind of thing with stats: players, maps, weapons, teams, countries... Clans and countries are ranked by what their players did: their **average** by default. Each column says whether it is an average or a total, and clicking its header ranks by it. Staff choose the default ranking and the table's columns (an *Average* or a *Total* of any of the members' stats) on the type's page. |
 | `/servers/<server>/periods` | Maps, days and weeks, with their own rankings (the open ones are live). |
