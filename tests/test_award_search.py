@@ -14,7 +14,7 @@ from tests.test_integration import A, B
 from tests import test_web_api
 
 
-class AwardSearchBase(test_web_api.AwardShowcaseTests):
+class AwardSearchBase(test_web_api.AwardShowcaseBase):
     """Two maps played and closed: Alice takes ze_a, Bob takes ze_b."""
 
     async def two_maps(self) -> tuple[int, int]:

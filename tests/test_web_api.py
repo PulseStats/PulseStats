@@ -24,6 +24,7 @@ from pulsestats.api.web.repository import text_match_clause
 from pulsestats.api.web.security import USERNAME_FACTOR, hash_password, needs_rehash, verify_password
 from pulsestats.core.Config import Config
 from pulsestats.utils.common import utcnow
+from tests import PRODUCTION_ITERATIONS
 from tests.MemoryWebRepository import MemoryWebRepository
 from tests.packs import load_pack
 from tests.WebClient import WebClient
@@ -74,6 +75,7 @@ class SecurityTests(IntegrationBase):
         self.assertTrue(verify_password("a-good-password", stored))
         self.assertFalse(verify_password("a-good-passwore", stored))
         self.assertFalse(needs_rehash(stored))
+        self.assertGreaterEqual(PRODUCTION_ITERATIONS, 240_000)          # the tests hash with fewer (tests/__init__.py)
         self.assertNotIn("a-good-password", stored)          # the password itself is never stored
 
     async def test_short_passwords_are_refused(self):
@@ -3545,8 +3547,8 @@ class PeriodNestingTests(WebBase):
         self.assertEqual(running, sorted(running, key=order.index), payload["open"])
 
 
-class AwardShowcaseTests(PeriodBase):
-    """The trophy wall: one entry per award, with the podium of the last period that gave it."""
+class AwardShowcaseBase(PeriodBase):
+    """The web API on PeriodBase. No test here: a class that inherits tests runs them again."""
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -3563,6 +3565,10 @@ class AwardShowcaseTests(PeriodBase):
         response = await self.web.login("admin", ADMIN_PASSWORD)
         self.assertEqual(response.status, 200, response.text)
         return self.web
+
+
+class AwardShowcaseTests(AwardShowcaseBase):
+    """The trophy wall: one entry per award, with the podium of the last period that gave it."""
 
     async def test_every_defined_award_has_an_entry(self):
         payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
@@ -3907,7 +3913,7 @@ class InfoListingTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
 
 
-class AwardPresentationTests(AwardShowcaseTests):
+class AwardPresentationTests(AwardShowcaseBase):
     """An award's picture, name and description — the only part of one the panel may change."""
 
     async def test_an_award_can_be_given_a_picture(self):
@@ -3942,7 +3948,7 @@ class AwardPresentationTests(AwardShowcaseTests):
         self.assertIn(response.status, (401, 403), response.text)
 
 
-class PeriodAwardWinnerTests(AwardShowcaseTests):
+class PeriodAwardWinnerTests(AwardShowcaseBase):
     """
     A period's own page names its winners and shows their faces (#200).
 
@@ -4056,7 +4062,7 @@ class PeriodAwardWinnerTests(AwardShowcaseTests):
         self.assertTrue(all(row["image"] == "/images/players/unknown.png" for row in players), players)
 
 
-class AwardHistoryTests(AwardShowcaseTests):
+class AwardHistoryTests(AwardShowcaseBase):
     """
     The wall shows who holds each award *and* who held it before. "Who holds it" alone says nothing about
     whether the same name keeps winning, which is what people scroll an award for.
@@ -4094,7 +4100,7 @@ class AwardHistoryTests(AwardShowcaseTests):
         self.assertEqual(response.status, 422, response.text)
 
 
-class AwardLogFilterTests(AwardShowcaseTests):
+class AwardLogFilterTests(AwardShowcaseBase):
     """
     The award log's filters. They are SQL, so `total` and the pager follow them - a page the browser then sieves
     would report a count that disagrees with what it shows.

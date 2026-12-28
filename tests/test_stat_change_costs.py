@@ -27,7 +27,7 @@ class RecordingDb:
         return {"n": len(self.rows)}
 
 
-class StatChangeCostTests(test_country_combined_stats.CountryCombinedStatsTests):
+class StatChangeCostTests(test_country_combined_stats.CountryCombinedBase):
     async def test_a_reason_is_added_up_once_and_before_the_names(self):
         db = RecordingDb([{"entity_id": 7, "total": 3.0, "gained": 4.0, "lost": 1.0, "changes": 5, "ranked": 12}])
         rows, total = WebRepository(db).stat_change_ranking(1, 9, "player_death", 3, "gained", 50, 0, [7, 8])
@@ -107,8 +107,3 @@ class StatChangeCostTests(test_country_combined_stats.CountryCombinedStatsTests)
         self.assertIn(A, [item["target_name"] for item in (await self.web.get(RANKING)).json()["items"]])
         visitor = WebClient(self.app)
         self.assertNotIn(A, [item["target_name"] for item in (await visitor.get(RANKING)).json()["items"]])
-
-
-# only the new tests run from this module
-for name in [name for name in dir(test_country_combined_stats.CountryCombinedStatsTests) if name.startswith("test_")]:
-    setattr(StatChangeCostTests, name, None)

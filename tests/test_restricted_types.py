@@ -144,12 +144,12 @@ QUERIES = {"/players/compare": {"players": f"{A},{B}"}, "/players/search": {"q":
            "/awards/periods": {"kind": "map"}, "/awards/latest": {}, "/stat-change-ranking": {"reason": "player_death"}}
 
 
-class UnseenTypeSweepTests(test_web_api.AwardShowcaseTests):
+class UnseenTypeSweepTests(test_web_api.AwardShowcaseBase):
     """
     Every GET route of the API, asked by a visitor while one type is not for them: whatever a route is about, an entity
     of that type is not in its answer. A route added later is swept too.
     """
-    AWARDS = [*test_web_api.AwardShowcaseTests.AWARDS,
+    AWARDS = [*test_web_api.AwardShowcaseBase.AWARDS,
               {**award("best_weapon", "kills", top=2), "entity_type_code": "weapon"}]
 
     as_role = WebBase.as_role
@@ -268,8 +268,3 @@ class UnseenTypeSweepTests(test_web_api.AwardShowcaseTests):
             self.assertEqual((await self.visitor.get(page, stat="deaths")).status, 400)
             counters = (await manager.get(page, stat="deaths")).json()["counters"]
             self.assertEqual([(row["target_name"], row["value"]) for row in counters], [(C, 3.0)])
-
-
-# unittest would run every test of the fixture's own class again here
-for _name in [name for name in dir(test_web_api.AwardShowcaseTests) if name.startswith("test_")]:
-    setattr(UnseenTypeSweepTests, _name, None)

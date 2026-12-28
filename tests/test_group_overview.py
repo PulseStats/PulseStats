@@ -1,11 +1,11 @@
 """
 A country's page leads with what its players' own ranking list shows, added up, and their playtime (#330).
 """
-from tests.test_country_combined_stats import CountryCombinedStatsTests
+from tests.test_country_combined_stats import CountryCombinedBase
 from tests.test_integration import A, B
 
 
-class GroupOverviewTests(CountryCombinedStatsTests):
+class GroupOverviewTests(CountryCombinedBase):
     async def test_the_head_is_the_players_main_stats_and_their_playtime(self):
         everybody = (await self.web.get("/api/servers/test1/players")).json()
         france = (await self.web.get("/api/servers/test1/entities/country/FR")).json()
@@ -87,8 +87,3 @@ class GroupOverviewTests(CountryCombinedStatsTests):
         narrowed = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", reason=reason)).json()
         self.assertEqual(narrowed["total"], first["reasons"][0]["changes"])
         self.assertEqual(len(narrowed["items"]), min(narrowed["total"], narrowed["limit"]))
-
-
-# only the new test runs from this module
-for name in [name for name in vars(CountryCombinedStatsTests) if name.startswith("test_")]:
-    setattr(GroupOverviewTests, name, None)
