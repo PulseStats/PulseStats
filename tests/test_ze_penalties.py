@@ -105,6 +105,31 @@ class PenaltyTests(ZeServer):
         await self.infect(BOB)
         self.assertEqual(self.skills()[1], 1992)
 
+    async def reconnect(self, player, name, rounds=0):
+        """They leave, `rounds` rounds start without them, and they come back as a human."""
+        await self.client.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                              "player": {"unique_id": player}}})
+        for _ in range(rounds):
+            await self.push("round_start", map="ze_test")
+        self.assertTrue((await self.client.connect_player(player, name, userid=44))["success"])
+        await self.push("player_team", player=player, team="humans", oldteam="none")
+
+    async def test_the_limits_of_a_round_are_not_those_of_the_round_they_left(self):
+        await self.begin(crowd_full_players=4, infected_points_lost=5)
+
+        async def gained_and_lost():
+            start = self.skills()[1]
+            await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=100000, hits=1)
+            gained = self.skills()[1]
+            await self.infect(BOB)
+            return gained - start, gained - self.skills()[1]
+
+        self.assertEqual(await gained_and_lost(), (5, 5))
+        await self.reconnect(BOB, "Bob")                                           # the same round: nothing is renewed
+        self.assertEqual(await gained_and_lost(), (0, 0))
+        await self.reconnect(BOB, "Bob", rounds=2)
+        self.assertEqual(await gained_and_lost(), (5, 5))
+
     async def test_who_has_few_points_loses_none(self):
         await self.begin(skill=1499)
         await self.infect(BOB)
