@@ -205,6 +205,21 @@ def extra_columns(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e).replace("data.ranking_columns", "columns")) from None
 
 
+SORT_INFO = Query(None, max_length=64, description="Rank by this info instead of a stat: a map's cooldown, a player's "
+                                                   "country. A number by its size, a text by its letters, a badge by its "
+                                                   "place on the ladder; the ones without it come last")
+
+
+def sortable_info(entity_type: Any, info_key: str | None, include_hidden: bool) -> Any:
+    """The info ?sort_info= names, None without one; a hidden one is none of the viewer's."""
+    if not info_key:
+        return None
+    definition = entity_type.infos.get(info_key)
+    if definition is None or (definition.is_hidden and not include_hidden):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{info_key}' is not an info of '{entity_type.code}'")
+    return definition
+
+
 # a period filter (#500): a period's id, or <kind>:<what it was about> for every period of that kind about it -
 # "map:ze_mako", each time ze_mako was played
 PERIOD_FILTER = r"^(\d+|[A-Za-z0-9_.-]+:.+)$"

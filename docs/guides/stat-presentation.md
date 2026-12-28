@@ -296,7 +296,8 @@ and for players the ranked stat, playtime, activity, the other stats, last seen.
 **A visitor adds columns for themselves** with **Add a column** on the table, on the players page (a day's ranking too) and
 on every type's Ranking and Entities tabs: any stat or info that is not hidden, and a group's (a clan, a country) members'
 stats. The table is ranked by the stat they add, so "top 10 by defending damage" is two clicks, and the page's link keeps
-it. Nobody else's table changes. The API takes them as `?columns=` (repeat it, 12 at most), named as in the list above.
+it. Nobody else's table changes. Any column's header ranks the table by it, an info's too (a map's cooldown, a player's
+country or badge, `?sort_info=`): a number by its size, a text by its letters, a badge by its place on the ladder. The API takes them as `?columns=` (repeat it, 12 at most), named as in the list above.
 
 The columns are only what a table *shows*: the ranking itself is still by the stat the type is ranked by
 (`main_stat`, the server's main player stat), and a column header sorts by its stat - a derived one too, computed

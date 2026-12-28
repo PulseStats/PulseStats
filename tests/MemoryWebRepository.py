@@ -351,6 +351,9 @@ class MemoryWebRepository:
         found = text in values if wanted.op in ("is", "not") else any(value in text for value in values)
         return found == (wanted.op in ("is", "has"))
 
+    def info_values_of(self, info_id: int) -> dict[int, Any]:
+        return {entity: value for (entity, iid), value in self.repository.info_values.items() if iid == int(info_id)}
+
     def info_choices(self, info_id: int, limit: int = 50) -> list[dict]:
         counted = Counter(str(value) for (_entity, iid), value in self.repository.info_values.items()
                           if iid == int(info_id) and value not in (None, ""))

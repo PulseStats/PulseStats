@@ -3097,6 +3097,9 @@ class DailyRankingTests(WebBase):
         for sort in ("sessions", "activity", "last_seen", "first_joined"):
             self.assertEqual(len((await self.ranking(stat="kills", who="all", sort=sort))["items"]), 2, sort)
         self.assertEqual((await self.web.get("/api/servers/test1/players/daily", sort="ip")).status, 422)
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(B).set_info_value("country", "FR")
+        by_country = await self.ranking(stat="kills", who="all", sort_info="country", order="asc")
+        self.assertEqual((names(by_country), by_country["sorted_by_info"]), ([B, A], "country"))
         # a formula ranks by what it comes to over the day's gains
         kpd = await self.ranking(stat="kpd", who="all")
         self.assertEqual((names(kpd), kpd["ranked_by"], kpd["items"][0]["value"]), ([A, B], "kpd", 1.0))

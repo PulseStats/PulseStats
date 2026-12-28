@@ -49,7 +49,7 @@ import {
   type PlannedColumn,
 } from "../components/RankingColumns";
 import { useRuleReference } from "../components/RuleBuilder";
-import { SearchPicker, statOptions } from "../components/SearchPicker";
+import { SearchPicker, infoOptions, statOptions } from "../components/SearchPicker";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
 import CategoriesEditor from "../components/CategoriesEditor";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
@@ -228,7 +228,9 @@ export default function EntityTypePage() {
   const around = Number(url.around) > 0 ? url.around : "";
   const extra = readExtra(url.cols);
   const [choosingExtra, toggleExtra] = useExtraPanel();
-  const stat = params.get("stat") ?? "";
+  // ranked by one of its infos (a map's cooldown), which a stat then is not
+  const infoSort = params.get("sort_info") ?? "";
+  const stat = infoSort ? "" : (params.get("stat") ?? "");
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
   const playersStat = params.get("players_stat") ?? "";
   // countries only: ranked by how many players are from each, the Players column's own sort (#269)
@@ -314,6 +316,8 @@ export default function EntityTypePage() {
   const ranking = useApi<
     Page<LeaderboardRow> & {
       stat: StatDefinition;
+      /** the info it is ranked by instead of the stat (?sort_info=) */
+      sorted_by_info?: string | null;
       stats?: StatColumn[];
       infos?: InfoColumn[];
       columns?: ColumnRef[];
@@ -327,6 +331,7 @@ export default function EntityTypePage() {
       subtype: subtypeFilter || undefined,
       order: filters.order,
       columns: extra,
+      sort_info: infoSort || undefined,
       // the search and the filters of the Entities tab; what they find keeps its place in the whole ranking
       search: debounced || undefined,
       min_value: stat ? filters.minValue || undefined : undefined,
@@ -368,6 +373,7 @@ export default function EntityTypePage() {
       by_players_count: byPlayersCount || undefined,
       players_how: playersHow || undefined,
       columns: extra,
+      sort_info: infoSort || undefined,
       order: filters.order,
       min_value: stat ? filters.minValue || undefined : undefined,
       max_value: stat ? filters.maxValue || undefined : undefined,
@@ -429,6 +435,12 @@ export default function EntityTypePage() {
   // a log narrowed by a search or a filter: each row it found can be opened among what was said around it
   const searchNarrowed = Boolean(debounced) || activeFilters > 0;
 
+  /** Rank by an info - a map's cooldown, a badge's need - instead of by a stat. */
+  function setInfoSort(key: string) {
+    setUrl({ stat: "", players_stat: "", by_players_count: "", players_how: "", sort_info: key, around: "" });
+    setOffset(0);
+  }
+
   function setStat(next: string, nextPlayersStat = "", nextByPlayersCount = false, nextPlayersHow = "") {
     // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up, or (a
     // country) its head count. Written with the search's own hook, so a header click that also flips the order
@@ -439,6 +451,7 @@ export default function EntityTypePage() {
       by_players_count: nextByPlayersCount ? "1" : "",
       // a group's member column is its average or its total: clicking it ranks by that figure
       players_how: nextPlayersHow,
+      sort_info: "",
     });
     setOffset(0);
   }
@@ -593,8 +606,7 @@ export default function EntityTypePage() {
       ];
     if (column.kind === "stat") return [{ label: column.stat.display_name, align: "right", sort: column.key }];
     if (column.kind === "info") {
-      const ranks = detail.ranked_by_info?.info_key === column.key;
-      return [{ label: column.info.display_name, sort: ranks ? `${INFO_SORT}${column.key}` : undefined }];
+      return [{ label: column.info.display_name, sort: `${INFO_SORT}${column.key}` }];
     }
     if (column.kind === "member")
       return [
@@ -838,8 +850,7 @@ export default function EntityTypePage() {
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
       if (by === PLAYERS_COUNT_SORT) setStat("", "", true);
-      // the one info a group is ranked by is its default order: nothing to ask for
-      else if (by?.startsWith(INFO_SORT)) setStat("");
+      else if (by?.startsWith(INFO_SORT)) setInfoSort(by.slice(INFO_SORT.length));
       else if (by?.startsWith(PLAYERS_SORT)) {
         // "players.avg:kills" / "players.total:kills" from a group's member columns, "players.kills" otherwise
         const [how, key] = by.slice(PLAYERS_SORT.length).split(":");
@@ -857,10 +868,13 @@ export default function EntityTypePage() {
    * lowest first (`?order=asc`). A computed stat (a KPD) ranks too: the API computes it for every candidate.
    */
   const rankingSort: SortState = {
-    by: ranking.data?.stat.stat_key ?? (stat || null),
+    by: ranking.data?.sorted_by_info
+      ? `${INFO_SORT}${ranking.data.sorted_by_info}`
+      : (ranking.data?.stat.stat_key ?? (stat || null)),
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
-      setStat(by ?? "");
+      if (by?.startsWith(INFO_SORT)) setInfoSort(by.slice(INFO_SORT.length));
+      else setStat(by ?? "");
       setFilters({ ...filters, order: desc ? "desc" : "asc" });
       setOffset(0);
     },
@@ -1041,8 +1055,8 @@ export default function EntityTypePage() {
           <SearchPicker
             className="input-filter"
             ariaLabel={tab === "ranking" ? "Rank by which stat" : "Sort by which stat"}
-            value={stat}
-            onChange={setStat}
+            value={infoSort ? `${INFO_SORT}${infoSort}` : stat}
+            onChange={(next) => (next.startsWith(INFO_SORT) ? setInfoSort(next.slice(INFO_SORT.length)) : setStat(next))}
             emptyLabel={
               tab === "ranking"
                 ? (part ? part.main_stat : detail.default_leaderboard_stat)
@@ -1050,7 +1064,10 @@ export default function EntityTypePage() {
                   : "Default"
                 : "Newest first"
             }
-            options={statOptions(sortable)}
+            options={[
+              ...statOptions(sortable, "Stats"),
+              ...infoOptions(detail.infos, "Infos").map((one) => ({ ...one, key: one.value, value: `${INFO_SORT}${one.value}` })),
+            ]}
           />
         )}
 
@@ -1202,7 +1219,14 @@ export default function EntityTypePage() {
         {/* a group's Ranking is the listing's card below: this one would be an empty "Ranking" above it */}
         {tab === "ranking" && !groupRanks && (
           <Card
-            title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}
+            title={
+              ranking.data
+                ? `Top by ${
+                    (ranking.data.infos ?? []).find((info) => info.info_key === ranking.data!.sorted_by_info)?.display_name ??
+                    ranking.data.stat.display_name
+                  }`
+                : "Ranking"
+            }
             action={columnsButton}
             bodyClassName="flush"
           >
@@ -1214,7 +1238,8 @@ export default function EntityTypePage() {
             ) : (
               <>
                 {/* the first three, best first, on a podium over the table - as on the players page */}
-                {offset === 0 && filters.order !== "asc" && !searchNarrowed && (ranking.data?.items ?? []).length >= 3 && (
+                {offset === 0 && filters.order !== "asc" && !searchNarrowed && !ranking.data?.sorted_by_info &&
+                  (ranking.data?.items ?? []).length >= 3 && (
                   <Podium
                     className="podium-in-card"
                     label={`The top three by ${ranking.data?.stat.display_name ?? "value"}`}
@@ -1269,7 +1294,9 @@ export default function EntityTypePage() {
                         ? column.key
                         : column.kind === "builtin" && column.key === "value"
                           ? ranking.data?.stat.stat_key
-                          : undefined,
+                          : column.kind === "info"
+                            ? `${INFO_SORT}${column.key}`
+                            : undefined,
                   })), ...favouriteHeads]}
                   sort={rankingSort}
                   empty={(ranking.data?.items ?? []).length === 0}
