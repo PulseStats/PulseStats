@@ -1247,7 +1247,7 @@
             "info_key": "round_human",
             "display_name": "Was a human this round",
             "is_hidden": true,
-            "description": "Whether the round took them as a human: a zombie infected or killed them, a boss or the map did. Who loses points when the humans lose a round on an easy map, with the humans still alive. Never a Mother Zombie, nor who joined or spawned as a zombie.",
+            "description": "Whether they were a human the round took (infected, killed) or who went to spectate. They lose points with a round lost on an easy map, as the humans still alive do. Never a Mother Zombie, nor who joined or spawned as a zombie.",
             "value_config": {
                 "section": "general",
                 "type": "bool",
@@ -1267,6 +1267,15 @@
                         "absolute": [
                             {
                                 "if": "not attacker and this.infos.current_team.target_name == 'humans'",
+                                "then": true
+                            }
+                        ]
+                    },
+                    "player_team": {
+                        "role": "player",
+                        "absolute": [
+                            {
+                                "if": "event.oldteam == 'humans' and event.team == 'spec'",
                                 "then": true
                             }
                         ]

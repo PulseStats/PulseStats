@@ -164,6 +164,41 @@ class PenaltyTests(ZeServer):
         await self.push("player_death", victim=BOB)
         self.assertEqual(await self.lose(30, 10), (0, 0, 2, 2))
 
+    async def spectate(self, player, was, back=None):
+        """They go to spectate, and come back on `back`, alive."""
+        await self.push("player_team", player=player, team="spec", oldteam=was)
+        if back:
+            await self.push("player_team", player=player, team=back, oldteam="spec")
+            await self.client.request({"method": "push", "push": {"type": "player", "action": "alive",
+                                                                  "player": {"unique_id": player, "alive": True}}})
+
+    async def test_a_mother_zombie_who_spectates_still_loses(self):
+        for back in (None, "humans", "zombies"):
+            with self.subTest(back=back):
+                await self.begin(map_win_points=0)
+                await self.infect(ALICE, attacker=None, mother=True)
+                await self.spectate(ALICE, "zombies", back)
+                if back == "zombies":
+                    await self.infect(ALICE, attacker=None, mother=False)          # they spawn as a zombie again
+                await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
+                self.assertEqual(self.skills()[0], 1999)
+
+    async def test_an_infected_human_who_spectates_got_nothing_back(self):
+        await self.begin(mother_zombie_win_points=0)
+        await self.infect(BOB)
+        await self.push("player_team", player=BOB, team="zombies", oldteam="humans")
+        await self.spectate(BOB, "zombies", "humans")
+        self.assertEqual(self.skills()[1], 1999)
+        self.assertEqual((await self.lose(30, 10))[1], 2)
+
+    async def test_a_human_who_spectates_still_loses_the_round_on_an_easy_map(self):
+        await self.begin(mother_zombie_win_points=0)
+        await self.spectate(BOB, "humans")                                         # and stays there
+        await self.spectate(CARL, "humans", "zombies")                             # and spawns as a zombie
+        self.assertEqual(await self.lose(30, 10), (0, 2, 2, 2))
+        await self.push("round_start", map="ze_test")
+        self.assertEqual(await self.lose(30, 10), (0, 0, 0, 2))                    # who only watches this one loses nothing
+
     async def test_which_maps_are_easy(self):
         await self.begin(mother_zombie_win_points=0, loss_round_most=0)
         for wins, losses, lost in ((30, 10, 2), (12, 8, 2), (11, 9, 0), (5, 30, 0), (8, 0, 0), (0, 0, 0)):
