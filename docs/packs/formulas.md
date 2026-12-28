@@ -238,7 +238,7 @@ The record never lifts anybody over 8, so more hits stay more points on a hard b
 
 **The boss earns points too**, for the ranking of the bosses: 2 for each human it kills (`boss_human_kill_points`) and, when it
 wipes them, half a point for each human who was there when the fight began, 1 at least: 20 for 40 humans, 1 for a single one
-(`boss_wipe_points_per_human`).
+(`boss_wipe_points_per_human`). A wipe less than 30 seconds into the fight gives it nothing (`boss_wipe_min_seconds`).
 
 ### 4. The side
 

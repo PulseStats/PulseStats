@@ -71,6 +71,7 @@ On the server's **Configuration** page.
 | <span id="c-css-zescape-defending-round-most"></span>`css_zescape.defending_round_most` | `5` | The most points a player gets for defending damage in one round, on a full server. Fewer active players, a lower limit, 1 at least. 0: no limit. The damage itself always counts. |
 | <span id="c-connectannounce"></span>`ConnectAnnounce` | `true` | Announce in chat who connected, with their skill and their country. |
 | <span id="c-css-zescape-boss-by-record"></span>`css_zescape.boss_by_record` | `true` | true: a boss pays by its record, less when the humans usually beat it: from boss_multiplier_min of its points for one that never wins to all of them for one that wins half its fights. false: every boss is worth the same. |
+| <span id="c-css-zescape-boss-wipe-min-seconds"></span>`css_zescape.boss_wipe_min_seconds` | `30` | A boss that wipes the humans earns nothing for it when its fight lasted fewer seconds than this. 0: always. A BossHP that does not say how long it lasted: always. |
 | <span id="c-milestoneinfections"></span>`MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | The infections announced as milestones, written like MilestoneKills. |
 | <span id="c-css-zescape-boss-reward-who"></span>`css_zescape.boss_reward_who` | `helpers` | Who gets the points of a boss that is taken down. helpers: a point for every human and the rest by the hits. team: every human the same, all of it, and who hit it boss_fight_skill_points on top. |
 | <span id="c-css-zescape-boss-helper-min-percent"></span>`css_zescape.boss_helper_min_percent` | `10` | How much of an average hitter's damage (or hits) a player must have done for the boss to count as one they beat (Bosses beaten), in percent. 0: one hit is enough. |
@@ -396,11 +397,10 @@ Used by: Players: Skill, on Top infector of the round; [`css_zescape.points_list
 
 What a boss gets for wiping out the humans: its points per human x the humans when the fight began, rounded, 1 at least.
 
-```text
-max(1, int(config.css_zescape.boss_wipe_points_per_human * event.humans_count + 0.5)) if config.css_zescape.boss_wipe_points_per_human > 0 else 0
-```
+- **The fight had hardly begun**: when `event.max_health > 0 and event.duration < config.css_zescape.boss_wipe_min_seconds`, `0`
+- otherwise `max(1, int(config.css_zescape.boss_wipe_points_per_human * event.humans_count + 0.5)) if config.css_zescape.boss_wipe_points_per_human > 0 else 0`
 
-Reads: [Points for a boss wipe, per human](#c-css-zescape-boss-wipe-points-per-human).
+Reads: [`css_zescape.boss_wipe_min_seconds`](#c-css-zescape-boss-wipe-min-seconds), [Points for a boss wipe, per human](#c-css-zescape-boss-wipe-points-per-human).
 
 Used by: Bosses: Boss points, on Boss wiped the humans.
 

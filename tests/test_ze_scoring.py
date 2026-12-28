@@ -254,6 +254,23 @@ class ScoringTests(ZeServer):
         await self.push("boss_kill", victim=BOB, boss="ze_test_0", team="humans", map="ze_test")
         self.assertEqual(self.stat("boss", "ze_test_0", "points"), 25)                 # each human it kills: always 2
 
+    async def test_a_boss_gets_nothing_for_a_wipe_just_after_the_fight_began(self):
+        await self.start()
+
+        async def wipe(**end):
+            before = self.stat("boss", "ze_test_Bahamut", "points") or 0 if self.entity("boss", "ze_test_Bahamut") else 0
+            boss = {"boss": "ze_test_Bahamut", "map": "ze_test", "humans_count": 40, "zombies_count": 10}
+            await self.push("boss_start", **boss, max_health=5000)
+            await self.push("boss_win", **boss, team="zombies", **end)
+            return self.stat("boss", "ze_test_Bahamut", "points") - before
+
+        self.assertEqual([await wipe(max_health=5000, duration=seconds) for seconds in (0, 1, 29, 30, 31, 200)], [0, 0, 0, 20, 20, 20])
+        self.assertEqual(await self.told("wiped the humans"), 3)                                 # nothing earned, nothing said
+        self.assertEqual(self.stat("boss", "ze_test_Bahamut", "wins"), 6)                         # its record has them all
+        self.assertEqual(await wipe(), 20)                                                       # an older BossHP: no time
+        self.server.config.set_override("css_zescape.boss_wipe_min_seconds", 0)
+        self.assertEqual(await wipe(max_health=5000, duration=5), 20)
+
     async def test_a_multiplier_typed_on_the_boss_wins(self):
         await self.start()
         await self.fight({BOB: 100, CARL: 100}, won=False)

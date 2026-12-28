@@ -4277,7 +4277,8 @@
                             "value": "config.css_zescape.boss_wipe_payout"
                         },
                         "notification": {
-                            "broadcast": {"key": "notify.boss.points.boss_win.broadcast"}
+                            "broadcast": {"key": "notify.boss.points.boss_win.broadcast",
+                                "enabled": "variables.boss_points_change > 0"}
                         }
                     }
                 }
@@ -5302,7 +5303,11 @@
         "css_zescape.top_infector_payout": "max(1, int(config.css_zescape.top_infector_base * config.css_zescape.podium_crowd_factor + 0.5)) if config.css_zescape.top_infector_base > 0 else 0",
         "css_zescape.boss_human_kill_points": 2,
         "css_zescape.boss_wipe_points_per_human": 0.5,
-        "css_zescape.boss_wipe_payout": "max(1, int(config.css_zescape.boss_wipe_points_per_human * event.humans_count + 0.5)) if config.css_zescape.boss_wipe_points_per_human > 0 else 0",
+        "css_zescape.boss_wipe_min_seconds": 30,
+        "css_zescape.boss_wipe_payout": [
+            {"if": "event.max_health > 0 and event.duration < config.css_zescape.boss_wipe_min_seconds", "then": 0, "label": "The fight had hardly begun"},
+            {"else": "max(1, int(config.css_zescape.boss_wipe_points_per_human * event.humans_count + 0.5)) if config.css_zescape.boss_wipe_points_per_human > 0 else 0"}
+        ],
         "css_zescape.mother_zombie_win_points": 5,
         "css_zescape.mother_zombie_payout": "int(config.css_zescape.mother_zombie_win_points * config.css_zescape.crowd_factor + 0.5)",
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000",
@@ -5496,6 +5501,7 @@
         "css_zescape.boss_kill_skill_points": "Points of the top hitter's hits, on top of boss_fight_skill_points. The others get their part of it: half the top hitter's hits, half the points. For the maps with no boss points of their own.",
         "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
         "css_zescape.boss_wipe_points_per_human": "Boss points a boss gets for each human who was in the fight when it began, when it wipes them out. 0: nothing for a wipe.",
+        "css_zescape.boss_wipe_min_seconds": "A boss that wipes the humans earns nothing for it when its fight lasted fewer seconds than this. 0: always. A BossHP that does not say how long it lasted: always.",
         "css_zescape.boss_wipe_payout": "What a boss gets for wiping out the humans: its points per human x the humans when the fight began, rounded, 1 at least.",
         "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end), on a full server.",
         "css_zescape.mother_zombie_payout": "What each Mother Zombie of a round the zombies win gets, by the players on the server.",
