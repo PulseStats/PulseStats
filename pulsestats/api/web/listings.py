@@ -23,12 +23,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
-from typing import Any, Callable, Collection, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.Constants import ValueType
+from pulsestats.Constants import HIDDEN_PLAYER_NAME, ValueType
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.period.PeriodManager import wholes
 from pulsestats.utils.common import utcnow
@@ -161,8 +161,26 @@ def trend_meta(kind: str | None, entity_type: Any, trend_days: int) -> dict[str,
     return {"basis": "days", "period_kind": kind, "days": trend_days}
 
 
+async def mask_hidden_players(context: WebContext, repository: WebRepository, server: Any,
+                              infos: Iterable[dict[str, Any]]) -> None:
+    """
+    The infos that name a player who hid their profile (who sent a chat message), for a viewer who may not see them:
+    what was said stays, not who said it. One query for all of them.
+    """
+    player_type = server.entity_manager.player_entity_type
+    naming = [info for info in infos if player_type is not None and info.get("entity_type") == player_type.code
+              and isinstance(info.get("value"), str) and info["value"]]
+    if not naming:
+        return
+    hidden = await context.run(repository.hidden_profiles, player_type.id, {info["value"] for info in naming})
+    for info in naming:
+        if info["value"] in hidden:
+            info.update(value=None, display=HIDDEN_PLAYER_NAME, image=None)
+
+
 async def attach_infos(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
-                       definitions: Sequence[Any], rows: Sequence[Any], items: Sequence[dict[str, Any]]) -> None:
+                       definitions: Sequence[Any], rows: Sequence[Any], items: Sequence[dict[str, Any]],
+                       sensitive: bool) -> None:
     """
     Fill `infos` on every row of a listing, in at most two queries for the whole page.
 
@@ -172,7 +190,8 @@ async def attach_infos(context: WebContext, repository: WebRepository, server: A
 
     The second query resolves names. An `entity_<code>` info stores a target name, which for a player is their
     SteamID; a "Sent by" column full of SteamIDs is not a chat log anybody can read, so every target name the
-    page references is looked up once and each value carries the name to print beside the id to link to.
+    page references is looked up once and each value carries the name to print beside the id to link to. Without
+    `sensitive` (players.view_sensitive) a player who hid their profile is not named (mask_hidden_players).
     """
     if not definitions:
         for item in items:
@@ -219,6 +238,8 @@ async def attach_infos(context: WebContext, repository: WebRepository, server: A
     for row, item in zip(rows, items, strict=False):
         entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
         item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity, names, images)
+    if not sensitive:
+        await mask_hidden_players(context, repository, server, [info for item in items for info in item["infos"]])
 
 
 async def attach_players_stats(context: WebContext, repository: WebRepository, link: Any, player_type: Any,
@@ -449,13 +470,14 @@ async def formula_places(context: WebContext, repository: WebRepository, entity_
     return {entity_id: place for place, entity_id in enumerate(ids, start=1)}
 
 
-async def name_entity_infos(context: WebContext, repository: WebRepository, entity_type: Any,
-                            infos: Sequence[dict[str, Any]]) -> None:
+async def name_entity_infos(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
+                            infos: Sequence[dict[str, Any]], sensitive: bool) -> None:
     """
     An entity's infos that point at another entity (a player's `clan`, their `country`) store its target name: a
     Steam group's SteamID64, a country code. Each gets the type it points at (`entity_type`) and the name to print
     (`display`) - from memory when that entity is loaded, else in one query for all of them - so a page shows
-    "Blue Team" linking to the clan rather than 103582791461799180. A plain info gets `display` null.
+    "Blue Team" linking to the clan rather than 103582791461799180. A plain info gets `display` null. `sensitive` is
+    attach_infos()'s.
     """
     wanted: list[tuple[int, str]] = []
     pending: list[tuple[dict[str, Any], Any]] = []
@@ -481,6 +503,8 @@ async def name_entity_infos(context: WebContext, repository: WebRepository, enti
         for info, target_type in pending:
             info["display"] = names.get((target_type.id, info["value"]), info["value"])
             info["image"] = ser.entity_image(data.get((target_type.id, info["value"])), target_type, info["value"])
+    if not sensitive:
+        await mask_hidden_players(context, repository, server, infos)
 
 
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:

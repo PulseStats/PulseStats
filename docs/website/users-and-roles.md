@@ -33,6 +33,8 @@ The built-in roles are created on the first start (editable, not deletable):
 is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
 hidden servers and hidden stats are only ever serialized for someone holding `hidden.view` (hiding a game hides its
 servers too), and player IPs (plus the profiles of players who set `hide_profile`) need `players.view_sensitive`.
+Without it such a player is **Hidden player** wherever a row about somebody else has to stay (the opponents of a profile,
+the chat log), and no search or filter finds them by their name or their SteamID.
 
 **Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
 example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the

@@ -1388,7 +1388,7 @@ export default function EntityTypePage() {
                         return (
                           <td key={`info-${column.info_key}`} className="muted wrap">
                             {blank ? (
-                              "—"
+                              (info?.display ?? "—")
                             ) : href ? (
                               <Link to={href} title={String(info!.value)} className="info-link">
                                 {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
@@ -1518,7 +1518,7 @@ export default function EntityTypePage() {
                           return (
                             <td key={column.info_key} className={column.entity_type ? "nowrap" : "wrap"}>
                               {blank ? (
-                                <span className="muted">—</span>
+                                <span className="muted">{info?.display ?? "—"}</span>
                               ) : href ? (
                                 // the name on screen, the target name in the link and the tooltip: a column of
                                 // SteamIDs is not a chat log anybody can read
@@ -1689,7 +1689,7 @@ export default function EntityTypePage() {
                           return (
                             <td key={column.info_key} className="muted wrap">
                               {blank ? (
-                                "—"
+                                (info?.display ?? "—")
                               ) : href ? (
                                 <Link to={href} title={String(info!.value)} className="info-link">
                                   {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}

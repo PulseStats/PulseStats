@@ -100,7 +100,9 @@ async def get_server_detail(
                                                 player_type.id if player_type else None)
     if server.entity is not None:
         # the infos that name an entity (the next map) say which, so the page links to it
-        await listings.name_entity_infos(context, repository, server.entity.type, payload["entity"].get("infos") or [])
+        await listings.name_entity_infos(context, repository, server, server.entity.type,
+                                         payload["entity"].get("infos") or [],
+                                         viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
     return payload
 
 
