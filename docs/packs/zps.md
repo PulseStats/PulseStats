@@ -631,11 +631,11 @@ What is known about a player, a map or a team, next to what is counted.
 | Players | Country | `country` | The country the player is from |
 | Badges | Name | `name` | The badge's name |
 | Badges | Stat | `stat` | The player stat this badge is about - skill, playtime, kills, any stat a player counts (not a formula). Badges about different stats make one ladder: a player wears the highest one, by Order, they have reached |
-| Badges | Needed | `needed` | How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; players' badges follow at their next event |
+| Badges | Needed | `needed` | How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; every player's badge follows within seconds |
 | Badges | Order | `order` | Its place on the ladder, 1 for the first badge |
 | Playtime badges | Name | `name` | The playtime badge's name |
 | Playtime badges | Stat | `stat` | The player stat this badge is about: active_playtime (only the time playing, not AFK and not spectating) by default, or playtime (every second on the server). A ladder of its own, apart from the skill badges |
-| Playtime badges | Needed | `needed` | How much of its Stat a player needs to wear it, in seconds: 36000 is ten hours. Edit it to move the badge; players' playtime badges follow when their next session ends |
+| Playtime badges | Needed | `needed` | How much of its Stat a player needs to wear it, in seconds: 36000 is ten hours. Edit it to move the badge; every player's playtime badge follows within seconds |
 | Playtime badges | Order | `order` | Its place on the ladder, 1 for the first playtime badge |
 | Players | Badge | `badge` | The highest badge on the ladder the player has reached - each badge says which stat it is about (skill by default, or playtime, kills...) and how much of it it takes - worked out whenever they play |
 | Players | Playtime badge | `playtime_badge` | The highest playtime badge the player has reached - a ladder of its own, apart from their (skill) badge: each one says how much play time it takes - worked out when a session ends and adds to their playtime |

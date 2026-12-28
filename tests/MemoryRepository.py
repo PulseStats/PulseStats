@@ -255,6 +255,22 @@ class MemoryRepository:
         with self._lock:
             return [{"info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid == entity_id]
 
+    def load_ladder_players(self, type_id, info_id, stat_ids):
+        with self._lock:
+            players = [{"id": eid, "target_name": name, "info_value": self.info_values.get((eid, info_id))}
+                       for (tid, name), eid in self.entities.items() if tid == type_id]
+            values = {}
+            for (eid, sid), row in self.stat_values.items():
+                value = row.get("value_int") if row.get("value_int") is not None else row.get("value_real")
+                if sid in stat_ids and value is not None:
+                    values.setdefault(eid, {})[sid] = value
+            return players, values
+
+    def set_info_values(self, info_id, values):
+        with self._lock:
+            for entity_id, value in values:
+                self.info_values[(entity_id, info_id)] = value
+
     def load_entities(self, server_id, except_type_ids):
         with self._lock:
             types = {row["id"] for (sid, _), row in self.entity_types.items() if sid == server_id} - set(except_type_ids)
@@ -707,12 +723,17 @@ class MemoryRepository:
                 if s is not None and s["disconnected_at"] is None:
                     s.update(last_seen=now, live_seconds=dict(totals))
 
-    def close_stale_sessions(self, server_id):
+    def close_stale_sessions(self, server_id, credits=None):
         with self._lock:
             n = 0
             for s in self.sessions.values():
                 if s["server_id"] == server_id and s["disconnected_at"] is None:
                     live = s["live_seconds"] or {"total": int((s["last_seen"] - s["connected_at"]).total_seconds())}
+                    for stat_id, key in (credits or {}).items():
+                        if not live.get(key):
+                            continue
+                        row = self.stat_values.setdefault((s["player_id"], stat_id), {"updated_at": utcnow()})
+                        row["value_int"] = (row.get("value_int") or 0) + int(live[key])
                     s.update(disconnected_at=s["last_seen"], session_seconds={**live, "aborted": True}, live_seconds=None)
                     n += 1
             return n

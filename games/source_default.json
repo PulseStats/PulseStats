@@ -242,7 +242,7 @@
             "value_config": {"section": "general", "type": "string", "initial": ""}
         },
         {"entity_type": "badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about - skill, playtime, kills, any stat a player counts (not a formula). Badges about different stats make one ladder: a player wears the highest one, by Order, they have reached", "value_config": {"section": "general", "type": "string", "initial": "skill"}},
-        {"entity_type": "badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; players' badges follow at their next event", "value_config": {"section": "general", "type": "float", "initial": 0, "ranking": true}},
+        {"entity_type": "badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it (a play time in seconds: 36000 is ten hours). Edit it to move the badge; every player's badge follows within seconds", "value_config": {"section": "general", "type": "float", "initial": 0, "ranking": true}},
         {
             "entity_type": "badge",
             "info_key": "order",
@@ -252,7 +252,7 @@
         },
         {"entity_type": "playtime_badge", "info_key": "name", "display_name": "Name", "description": "The playtime badge's name", "value_config": {"section": "general", "type": "string", "initial": ""}},
         {"entity_type": "playtime_badge", "info_key": "stat", "display_name": "Stat", "description": "The player stat this badge is about: active_playtime (only the time playing, not AFK and not spectating) by default, or playtime (every second on the server). A ladder of its own, apart from the skill badges", "value_config": {"section": "general", "type": "string", "initial": "active_playtime"}},
-        {"entity_type": "playtime_badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it, in seconds: 36000 is ten hours. Edit it to move the badge; players' playtime badges follow when their next session ends", "value_config": {"section": "general", "type": "duration", "initial": 0, "ranking": true}},
+        {"entity_type": "playtime_badge", "info_key": "needed", "display_name": "Needed", "description": "How much of its Stat a player needs to wear it, in seconds: 36000 is ten hours. Edit it to move the badge; every player's playtime badge follows within seconds", "value_config": {"section": "general", "type": "duration", "initial": 0, "ranking": true}},
         {"entity_type": "playtime_badge", "info_key": "order", "display_name": "Order", "description": "Its place on the ladder, 1 for the first playtime badge", "value_config": {"section": "general", "type": "int", "initial": 0}},
         {
             "entity_type": "player",

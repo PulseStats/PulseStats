@@ -57,6 +57,11 @@ BUFFER_DROP_LOG_SECONDS = 60.0
 MAX_PAUSE_LAG_SECONDS = 600.0
 
 
+# the rules of player_disconnect that add a visit's seconds up as they are -> the key of session_seconds they read
+SESSION_SECONDS_FIELDS = {"event.playtime": "active", "event.session_time": "total", "event.afk_time": "afk",
+                          "event.spec_time": "spec"}
+
+
 class Server:
     def __init__(
         self,
@@ -210,10 +215,26 @@ class Server:
         self.entity_manager.load()
         self.event_manager.fetch_event_types()
         # after a crash: sessions that were open are closed at their last heartbeat, open periods are resumed
-        closed = self.repository.close_stale_sessions(self.id)
+        # ...and their seconds are counted: nobody fired the player_disconnect that adds them to the play time
+        closed = self.repository.close_stale_sessions(self.id, self._session_time_stats())
         if closed:
             self.logger.info("[%s] closed %d stale player session(s)", self.short_name, closed)
         self.period_manager.load()
+
+    def _session_time_stats(self) -> dict[int, str]:
+        """stat id -> the session seconds ("active", "total"...) a player stat adds up as it is when a visit ends."""
+        try:
+            player_type = self.entity_manager.player_entity_type
+        except KeyError:
+            return {}
+        found: dict[int, str] = {}
+        for definition in player_type.stats.values():
+            rule = (definition.value_config.get("events") or {}).get("player_disconnect")
+            seconds = SESSION_SECONDS_FIELDS.get(str(rule.get("increment"))) \
+                if isinstance(rule, Mapping) and len(rule) == 1 else None
+            if seconds is not None and definition.stat_type.column == "value_int":
+                found[definition.id] = seconds
+        return found
 
     async def apply_schema_bundle(self, bundle: Mapping[str, Any]) -> tuple[dict[str, int], list[str]]:
         """
@@ -251,6 +272,7 @@ class Server:
         # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
         await em.ensure_builtin_infos()
         await em.info_manager.refresh_worked_out()
+        em.info_manager.ladders_stale = True         # ...and the players' badges, with the next flush
         loose = unsectioned(em.entity_types.values(), self.main_stat)
         if loose:
             self.logger.warning("%d stat(s) / info(s) name no category (section) of their type and are shown in "

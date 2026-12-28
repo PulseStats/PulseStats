@@ -254,4 +254,6 @@ class ScheduleManager:
                 continue
             for definition in definitions:
                 entity.set_stat_value(definition.stat_key, definition.initial_value)
+        if entity_type.is_player:
+            self.server.entity_manager.info_manager.ladders_stale = True     # their badges go with their stats
         return int(reset or 0)
