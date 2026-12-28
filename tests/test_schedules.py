@@ -37,6 +37,20 @@ class ScheduleTests(IntegrationBase):
         kills_id = self.server.entity_manager.player_entity_type.stats["kills"].id
         self.assertNotIn((player.id, kills_id), self.repo.stat_values)   # reset at the database too
 
+    async def test_a_reset_during_a_visit_is_not_a_loss_of_that_visit(self):
+        c = await self.client()
+        await c.push_events(*(death(seq, A, B) for seq in range(1, 6)))
+        await c.connect_player(A, "Alice", 1)                                # comes with 5 kills
+        skill = self.stat("player", A, "skill")
+        await c.push_events(death(6, A, B))
+        self.add_schedule(entity_type="player", action="reset_stats", target_name=None, stat_keys=["kills"])
+        await self.server.schedule_manager.run_due()
+        await c.push_events(death(7, A, B))
+        session = self.server.player_manager.sessions[A]
+        self.assertEqual(session.stat_gains()["kills"], 1)
+        self.assertEqual(session.moved_stats()["kills"], {"gained": 1, "total": 1})
+        self.assertEqual(session.start_stats["skill"], skill)                # not reset: still where they started
+
     async def test_reset_stats_resets_every_entity_of_the_type_when_target_name_is_none(self):
         c = await self.client()
         await c.connect_player(A, "Alice", 1)

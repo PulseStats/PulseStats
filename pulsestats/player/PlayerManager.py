@@ -1467,8 +1467,12 @@ class PlayerManager:
             session.state_paused = session.paused_clock(now)
             self._state_version += 1
             if session.db_id is not None:
-                await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow(),
-                                        session.totals(now))
+                try:
+                    await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow(),
+                                            session.totals(now))
+                except Exception:
+                    # the heartbeat writes the same seconds within a minute; the span below is announced only once
+                    self.logger.exception("Could not write the state of player %s", session.unique_id)
             # The span that just closed, announced the way _close_team_span() announces a team's: the number is
             # final when the state is LEFT, so a pack can keep an `afk_time` of its own instead of waiting for
             # the disconnect to learn how long somebody was away.
