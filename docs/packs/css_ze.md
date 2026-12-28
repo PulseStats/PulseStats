@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 157 stats, 29 events, 122 formulas, 18 awards |
+| Holds | 157 stats, 28 events, 120 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -139,7 +139,6 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | Name | Key | Default | What it does |
 |---|---|---|---|
 | <span id="c-css-zescape-infected-points-lost"></span>Points lost for being infected | `css_zescape.infected_points_lost` | **1** | Skill a human loses when a zombie infects or kills them, on a full server. A Mother Zombie's own turning costs nothing. 0: nothing. |
-| <span id="c-css-zescape-suicide-points-lost"></span>Points lost for killing yourself | `css_zescape.suicide_points_lost` | **3** | Skill a player loses for killing themselves (the kill command) during a round, on a full server. An admin's slay and a death to the map cost nothing. 0: nothing. |
 | <span id="c-css-zescape-mother-left-points-lost"></span>Points lost for leaving as a Mother Zombie | `css_zescape.mother_left_points_lost` | **5** | Skill a Mother Zombie loses for leaving the server before the round ends, on a full server. A crash, a timeout, a kick and a map change cost nothing. 0: nothing. |
 | <span id="c-css-zescape-mother-loss-points-lost"></span>Points a Mother Zombie loses when the humans win | `css_zescape.mother_loss_points_lost` | **1** | Skill each Mother Zombie loses when the humans win the round, on a full server. 0: nothing. |
 | <span id="c-css-zescape-boss-wipe-points-lost"></span>Points lost to a boss that wipes the humans | `css_zescape.boss_wipe_points_lost` | **1** | Skill the humans who were alive when the fight began lose when the boss wipes them, on a full server. 0: nothing. |
@@ -147,7 +146,7 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-loss-from-points"></span>Skill from which points are lost | `css_zescape.loss_from_points` | **1500** | Players with less skill than this lose nothing. 0: everybody can lose. |
 | <span id="c-css-zescape-loss-floor-points"></span>Skill no loss goes below | `css_zescape.loss_floor_points` | **1000** | No loss takes anybody below this skill. |
 | <span id="c-css-zescape-loss-round-most"></span>Most points lost in a round | `css_zescape.loss_round_most` | **5** | The most skill one player loses in a round, everything together. 0: no limit. |
-| <span id="c-css-zescape-loss-told"></span>What a loss says in chat | `css_zescape.loss_told` | **concat(config.ChatTag, ' You lost {red}', loss, ' point' if loss == 1 else ' points', '{default} {grey}(', format_num(player.stats.skill - loss), '){default} for ')** | What a player who lost points is told, before what for (being infected, killing yourself...). loss is how many. |
+| <span id="c-css-zescape-loss-told"></span>What a loss says in chat | `css_zescape.loss_told` | **concat(config.ChatTag, ' You lost {red}', loss, ' point' if loss == 1 else ' points', '{default} {grey}(', format_num(player.stats.skill - loss), '){default} for ')** | What a player who lost points is told, before what for (being infected, losing to a boss...). loss is how many. |
 | <span id="c-css-zescape-mother-left-told"></span>What everybody is told of a Mother Zombie who left | `css_zescape.mother_left_told` | **concat(config.ChatTag, ' {olive}', player.current_name, '{default} left as a Mother Zombie and lost {red}', loss, ' point' if loss == 1 else ' points')** | What everybody is told when a Mother Zombie leaves and loses points for it. loss is how many. |
 
 *Boss*
@@ -202,7 +201,7 @@ The most a player can still lose now.
 
 Reads: [Skill no loss goes below](#c-css-zescape-loss-floor-points), [Skill from which points are lost](#c-css-zescape-loss-from-points), [Most points lost in a round](#c-css-zescape-loss-round-most).
 
-Used by: Servers: Penalties given, on Zombie infected a human; Servers: Penalties given, on Player killed themselves; Servers: Penalties given, on Mother Zombie left; Servers: Penalties given, on Boss wiped the humans; Servers: Penalties given, on Round end.
+Used by: Servers: Penalties given, on Zombie infected a human; Servers: Penalties given, on Mother Zombie left; Servers: Penalties given, on Boss wiped the humans; Servers: Penalties given, on Round end.
 
 #### Loss of an infection { #c-css-zescape-infected-loss }
 
@@ -217,20 +216,6 @@ int(config.css_zescape.infected_points_lost * config.css_zescape.crowd_factor + 
 Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Points lost for being infected](#c-css-zescape-infected-points-lost).
 
 Used by: Servers: Penalties given, on Zombie infected a human; [`css_zescape.points_list.losses`](#c-css-zescape-points-list-losses).
-
-#### Loss of a suicide { #c-css-zescape-suicide-loss }
-
-`css_zescape.suicide_loss`
-
-What killing yourself costs with the players on now.
-
-```text
-int(config.css_zescape.suicide_points_lost * config.css_zescape.crowd_factor + 0.5)
-```
-
-Reads: [Part of the points paid, by the players on](#c-css-zescape-crowd-factor), [Points lost for killing yourself](#c-css-zescape-suicide-points-lost).
-
-Used by: Servers: Penalties given, on Player killed themselves; [`css_zescape.points_list.losses`](#c-css-zescape-points-list-losses).
 
 #### Loss of a Mother Zombie who leaves { #c-css-zescape-mother-left-loss }
 
@@ -602,7 +587,7 @@ The part of the points the players on the server make them pay: 32 of 64 is 0.5.
 
 Reads: [`css_zescape.crowd_full_players`](#c-css-zescape-crowd-full-players), [`css_zescape.crowd_min_percent`](#c-css-zescape-crowd-min-percent).
 
-Used by: [`css_zescape.fixed_map_damage_growth`](#c-css-zescape-fixed-map-damage-growth); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message and 6 more.
+Used by: [`css_zescape.fixed_map_damage_growth`](#c-css-zescape-fixed-map-damage-growth); [Points of a mother zombie whose zombies won](#c-css-zescape-mother-zombie-payout); [Part of its points a boss pays, as a win does](#c-css-zescape-boss-win-share); [Points of a human who won a round](#c-css-zescape-map-win-payout); [Points of a solo, duo or trio win](#c-css-zescape-small-win-payout); A chat message and 5 more.
 
 #### Damage for each defending payout { #c-css-zescape-human-damage-needed }
 
@@ -756,7 +741,7 @@ The points of each action, told in game ([how it is written](../guides/game-pack
 | <span id="c-css-zescape-points-list-boss"></span>`css_zescape.points_list.boss` | <code>Boss taken down, every human: {config.css_zescape.boss_fight_skill_points} &#124; Top hitter, a hard boss: {max(config.css_zescape.boss_fight_skill_points, int(min(config.css_zescape.boss_max_points, config.css_zescape.boss_fight_skill_points + config.css_zescape.boss_kill_skill_points) * config.css_zescape.boss_win_share + 0.5))} &#124; Top hitter, a boss nearly always beaten: {max(config.css_zescape.boss_fight_skill_points, int(min(config.css_zescape.boss_max_points, config.css_zescape.boss_fight_skill_points + config.css_zescape.boss_kill_skill_points * config.css_zescape.boss_multiplier_min) * config.css_zescape.boss_win_share + 0.5)) if config.css_zescape.boss_by_record else ''}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 | <span id="c-css-zescape-points-list-humans"></span>`css_zescape.points_list.humans` | <code>Damage, up to 12 zombies [zombies_count=12]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Damage, 25 zombies [zombies_count=25]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Damage, 40 zombies or more [zombies_count=40]: {config.css_zescape.human_damage_points if map and map.infos.category == 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Damage to zombies: {config.css_zescape.human_damage_points if map and map.infos.category != 'Normal' else ''} per {format_num(config.css_zescape.human_damage_needed)} &#124; Killing a zombie: {config.css_zescape.zombie_kill_payout} &#124; Killing a zombie with a knife [weapon=knife]: {config.css_zescape.zombie_kill_payout} &#124; Top defender #1 [rank=1]: {config.css_zescape.top_defender_payout} &#124; Top defender #2 [rank=2]: {config.css_zescape.top_defender_payout} &#124; Top defender #3 [rank=3]: {config.css_zescape.top_defender_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 | <span id="c-css-zescape-points-list-zombies"></span>`css_zescape.points_list.zombies` | <code>Infecting a human: {config.css_zescape.infect_payout} &#124; Killing a human: {config.css_zescape.human_kill_skill_points} &#124; Who you infected infects: {config.css_zescape.super_infect_skill_points} &#124; Top infector #1 [rank=1]: {config.css_zescape.top_infector_payout} &#124; Top infector #2 [rank=2]: {config.css_zescape.top_infector_payout} &#124; Top infector #3 [rank=3]: {config.css_zescape.top_infector_payout} &#124; Top infector #1, the zombies win [rank=1, winner=zombies]: {config.css_zescape.top_infector_payout} &#124; Top infector #2, the zombies win [rank=2, winner=zombies]: {config.css_zescape.top_infector_payout} &#124; Top infector #3, the zombies win [rank=3, winner=zombies]: {config.css_zescape.top_infector_payout}</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
-| <span id="c-css-zescape-points-list-losses"></span>`css_zescape.points_list.losses` | <code>Being infected: -{config.css_zescape.infected_loss} &#124; A boss wipes the humans: -{int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)} &#124; A boss they usually beat does: -{int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)} &#124; The humans win and you were a Mother Zombie: -{config.css_zescape.mother_loss} &#124; Killing yourself: -{config.css_zescape.suicide_loss} &#124; Leaving as a Mother Zombie: -{config.css_zescape.mother_left_loss} &#124; The most in a round: -{config.css_zescape.loss_round_most} &#124; Nobody loses any below: {config.css_zescape.loss_from_points} points</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
+| <span id="c-css-zescape-points-list-losses"></span>`css_zescape.points_list.losses` | <code>Being infected: -{config.css_zescape.infected_loss} &#124; A boss wipes the humans: -{int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)} &#124; A boss they usually beat does: -{int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)} &#124; The humans win and you were a Mother Zombie: -{config.css_zescape.mother_loss} &#124; Leaving as a Mother Zombie: -{config.css_zescape.mother_left_loss} &#124; The most in a round: -{config.css_zescape.loss_round_most} &#124; Nobody loses any below: {config.css_zescape.loss_from_points} points</code> | What !pointsinfo lists of this group: label: value, \| between them. \[field=value\] after a label is the event it is about. A line that gives 0 is left out. Empty: no group. |
 
 ## Chat messages { data-search-exclude }
 
@@ -1052,7 +1037,7 @@ In **bold**, the ones players and things can be ranked by.
 |---|---|---|
 | **Skill** | `skill` | Points earned from infecting, defending, killing zombies, fighting bosses and topping the round's defenders or infectors. A boss that is taken down pays who hit it, by how much (css_zescape.boss_helper_points). Configurable: server_config css_zescape.\* |
 | **Maps nominated** | `nominations` | How many maps this player nominated and left nominated (Mapchooser Extended). |
-| **Points lost** | `points_lost` | The points this player lost, all together: infected, a boss that wiped the humans, a round lost as a Mother Zombie, leaving as one, killing themselves (css_zescape.\*\_points_lost). |
+| **Points lost** | `points_lost` | The points this player lost, all together: infected, a boss that wiped the humans, a round lost as a Mother Zombie, leaving as one (css_zescape.\*\_points_lost). |
 
 *Combat*
 
@@ -1338,7 +1323,6 @@ What the plugins send. A rule reads a role as `attacker.stats.kills` and a field
 | ranking_pause | `ranking_pause` |  |  | - |
 | player_connect | `player_connect` |  |  | - |
 | Zombie infected a human | `player_infect` | victim: the newly infected player. attacker: absent for the Mother Zombie's own infection. super: the player who infected 'attacker' within the super-infection window, only present on a chain infection. killed: killed, not infected (Nemesis). | `attacker`, `victim`, `super`, `srv` | `mother`, `killed` |
-| Player killed themselves | `player_suicide` | A player used the kill command during a round (pulsestats_zombie). Not an admin's slay, nor a death to the map. | `player`, `srv` | - |
 | Mother Zombie left | `mother_zombie_left` | A Mother Zombie left the server by themselves before the round ended (pulsestats_zombie). Not a crash, a timeout, a kick or a map change. | `player`, `srv` | - |
 | Human damaged a zombie | `player_hurt` | Human -&gt; zombie damage only, added up per attacker, victim, weapon and hitgroup: 'hits' is how many hits the event stands for, 'damage' their total. 'humans_count' / 'zombies_count': the players of each side then, bots left out (0: an older plugin). | `attacker`, `victim`, `hitgroup`, `srv`, `weapon` | `damage`, `hits`, `humans_count`, `zombies_count` |
 | Player death | `player_death` | attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here). headshot is the game's own, sent with the attacker only. | `attacker`, `victim`, `weapon`, `srv` | `headshot` |

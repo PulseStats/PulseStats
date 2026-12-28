@@ -1,6 +1,6 @@
 """
 What costs points on Zombie Escape (css_zescape.*_points_lost): being infected, a boss that wipes the humans, a round lost
-as a Mother Zombie, leaving as one, killing yourself - and what protects a player from losing too much.
+as a Mother Zombie, leaving as one - and what protects a player from losing too much.
 """
 from tests.test_ze_scoring import ALICE, BOB, CARL, DAVE, ZeServer
 
@@ -83,45 +83,43 @@ class PenaltyTests(ZeServer):
         await self.server.flush()
         self.assertEqual(self.stat("player", ALICE, "points_lost"), 5)
 
-    async def test_a_suicide_costs_3_and_a_round_5_at_most(self):
-        await self.begin()
-        await self.push("player_suicide", player=BOB)
+    async def test_a_round_costs_5_at_most(self):
+        await self.begin(infected_points_lost=3)
+        await self.infect(BOB)
         self.assertEqual(self.skills()[1], 1997)
-        self.assertEqual(await self.told("You lost 3 points (1,997) for killing yourself"), 1)
-        await self.push("player_suicide", player=BOB)
+        self.assertEqual(await self.told("You lost 3 points (1,997) for being infected"), 1)
+        await self.infect(BOB)
         self.assertEqual(self.skills()[1], 1995)
-        self.assertEqual(await self.told("You lost 2 points (1,995) for killing yourself"), 1)
+        self.assertEqual(await self.told("You lost 2 points (1,995) for being infected"), 1)
         await self.infect(BOB)
         self.assertEqual(self.skills()[1], 1995)
         await self.push("round_start", map="ze_test")
         await self.infect(BOB)
-        self.assertEqual(self.skills()[1], 1994)
+        self.assertEqual(self.skills()[1], 1992)
 
     async def test_who_has_few_points_loses_none(self):
         await self.begin(skill=1499)
-        await self.push("player_suicide", player=BOB)
+        await self.infect(BOB)
         self.assertEqual(self.skills()[1], 1499)
         self.assertEqual(await self.told("You lost"), 0)
 
     async def test_no_loss_goes_below_the_floor(self):
-        await self.begin(skill=1002, loss_from_points=0, loss_round_most=0)
-        await self.push("player_suicide", player=BOB)
-        self.assertEqual(self.skills()[1], 1000)
-        await self.push("player_suicide", player=BOB)
-        self.assertEqual(self.skills()[1], 1000)
+        await self.begin(skill=1002, loss_from_points=0, loss_round_most=0, infected_points_lost=3)
+        for _ in range(2):
+            await self.infect(BOB)
+            self.assertEqual(self.skills()[1], 1000)
 
     async def test_fewer_players_lose_less(self):
         await self.begin(crowd_full_players=8)                                     # 4 of 8: half
-        await self.push("player_suicide", player=BOB)
+        await self.infect(BOB)
         await self.push("mother_zombie_left", player=ALICE)
-        self.assertEqual(self.skills()[:2], (1997, 1998))
+        self.assertEqual(self.skills()[:2], (1998, 1999))                          # Alice got 1 for infecting Bob
 
     async def test_every_one_of_them_can_be_turned_off(self):
         await self.begin(map_win_points=0, **{f"{one}_points_lost": 0 for one in (
-            "infected", "suicide", "mother_left", "mother_loss", "boss_wipe", "boss_wipe_easy")})
+            "infected", "mother_left", "mother_loss", "boss_wipe", "boss_wipe_easy")})
         await self.infect(ALICE, attacker=None, mother=True)
         await self.boss()
-        await self.push("player_suicide", player=BOB)
         await self.push("player_infect", victim=CARL)
         await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
         await self.push("mother_zombie_left", player=ALICE)
@@ -134,5 +132,5 @@ class PenaltyTests(ZeServer):
         losses = next(group for group in reply["data"]["groups"] if group["group"] == "losses")
         self.assertEqual({line["label"]: line["value"] for line in losses["lines"]}, {
             "Being infected": "-1", "A boss wipes the humans": "-1", "A boss they usually beat does": "-2",
-            "The humans win and you were a Mother Zombie": "-1", "Killing yourself": "-3", "Leaving as a Mother Zombie": "-5",
+            "The humans win and you were a Mother Zombie": "-1", "Leaving as a Mother Zombie": "-5",
             "The most in a round": "-5", "Nobody loses any below": "1500 points"})
