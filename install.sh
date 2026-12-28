@@ -7,7 +7,7 @@
 #   ./install.sh --build         builds the image from the code in this folder instead of downloading the last release
 #
 # Run it again at any time, that is also how you upgrade: an existing .env is kept (your passwords are never
-# replaced), the last release is downloaded and the containers are restarted.
+# replaced), the last release is downloaded and the containers are restarted. The options you give are applied to it.
 # It needs no checkout: alone in an empty folder, it downloads the compose files it uses.
 set -euo pipefail
 
@@ -31,10 +31,14 @@ usage() {
     exit 0
 }
 
+check_port() {   # check_port <what> <value>
+    [[ "$2" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$2" -le 65535 ] || fail "$1: a port is a number from 1 to 65535, not '$2'"
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --web-port)   WEB_PORT="$2"; shift 2 ;;
-        --game-port)  GAME_PORT="$2"; shift 2 ;;
+        --web-port)   check_port "$1" "${2:-}"; WEB_PORT="$2"; shift 2 ;;
+        --game-port)  check_port "$1" "${2:-}"; GAME_PORT="$2"; shift 2 ;;
         --local-only) WEB_BIND="127.0.0.1"; shift ;;
         --build)      BUILD=1; shift ;;
         -y|--yes)     ASSUME_YES=1; shift ;;
@@ -80,11 +84,37 @@ if [ "$BUILD" -eq 1 ] && [ ! -f Dockerfile ]; then
 fi
 
 # ---- 3. .env -----------------------------------------------------------------------------------------------------
-if [ -f .env ]; then
-    info ".env exists: keeping it (your passwords and ports stay as they are)"
+env_value() { { grep -E "^$1=" .env || true; } | tail -n 1 | cut -d= -f2- ; }
+
+set_env() {   # set_env <key> <value>: change that line of .env, or add it
+    [ "$(env_value "$1")" = "$2" ] && return
+    if grep -qE "^$1=" .env; then
+        # written back into the same file: it keeps its owner and its mode
+        local changed
+        changed="$(sed "s/^$1=.*/$1=$2/" .env)"
+        printf '%s\n' "$changed" > .env
+    else
+        printf '\n%s=%s\n' "$1" "$2" >> .env
+    fi
+    info "changed in .env: $1=$2"
+}
+
+if [ -s .env ]; then                            # an empty one is what an installer that was stopped left: start again
+    info ".env exists: keeping it (your passwords stay as they are, and the ports unless you gave others)"
+    if [ -n "$WEB_PORT" ]; then set_env PULSESTATS_WEB_PORT "$WEB_PORT"; fi
+    if [ -n "$GAME_PORT" ]; then set_env PULSESTATS_PORT "$GAME_PORT"; fi
+    if [ -n "$WEB_BIND" ]; then
+        set_env PULSESTATS_WEB_BIND "$WEB_BIND"
+        # what this script wrote for "no reverse proxy": there is one now (see below)
+        if [ "$(env_value PULSESTATS_TRUSTED_PROXIES)" = "'[\"127.0.0.1\"]'" ]; then
+            set_env PULSESTATS_TRUSTED_PROXIES ""
+        fi
+    fi
 else
     WEB_PORT="${WEB_PORT:-$(ask 'Port of the website' 8080)}"
     GAME_PORT="${GAME_PORT:-$(ask 'Port the game servers connect to' 27132)}"
+    check_port "Port of the website" "$WEB_PORT"
+    check_port "Port the game servers connect to" "$GAME_PORT"
     if [ -z "$WEB_BIND" ]; then
         behind_proxy="$(ask 'Will a reverse proxy (nginx, Caddy...) on this machine serve the website over HTTPS? y/N' n)"
         case "$behind_proxy" in [yY]*) WEB_BIND="127.0.0.1" ;; *) WEB_BIND="0.0.0.0" ;; esac
@@ -102,11 +132,11 @@ else
         -e "s/^PULSESTATS_WEB_BIND=.*/PULSESTATS_WEB_BIND=$WEB_BIND/" \
         -e "s/^PULSESTATS_TRUSTED_PROXIES=.*/PULSESTATS_TRUSTED_PROXIES=$TRUSTED_PROXIES/" \
         -e "s/^PULSESTATS_PORT=.*/PULSESTATS_PORT=$GAME_PORT/" \
-        .env.example > .env
+        .env.example > .env.part || { rm -f .env.part; fail "could not write .env"; }
+    mv .env.part .env
     info "wrote .env with random passwords (keep it safe, never commit it)"
 fi
 
-env_value() { { grep -E "^$1=" .env || true; } | tail -n 1 | cut -d= -f2- ; }
 WEB_PORT="$(env_value PULSESTATS_WEB_PORT)"; WEB_PORT="${WEB_PORT:-8080}"
 GAME_PORT="$(env_value PULSESTATS_PORT)"; GAME_PORT="${GAME_PORT:-27132}"
 ADMIN_PASSWORD="$(env_value PULSESTATS_WEB_ADMIN_PASSWORD)"

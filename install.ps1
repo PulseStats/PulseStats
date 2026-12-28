@@ -7,14 +7,14 @@ PulseStats installer for Windows: MySQL + PulseStats (daemon, web API and websit
   .\install.ps1 -Build           builds the image from the code in this folder instead of downloading the last release
 
 Run it again at any time, that is also how you upgrade: an existing .env is kept (your passwords are never replaced),
-the last release is downloaded and the containers are restarted.
+the last release is downloaded and the containers are restarted. The options you give are applied to it.
 It needs no checkout: alone in an empty folder, it downloads the compose files it uses.
 
 If PowerShell refuses to run scripts: powershell -ExecutionPolicy Bypass -File .\install.ps1
 #>
 param(
-    [int]$WebPort = 0,
-    [int]$GamePort = 0,
+    [ValidateRange(0, 65535)][int]$WebPort = 0,      # 0: not given
+    [ValidateRange(0, 65535)][int]$GamePort = 0,
     [switch]$LocalOnly,
     [switch]$Build,
     [switch]$Yes
@@ -68,8 +68,41 @@ foreach ($name in "docker-compose.yml", "docker-compose.external-db.yml", ".env.
 if ($Build -and -not (Test-Path Dockerfile)) { Stop-Install "-Build needs the code: git clone https://github.com/PulseStats/PulseStats.git" }
 
 # ---- 3. .env -------------------------------------------------------------------------------------------------------
-if (Test-Path .env) {
-    Write-Step ".env exists: keeping it (your passwords and ports stay as they are)"
+function Get-EnvValue([string]$Key, [string]$Default) {
+    $line = Get-Content .env | Where-Object { $_ -match "^$Key=" } | Select-Object -Last 1
+    if (-not $line) { return $Default }
+    $value = $line.Substring($Key.Length + 1)
+    if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
+    return $value
+}
+
+# UTF-8 without a BOM: Docker Compose would read a BOM as part of the first variable's name
+function Write-Env([string[]]$Lines) {
+    [System.IO.File]::WriteAllLines((Join-Path $PSScriptRoot ".env"), $Lines, (New-Object System.Text.UTF8Encoding $false))
+}
+
+function Set-EnvValue([string]$Key, [string]$Value) {      # change that line of .env, or add it
+    if ((Get-EnvValue $Key "") -eq $Value) { return }
+    $lines = @(Get-Content .env)
+    if ($lines -match "^$Key=") {
+        $lines = $lines | ForEach-Object { if ($_ -match "^$Key=") { "$Key=$Value" } else { $_ } }
+    } else {
+        $lines += "$Key=$Value"
+    }
+    Write-Env $lines
+    Write-Step "changed in .env: $Key=$Value"
+}
+
+$NoProxy = "'[""127.0.0.1""]'"
+if ((Test-Path .env) -and (Get-Item .env -Force).Length -gt 0) {      # an empty one: start again
+    Write-Step ".env exists: keeping it (your passwords stay as they are, and the ports unless you gave others)"
+    if ($WebPort -ne 0) { Set-EnvValue "PULSESTATS_WEB_PORT" "$WebPort" }
+    if ($GamePort -ne 0) { Set-EnvValue "PULSESTATS_PORT" "$GamePort" }
+    if ($LocalOnly) {
+        Set-EnvValue "PULSESTATS_WEB_BIND" "127.0.0.1"
+        # what this script wrote for "no reverse proxy": there is one now (see below)
+        if ((Get-EnvValue "PULSESTATS_TRUSTED_PROXIES" "") -eq $NoProxy) { Set-EnvValue "PULSESTATS_TRUSTED_PROXIES" "" }
+    }
 } else {
     if ($WebPort -eq 0) { $WebPort = [int](Read-Answer "Port of the website" "8080") }
     if ($GamePort -eq 0) { $GamePort = [int](Read-Answer "Port the game servers connect to" "27132") }
@@ -89,7 +122,7 @@ if (Test-Path .env) {
     }
     # no reverse proxy in front: believe nobody's X-Forwarded-For (on Docker Desktop every client comes from the
     # gateway of the compose network, which the compose default trusts for a proxy on this machine)
-    if ($bind -ne "127.0.0.1") { $values["PULSESTATS_TRUSTED_PROXIES"] = "'[""127.0.0.1""]'" }
+    if ($bind -ne "127.0.0.1") { $values["PULSESTATS_TRUSTED_PROXIES"] = $NoProxy }
     $lines = Get-Content .env.example | ForEach-Object {
         $line = $_
         foreach ($key in $values.Keys) {
@@ -97,18 +130,10 @@ if (Test-Path .env) {
         }
         $line
     }
-    # UTF-8 without a BOM: Docker Compose would read a BOM as part of the first variable's name
-    [System.IO.File]::WriteAllLines((Join-Path $PSScriptRoot ".env"), $lines, (New-Object System.Text.UTF8Encoding $false))
+    Write-Env $lines
     Write-Step "wrote .env with random passwords (keep it safe, never commit it)"
 }
 
-function Get-EnvValue([string]$Key, [string]$Default) {
-    $line = Get-Content .env | Where-Object { $_ -match "^$Key=" } | Select-Object -Last 1
-    if (-not $line) { return $Default }
-    $value = $line.Substring($Key.Length + 1)
-    if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
-    return $value
-}
 $WebPort = Get-EnvValue "PULSESTATS_WEB_PORT" "8080"
 $GamePort = Get-EnvValue "PULSESTATS_PORT" "27132"
 $AdminPassword = Get-EnvValue "PULSESTATS_WEB_ADMIN_PASSWORD" ""
