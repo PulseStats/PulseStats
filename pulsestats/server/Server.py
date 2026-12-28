@@ -118,6 +118,8 @@ class Server:
 
         # only one flush at a time (periodic loop, disconnect and shutdown can all ask for one)
         self._flush_lock = asyncio.Lock()
+        # held while the sessions of a connection that ended are closed: the next one's handshake waits for it
+        self.lifecycle_lock = asyncio.Lock()
         self.connection: Connection | None = None
         # When the server went offline, None while it is connected. It starts offline: after a daemon restart it is
         # offline until the plugin reconnects, and the period manager closes its event periods if that never happens.
