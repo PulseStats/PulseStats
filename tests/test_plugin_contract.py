@@ -667,6 +667,17 @@ class CoreRankingPauseTests(unittest.TestCase):
         self.assertIn('FailEventCallback(callbackId, 0, "dropped"', self.code["Frame_DropPausedEvent"][1])
         self.assertIn("g_iLastRequestId = requestId > 1 ? requestId - 1 : 2000000000;", self.code["SendQueuedEvents"][1])
 
+    def test_a_suicide_is_one_the_player_typed_and_a_mother_zombie_left_by_themselves(self):
+        zombie = functions(read(SCRIPTING / "pulsestats_zombie.sp"))
+        self.assertIn("SendSuicide(victim);", zombie["Event_PlayerDeath"][1])
+        for guard in ("GetGameTime() - typed > 0.5", "!g_bRoundLive", 'PulseStats_ShouldPushPoints("player_suicide")'):
+            self.assertIn(guard, zombie["SendSuicide"][1])
+        for guard in ('"by user"', "!g_bRoundLive", 'PulseStats_ShouldPushPoints("mother_zombie_left")'):
+            self.assertIn(guard, zombie["Event_PlayerDisconnect"][1])
+        # the core may have closed their session by then: named by the id they turned with
+        self.assertIn('data.SetString("player", g_sMotherId[client])', zombie["Event_PlayerDisconnect"][1])
+        self.assertIn("g_bRoundLive = false;", zombie["OnMapEnd"][1])
+
     def test_a_round_that_ended_paused_sends_nothing_after_it(self):
         zombie = functions(read(SCRIPTING / "pulsestats_zombie.sp"))
         self.assertIn("g_bRoundEndPaused = PulseStats_IsPausedNow();", zombie["Event_RoundEnd"][1])
@@ -1503,6 +1514,7 @@ class ZombieEscapeTests(unittest.TestCase):
     BOSS_EVENTS = {"boss_start", "boss_damage", "boss_kill", "boss_dead", "boss_fight_end",
                    "boss_win"}
     PODIUM_EVENTS = {"round_top_defender", "round_top_infector"}
+    PENALTY_EVENTS = {"player_suicide", "mother_zombie_left"}
 
     def setUp(self):
         self.zombie = one("pulsestats_zombie.sp")
@@ -1529,7 +1541,7 @@ class ZombieEscapeTests(unittest.TestCase):
         pushed = set(self.zombie.pushed_events())
         self.assertEqual(pushed, {"chat_message", "player_infect", "player_hurt", "player_death",
                                   "player_team", "round_start", "round_end", "team_score", "player_score",
-                                  "map_start", "map_end"} | self.PODIUM_EVENTS)
+                                  "map_start", "map_end"} | self.PODIUM_EVENTS | self.PENALTY_EVENTS)
         self.assertNotIn("boss_damage", pushed)
         self.assertIn("PulseStats_AddHit(", self.zombie.code["Event_PlayerHurt"][1])
         skill = next(stat for stat in imp.load_pack(ROOT / "games" / "css_ze.json")["stats"]

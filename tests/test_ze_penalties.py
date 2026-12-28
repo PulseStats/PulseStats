@@ -1,0 +1,138 @@
+"""
+What costs points on Zombie Escape (css_zescape.*_points_lost): being infected, a boss that wipes the humans, a round lost
+as a Mother Zombie, leaving as one, killing yourself - and what protects a player from losing too much.
+"""
+from tests.test_ze_scoring import ALICE, BOB, CARL, DAVE, ZeServer
+
+ALL = (ALICE, BOB, CARL, DAVE)
+
+
+class PenaltyTests(ZeServer):
+    async def begin(self, skill=2000, **config):
+        await self.start(**config)
+        for steam in ALL:
+            self.entities.set_entity_stat("player", steam, "skill", "absolute", skill)
+        for steam in ALL:
+            await self.client.request({"method": "push", "push": {"type": "player", "action": "alive",
+                                                                  "player": {"unique_id": steam, "alive": True}}})
+        await self.push("round_start", map="ze_test")
+
+    def skills(self):
+        return tuple(self.stat("player", steam, "skill") for steam in ALL)
+
+    async def infect(self, victim, attacker=ALICE, **data):
+        await self.push("player_infect", victim=victim, **({"attacker": attacker} if attacker else {}), **data)
+
+    async def boss(self, won=False, humans=3):
+        base = {"boss": "ze_test_Bahamut", "map": "ze_test", "humans_count": humans, "zombies_count": 1}
+        await self.push("boss_start", **base, max_health=5000)
+        await self.push("boss_dead" if won else "boss_win", **base, team="humans" if won else "zombies")
+
+    async def test_being_infected_costs_a_point(self):
+        await self.begin()
+        await self.infect(BOB)
+        await self.infect(CARL, killed=True)
+        self.assertEqual(self.skills()[1:], (1999, 1999, 2000))
+        self.assertEqual(await self.told("You lost 1 point (1,999) for being infected"), 1)
+        self.assertEqual(await self.told("You lost 1 point (1,999) for being killed"), 1)
+        self.assertEqual(self.stat("player", BOB, "points_lost"), 1)
+        self.assertEqual(self.stat("server", self.server.entity.target_name, "penalties_given"), 2)
+
+    async def test_the_mother_zombies_own_turning_costs_nothing(self):
+        await self.begin()
+        await self.infect(BOB, attacker=None, mother=True)
+        self.assertEqual(self.skills(), (2000,) * 4)
+
+    async def test_a_boss_that_wipes_the_humans(self):
+        await self.begin()
+        # Dave was dead when the fight began, Alice is the zombie
+        await self.client.request({"method": "push", "push": {"type": "player", "action": "alive",
+                                                              "player": {"unique_id": DAVE, "alive": False}}})
+        await self.boss()
+        self.assertEqual(self.skills(), (2000, 1999, 1999, 2000))
+        self.assertEqual(await self.told("for losing to a boss"), 2)
+        await self.push("boss_win", boss="ze_test_Other", map="ze_test", humans_count=3, zombies_count=1, team="zombies")
+        self.assertEqual(self.skills(), (2000, 1999, 1999, 2000))                 # one wipe is lost once
+
+    async def test_a_boss_they_usually_beat_costs_more(self):
+        await self.begin(boss_fight_skill_points=0, boss_kill_skill_points=0)
+        for _ in range(3):
+            await self.boss(won=True)
+        before = self.skills()
+        await self.boss()
+        self.assertEqual([was - now for was, now in zip(before, self.skills(), strict=True)], [0, 2, 2, 2])
+
+    async def test_a_mother_zombie_loses_a_point_when_the_humans_win(self):
+        await self.begin(map_win_points=0)
+        await self.infect(ALICE, attacker=None, mother=True)
+        await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=60)     # too short to count
+        self.assertEqual(self.skills()[0], 2000)
+        await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
+        self.assertEqual(self.skills(), (1999, 2000, 2000, 2000))
+        self.assertEqual(await self.told("You lost 1 point (1,999) for losing the round as a Mother Zombie"), 1)
+
+    async def test_a_mother_zombie_who_leaves_loses_5_and_everybody_hears_it(self):
+        await self.begin()
+        # their session is closed before the event comes: the core sends the two on their own
+        reply = await self.client.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                                      "player": {"unique_id": ALICE}}})
+        self.assertTrue(reply["success"], reply)
+        await self.push("mother_zombie_left", player=ALICE)
+        self.assertEqual(self.skills()[0], 1995)
+        self.assertEqual(await self.told("Alice left as a Mother Zombie and lost 5 points"), 1)
+        await self.server.flush()
+        self.assertEqual(self.stat("player", ALICE, "points_lost"), 5)
+
+    async def test_a_suicide_costs_3_and_a_round_5_at_most(self):
+        await self.begin()
+        await self.push("player_suicide", player=BOB)
+        self.assertEqual(self.skills()[1], 1997)
+        self.assertEqual(await self.told("You lost 3 points (1,997) for killing yourself"), 1)
+        await self.push("player_suicide", player=BOB)
+        self.assertEqual(self.skills()[1], 1995)
+        self.assertEqual(await self.told("You lost 2 points (1,995) for killing yourself"), 1)
+        await self.infect(BOB)
+        self.assertEqual(self.skills()[1], 1995)
+        await self.push("round_start", map="ze_test")
+        await self.infect(BOB)
+        self.assertEqual(self.skills()[1], 1994)
+
+    async def test_who_has_few_points_loses_none(self):
+        await self.begin(skill=1499)
+        await self.push("player_suicide", player=BOB)
+        self.assertEqual(self.skills()[1], 1499)
+        self.assertEqual(await self.told("You lost"), 0)
+
+    async def test_no_loss_goes_below_the_floor(self):
+        await self.begin(skill=1002, loss_from_points=0, loss_round_most=0)
+        await self.push("player_suicide", player=BOB)
+        self.assertEqual(self.skills()[1], 1000)
+        await self.push("player_suicide", player=BOB)
+        self.assertEqual(self.skills()[1], 1000)
+
+    async def test_fewer_players_lose_less(self):
+        await self.begin(crowd_full_players=8)                                     # 4 of 8: half
+        await self.push("player_suicide", player=BOB)
+        await self.push("mother_zombie_left", player=ALICE)
+        self.assertEqual(self.skills()[:2], (1997, 1998))
+
+    async def test_every_one_of_them_can_be_turned_off(self):
+        await self.begin(map_win_points=0, **{f"{one}_points_lost": 0 for one in (
+            "infected", "suicide", "mother_left", "mother_loss", "boss_wipe", "boss_wipe_easy")})
+        await self.infect(ALICE, attacker=None, mother=True)
+        await self.boss()
+        await self.push("player_suicide", player=BOB)
+        await self.push("player_infect", victim=CARL)
+        await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
+        await self.push("mother_zombie_left", player=ALICE)
+        self.assertEqual(self.skills(), (2000,) * 4)
+        self.assertEqual(await self.told("lost"), 0)
+
+    async def test_pointsinfo_lists_what_costs_points(self):
+        await self.begin()
+        reply = await self.client.request({"method": "get", "get": {"type": "points"}})
+        losses = next(group for group in reply["data"]["groups"] if group["group"] == "losses")
+        self.assertEqual({line["label"]: line["value"] for line in losses["lines"]}, {
+            "Being infected": "-1", "A boss wipes the humans": "-1", "A boss they usually beat does": "-2",
+            "The humans win and you were a Mother Zombie": "-1", "Killing yourself": "-3", "Leaving as a Mother Zombie": "-5",
+            "The most in a round": "-5", "Nobody loses any below": "1500 points"})

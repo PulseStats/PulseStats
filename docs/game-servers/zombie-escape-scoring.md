@@ -5,6 +5,7 @@
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
     - A human gets a point for every 100 damage per zombie there is, from 1250 (`human_damage_required`) to 4000 (`human_damage_most`). On a Nemesis or a Knife map it takes 5000 with 16 players or fewer (`fixed_map_damage_least`), growing to 10000 (`special_map_damage_required`) and 20000 (`knife_map_damage_required`) with 64.
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
+    - A few things cost points: being infected 1, a boss that wipes the humans 1 or 2, a round lost as a Mother Zombie 1, killing yourself 3, leaving as a Mother Zombie 5. Never more than 5 in a round, and nothing below 1500 points ([below](#what-costs-points)).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
 
 Every number is on the server's **Formulas** or **Configuration** page. The keys start with `css_zescape.`.
@@ -105,6 +106,30 @@ bots (`humans_count`, `zombies_count`).
 
 The map's part is the win's: 10% for the most played map, 1% more for each next one. A kind of map set to pay like a Normal
 one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
+
+## What costs points
+
+| What happened | On a full server | Key |
+|---|---|---|
+| A zombie infects or kills you | **-1** | `infected_points_lost` |
+| A boss wipes the humans, and you were alive when the fight began | **-1** | `boss_wipe_points_lost` |
+| The same with a boss the humans usually beat (3 fights or more, most of them won by the humans) | **-2** | `boss_wipe_easy_points_lost` |
+| The humans win and you were a Mother Zombie | **-1** | `mother_loss_points_lost` |
+| You kill yourself (the `kill` command) during a round | **-3** | `suicide_points_lost` |
+| You leave as a Mother Zombie before the round ends | **-5**, and everybody is told | `mother_left_points_lost` |
+
+`0` turns one off. What limits them, for everybody:
+
+- With fewer players they shrink [like a win](#the-players-on-the-server): 32 players take 3 for leaving, and an infection
+  costs nothing under 32.
+- `loss_from_points` (1500): a player with less skill loses nothing.
+- `loss_floor_points` (1000): no loss takes anybody below it.
+- `loss_round_most` (5): the most one player loses in a round, everything together.
+- Nothing is lost while the stats are not counted: too few players, the warmup, a pause.
+
+These cost nothing: the Mother Zombie's own turning, an admin's slay, a fall or a trap of the map, a crash, a timeout, a kick, a map
+change. The player is told each loss and why, `!pointsinfo` lists them, and **Points lost** on their page adds them up. Killing
+yourself and leaving as a Mother Zombie need the `pulsestats_zombie` that came with them.
 
 ## What a boss pays
 
