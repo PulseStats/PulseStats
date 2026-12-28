@@ -741,7 +741,8 @@ async def list_player_sessions(
     with a visit for a day. `stats` at the top are the columns (every stat that moved in a session of the page), each
     item's `stats` is stat_key -> {gained, total}, and `totals` is the page's. A session from before the daemon kept
     its gains is `estimated`, from the periods it overlaps: a map two visits fell in counts in both, and there is no
-    `total`.
+    `total`. `played` is what the visit was spent on - its maps, in the order they were played - and `available` every
+    stat a session can say the gain of, for a page that lets its reader choose.
     """
     player_type = server.entity_manager.player_entity_type
     row = await context.run(repository.get_entity_row, player_type.id, target_name)
@@ -759,6 +760,7 @@ async def list_player_sessions(
     gains, estimated = await _session_gains(context, repository, server, player_type, rows, live)
     gains = {session_id: {key: entry for key, entry in moved.items() if key in shown}
              for session_id, moved in gains.items()}
+    played = await _session_scopes(context, repository, server, viewer, [int(session["id"]) for session in rows])
     totals: dict[str, float] = {}
     for moved in gains.values():
         for key, entry in moved.items():
@@ -767,6 +769,7 @@ async def list_player_sessions(
         {
             "id": int(session["id"]),
             "stats": gains.get(int(session["id"])) or {},
+            "played": played.get(int(session["id"])) or [],
             "estimated": int(session["id"]) in estimated,
             "connected_at": ser.iso(session["connected_at"]),
             "disconnected_at": ser.iso(session["disconnected_at"]),
@@ -778,10 +781,36 @@ async def list_player_sessions(
         }
         for session in rows
     ]
+    columns = [{"stat_key": key, "display_name": definition.display_name, "type": definition.stat_type.value,
+                "is_main": definition.is_main,
+                # what leads a session until its reader chooses: the ranked stats, but not one per weapon
+                "is_headline": (definition.is_main or definition.is_leaderboard) and definition.category is None}
+               for key, definition in shown.items() if key in totals or definition.stat_type.is_cumulative]
     return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset,
-            "stats": [{"stat_key": key, "display_name": definition.display_name, "type": definition.stat_type.value,
-                       "is_main": definition.is_main} for key, definition in shown.items() if key in totals],
+            "stats": [column for column in columns if column["stat_key"] in totals], "available": columns,
             "totals": totals}
+
+
+async def _session_scopes(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer,
+                          session_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """session id -> the maps it was played on (the scopes of the finest period kind), of the types the viewer sees."""
+    kind = listings.trend_kind(server)
+    if kind is None:
+        return {}
+    found = await context.run(repository.sessions_scopes, session_ids, kind)
+    types = {entity_type.id: entity_type for entity_type in server.entity_manager.entity_types.values()
+             if can_see_type(server, entity_type, viewer)}
+    out: dict[int, list[dict[str, Any]]] = {}
+    for session_id, scopes in found.items():
+        for scope in scopes:
+            entity_type = types.get(scope["type_id"])
+            if entity_type is None:
+                continue
+            cached = entity_type.get_entity_by_targetname(scope["target_name"])
+            out.setdefault(session_id, []).append({
+                "entity_type": entity_type.code, "target_name": scope["target_name"],
+                "name": cached.display_name if cached is not None else scope["target_name"]})
+    return out
 
 
 async def _session_gains(context: WebContext, repository: WebRepository, server: Any, player_type: Any,
