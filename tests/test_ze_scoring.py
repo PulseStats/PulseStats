@@ -711,6 +711,17 @@ class ScoringTests(ZeServer):
         await self.win(alive=(CARL,))                                             # a Normal map: 25 x a quarter
         self.assertEqual(self.points(), (3, 6, 0))
 
+    async def test_a_mother_zombie_paid_twice_is_told_the_points_they_have(self):
+        await self.start(mother_zombie_win_points=5)
+        await self.describe(ze_nemesis_test="Nemesis")
+        await self.push("map_start", map="ze_nemesis_test")
+        await self.push("round_start", map="ze_nemesis_test")
+        await self.push("player_infect", victim=ALICE, mother=True)
+        await self.push("round_end", team="zombies", winner="zombies", map="ze_nemesis_test", duration=300, alive=",11,")
+        self.assertEqual(self.stat("player", ALICE, "skill"), 1006)
+        self.assertEqual(await self.told("You got 5 points (1,005) as a winning Mother Zombie"), 1)
+        self.assertEqual(await self.told("You got 1 point (1,006) for winning the round"), 1)
+
     async def test_a_map_hardly_played_yet_pays_from_a_lower_base(self):
         shipped = load_pack("css_ze.json")["server_config"]
         self.assertEqual((shipped["css_zescape.new_map_plays"], shipped["css_zescape.new_map_win_points"]), (5, 15))

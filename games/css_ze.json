@@ -4053,12 +4053,15 @@
                                         "if": "event.winner == 'zombies'",
                                         "then": {
                                             "for": "player in server.online_players",
-                                            "do": [
-                                                {
-                                                    "if": "player.infos.round_mz == true",
-                                                    "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_payout) or True) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(config.css_zescape.mother_zombie_payout), ' points{default} (', format_num(player.stats.skill + config.css_zescape.mother_zombie_payout), ') as a winning {olive}Mother Zombie')) or True)"
-                                                }
-                                            ]
+                                            "do": {
+                                                "for": "won in [config.css_zescape.mother_zombie_payout]",
+                                                "do": [
+                                                    {
+                                                        "if": "player.infos.round_mz == true",
+                                                        "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_payout) or True) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(won), ' point' if won == 1 else ' points', '{default} (', format_num(entity_manager.get_entity_stat('player', player, 'skill')), ') as a winning {olive}Mother Zombie')) or True)"
+                                                    }
+                                                ]
+                                            }
                                         }
                                     }
                                 ]
@@ -4829,7 +4832,7 @@
                                     "do": [
                                         {
                                             "if": "player.infos.current_team.target_name == event.winner and (config.css_zescape.round_alive or config.css_zescape.map_win_who == 'team') and not (event.winner == 'humans' and player.infos.round_zombie == true)",
-                                            "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' points{default} {grey}(', format_num(player.stats.skill + variables.map_win_payout), '){default} for winning the round')) or True)"
+                                            "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', variables.map_win_payout) and (player_manager.send_notification(player, concat(config.ChatTag, ' You got {yellow}', str(variables.map_win_payout), ' point' if variables.map_win_payout == 1 else ' points', '{default} {grey}(', format_num(entity_manager.get_entity_stat('player', player, 'skill')), '){default} for winning the round')) or True)"
                                         }
                                     ]
                                 }
