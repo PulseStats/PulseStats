@@ -1140,7 +1140,8 @@ class MemoryWebRepository:
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
-                       info_value: str | None = None, rules: Any = None, who: str = "moved") -> tuple[list[dict], int]:
+                       info_value: str | None = None, rules: Any = None, who: str = "moved",
+                       descending: bool = True) -> tuple[list[dict], int]:
         wanted = {int(period_id) for period_id in period_ids}
         names = self._entity_ids()
         gained: dict[int, float] = {}
@@ -1174,8 +1175,8 @@ class MemoryWebRepository:
                          "first_joined": profile.get("first_joined"), "current_ip": profile.get("current_ip"),
                          "hide_rank": bool(profile.get("hide_rank")), "hide_profile": bool(profile.get("hide_profile")),
                          "value": value})
-        rows.sort(key=lambda row: (-row["value"], row["id"]))
-        return rows[offset:offset + limit], len(rows)
+        rows.sort(key=lambda row: (-row["value"] if descending else row["value"], row["id"]))
+        return rows if limit is None else rows[offset:offset + limit], len(rows)
 
     def period_gains_for(self, period_ids: Collection[int], entity_ids: Collection[int],
                          stat_ids: Collection[int]) -> dict[int, dict[int, float]]:

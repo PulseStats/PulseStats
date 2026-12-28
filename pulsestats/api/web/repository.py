@@ -3546,13 +3546,15 @@ class WebRepository:
             row["end_value"] = json_loads_maybe(row["end_value"])
         return rows
 
-    def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
+    def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int | None = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
                        info_value: str | None = None,
-                       rules: RankingRules | None = None, who: str = "moved") -> tuple[list[dict[str, Any]], int]:
+                       rules: RankingRules | None = None, who: str = "moved",
+                       descending: bool = True) -> tuple[list[dict[str, Any]], int]:
         """
-        One page of a type ranked by what one stat GAINED over those periods - the leaderboard of a day.
+        One page of a type ranked by what one stat GAINED over those periods - the leaderboard of a day - from the
+        most, or from the least without `descending`. `limit` None is everybody.
 
         `leaderboard` ranks by the stored value, which is what somebody has ever done; this ranks by the
         counters a period kept, which is what they did while it was open. Several periods are summed because a
@@ -3600,10 +3602,12 @@ class WebRepository:
                   f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
                   f"WHERE {' AND '.join(conditions)} {visibility}")
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total {source}", (*gained_params, *params))
+        page, page_params = ("", ()) if limit is None else (" LIMIT %s OFFSET %s", (int(limit), int(offset)))
         rows = self.db.fetch_all(
             f"SELECT e.id, e.target_name, e.data, p.current_name, p.first_joined, p.last_seen, p.hide_rank, "
-            f"p.hide_profile, p.current_ip, t.value {source} ORDER BY t.value DESC, e.id LIMIT %s OFFSET %s",
-            (*gained_params, *params, int(limit), int(offset)),
+            f"p.hide_profile, p.current_ip, t.value {source} "
+            f"ORDER BY t.value {'DESC' if descending else 'ASC'}, e.id{page}",
+            (*gained_params, *params, *page_params),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
