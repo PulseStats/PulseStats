@@ -142,7 +142,7 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **9** | Points of the top hitter's hits, on top of boss_fight_skill_points. The others get their part of it: half the top hitter's hits, half the points. For the maps with no boss points of their own. |
 | <span id="c-css-zescape-boss-top-hitter-skill-points"></span>Points for the top hitter of a boss | `css_zescape.boss_top_hitter_skill_points` | **0** | Extra skill of the human who hit a defeated boss the most. 0: their hits are their reward. |
 | <span id="c-css-zescape-boss-human-kill-points"></span>Points for a boss kill of a human | `css_zescape.boss_human_kill_points` | **2** | Boss points a boss gets for each human it kills. |
-| <span id="c-css-zescape-boss-wipe-points"></span>Points for a boss wipe | `css_zescape.boss_wipe_points` | **25** | Boss points a boss gets for wiping out the humans, with a full server in the fight (crowd_full_players). |
+| <span id="c-css-zescape-boss-wipe-points-per-human"></span>Points for a boss wipe, per human | `css_zescape.boss_wipe_points_per_human` | **0.5** | Boss points a boss gets for each human who was in the fight when it began, when it wipes them out. 0: nothing for a wipe. |
 | <span id="c-css-zescape-boss-max-points"></span>Most points a boss gives a player | `css_zescape.boss_max_points` | **10** | The most a boss gives a player, on a full server and a map that pays 100%. The rest pays its part of it, as a round win does: a win there gives map_win_points. |
 
 *Round*
@@ -274,7 +274,7 @@ Used by: [Points of a top infector](#c-css-zescape-top-infector-payout).
 
 `css_zescape.podium_crowd_factor`
 
-The part of its points a podium or a boss that wins gets, by the players of both sides its event counted: 32 of crowd_full_players' 64 is 0.5.
+The part of its points a podium gets, by the players of both sides its event counted: 32 of crowd_full_players' 64 is 0.5.
 
 - **The players on the server do not matter**: when `config.css_zescape.crowd_full_players <= 0`, `1`
 - when `event.humans_count + event.zombies_count > 0`, `max(1, config.css_zescape.crowd_min_percent, min(100, (event.humans_count + event.zombies_count) * 100 / config.css_zescape.crowd_full_players)) / 100`
@@ -282,7 +282,7 @@ The part of its points a podium or a boss that wins gets, by the players of both
 
 Reads: [`css_zescape.crowd_full_players`](#c-css-zescape-crowd-full-players), [`css_zescape.crowd_min_percent`](#c-css-zescape-crowd-min-percent).
 
-Used by: [Points of a top defender](#c-css-zescape-top-defender-payout); [Points of a top infector](#c-css-zescape-top-infector-payout); [Points of a boss that wiped the humans](#c-css-zescape-boss-wipe-payout).
+Used by: [Points of a top defender](#c-css-zescape-top-defender-payout); [Points of a top infector](#c-css-zescape-top-infector-payout).
 
 #### Points of each top infector place { #c-css-zescape-top-infector-place-points }
 
@@ -318,13 +318,13 @@ Used by: Players: Skill, on Top infector of the round; [`css_zescape.points_list
 
 `css_zescape.boss_wipe_payout`
 
-What a boss gets for wiping out the humans, by the humans and the zombies there were when the fight began.
+What a boss gets for wiping out the humans: its points per human x the humans when the fight began, rounded, 1 at least.
 
 ```text
-int(config.css_zescape.boss_wipe_points * config.css_zescape.podium_crowd_factor + 0.5)
+max(1, int(config.css_zescape.boss_wipe_points_per_human * event.humans_count + 0.5)) if config.css_zescape.boss_wipe_points_per_human > 0 else 0
 ```
 
-Reads: [Points for a boss wipe](#c-css-zescape-boss-wipe-points), [Part of the points paid, by the players of the round](#c-css-zescape-podium-crowd-factor).
+Reads: [Points for a boss wipe, per human](#c-css-zescape-boss-wipe-points-per-human).
 
 Used by: Bosses: Boss points, on Boss wiped the humans.
 
@@ -1114,7 +1114,7 @@ In **bold**, the ones players and things can be ranked by.
 | Fights started | `fights_started` | How many times a fight against this boss began, won or lost. |
 | Hits taken | `hits_taken` | + the hits of Boss damaged. |
 | Humans wiped | `humans_wiped` | Humans that were in the fight each time this boss won it. |
-| **Boss points** | `points` | What the boss is worth as an opponent: css_zescape.boss_human_kill_points per human it kills, and css_zescape.boss_wipe_payout for wiping them, by the players in the fight. A boss that is defeated earns nothing. |
+| **Boss points** | `points` | What the boss is worth as an opponent: css_zescape.boss_human_kill_points per human it kills, and css_zescape.boss_wipe_payout for wiping them, by the humans in the fight. A boss that is defeated earns nothing. |
 | Fights | `fights` | DERIVED: every fight this boss had to the end, the ones it lost (Times beaten) and the ones it won. |
 | Times it won (%) | `win_rate` | DERIVED: how many of its fights this boss won. |
 | Hits to take it down | `fight_hits` | Every hit of the fights this boss lost, added up. The same unit for every boss: a counter loses 1 a hit and a breakable the bullet's damage. |
