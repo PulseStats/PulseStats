@@ -1510,6 +1510,8 @@ def _forget_entity(server: Any, entity_type: Any, target_name: str, entity_id: i
     if cached is not None and int(cached.id) == entity_id:
         server.entity_manager.dirty_entities.discard(cached)
         entity_type.remove_entity(cached)
+        if not entity_type.is_player:
+            server.entity_manager.info_manager.ladders_stale = True      # it may have been a badge: who wears it moves
     server.period_manager.forget_entity(entity_id)
     server.forget_event_breakdowns({int(entity_id)})          # #776: nothing of it left for the next flush to write
 

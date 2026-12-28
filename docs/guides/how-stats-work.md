@@ -68,7 +68,8 @@ back.
   friends cannot farm points on an empty server at night. It is off (`0`) by default. Only the humans who are playing
   count towards it, not the AFK players, the spectators or the bots (`MinPlayersActive`, `MinPlayersBot`), and every
   round start says in the chat that stats are paused and how many more players it takes. A kill streak only counts
-  the kills that were counted: the kills from before the minimum was reached do not pay out later.
+  the kills that were counted: the kills from before the minimum was reached do not pay out later. The time of a
+  visit is the exception: it counts in full when the player leaves, however few are left by then.
 - **A round that ended too fast.** The game plugins send how long each round lasted with its `round_end`
   (`duration`, in seconds, from their own round start), and every shipped pack's `round_end` rules count only
   when it is at least `MinRoundSeconds` (**120** by default, a pack config value on a server's **Configuration**

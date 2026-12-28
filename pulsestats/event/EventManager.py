@@ -1207,7 +1207,10 @@ class EventManager:
             # (not for the period events: a weekly award given at midnight on an empty server still counts, and
             # not for an event whose type says `ignore_min_players` - a boss fight is a fight, #254)
             period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
-            exempt = period_event or event.ignore_min_players
+            # ...nor for a visit that ends: its seconds were played before, and whoever left last, on a server that
+            # had just dropped below the minimum, lost the play time of their whole visit (and the badge it earns)
+            exempt = (period_event or event.ignore_min_players
+                      or (event.builtin and event.event_name == "player_disconnect"))
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
             changes = [] if below_minimum or stats_off else self._apply_rules(event, payload, participants, standins,

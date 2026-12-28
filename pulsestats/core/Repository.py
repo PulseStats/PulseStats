@@ -14,7 +14,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Collection, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Batch import FlushBatch
@@ -621,6 +621,40 @@ class Repository:
             row["info_value"] = json_loads_maybe(row["info_value"])
         return rows
 
+    def load_ladder_players(self, type_id: int, info_id: int, stat_ids: Collection[int]
+                            ) -> tuple[list[dict[str, Any]], dict[int, dict[int, Any]]]:
+        """
+        What the badges of every player of a server are worked out from (EntityInfoManager.refresh_ladders): the
+        players ({id, target_name, info_value: the badge they wear}), and entity_id -> {stat_id: value}.
+        """
+        players = self.db.fetch_all(
+            "SELECT e.id, e.target_name, v.info_value FROM pulsestats_entities e "
+            "LEFT JOIN pulsestats_info_values v ON v.entity_id = e.id AND v.info_id = %s WHERE e.type_id = %s",
+            (info_id, type_id))
+        for row in players:
+            row["id"], row["info_value"] = int(row["id"]), json_loads_maybe(row["info_value"])
+        values: dict[int, dict[int, Any]] = {}
+        if stat_ids:
+            for row in self.db.fetch_all(
+                    "SELECT s.entity_id, s.stat_id, COALESCE(s.value_int, s.value_real) AS value "
+                    "FROM pulsestats_stat_values s JOIN pulsestats_entities e ON e.id = s.entity_id "
+                    f"WHERE e.type_id = %s AND s.stat_id IN ({_placeholders(stat_ids)})", (type_id, *stat_ids)):
+                if row["value"] is not None:
+                    values.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = float(row["value"])
+        return players, values
+
+    @retry_on_lock_conflict  # one transaction
+    def set_info_values(self, info_id: int, values: Collection[tuple[int, Any]]) -> None:
+        """
+        One info of many entities, (entity id, value). `updated_at` stays: it is their last activity, which a
+        delete_entities schedule goes by, and this is not theirs.
+        """
+        with self.db.transaction() as cur:
+            cur.executemany(
+                "INSERT INTO pulsestats_info_values (entity_id, info_id, info_value) VALUES (%s, %s, %s) "
+                "ON DUPLICATE KEY UPDATE info_value = VALUES(info_value)",
+                [(entity_id, info_id, json.dumps(value)) for entity_id, value in values])
+
     # ---- players ---------------------------------------------------------------------------
     def load_player_profile(self, entity_id: int) -> dict[str, Any] | None:
         return self.db.fetch_one(
@@ -1084,13 +1118,32 @@ class Repository:
                 "WHERE id = %s AND disconnected_at IS NULL",
                 [(now, json.dumps(totals), session_id) for session_id, totals in sorted(seconds.items())])
 
-    def close_stale_sessions(self, server_id: int) -> int:
-        """After a crash: close open sessions at their last heartbeat, with what it knew of them."""
-        return self.db.execute(
-            "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, session_seconds = JSON_MERGE_PATCH("
-            "COALESCE(live_seconds, JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen))), "
-            "JSON_OBJECT('aborted', TRUE)), live_seconds = NULL "
-            "WHERE server_id = %s AND disconnected_at IS NULL", (server_id,))
+    @retry_on_lock_conflict  # one transaction
+    def close_stale_sessions(self, server_id: int, credits: Mapping[int, str] | None = None) -> int:
+        """
+        After a crash: close open sessions at their last heartbeat, with what it knew of them. `credits` (stat id ->
+        "active", "total"...) are the stats that would have added those seconds when the visit ended: they get them.
+        """
+        with self.db.transaction() as cur:
+            cur.execute("SELECT player_id, live_seconds, TIMESTAMPDIFF(SECOND, connected_at, last_seen) AS total "
+                        "FROM pulsestats_player_sessions WHERE server_id = %s AND disconnected_at IS NULL FOR UPDATE",
+                        (server_id,))
+            rows = []
+            for row in cur.fetchall():
+                seconds = json_loads_maybe(row["live_seconds"]) or {"total": int(row["total"] or 0)}
+                rows += [(row["player_id"], stat_id, int(seconds.get(key) or 0), utcnow())
+                         for stat_id, key in (credits or {}).items() if seconds.get(key)]
+            if rows:
+                cur.executemany(
+                    "INSERT INTO pulsestats_stat_values (entity_id, stat_id, value_int, updated_at) "
+                    "VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE "
+                    "value_int = COALESCE(value_int, 0) + VALUES(value_int), updated_at = VALUES(updated_at)", rows)
+            cur.execute(
+                "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, session_seconds = JSON_MERGE_PATCH("
+                "COALESCE(live_seconds, JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen))), "
+                "JSON_OBJECT('aborted', TRUE)), live_seconds = NULL "
+                "WHERE server_id = %s AND disconnected_at IS NULL", (server_id,))
+            return int(cur.rowcount or 0)
 
     # ======================================================================================
     # Periods and awards

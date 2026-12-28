@@ -509,6 +509,8 @@ class EntityManager:
         # entity's next event: a map nobody has played has none. A player's (their badge) follow their events.
         if not entity_type.is_player:
             await self.info_manager.apply_from_stats([entity])
+            if any(entity_type is ladder for _definition, ladder in self.badge_ladders()):
+                self.info_manager.ladders_stale = True       # a badge moved: every player's is read again
             self.server.sync_stats_hold()            # the map being played may be one PauseStatsWhen holds from now on
         return entity
 

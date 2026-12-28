@@ -229,6 +229,8 @@ class PulseStatsHandler:
         for server in list(self.server_manager.servers.values()):
             try:
                 await server.period_manager.tick()
+                # after the flush: the offline players' badges are worked out from what it wrote
+                await server.entity_manager.info_manager.refresh_ladders()
                 if server.is_online:
                     await server.save_runtime()
                     # #254: the safety net behind the join/leave and config-edit notices. Anything else that

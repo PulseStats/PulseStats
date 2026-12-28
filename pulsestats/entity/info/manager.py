@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Mapping
 from typing import Any, TYPE_CHECKING
 
@@ -17,6 +18,9 @@ from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_pl
 from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import check_patch_keys, merge_patch, validate_data
 from pulsestats.utils.common import now_ts
+
+# a ladder's from_stats and nothing else (EntityManager.badge_ladders)
+_PLAIN_LADDER = re.compile(r"entity_manager\.highest_earned\(\s*['\"][A-Za-z0-9_]+['\"]\s*,\s*stats\s*\)")
 
 if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
@@ -29,6 +33,9 @@ class EntityInfoManager:
         self.entity_manager = entity_manager
         self.event_index: dict[str, list[tuple[EntityInfoDefinition, Any]]] = {}
         self._warned: set[tuple[str, str, str]] = set()
+        # the badges of the players who are offline have to be read again (refresh_ladders): at the start, and
+        # whenever a ladder, or what the players hold, changed without an event of theirs
+        self.ladders_stale = True
 
     def fetch_definitions(self) -> None:
         rows = self.entity_manager.repository.load_info_definitions(self.entity_manager.server.id)
@@ -282,6 +289,67 @@ class EntityInfoManager:
         for entity_type in list(self.entity_manager.entity_types.values()):
             if not entity_type.is_player and any(one.from_stats is not None for one in entity_type.infos.values()):
                 await self.apply_from_stats(list(entity_type.entities.values()), recheck=True)
+
+    async def refresh_ladders(self) -> int:
+        """
+        Give every player the rung they have earned on every ladder (EntityManager.badge_ladders), the offline ones
+        too: a badge added, moved or removed, stats imported or reset, all of it reached a player only when they
+        came back, and until then they were missing from the badge's page. Does nothing unless `ladders_stale`; the
+        flush loop calls it after a flush, so what the database holds is current. Nothing is announced: nobody
+        earned anything now. Returns how many offline players changed.
+        """
+        if not self.ladders_stale:
+            return 0
+        self.ladders_stale = False
+        try:
+            return await self._refresh_ladders()
+        except Exception:
+            self.ladders_stale = True            # the next flush tries again
+            raise
+
+    async def _refresh_ladders(self) -> int:
+        em = self.entity_manager
+        ladders = em.badge_ladders()
+        if not ladders:
+            return 0
+        player_type = em.player_entity_type
+        await self.apply_from_stats(list(player_type.entities.values()), recheck=True)     # the ones in memory
+        changed = 0
+        for definition, ladder in ladders:
+            # only the plain ladder can be worked out from the stored stats: any other expression may read what only
+            # a loaded player has, and waits for them to connect
+            if not _PLAIN_LADDER.fullmatch(str(definition.value_config.get("from_stats") or "").strip()):
+                continue
+            keys = {rung.get_info_value("stat") if "stat" in ladder.infos else None
+                    for rung in list(ladder.entities.values())}
+            stats = {one.id: one for one in (player_type.stats.get(key or "skill") for key in keys)
+                     if one is not None and not one.is_derived}
+            changes = await asyncio.to_thread(self._ladder_changes, player_type, definition, ladder, stats)
+            # who was loaded meanwhile had theirs worked out on the way in
+            changes = [(entity_id, value) for entity_id, target, value in changes
+                       if target not in player_type.entities]
+            if changes:
+                await asyncio.to_thread(em.repository.set_info_values, definition.id, changes)
+                changed += len(changes)
+                self.logger.info("[%s] '%s' worked out again for %d offline player(s)", em.server.short_name,
+                                 definition.info_key, len(changes))
+        return changed
+
+    def _ladder_changes(self, player_type: Any, definition: Any, ladder: Any,
+                        stats: dict[int, Any]) -> list[tuple[int, str, str]]:
+        """(entity id, target name, rung) of every stored player who is not on the rung their stats have earned."""
+        em = self.entity_manager
+        players, values = em.repository.load_ladder_players(player_type.id, definition.id, list(stats))
+        initial = {one.stat_key: one.initial_value for one in stats.values()}
+        found = []
+        for row in players:
+            held = dict(initial)
+            for stat_id, value in values.get(row["id"], {}).items():
+                held[stats[stat_id].stat_key] = value
+            earned = em.highest_earned(ladder.code, held)
+            if earned != (row["info_value"] or definition.default_value or ""):
+                found.append((row["id"], row["target_name"], earned))
+        return found
 
     def _warn_once(self, event_name: str, info_key: str, message: str) -> None:
         key = (event_name, info_key, message)

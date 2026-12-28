@@ -6,6 +6,7 @@ player has one from their first connect.
 """
 from unittest import mock
 
+from pulsestats.utils.common import utcnow
 from tests.test_integration import A, B, ROOT, death
 from tests.test_round_wins import PackBase
 
@@ -233,6 +234,53 @@ class PlaytimeLadderTests(PackBase):
         player.set_stat_value("skill", 1600)
         await self.push("player_death", **death(self.seq + 1, B, A)["data"])
         self.assertEqual((self.badge(A), self.playtime_badge(A)), ("soldier", "regular"))
+
+    async def offline(self, target, **stats):
+        """A player only the database knows, wearing nothing."""
+        manager = self.server.entity_manager
+        player_type = manager.player_entity_type
+        entity_id = manager.repository.get_or_create_entity(self.server.id, player_type.id, target)
+        for key, value in stats.items():
+            manager.repository.stat_values[(entity_id, player_type.stats[key].id)] = {"value_int": value, "updated_at": None}
+        return lambda key: manager.repository.info_values.get((entity_id, player_type.infos[key].id))
+
+    async def test_an_offline_player_gets_the_badge_they_have_earned(self):
+        worn = await self.offline("76561198000000077", active_playtime=40000, skill=1600)
+        nobody = await self.offline("76561198000000078")
+        info_manager = self.server.entity_manager.info_manager
+        await info_manager.refresh_ladders()
+        self.assertEqual((worn("badge"), worn("playtime_badge")), ("soldier", "regular"))
+        self.assertEqual((nobody("badge"), nobody("playtime_badge")), ("recruit", None))
+        self.assertEqual(await info_manager.refresh_ladders(), 0)                  # nothing changed: nothing read
+
+    async def test_moving_a_badge_moves_the_offline_players(self):
+        worn = await self.offline("76561198000000077", active_playtime=40000)
+        manager = self.server.entity_manager
+        await manager.info_manager.refresh_ladders()
+        await manager.edit_values("playtime_badge", "regular", {}, {"needed": 50000}, {})
+        self.assertEqual(await manager.info_manager.refresh_ladders(), 1)
+        self.assertEqual(worn("playtime_badge"), "visitor")
+
+    async def test_the_time_of_a_visit_that_ends_below_min_players_counts(self):
+        self.server.config.set_overrides({"MinPlayers": 5})
+        await self.join(A, "ct")
+        session = self.server.player_manager.sessions[A]
+        session.connected_at -= 40000
+        await self.server.player_manager.remove_player(A)
+        self.assertGreaterEqual(self.stat("player", A, "active_playtime"), 40000)
+        self.assertEqual(self.playtime_badge(A), "regular")
+
+    async def test_the_time_of_a_visit_a_crash_cut_short_counts(self):
+        repository, player_type = self.server.repository, self.server.entity_manager.player_entity_type
+        await self.offline("76561198000000077", active_playtime=1000)
+        player_id = repository.find_entity(player_type.id, "76561198000000077")
+        now = utcnow()
+        visit = repository.open_player_session(self.server.id, player_id, now)
+        repository.touch_sessions(now, {visit: {"total": 9000, "active": 7000, "afk": 2000, "spec": 0}})
+        repository.close_stale_sessions(self.server.id, self.server._session_time_stats())
+        held = {key: repository.stat_values[(player_id, player_type.stats[key].id)]["value_int"]
+                for key in ("active_playtime", "playtime")}
+        self.assertEqual(held, {"active_playtime": 8000, "playtime": 9000})
 
     async def test_badge_reads_every_ladder(self):
         await self.join(A, "ct")

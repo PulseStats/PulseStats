@@ -725,7 +725,30 @@ async def main() -> int:
     repo.touch_sessions(now - timedelta(minutes=5), {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0}})
     check("an open session is in no playtime yet", web.players_activity([alice])[alice]["playtime"] == played_before["playtime"])
     unseen = repo.open_player_session(srv, bob, now)                           # no heartbeat yet
-    repo.close_stale_sessions(srv)
+    active_stat = int(one(db, "SELECT id FROM pulsestats_stat_definitions WHERE server_id = %s AND stat_key = 'active_playtime'", (srv,)))
+    active_of = lambda: int(one(db, "SELECT COALESCE(MAX(value_int), 0) FROM pulsestats_stat_values WHERE entity_id = %s AND stat_id = %s",
+                                (alice, active_stat)))
+    active_before = active_of()
+    repo.close_stale_sessions(srv, {active_stat: "active"})
+    check("...which is added to the stat that counts it", active_of() == active_before + 200, (active_before, active_of()))
+    # migration 041: the stat catches up with the sessions, only where it adds the visits up, and is never lowered
+    db.execute("UPDATE pulsestats_stat_values SET value_int = 1 WHERE entity_id = %s AND stat_id = %s", (alice, active_stat))
+    catch_up = split_sql_statements((ROOT / "migrations" / "041_active_playtime_from_sessions.sql").read_text(encoding="utf-8"))
+    db._run_statements(catch_up)
+    untouched = active_of()
+    db.execute("UPDATE pulsestats_stat_definitions SET value_config = JSON_MERGE_PATCH(value_config, "
+               "'{\"events\": {\"player_disconnect\": {\"increment\": \"event.playtime\"}}}') WHERE id = %s", (active_stat,))
+    db._run_statements(catch_up)
+    caught_up = active_of()
+    db.execute("UPDATE pulsestats_stat_values SET value_int = 999999 WHERE entity_id = %s AND stat_id = %s", (alice, active_stat))
+    db._run_statements(catch_up)
+    check("the active playtime stat catches up with the sessions (041)",
+          (untouched, caught_up, active_of()) == (1, int(web.players_activity([alice])[alice]["active_playtime"]), 999999),
+          (untouched, caught_up, active_of()))
+    ladder_rows, ladder_values = repo.load_ladder_players(server.entity_manager.player_entity_type.id, stat_info, [active_stat])
+    check("the players and what their badges are worked out from",
+          ladder_values.get(alice) == {active_stat: 999999.0} and alice in {row["id"] for row in ladder_rows}, ladder_values)
+    db.execute("DELETE FROM pulsestats_stat_values WHERE entity_id = %s AND stat_id = %s", (alice, active_stat))
     stale = {int(row["id"]): json.loads(row["session_seconds"]) for row in db.fetch_all(
         "SELECT id, session_seconds FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))}
     played = web.players_activity([alice])[alice]

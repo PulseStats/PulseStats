@@ -306,6 +306,7 @@ async def _run(context: WebContext, server: Any, body: HLstatsImportBody, job: I
             refreshed = await _refresh_loaded_meanwhile(context, server, set(live))
             if refreshed:
                 job.log.append(f"{refreshed} entity/entities loaded during the import read again")
+            server.entity_manager.info_manager.ladders_stale = True     # the players' badges follow with the next flush
         else:
             job.log.append("Dry run: nothing was written")
         job.status = "cancelled" if job.cancel.is_set() else "done"
