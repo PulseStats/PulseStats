@@ -128,8 +128,8 @@ points = (1 + 9 x your hits / the top hitter's x record, 10 at most) x what a ro
 - **Bosses beaten** counts the ones a player helped with: at least `boss_helper_min_percent` (`10`) percent of what the
   average hitter did.
 - **The boss earns points too**, for the ranking of the bosses: `boss_human_kill_points` (`2`) for each human it kills and
-  `boss_wipe_points` (`25`) for wiping them, [by the players](#the-players-on-the-server) in the fight when it began: 13
-  against 32, 6 against 16 or fewer.
+  `boss_wipe_points_per_human` (`0.5`) for each human who was in the fight when it began, when it wipes them: 20 for 40
+  humans, 8 for 15 (it is rounded), 1 at least.
 - **By hand**: a **Points multiplier** typed on the boss's page wins. `0` pays nothing, `-1` works it out from the record.
 - **A boss the map removed** with more than `boss_max_health_left` (`50`) percent of its health left pays nobody.
 - **Each map's boss is its own**: "Bahamut" on two maps is two bosses. Two bosses with one name on the same map are one.

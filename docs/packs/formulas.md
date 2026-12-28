@@ -228,7 +228,8 @@ A boss the humans usually beat pays less for the same hits, with 64 players:
 The record never lifts anybody over 10, so more hits stay more points on a hard boss too.
 
 **The boss earns points too**, for the ranking of the bosses: 2 for each human it kills (`boss_human_kill_points`) and, when it
-wipes them, 25 with 64 players in the fight, 13 with 32 and 6 with 16 or fewer (`boss_wipe_payout`).
+wipes them, half a point for each human who was there when the fight began, 1 at least: 20 for 40 humans, 1 for a single one
+(`boss_wipe_points_per_human`).
 
 ### 4. The side
 
