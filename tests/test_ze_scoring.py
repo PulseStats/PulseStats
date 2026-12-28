@@ -459,36 +459,56 @@ class ScoringTests(ZeServer):
         return given == [0, 1]
 
     async def test_defending_takes_more_damage_with_more_players(self):
-        await self.start(damage_by_map=False)
+        await self.start(damage_by_map=False, defending_round_most=0)
         await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
-        for name, amounts in (("ze_test", (4000, 3083, 2167, 1250, 1250)), ("ze_nem", (10000, 8333, 6667, 5000, 5000)),
-                              ("ze_knife", (20000, 15000, 10000, 5000, 5000))):
+        for name, amounts in (("ze_test", (4000, 3083, 2167, 2167, 2167)), ("ze_nem", (10000, 8333, 6667, 6667, 6667)),
+                              ("ze_knife", (20000, 15000, 10000, 10000, 10000))):
             await self.push("map_start", map=name)
-            # 4 playing of so many: a full server, 75%, 50%, 25% and less
+            # 4 active of so many: a full server, 75%, 50%, and a quiet one needs what half a server does
             for full, damage in zip((4, 16 / 3, 8, 16, 64), amounts, strict=True):
                 self.server.config.set_override("css_zescape.crowd_full_players", full)
+                self.server.config.set_override("css_zescape.damage_least_players", full / 2)
                 self.assertTrue(await self.takes(damage), (name, full))
-        self.assertTrue(await self.takes(5000, zombies=60))                        # not by the zombies
+        self.assertTrue(await self.takes(10000, zombies=60))                       # not by the zombies
 
     async def test_defending_takes_more_damage_on_a_map_played_more(self):
-        await self.start()
-        await self.describe(ze_nem="Nemesis", ze_nem2="Nemesis", ze_knife="Knife Mode")
-        for name, ranks in (("ze_test", ((0, 4000), (1, 40000), (24, 12121), (41, 8000), (91, 4000), (300, 4000))),
+        await self.start(defending_round_most=0)
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
+        for name, ranks in (("ze_test", ((0, 4000), (1, 8000), (24, 6978), (41, 6222), (91, 4000), (300, 4000))),
                             ("ze_nem", ((0, 10000), (1, 20000), (2, 19000), (6, 15000), (11, 10000), (40, 10000))),
                             ("ze_knife", ((1, 40000), (11, 20000)))):
             await self.push("map_start", map=name)
             for rank, damage in ranks:
                 self.entities.set_entity_stat("map", name, "popularity_rank", "absolute", rank)
                 self.assertTrue(await self.takes(damage), (name, rank))
-        # both together: half a server on the most played map
-        self.server.config.set_override("css_zescape.crowd_full_players", 8)
-        await self.push("map_start", map="ze_test")
-        self.entities.set_entity_stat("map", "ze_test", "popularity_rank", "absolute", 1)
-        self.assertTrue(await self.takes(21667))
-        # ...and it follows the curve a win has on this server
+
+    async def test_defending_gives_so_many_points_a_round_by_the_active_players(self):
+        await self.start(damage_by_map=False)
+
+        async def farmed(rounds=1, hits=30):
+            """What 4,000 damage 30 times gives in a round."""
+            before = self.points()[0]
+            for _ in range(rounds):
+                await self.push("round_start", map="ze_test")
+                for _ in range(hits):
+                    await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=4000, hits=1)
+            return self.points()[0] - before
+
+        self.assertEqual(await farmed(), 5)
+        self.assertEqual(await farmed(rounds=2, hits=8), 10)                       # each round begins again
+        self.assertEqual(await farmed(hits=2), 2)
+        self.assertEqual(self.stat("player", BOB, "damage_total"), 4000 * 48)      # the damage itself all counts
+        # one hit worth more than what is left gives what is left
+        await self.push("round_start", map="ze_test")
+        before = self.points()[0]
+        await self.push("player_hurt", attacker=BOB, victim=ALICE, weapon="p90", hitgroup="1", damage=400000, hits=1)
+        self.assertEqual(self.points()[0] - before, 5)
+        for full, most in ((5, 4), (8, 3), (16, 2), (21, 1), (200, 1)):            # 4 active of so many
+            self.server.config.set_override("css_zescape.crowd_full_players", full)
+            self.assertEqual(await farmed(), most, full)
+        self.server.config.set_override("css_zescape.defending_round_most", 0)
         self.server.config.set_override("css_zescape.crowd_full_players", 0)
-        self.server.config.set_override("css_zescape.map_first_percent", 50)
-        self.assertTrue(await self.takes(8000))
+        self.assertEqual(await farmed(), 30)
 
     async def test_what_a_win_pays_is_told_when_the_map_starts(self):
         await self.start()
