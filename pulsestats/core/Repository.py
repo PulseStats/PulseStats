@@ -217,32 +217,42 @@ def _write_events(cur: Any, events: list[Any]) -> None:
     multi-row INSERTs (executemany), their ids are read back by that same unique key, and every participant goes
     in with one executemany. An event without a seq (the daemon's own) has no key to find it by, so it is still
     inserted alone and read by lastrowid.
+
+    The rows go in in the order of `events`: every page reads them by id, newest first, so a player's connection
+    stored after the kills that followed it would be shown as the latest thing that happened.
     """
     keyed: dict[tuple[int, int], Any] = {}
-    unkeyed: list[Any] = []
     for event in events:
-        if event.seq is None:
-            unkeyed.append(event)
-        else:
+        if event.seq is not None:
             keyed.setdefault((event.server_id, event.seq), event)    # twice in one batch: the first one counts
     participants: list[tuple[int, str, int]] = []
     if keyed:
         for stored in _stored_events(cur, keyed, "server_seq"):
             del keyed[(stored["server_id"], int(stored["server_seq"]))]
-        fresh = list(keyed.values())
-        for start in range(0, len(fresh), _EVENTS_CHUNK):
-            cur.executemany(_EVENTS_INSERT, [_event_row(event) for event in fresh[start:start + _EVENTS_CHUNK]])
-        if any(event.participants for event in fresh):
-            for stored in _stored_events(cur, keyed, "id, server_seq"):
-                event = keyed[(stored["server_id"], int(stored["server_seq"]))]
-                participants += [(int(stored["id"]), role, entity_id) for role, entity_id in event.participants.items()]
-    for event in unkeyed:
+    run: list[tuple] = []                                             # the events with a seq since the last one without
+    for event in events:
+        if event.seq is not None:
+            if keyed.get((event.server_id, event.seq)) is event:
+                run.append(_event_row(event))
+            continue
+        _insert_events(cur, run)
+        run = []
         cur.execute(_EVENTS_INSERT, _event_row(event))
         if cur.rowcount and event.participants:
             participants += [(cur.lastrowid, role, entity_id) for role, entity_id in event.participants.items()]
+    _insert_events(cur, run)
+    if any(event.participants for event in keyed.values()):
+        for stored in _stored_events(cur, keyed, "id, server_seq"):
+            event = keyed[(stored["server_id"], int(stored["server_seq"]))]
+            participants += [(int(stored["id"]), role, entity_id) for role, entity_id in event.participants.items()]
     for start in range(0, len(participants), _EVENTS_CHUNK):
         cur.executemany("INSERT INTO pulsestats_event_participants (event_id, role_key, entity_id) VALUES (%s, %s, %s)",
                         participants[start:start + _EVENTS_CHUNK])
+
+
+def _insert_events(cur: Any, rows: list[tuple]) -> None:
+    for start in range(0, len(rows), _EVENTS_CHUNK):
+        cur.executemany(_EVENTS_INSERT, rows[start:start + _EVENTS_CHUNK])
 
 
 def _event_row(event: Any) -> tuple:
