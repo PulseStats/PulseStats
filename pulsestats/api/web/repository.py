@@ -1806,13 +1806,17 @@ class WebRepository:
             conditions += f" AND sc.period_id IN ({_placeholders(period_ids)})"
             params += period_ids
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
+        # nothing narrows it: the log is read from one end to the other. Left to itself, the database looks each change
+        # up from an index, millions of them, for several times as long (MariaDB 10.11, 28/12/2026)
+        whole = reason is None and entity_ids is None and since is None and until is None and period_ids is None
+        table = "pulsestats_stat_changes sc" + (" FORCE INDEX (PRIMARY)" if whole else "")
         # added up first, then who they are: the joins are per entity, not per change. Counted in the same pass.
         ranked = (
             "SELECT g.entity_id, g.total, g.gained, g.lost, g.changes, COUNT(*) OVER () AS ranked FROM ("
             "  SELECT sc.entity_id, SUM(sc.delta) AS total, "
             "  SUM(CASE WHEN sc.delta > 0 THEN sc.delta ELSE 0 END) AS gained, "
             "  SUM(CASE WHEN sc.delta < 0 THEN -sc.delta ELSE 0 END) AS lost, COUNT(*) AS changes "
-            f"  FROM pulsestats_stat_changes sc WHERE {conditions} GROUP BY sc.entity_id) g "
+            f"  FROM {table} WHERE {conditions} GROUP BY sc.entity_id) g "
             "JOIN pulsestats_entities e ON e.id = g.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.type_id = %s {visibility}")
         params.append(int(type_id))

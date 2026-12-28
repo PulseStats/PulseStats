@@ -716,6 +716,9 @@ async def main() -> int:
         "SELECT entity_id, SUM(delta) AS total, COUNT(*) AS changes FROM pulsestats_stat_changes sc WHERE server_id = %s "
         "AND stat_id = %s AND reason = 'player_death' GROUP BY entity_id", (srv, kills.id))}
     ranking, ranked = web.stat_change_ranking(srv, kills.id, "player_death", players_id)
+    everything, _ = web.stat_change_ranking(srv, kills.id, None, players_id)
+    check("the ranking of the whole log, read in its own order",
+          bool(everything) and int(everything[0]["entity_id"]) == int(ranking[0]["entity_id"]), everything)
     check("the ranking of a reason", ranked == len(added_up) > 0 and added_up == {
         int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in ranking}, (ranking, added_up))
     check("a page past its end still says how many there are",
