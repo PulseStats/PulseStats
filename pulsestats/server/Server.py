@@ -765,6 +765,19 @@ class Server:
         self.event_breakdown_players = {key: at for key, at in self.event_breakdown_players.items()
                                         if not hit(*key)}
 
+    def forget_deleted_entities(self, entity_ids: set[int]) -> None:
+        """
+        These entities were deleted: nothing that waits for the next flush may name them, or the database refuses
+        the row (foreign key) and with it the whole flush, every time. An event stays, without that participant.
+        """
+        self.forget_event_breakdowns(entity_ids)
+        for event in self.event_buffer:
+            if not entity_ids.isdisjoint(event.participants.values()):
+                event.participants = {role: entity_id for role, entity_id in event.participants.items()
+                                      if entity_id not in entity_ids}
+        if any(row.entity_id in entity_ids for row in self.stat_change_buffer):
+            self.stat_change_buffer = deque(row for row in self.stat_change_buffer if row.entity_id not in entity_ids)
+
     def take_buffered_events(self) -> list[BufferedEvent]:
         events = list(self.event_buffer)
         self.event_buffer.clear()

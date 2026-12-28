@@ -296,6 +296,7 @@ class PeriodManager:
         self._award_stats: set[int] = set()                        # stat ids an award reads: always tracked (tracks())
         self._untracked_warned: set[int] = set()                   # period_tracked: false overruled, logged once
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
+        self._writing: dict[int, Period] = {}                      # closes being written, or waiting for the flush lock
         self._webhook_tasks: set[asyncio.Task] = set()             # announcements being posted (kept: asyncio holds weakly)
         self.pause_rules: list[PauseRule] = []                     # the stat pauses of the panel (pulsestats_stat_pauses)
         # kind -> what scope_pause (PauseStatsWhen) last worked out for it: (what it was about, whether it holds)
@@ -435,7 +436,7 @@ class PeriodManager:
         """
         if not entity_ids:
             return
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for store in (period.counters, period.values):
                 for key in [key for key in store if key[0] in entity_ids]:
                     del store[key]
@@ -622,9 +623,17 @@ class PeriodManager:
         """True while the close of `period` failed to be written and waits for tick() to retry it."""
         return any(waiting is period for waiting, _end, _replaced in self._closing)
 
+    def _held_periods(self) -> list[Period]:
+        """
+        The periods whose rows a flush or a close may still write: open, being closed, or waiting for a retry. One
+        that waited for the flush lock was in none of the lists: what was deleted before its turn stayed in it, and
+        its close was refused forever.
+        """
+        return [*self.open.values(), *self._writing.values(), *(p for p, _end, _replaced in self._closing)]
+
     def scopes_entity(self, entity_id: int) -> Period | None:
         """The open (or closing) period scoped to this entity, if any."""
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             if period.scope_entity_id == entity_id:
                 return period
         return None
@@ -635,7 +644,7 @@ class PeriodManager:
         same reason as forget_entity - its period rows went with the definition (ON DELETE CASCADE), and a flush
         that still held them would write rows for a stat id that no longer exists.
         """
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for store in (period.counters, period.values):
                 for key in [key for key in store if key[1] == stat_id]:
                     del store[key]
@@ -643,7 +652,7 @@ class PeriodManager:
 
     def forget_info(self, info_id: int) -> None:
         """forget_stat() for an info definition."""
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for key in [key for key in period.infos if key[1] == info_id]:
                 del period.infos[key]
             period.dirty_infos = {key for key in period.dirty_infos if key[1] != info_id}
@@ -655,7 +664,7 @@ class PeriodManager:
         would write their rows again otherwise (forget_entity is the other way, for a delete asked by hand).
         """
         held: set[int] = set()
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             if period.scope_entity_id is not None:
                 held.add(period.scope_entity_id)
             for store in (period.counters, period.values, period.infos):
@@ -671,7 +680,7 @@ class PeriodManager:
         are already gone (ON DELETE CASCADE); keeping its counters, values or player id would make the next flush,
         and the period close, write rows that reference a missing entity, which the database refuses forever.
         """
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             for store in (period.counters, period.values, period.infos):
                 for key in [key for key in store if key[0] == entity_id]:
                     del store[key]
@@ -687,7 +696,7 @@ class PeriodManager:
     def collect_dirty(self, batch) -> list[tuple[Period, set, set, set]]:
         """Move what changed into the flush batch. Returns what is needed to undo it if the write fails."""
         restore = []
-        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+        for period in self._held_periods():
             if not (period.dirty or period.dirty_infos or period.dirty_players):
                 continue
             stats, infos, players = period.dirty, period.dirty_infos, period.dirty_players
@@ -1074,20 +1083,24 @@ class PeriodManager:
         return em.player_entity_type.id
 
     async def _write_close(self, period: Period, ended_at: datetime, replaced: bool) -> bool:
-        async with self.server._flush_lock:        # no older flush may overwrite the final counters
-            rows = self._close_rows(period, ended_at, replaced)
-            try:
-                await asyncio.to_thread(self.repository.close_period, period.id, ended_at, *rows,
-                                        self.breakdown_type_id(period))
-            except Exception:
-                # its counters stay dirty, so the normal flush still saves them until the close works
-                self.logger.exception("[%s] could not close period #%d (%s), retrying on the next tick",
-                                      self.server.short_name, period.id, period.kind)
-                self._closing.append((period, ended_at, replaced))
-                return False
-            period.dirty.clear()                   # the close wrote the last unflushed counters, values and players
-            period.dirty_infos.clear()
-            period.dirty_players.clear()
+        self._writing[period.id] = period          # it still holds its entities while it waits for the lock
+        try:
+            async with self.server._flush_lock:        # no older flush may overwrite the final counters
+                rows = self._close_rows(period, ended_at, replaced)
+                try:
+                    await asyncio.to_thread(self.repository.close_period, period.id, ended_at, *rows,
+                                            self.breakdown_type_id(period))
+                except Exception:
+                    # its counters stay dirty, so the normal flush still saves them until the close works
+                    self.logger.exception("[%s] could not close period #%d (%s), retrying on the next tick",
+                                          self.server.short_name, period.id, period.kind)
+                    self._closing.append((period, ended_at, replaced))
+                    return False
+                period.dirty.clear()                   # the close wrote the last unflushed counters, values and players
+                period.dirty_infos.clear()
+                period.dirty_players.clear()
+        finally:
+            self._writing.pop(period.id, None)
         await self._announce_close(period, ended_at, rows[0], rows[4])     # outside the lock: the events change stats
         return True
 
@@ -1239,9 +1252,9 @@ class PeriodManager:
             await asyncio.gather(*late, return_exceptions=True)
 
     async def retry_closes(self) -> None:
-        pending, self._closing = self._closing, []
-        for period, ended_at, replaced in pending:
-            await self._write_close(period, ended_at, replaced)      # queued again if it fails again
+        for _ in range(len(self._closing)):                          # one at a time: the others stay in _held_periods()
+            if self._closing:
+                await self._write_close(*self._closing.pop(0))       # queued again if it fails again
 
     async def close_offline_periods(self, now: datetime) -> list[Period]:
         """

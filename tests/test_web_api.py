@@ -1217,6 +1217,22 @@ class ReviewFixesTests(WebBase):
         finally:
             self.server.period_manager.open.pop("review", None)
 
+    async def test_an_event_that_comes_while_an_entity_is_deleted_does_not_name_it(self):
+        from pulsestats.core.Batch import BufferedEvent
+        from pulsestats.utils.common import utcnow
+
+        admin = await self.as_admin()
+        weapon_id = int((await admin.get("/api/servers/test1/entities/weapon/ak47")).json()["entity_id"])
+        original = self.web_repo.delete_entity
+
+        def slow_delete(entity_id):
+            self.server.buffer_event(BufferedEvent(self.server.id, 1, 99, {}, utcnow(), {"weapon": weapon_id, "victim": 7}))
+            return original(entity_id)
+        with mock.patch.object(self.web_repo, "delete_entity", side_effect=slow_delete):
+            response = await admin.delete("/api/servers/test1/entities/weapon/ak47")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual([event.participants for event in self.server.event_buffer if event.seq == 99], [{"victim": 7}])
+
     async def test_editing_an_unknown_entity_is_404_and_creates_nothing(self):
         admin = await self.as_admin()
         response = await admin.patch("/api/servers/test1/entities/weapon/typo-gun", {"stats": {"kills": 1}})
