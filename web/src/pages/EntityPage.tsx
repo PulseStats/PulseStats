@@ -110,12 +110,15 @@ function combinedHint(stat: CombinedStat): string {
   return COMBINED_HOW[stat.aggregate];
 }
 
+/** What a stat has to say to be put in its category: an entity's own, or a group's members' together. */
+type SectionedStat = { stat_key: string; type: string; value: unknown; is_derived?: boolean; section?: string };
+
 /** One section of the stats tab: the stats of one category (`section`) of the type. */
-export type StatGroup = {
+export type StatGroup<S extends SectionedStat = EntityDetail["stats"][number]> = {
   /** The group key, or "" for the stats that have no category. */
   key: string;
   label: string;
-  stats: EntityDetail["stats"];
+  stats: S[];
   /** The group's stats added up, when they are all numbers of ONE type: what the section is worth. */
   total: number | null;
   /** The type that total is in ("int", "duration"), so it is formatted like the column above it. */
@@ -129,14 +132,14 @@ export type StatGroup = {
  * the main stat left out (it heads the tab). A group's `total` is the plain sum of its values when they are all
  * numbers of one type, none derived - a sum of ratios is not a ratio, and seconds plus kills reads as neither.
  */
-export function groupBySection(
-  stats: EntityDetail["stats"],
+export function groupBySection<S extends SectionedStat>(
+  stats: S[],
   sections: EntityDetail["sections"],
   mainStat: string | null | undefined,
-): StatGroup[] {
+): StatGroup<S>[] {
   const order = sections ?? [];
   const names = new Map(order.map((section) => [section.key, section.name]));
-  const groups = new Map<string, StatGroup>();
+  const groups = new Map<string, StatGroup<S>>();
   for (const section of order) {
     groups.set(section.key, { key: section.key, label: section.name, stats: [], total: 0, totalType: null, about: null });
   }
@@ -886,29 +889,12 @@ export default function EntityPage() {
         )}
 
         {tab === "together" && (
-          <Card title="Every stat of its players, all of them together" bodyClassName="flush">
-            <Table
-              align={[undefined, "right", "right", undefined]}
-              head={["Stat", "Together", "Per player", "How"]}
-              empty={shownCombined.length === 0}
-              emptyText={needle ? "No stat matches." : undefined}
-            >
-              {orderedCombined(shownCombined).map((stat) => (
-                <tr key={stat.stat_key}>
-                  <td className="wrap" title={stat.description ?? undefined}>
-                    {stat.display_name} <span className="muted">({stat.stat_key})</span>
-                    {stat.is_main && <Badge tone="info">main</Badge>}
-                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
-                  </td>
-                  <td className="numeric">{formatTypedValue(stat.value, stat.type)}</td>
-                  <td className="numeric muted">
-                    {stat.average != null ? formatTypedValue(stat.average, stat.type) : "—"}
-                  </td>
-                  <td className="muted">{COMBINED_HOW[stat.aggregate]}</td>
-                </tr>
-              ))}
-            </Table>
-          </Card>
+          <CombinedStats
+            stats={shownCombined}
+            sections={data.players_sections}
+            mainStat={data.players_main_stat}
+            searching={Boolean(needle)}
+          />
         )}
 
         {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
@@ -1093,5 +1079,98 @@ function FactRow({ label, mono, children }: { label: string; mono?: boolean; chi
       </th>
       <td className={mono ? "mono" : undefined}>{children}</td>
     </tr>
+  );
+}
+
+/**
+ * "Their stats": what the players of a clan, a country or a badge did, all of them together, laid out as one
+ * player's Stats tab is - a tab per category with its count, the stat they are ranked by on its own first, then a
+ * card per category. The page's search narrows all of it, the counts too.
+ */
+function CombinedStats({
+  stats,
+  sections,
+  mainStat,
+  searching,
+}: {
+  stats: CombinedStat[];
+  sections: EntityDetail["sections"];
+  mainStat: string | null | undefined;
+  searching: boolean;
+}) {
+  const [chosen, setChosen] = useState("");
+  const main = stats.find((stat) => stat.stat_key === mainStat);
+  const groups = groupBySection(orderedCombined(stats), sections, mainStat);
+  // a search that leaves nothing in the chosen category shows what it found in the others
+  const section = groups.some((group) => group.key === chosen) ? chosen : "";
+  const shown = section ? groups.filter((group) => group.key === section) : groups;
+  if (stats.length === 0) {
+    return (
+      <Card>
+        <p className="muted">{searching ? "No stat matches." : "No stats yet."}</p>
+      </Card>
+    );
+  }
+  return (
+    <div className="stack">
+      {groups.length > 1 && (
+        <Tabs
+          asSwitch
+          wrap
+          label="Category"
+          value={section}
+          onChange={setChosen}
+          options={[
+            { value: "", label: "All", count: groups.reduce((sum, group) => sum + group.stats.length, 0) },
+            ...groups.map((group) => ({ value: group.key, label: group.label, count: group.stats.length })),
+          ]}
+        />
+      )}
+      {main && !section && (
+        <Card className="main-stat-card">
+          <div className="main-stat">
+            <span className="muted">{main.display_name}, all of them together</span>
+            <strong className="main-stat-value">{formatTypedValue(main.value, main.type)}</strong>
+            {main.average != null && (
+              <span className="muted">{formatTypedValue(main.average, main.type)} per player</span>
+            )}
+          </div>
+        </Card>
+      )}
+      {shown.map((group) => (
+        <Card
+          key={group.key}
+          title={
+            <span>
+              {group.label}{" "}
+              <span className="muted definition-counts">
+                {group.stats.length} {group.stats.length === 1 ? "stat" : "stats"}
+              </span>
+            </span>
+          }
+          bodyClassName="flush"
+        >
+          {/* the same column widths in every card, so the values line up down the tab */}
+          <div className="player-stat-table combined">
+            <Table align={[undefined, "right", "right", undefined]} head={["Stat", "Together", "Per player", "How"]}>
+              {group.stats.map((stat) => (
+                <tr key={stat.stat_key}>
+                  <td className="wrap" title={stat.description ?? undefined}>
+                    {stat.display_name} <span className="muted">({stat.stat_key})</span>
+                    {stat.is_main && <Badge tone="info">main</Badge>}
+                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                  </td>
+                  <td className="numeric">{formatTypedValue(stat.value, stat.type)}</td>
+                  <td className="numeric muted">
+                    {stat.average != null ? formatTypedValue(stat.average, stat.type) : "—"}
+                  </td>
+                  <td className="muted">{COMBINED_HOW[stat.aggregate]}</td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        </Card>
+      ))}
+    </div>
   );
 }

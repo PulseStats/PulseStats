@@ -10014,6 +10014,12 @@ td .message-preview {
 .player-stat-table table { table-layout: fixed; width: 100%; }
 .player-stat-table th:nth-child(2), .player-stat-table td:nth-child(2) { width: 10rem; }
 .player-stat-table th:nth-child(3), .player-stat-table td:nth-child(3) { width: 9rem; }
+.player-stat-table.combined th:nth-child(4), .player-stat-table.combined td:nth-child(4) { width: 13rem; }
+@media (max-width: 720px) {
+  .player-stat-table.combined th:nth-child(4), .player-stat-table.combined td:nth-child(4) { display: none; }
+  .player-stat-table.combined th:nth-child(2), .player-stat-table.combined td:nth-child(2),
+  .player-stat-table.combined th:nth-child(3), .player-stat-table.combined td:nth-child(3) { width: 6.5rem; }
+}
 
 /* ---- the Stat pauses page ------------------------------------------------------------- */
 .stat-pause-which {

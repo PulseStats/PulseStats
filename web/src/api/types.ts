@@ -472,6 +472,9 @@ export interface EntityDetail {
   players_count?: number;
   /** Countries only: every stat of its players that adds up, for all of them together. See CombinedStat. */
   players_stats?: CombinedStat[];
+  /** ...the categories those stats are in, and which one the members are ranked by. */
+  players_sections?: Section[];
+  players_main_stat?: string | null;
   /** The members' main stats, in the order their own ranking list shows them (#330): the head of the page. */
   players_main?: string[];
   /** How long its players played, all of them together, in seconds (#330). Groups of players only. */
@@ -823,6 +826,8 @@ export interface CombinedStat {
   is_main: boolean;
   is_leaderboard: boolean;
   is_derived: boolean;
+  /** the category of the members' type it is shown in (`players_sections`) */
+  section?: string;
 }
 
 export interface StatColumn {
