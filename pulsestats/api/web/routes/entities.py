@@ -1637,6 +1637,7 @@ async def entity_stat_changes(
 
 
 STAT_CHANGE_ORDERS = ("total", "gained", "lost", "changes")
+STAT_CHANGE_RANKING_SECONDS = 60.0         # how old the ranking over the whole log may be before the next one is made
 
 
 @router.get("/{server_ref}/entity-types/{code}/stat-change-ranking")
@@ -1688,9 +1689,19 @@ async def stat_change_ranking(
     since, until, period_row, period_ids = await player_routes.period_window(context, repository, server, period,
                                                                              since, until)
     reason = reason or None           # none: everything that moved the stat - who gained the most on ze_mako
-    rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
-                                    order, paging.limit, paging.offset, entity_ids, hide, since, until, period_ids)
+    asked = (server.id, int(main.id), reason, entity_type.id, order, paging.limit, paging.offset, entity_ids, hide,
+             since, until, period_ids)
+    if entity_ids is None and since is None and until is None and period_ids is None:
+        # nothing narrows it: it adds up the whole log, which nobody waits for twice. `hide` is part of the key, so a
+        # viewer who sees the hidden players and one who does not never share an answer.
+        rows, total = await context.refreshed(("stat_change_ranking", *asked[:7], hide), STAT_CHANGE_RANKING_SECONDS,
+                                              repository.stat_change_ranking, *asked)
+    else:
+        rows, total = await context.run(repository.stat_change_ranking, *asked)
     names = await context.run(repository.entity_rows_by_ids, [int(row["entity_id"]) for row in rows])
+    if hide:                              # who hid since the answer was kept is not in it any more
+        rows = [row for row in rows if not any((names.get(int(row["entity_id"])) or {}).get(key)
+                                               for key in ("hide_rank", "hide_profile"))]
     items = []
     for index, row in enumerate(rows):
         found_row = names.get(int(row["entity_id"])) or {}
