@@ -153,7 +153,8 @@ points = (1 + 7 x your hits / the top hitter's x record, 8 at most) x what a rou
   average hitter did.
 - **The boss earns points too**, for the ranking of the bosses: `boss_human_kill_points` (`2`) for each human it kills and
   `boss_wipe_points_per_human` (`0.5`) for each human who was in the fight when it began, when it wipes them: 20 for 40
-  humans, 8 for 15 (it is rounded), 1 at least.
+  humans, 8 for 15 (it is rounded), 1 at least. A wipe less than 30 seconds into the fight gives it nothing
+  (`boss_wipe_min_seconds`).
 - **By hand**: a **Points multiplier** typed on the boss's page wins. `0` pays nothing, `-1` works it out from the record.
 - **A boss the map removed** with more than `boss_max_health_left` (`50`) percent of its health left pays nobody.
 - **Each map's boss is its own**: "Bahamut" on two maps is two bosses. Two bosses with one name on the same map are one.
