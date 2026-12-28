@@ -56,6 +56,25 @@ class RequestTests(IntegrationBase):
         self.assertIn("stats[broken]", reply["error"]["message"])
         self.assertIn("fine", self.server.entity_manager.player_entity_type.stats)
 
+    async def test_an_item_that_is_no_object_does_not_stop_a_bundle(self):
+        c = await self.client()
+        reply = await c.request({"method": "register", "register": {"type": "bundle", "bundle": {"stats": [
+            5, {"entity_type": "player", "stat_key": "fine", "display_name": "Fine", "value_config": {"type": "int", "initial": 0}},
+        ]}}})
+        self.assertFalse(reply["success"], reply)
+        self.assertIn("stats[0]: must be an object", reply["error"]["message"])
+        self.assertIn("fine", self.server.entity_manager.player_entity_type.stats)
+
+    async def test_an_entity_whose_data_is_no_object_does_not_stop_the_push(self):
+        c = await self.client()
+        reply = await c.request({"method": "push", "push": {"type": "entity", "entity_type": "weapon", "entities": [
+            {"target_name": "bad", "data": 5}, {"target_name": "fine"}]}})
+        self.assertTrue(reply["success"], reply)
+        bad, fine = reply["data"]["results"]
+        self.assertEqual(bad, {"target_name": "bad", "error": "'data' must be an object"})
+        self.assertTrue(fine["created"])
+        self.assertIsNotNone(self.server.entity_manager.get_entity_type(code="weapon").get_entity_by_targetname("fine"))
+
     async def test_a_stored_stat_with_a_bad_type_does_not_stop_the_daemon(self):
         players = self.server.entity_manager.player_entity_type
         row = self.repo.stat_defs[(players.id, "kills")]

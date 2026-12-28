@@ -442,7 +442,11 @@ class PushRequest(Request):
             if not isinstance(item, dict):
                 results.append({"error": "each entity must be an object"})
                 continue
-            data = dict(item.get("data") or {})
+            data = item.get("data") or {}
+            if not isinstance(data, dict):
+                results.append({"target_name": item.get("target_name"), "error": "'data' must be an object"})
+                continue
+            data = dict(data)
             for field in ("display_name", "image"):
                 if item.get(field) is not None:
                     data[field] = item[field]
