@@ -228,6 +228,25 @@ public void PulseStats_OnCountingChanged(bool counted, int players, int minPlaye
 		g_iKillStreak[client] = 0;
 }
 
+/**
+ * The ranking was paused or resumed for an event (#753): what was being added up is dropped, not sent, and no streak
+ * goes across the line either way (see pulsestats_css).
+ */
+public void PulseStats_OnRankingPauseChanged(bool paused)
+{
+	delete PulseStats_TakeHits();
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		g_iKillStreak[client] = 0;
+		g_iShots[client] = 0;
+	}
+#if defined PS_GAME_FLUSH
+	// what the game plugin adds up itself only it can empty: sent now, as a part of the pause, it counts nothing
+	if (paused)
+		Game_FlushPending(0);
+#endif
+}
+
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
@@ -585,7 +604,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 #endif
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
 	// map does not push the scores the next map has already reset.
-	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(1.0, Timer_PushScores, PulseStats_IsPausedNow(), TIMER_FLAG_NO_MAPCHANGE);
 }
 
 /**
@@ -603,9 +622,12 @@ void PushScores()
 		PushPlayerScore(client);
 }
 
-public Action Timer_PushScores(Handle timer)
+public Action Timer_PushScores(Handle timer, bool roundEndPaused)
 {
-	PushScores();
+	// a round that ended paused (#753): once the ranking has resumed its scoreboard would arrive as counted. The
+	// next round_start sends the scores again.
+	if (!roundEndPaused || PulseStats_IsPausedNow())
+		PushScores();
 	return Plugin_Stop;
 }
 
