@@ -2043,6 +2043,8 @@ export interface ConditionRow {
   elseif?: string | boolean;
   else?: unknown;
   then?: unknown;
+  /** What the case is called where the value is shown in Normal mode. */
+  label?: string;
 }
 
 /** One rule block: what a stat does for one event. */
