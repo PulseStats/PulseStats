@@ -82,7 +82,6 @@ STAT_CHANGE_LOG_ORDERS = {
     "gained": "delta DESC, changed_at DESC, id DESC",       # the biggest gains first
     "lost": "delta ASC, changed_at DESC, id DESC",          # the biggest losses first
 }
-STAT_CHANGE_DIRECTIONS = ("gained", "lost")
 
 # The players listing (list_players) reads its page in the order of the index of its sort column - by last seen,
 # first joined, name, activity or a stat - and stops there, where MariaDB read and sorted every player of the server:
@@ -3279,13 +3278,6 @@ class WebRepository:
                                   (server_id,)) >= self._DELETE_CHUNK:
                 pass
         return self.db.execute("DELETE FROM pulsestats_servers WHERE id = %s", (server_id,))
-
-    def server_row(self, server_id: int) -> dict[str, Any] | None:
-        return self.db.fetch_one(
-            "SELECT id, game_id, name, short_name, ip, port, hidden, disabled, is_online, current_players_count, "
-            "max_players_count, main_player_stat, last_connected, last_event_seq FROM pulsestats_servers WHERE id = %s",
-            (server_id,),
-        )
 
     # ==================================================================================
     # Stat values of a listing, and which way they are going

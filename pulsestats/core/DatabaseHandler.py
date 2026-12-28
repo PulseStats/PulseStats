@@ -292,20 +292,6 @@ class DatabaseHandler:
             cursor.execute(query, params or ())
             return cursor.rowcount
 
-    def select_table(
-        self,
-        table_name: str,
-        columns: str = "*",
-        condition: str | None = None,
-        params: Sequence[Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        if columns != "*":
-            columns = ", ".join(_check_identifier(c.strip()) for c in columns.split(","))
-        query = f"SELECT {columns} FROM {_check_identifier(table_name)}"
-        if condition:
-            query += f" WHERE {condition}"
-        return self.fetch_all(query, params)
-
     def update_table(
         self,
         table_name: str,

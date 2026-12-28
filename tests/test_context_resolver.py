@@ -2,7 +2,7 @@
 import unittest
 
 from pulsestats.resolvers.ContextResolver import ContextResolver
-from pulsestats.resolvers.Evaluator import EvaluationError
+from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 
 
 class Viewable:
@@ -51,27 +51,14 @@ class ContextResolverTests(unittest.TestCase):
         resolver = ContextResolver()
         resolver.add_object("thing", Opaque())
         with self.assertRaises(EvaluationError):
-            resolver.evaluate_expr("thing.secret")
+            Evaluator.evaluate("thing.secret", resolver.build())
 
-    def test_get_object_attr(self):
-        resolver = ContextResolver()
-        resolver.add_object("attacker", Viewable({"name": "A", "_internal": 1}))
-        self.assertEqual(resolver.get_object_attr("attacker", "name"), "A")
-        self.assertIsNone(resolver.get_object_attr("attacker", "missing"))
-        self.assertIsNone(resolver.get_object_attr("attacker", "_internal"))
-        self.assertIsNone(resolver.get_object_attr("nobody", "name"))
-        self.assertEqual(resolver.get_object_attr(Viewable({"name": "B"}), "name"), "B")     # an object instead of a key
-        self.assertIsNone(resolver.get_object_attr(Opaque(), "secret"))
-        self.assertIsNone(resolver.get_object_attr(5, "real"))
-        self.assertIs(resolver.get_object_by_key("nobody"), None)
-
-    def test_evaluate_expr_reads_the_objects_and_the_context(self):
+    def test_an_expression_reads_the_objects_and_the_context(self):
         resolver = ContextResolver({"config": {"bonus": 2}})
         resolver.add_object("attacker", Viewable({"stats": {"kills": 3}}))
-        self.assertEqual(resolver.evaluate_expr("attacker.stats.kills * config.bonus"), 6)
-        self.assertEqual(resolver.evaluate_expr(7), 7)
+        self.assertEqual(Evaluator.evaluate("attacker.stats.kills * config.bonus", resolver.build()), 6)
         with self.assertRaises(EvaluationError):
-            resolver.evaluate_expr("victim.stats.kills")
+            Evaluator.evaluate("victim.stats.kills", resolver.build())
 
 
 if __name__ == "__main__":

@@ -106,9 +106,6 @@ class StatChange:
         }
 
 
-MAX_REPORT_KEYS = 64
-
-
 class Event:
     # Fields Validation
     FIELDS = {

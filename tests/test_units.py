@@ -17,7 +17,7 @@ from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.server.ServerConfig import ServerConfig
 from pulsestats.utils.common import (
     check_patch_keys, deep_merge, flatten_dict, from_unix, hash_token, is_identifier, is_ip_in_cidr, is_ip_whitelisted,
-    json_loads_maybe, merge_patch, steam_account_id, steam_ids, tokens_equal, unflatten_dict, utcnow,
+    json_loads_maybe, merge_patch, steam_account_id, steam_ids, unflatten_dict, utcnow,
     valid_target_name, validate_data,
 )
 from pulsestats.utils.sql import split_sql_statements
@@ -68,8 +68,6 @@ class ValidateDataTests(unittest.TestCase):
 class MiscUtilTests(unittest.TestCase):
     def test_token_hash(self):
         self.assertEqual(len(hash_token("abc")), 64)
-        self.assertTrue(tokens_equal("a", "a"))
-        self.assertFalse(tokens_equal("a", "b"))
 
     def test_dict_helpers(self):
         nested = {"a": {"b": 1, "c": {"d": 2}}, "e": 3}

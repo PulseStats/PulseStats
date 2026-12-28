@@ -158,7 +158,7 @@ class IfElseFormatTests(unittest.TestCase):
 
     def test_role_and_per_role_blocks(self):
         r = resolver({"e": [{"role": "attacker", "increment": 1}, {"role": "victim", "decrement": 2}]})
-        rules = r.get_event_rules("e")
+        rules = r.event_rules["e"]
         self.assertEqual([x.role for x in rules], ["attacker", "victim"])
         self.assertEqual(r.evaluate_rule(rules[1], {}), [(Operation.DECREMENT, 2)])
 
@@ -169,7 +169,7 @@ class IfElseFormatTests(unittest.TestCase):
             "notification": {"attacker": "Gained a point", "broadcast": "A point was gained"},
         }})
         self.assertEqual(
-            r.get_event_rules("e")[0].notification,
+            r.event_rules["e"][0].notification,
             {"attacker": "Gained a point", "broadcast": "A point was gained"},
         )
 

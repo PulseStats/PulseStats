@@ -99,10 +99,6 @@ def card_height(stat_count: int, with_activity: bool = False, favourites: int = 
     return height + (ACTIVITY_HEIGHT + ROW_GAP if with_activity else 0)
 
 
-# The height of a card with the default four stats and no chart: what `width`/`height` in a pasted snippet
-# say, and what the panel's preview reserves.
-HEIGHT = card_height(COLUMNS)
-
 THEMES: dict[str, dict[str, str]] = {
     # The website's own themes (web/src/site/themes.ts, their tokens in web/src/styles.css), so a signature pasted
     # next to the site, or chosen to match it, is drawn in the same colours. `glow` is the second colour of the

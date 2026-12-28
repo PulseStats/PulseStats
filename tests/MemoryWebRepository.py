@@ -2063,9 +2063,6 @@ class MemoryWebRepository:
         self.repository.servers = [s for s in self.repository.servers if s["id"] != int(server_id)]
         return before - len(self.repository.servers)
 
-    def server_row(self, server_id: int) -> dict | None:
-        return next((dict(s) for s in self.repository.servers if s["id"] == int(server_id)), None)
-
     def server_totals(self, server_id: int, player_type_id: int | None = None) -> dict[str, int]:
         totals = {"entities": len(self.repository.entities), "events": len(self.repository.events),
                   "periods": len(self.repository.periods), "sessions": len(self.repository.sessions)}

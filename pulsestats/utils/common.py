@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import hmac
 import ipaddress
 import json
 import re
@@ -95,11 +94,6 @@ def hash_token(token: str) -> str:
     Tokens are long random strings, so a fast hash is fine (no need for bcrypt here).
     """
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def tokens_equal(a: str, b: str) -> bool:
-    """Constant-time comparison of two tokens."""
-    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
 # --------------------------------------------------------------------------------------

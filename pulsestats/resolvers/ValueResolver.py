@@ -500,9 +500,6 @@ class ValueResolver:
     # ----------------------------------------------------------------------------------
     # Evaluation (runs for every event)
     # ----------------------------------------------------------------------------------
-    def get_event_rules(self, event_name: str) -> list[EventValueRule]:
-        return self.event_rules.get(event_name, [])
-
     def evaluate_rules(self, rules: list[ConditionContext], context: Mapping[str, Any]) -> tuple[bool, Any]:
         for rule in rules:
             if rule.kind == "else" or Evaluator.evaluate_condition(rule.expression, context):
