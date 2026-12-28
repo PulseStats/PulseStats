@@ -1203,7 +1203,7 @@
             "info_key": "round_points_lost",
             "display_name": "Points lost this round",
             "is_hidden": true,
-            "description": "The points they lost in the round being played: css_zescape.loss_round_most is the most. Cleared when a round starts.",
+            "description": "The points they lost in the round being played: css_zescape.loss_round_most is the most. Cleared when a round starts, and when they come back after the round they left.",
             "value_config": {
                 "section": "general",
                 "type": "int",
@@ -1212,6 +1212,15 @@
                     "round_start": {
                         "role": "this",
                         "absolute": 0
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": [
+                            {
+                                "if": "this.infos.round_left != server.infos.round_number",
+                                "then": 0
+                            }
+                        ]
                     }
                 }
             }
@@ -1327,7 +1336,7 @@
             "info_key": "round_defending_points",
             "display_name": "Defending points this round",
             "is_hidden": true,
-            "description": "The points defending damage gave them in the round being played: css_zescape.defending_round_limit is the most. Counted by the rule that gives them (the skill, on player_hurt), cleared when a round starts.",
+            "description": "The points defending damage gave them in the round being played: css_zescape.defending_round_limit is the most. Counted by the rule that gives them (the skill, on player_hurt), cleared when a round starts and when they come back after the round they left.",
             "value_config": {
                 "section": "general",
                 "type": "int",
@@ -1336,6 +1345,51 @@
                     "round_start": {
                         "role": "this",
                         "absolute": 0
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": [
+                            {
+                                "if": "this.infos.round_left != server.infos.round_number",
+                                "then": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "round_left",
+            "display_name": "Round they left in",
+            "is_hidden": true,
+            "description": "The server's round_number when they last left: back in the same round, their limits of the round (round_points_lost, round_defending_points) go on; in a later one, they start again.",
+            "value_config": {
+                "section": "general",
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_disconnect": {
+                        "role": "player",
+                        "absolute": "server.infos.round_number"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "info_key": "round_number",
+            "display_name": "Round number",
+            "is_hidden": true,
+            "description": "One more at every round start, whatever the map: which round a player left in (round_left).",
+            "value_config": {
+                "section": "general",
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_start": {
+                        "role": "srv",
+                        "increment": 1
                     }
                 }
             }
