@@ -33,7 +33,7 @@ class ZePointsTests(ZeServer):
         self.assertEqual({key: listed[key] for key in ("Round win", "Solo win, on top", "Duo win, on top", "Trio win, on top",
                                                        "Top hitter, a hard boss")},
                          {"Round win": "13", "Solo win, on top": "8", "Duo win, on top": "5", "Trio win, on top": "3",
-                          "Top hitter, a hard boss": "5"})
+                          "Top hitter, a hard boss": "4"})
         self.assertNotIn("Zombies win", listed)                                    # 0 on a Normal map: left out
         self.assertNotIn("Killing a zombie", listed)
         before = self.points()[0]

@@ -1,7 +1,7 @@
 # Zombie Escape: how points are given
 
 !!! abstract "In short"
-    - Every round the humans win pays the ones alive, by how often the map is played. A boss taken down pays every human 1 point, and the players who hit it up to 10 by how much they did.
+    - Every round the humans win pays the ones alive, by how often the map is played. A boss taken down pays every human 1 point, and the players who hit it up to 8 by how much they did.
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
     - A human gets a point for every 100 damage per zombie there is, from 1250 (`human_damage_required`) to 4000 (`human_damage_most`). On a Nemesis or a Knife map it takes 5000 with 16 players or fewer (`fixed_map_damage_least`), growing to 10000 (`special_map_damage_required`) and 20000 (`knife_map_damage_required`) with 64.
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
@@ -110,17 +110,17 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 ```text
 record = 0.5 + (wins + 2) / (wins + defeats + 4)      1 at most
-points = (1 + 9 x your hits / the top hitter's x record, 10 at most) x what a round win pays there of its 25 points
+points = (1 + 7 x your hits / the top hitter's x record, 8 at most) x what a round win pays there of its 25 points
 ```
 
 - **Every human** gets `boss_fight_skill_points` (`1`), dead or alive, whether they hit it or not. A hitter who was turned since gets
   theirs too.
-- **The rest goes by your hits** (the damage, or the hits of a counter), next to the top hitter's: the top hitter gets all 9
+- **The rest goes by your hits** (the damage, or the hits of a counter), next to the top hitter's: the top hitter gets all 7
   (`boss_kill_skill_points`), who did half as much half of it. `boss_top_hitter_skill_points` (`0`) can add a bonus for the first.
-- **Never more than** `boss_max_points` (`10`), where a round win gives `map_win_points` (`25`). Like the win, the boss pays its
-  part of it by the map and by the players on the server (`boss_win_share`): when a win pays 13 a boss pays 5 at most, and on a
+- **Never more than** `boss_max_points` (`8`), where a round win gives `map_win_points` (`25`). Like the win, the boss pays its
+  part of it by the map and by the players on the server (`boss_win_share`): when a win pays 13 a boss pays 4 at most, and on a
   Nemesis or a Knife map, where a win is 3, a boss is 1.
-- **The boss points of the map** are those 9, or the **Boss points** typed on the map's page.
+- **The boss points of the map** are those 7, or the **Boss points** typed on the map's page.
 - **A boss the humans usually beat pays less** for the same hits: x0.5 (`boss_multiplier_min`) for one that never wins, x0.62 for 1 of
   20 fights, x0.79 for 5 of 20, and x1, the most, from half its fights won. A new boss is x1, and a few fights count little. It is
   worked out when the fight starts. `boss_by_record` at `false` makes every boss worth the same.
