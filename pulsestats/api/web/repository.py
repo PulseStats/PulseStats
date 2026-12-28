@@ -2885,14 +2885,19 @@ class WebRepository:
         return self.db.execute(
             "INSERT INTO pulsestats_settings (setting_key, setting_value, description) VALUES (%s, %s, %s) "
             "ON DUPLICATE KEY UPDATE setting_key = setting_key",
-            (key, json.dumps(value), description),
+            # cut to its column, as the daemon's own seeding (INSERT IGNORE) does: a few are longer
+            (key, json.dumps(value), description and description[:255]),
         )
 
     def update_setting(self, key: str, value: Any) -> int:
-        """Only an EXISTING key (the daemon seeds every known setting on start), so a typo cannot create one."""
-        return self.db.execute(
+        """
+        Only an EXISTING key (the daemon seeds every known setting on start), so a typo cannot create one: 0 means
+        there is no such row. MySQL counts the rows it changed, and a value saved again as it was changes none.
+        """
+        updated = self.db.execute(
             "UPDATE pulsestats_settings SET setting_value = %s WHERE setting_key = %s", (json.dumps(value), key)
         )
+        return updated or len(self.db.fetch_all("SELECT 1 FROM pulsestats_settings WHERE setting_key = %s", (key,)))
 
     def server_config_rows(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
