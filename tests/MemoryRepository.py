@@ -912,6 +912,21 @@ class MemoryRepository:
             return [{"scope_entity_id": scope, "player_id": player, "stat_id": stat, "value": float(value)}
                     for (scope, player, stat), value in out.items()]
 
+    def breakdown_together(self, server_id, kind, scope_type_id, now, player_ids, stat_ids=None):
+        presence, stats = {}, {}
+        for row in self.breakdown_presence(server_id, kind, scope_type_id, now, player_ids=player_ids):
+            entry = presence.setdefault(row["scope_entity_id"],
+                                        {**row, "player_id": None, "periods": 0, "seconds": 0, "last_at": None})
+            entry["periods"] += row["periods"]
+            entry["seconds"] += row["seconds"]
+            entry["last_at"] = max(filter(None, (entry["last_at"], row["last_at"])), default=None)
+        for row in self.breakdown_stats(server_id, kind, scope_type_id, player_ids=player_ids):
+            if stat_ids is None or row["stat_id"] in stat_ids:
+                key = (row["scope_entity_id"], row["stat_id"])
+                stats[key] = stats.get(key, 0.0) + row["value"]
+        return list(presence.values()), [{"scope_entity_id": scope, "player_id": None, "stat_id": stat, "value": value}
+                                         for (scope, stat), value in stats.items()]
+
     def _favourite_players(self, hide_bots):
         names = {eid: name for (_tid, name), eid in self.entities.items()}
         return {eid for eid, row in self.players.items() if not row.get("hide_rank") and not row.get("hide_profile")
