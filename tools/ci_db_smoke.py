@@ -373,6 +373,12 @@ async def main() -> int:
     # asked of a session that ended, as it is of the ones from before 038: this whole game lasts less than a second, and
     # a period's start is kept to the second, rounded, which may be later than now
     estimate = web.sessions_period_gains([visit], "map").get(visit) or {}
+    # an hour around the map: this whole game lasts less than a second, so the visit above begins as the map ends
+    around_it = repo.open_player_session(srv, alice, span["started_at"] - timedelta(hours=1))
+    repo.close_player_session(around_it, utcnow() + timedelta(hours=1), {"total": 60})
+    scopes = web.sessions_scopes([around_it], "map").get(around_it)
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (around_it,))
+    check("a session says the maps it was played on", scopes is not None and scopes[0]["target_name"] == "ze_smoke", scopes)
     db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (visit,))
     check("a session keeps what it gained (038), and an older one is estimated from its maps",
           kept["session_stats"] == {"kills": {"gained": 3, "total": 3}} and estimate.get(kills.id) == 3.0, (kept, estimate, span, utcnow()))

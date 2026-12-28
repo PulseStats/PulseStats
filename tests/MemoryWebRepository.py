@@ -801,6 +801,24 @@ class MemoryWebRepository:
                     one[stat_id] = one.get(stat_id, 0.0) + float(value)
         return gains
 
+    def sessions_scopes(self, session_ids: Collection[int], kind: str) -> dict[int, list[dict]]:
+        names = self._entity_ids()
+        scopes: dict[int, list[dict]] = {}
+        for session in self.repository.sessions.values():
+            if session["id"] not in session_ids:
+                continue
+            for period_id, period in sorted(self.repository.periods.items(), key=lambda one: (one[1]["started_at"], one[0])):
+                if (period["kind"] != kind or period["scope_entity_id"] is None
+                        or (period_id, session["player_id"]) not in self.repository.period_players
+                        or (period["ended_at"] is not None and period["ended_at"] <= session["connected_at"])
+                        or (session["disconnected_at"] is not None and period["started_at"] > session["disconnected_at"])):
+                    continue
+                type_id, name = names[period["scope_entity_id"]]
+                found = scopes.setdefault(session["id"], [])
+                if {"target_name": name, "type_id": type_id} not in found:
+                    found.append({"target_name": name, "type_id": type_id})
+        return scopes
+
     def _stat_changes(self, server_id: int, player_id: Any, stat_id: int) -> list[dict]:
         ids = _ids(player_id)
         return [row for row in self.repository.stat_changes

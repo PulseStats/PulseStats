@@ -1690,6 +1690,31 @@ class WebRepository:
             gains.setdefault(int(row["id"]), {})[int(row["stat_id"])] = float(row["value"] or 0.0)
         return gains
 
+    def sessions_scopes(self, session_ids: Collection[int], kind: str) -> dict[int, list[dict[str, Any]]]:
+        """
+        session id -> what the periods of `kind` the player played in during it were about, the first one first: the
+        maps of a visit ({"target_name", "type_id"}). A map played twice in one visit is there once.
+        """
+        if not session_ids:
+            return {}
+        rows = self.db.fetch_all(
+            # the join order of session_stat_trends, for the reason given there
+            "SELECT STRAIGHT_JOIN s.id, e.target_name, e.type_id, MIN(p.started_at) AS started_at "
+            "FROM pulsestats_player_sessions s JOIN pulsestats_periods p ON p.server_id = s.server_id AND p.kind = %s "
+            "  AND (p.ended_at IS NULL OR p.ended_at > s.connected_at) "
+            "  AND p.started_at <= COALESCE(s.disconnected_at, UTC_TIMESTAMP()) "
+            "JOIN pulsestats_period_players pp ON pp.period_id = p.id AND pp.player_id = s.player_id "
+            "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            f"WHERE s.id IN ({_placeholders(session_ids)}) GROUP BY s.id, e.target_name, e.type_id "
+            "ORDER BY started_at, e.target_name",
+            (kind, *(int(one) for one in session_ids)),
+        )
+        scopes: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            scopes.setdefault(int(row["id"]), []).append({"target_name": row["target_name"],
+                                                          "type_id": int(row["type_id"])})
+        return scopes
+
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
                             reason: str | None = None, with_total: bool = True, *, since: datetime | None = None,
                             until: datetime | None = None, direction: str | None = None,

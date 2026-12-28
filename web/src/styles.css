@@ -10067,3 +10067,81 @@ td .message-preview {
 .notice > svg {
   vertical-align: -0.15em;
 }
+
+/* ---- a player's sessions: one row per visit - when, how long, what it did (components/Sessions.tsx) ---- */
+.session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.session-card {
+  align-items: start;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: var(--space-3) var(--space-5);
+  grid-template-columns: 10.5rem minmax(11rem, 15rem) minmax(0, 1fr);
+  padding: var(--space-4);
+}
+.session-card:first-child { border-top: 0; }
+.session-card.live { box-shadow: inset 3px 0 0 var(--online); }
+.session-when,
+.session-time,
+.session-did {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.session-when .badge { align-self: flex-start; margin-left: 0; }
+.session-length {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+.session-did { gap: var(--space-2); }
+.session-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+.session-stats > div { min-width: 4.5rem; }
+.session-stats dt {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.session-stats dd {
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.session-maps {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  gap: var(--space-1) var(--space-3);
+}
+.session-maps a { overflow-wrap: anywhere; }
+.session-more summary {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+}
+.session-more .session-stats { padding-top: var(--space-2); }
+.session-note { font-size: var(--fs-xs); }
+.session-choose {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.session-list.compact .session-card {
+  gap: var(--space-2) var(--space-4);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--space-3) var(--space-4);
+}
+.session-list.compact .session-time { align-items: flex-end; }
+.session-list.compact .session-did { grid-column: 1 / -1; }
+@media (max-width: 820px) {
+  .session-card { grid-template-columns: minmax(0, 1fr); }
+}
