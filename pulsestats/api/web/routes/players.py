@@ -801,6 +801,7 @@ async def list_player_sessions(
         }
         for session in rows
     ]
+    main = server.main_stat(player_type)
     columns = [{"stat_key": key, "display_name": definition.display_name, "type": definition.stat_type.value,
                 "is_main": definition.is_main,
                 # what leads a session until its reader chooses: the ranked stats, but not one per weapon
@@ -808,6 +809,8 @@ async def list_player_sessions(
                for key, definition in shown.items() if key in totals or definition.stat_type.is_cumulative]
     return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset,
             "stats": [column for column in columns if column["stat_key"] in totals], "available": columns,
+            # the stat a session is summed up by: what the server ranks its players by
+            "main_stat": main.stat_key if main is not None and main.stat_key in shown else None,
             "totals": totals}
 
 

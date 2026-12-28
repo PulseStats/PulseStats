@@ -10068,65 +10068,152 @@ td .message-preview {
   vertical-align: -0.15em;
 }
 
-/* ---- a player's sessions: one row per visit - when, how long, what it did (components/Sessions.tsx) ---- */
-.session-list {
+/* ---- a player's sessions (components/Sessions.tsx): the Overview's short list, and the tab's table by day ---- */
+.session-change {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.session-change.up { color: var(--online); }
+.session-change.down { color: var(--danger); }
+.session-change.none {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.recent-sessions {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+.recent-sessions li {
+  align-items: baseline;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) auto minmax(6.5rem, auto);
+  padding: var(--space-2) var(--space-4);
+}
+.recent-session-when {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.recent-session-length { font-variant-numeric: tabular-nums; }
+.recent-session-change { text-align: right; }
+
+.sessions-summary {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  margin-left: var(--space-2);
+}
+.sessions-table td,
+.sessions-table thead th { white-space: nowrap; }
+.sessions-table .session-first { padding-left: calc(var(--space-4) + 1.4rem); }
+.session-date {
+  display: inline-block;
+  font-weight: 600;
+  min-width: 6.75rem;
+}
+.session-date.same {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.session-in-column { display: none !important; }
+.session-line { cursor: pointer; }
+.session-line.opened td { border-bottom-color: transparent; }
+.session-toggle {
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-1);
+}
+.session-toggle span {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+.session-line.opened .session-toggle span { transform: rotate(90deg); }
+.session-now {
+  color: var(--online);
+  font-weight: 600;
+}
+.session-length {
+  font-variant-numeric: tabular-nums;
+  width: 11rem;
+}
+/* its length next to the longest one's, by what it was spent on */
+.session-bar {
+  display: block;
+  margin-top: 5px;
+}
+.session-bar > span {
+  border-radius: 99px;
+  display: flex;
+  height: 4px;
+  overflow: hidden;
+}
+.session-bar i {
+  flex-basis: 0;
+  min-width: 2px;
+}
+.session-bar .active { background: var(--online); }
+.session-bar .afk { background: var(--warn); }
+.session-bar .spec { background: var(--text-muted); }
+.sessions-table td.session-map {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-details > td {
+  background: color-mix(in srgb, var(--bg-raised) 45%, transparent);
+  padding: 0;
+  white-space: normal;
+}
+.session-details-body {
+  display: grid;
+  gap: var(--space-5);
+  grid-template-columns: minmax(11rem, 14rem) minmax(9rem, 14rem) minmax(0, 1fr);
+  padding: var(--space-4) var(--space-5);
+}
+.session-details-body h4 {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+.session-details-body p {
+  font-size: var(--fs-sm);
+  margin: var(--space-2) 0 0;
+}
+.session-details-body ol {
+  display: grid;
+  gap: var(--space-1);
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.session-card {
-  align-items: start;
-  border-top: 1px solid var(--border);
+.session-details-body li a { overflow-wrap: anywhere; }
+.session-others { grid-column-end: -1; }
+.session-others dl {
   display: grid;
-  gap: var(--space-3) var(--space-5);
-  grid-template-columns: 10.5rem minmax(11rem, 15rem) minmax(0, 1fr);
-  padding: var(--space-4);
-}
-.session-card:first-child { border-top: 0; }
-.session-card.live { box-shadow: inset 3px 0 0 var(--online); }
-.session-when,
-.session-time,
-.session-did {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.session-when .badge { align-self: flex-start; margin-left: 0; }
-.session-length {
-  font-size: 1.15rem;
-  font-variant-numeric: tabular-nums;
-}
-.session-did { gap: var(--space-2); }
-.session-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-1) var(--space-5);
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   margin: 0;
 }
-.session-stats > div { min-width: 4.5rem; }
-.session-stats dt {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
+.session-others dl > div {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
 }
-.session-stats dd {
+.session-others dt { color: var(--text-muted); }
+.session-others dd {
   font-variant-numeric: tabular-nums;
   margin: 0;
 }
-.session-maps {
-  display: flex;
-  flex-wrap: wrap;
-  font-size: var(--fs-sm);
-  gap: var(--space-1) var(--space-3);
-}
-.session-maps a { overflow-wrap: anywhere; }
-.session-more summary {
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: var(--fs-sm);
-}
-.session-more .session-stats { padding-top: var(--space-2); }
-.session-note { font-size: var(--fs-xs); }
 .session-choose,
 .extra-columns {
   align-items: flex-start;
@@ -10136,13 +10223,20 @@ td .message-preview {
   gap: var(--space-2);
   padding: var(--space-4);
 }
-.session-list.compact .session-card {
-  gap: var(--space-2) var(--space-4);
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding: var(--space-3) var(--space-4);
-}
-.session-list.compact .session-time { align-items: flex-end; }
-.session-list.compact .session-did { grid-column: 1 / -1; }
-@media (max-width: 820px) {
-  .session-card { grid-template-columns: minmax(0, 1fr); }
+/* a phone: the time, the length and the main stat; the rest is in the line's details */
+@media (max-width: 720px) {
+  .sessions-table .session-stat,
+  .sessions-table .session-map { display: none; }
+  .session-details-body { grid-template-columns: minmax(0, 1fr); }
+  .session-in-column { display: flex !important; }
+  .session-nothing { display: none; }
+  .session-date { display: block; }
+  .session-line td:first-child {
+    padding-left: 2.2rem;
+    position: relative;
+  }
+  .session-toggle {
+    left: 0.5rem;
+    position: absolute;
+  }
 }
