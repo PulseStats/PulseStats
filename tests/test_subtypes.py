@@ -84,8 +84,6 @@ class SubtypeTests(WebBase):
         admin = await self.as_admin()
         payload = (await admin.get("/api/servers/test1/entity-types/player/entities", subtype="french")).json()
         self.assertEqual({row["target_name"] for row in payload["items"]}, {A, B})
-        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(C)
-        self.assertEqual(self.server.entity_manager.subtypes_of(player), [])
         summary = (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))

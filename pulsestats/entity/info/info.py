@@ -261,12 +261,6 @@ class EntityInfo:
     info: EntityInfoDefinition
     value: Any
 
-    def set_value(self, new_val: Any) -> bool:
-        if not self.info.check_value(new_val):
-            return False
-        self.value = new_val
-        return True
-
 
 def _reads_infos(from_stats: Any) -> bool:
     """

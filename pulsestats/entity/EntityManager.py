@@ -235,12 +235,6 @@ class EntityManager:
                 found.append(entity_type)
         return found
 
-    def subtypes_of(self, entity: Entity) -> list[EntityType]:
-        """The filter sub-types `entity` is one of: the Nemesis maps, for a map whose `type` is Nemesis."""
-        return [entity_type for entity_type in self._types_by_code.values()
-                if entity_type.subtype is not None and not entity_type.subtype.groups
-                and entity_type.subtype.of == entity.type.code and entity_type.subtype.holds(entity)]
-
     @property
     def player_entity_type(self) -> EntityType:
         return self._types_by_code[PLAYER_ENTITY_TYPE]

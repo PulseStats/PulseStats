@@ -9,8 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
-from pulsestats.resolvers.Evaluator import Evaluator
-
 
 class LazyView(Mapping):
     """
@@ -66,9 +64,6 @@ class ContextResolver:
         self.objects[key] = obj
         return True
 
-    def get_object_by_key(self, key: str) -> Any:
-        return self.objects.get(key)
-
     @staticmethod
     def to_view(obj: Any) -> Any:
         """
@@ -83,22 +78,9 @@ class ContextResolver:
             return dict(obj)
         return obj
 
-    def get_object_attr(self, obj: str | Any, attr: str) -> Any:
-        if isinstance(obj, str):
-            obj = self.get_object_by_key(obj)
-        if obj is None or attr.startswith("_"):
-            return None
-        view = self.to_view(obj)
-        if isinstance(view, Mapping):
-            return view.get(attr)
-        return None
-
     def build(self) -> dict[str, Any]:
         """The final nested dict handed to Evaluator.evaluate()."""
         built: dict[str, Any] = dict(self.context)
         for key, obj in self.objects.items():
             built[key] = self.to_view(obj)
         return built
-
-    def evaluate_expr(self, expression: Any) -> Any:
-        return Evaluator.evaluate(expression, self.build())
