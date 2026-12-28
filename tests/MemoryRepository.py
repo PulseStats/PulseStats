@@ -441,7 +441,7 @@ class MemoryRepository:
             return [{"event_type_id": t, "attacker_id": a, "victim_id": v, "times": n}
                     for (t, a, v), n in counts.items()], capped
 
-    def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False,
+    def get_leaderboard(self, stat_id, value_type, limit, offset=0, exclude_hidden_players=False,
                         info_filter=None, stat_filter=None, rules=None):
         def held(eid):
             if info_filter is not None and self.info_values.get((eid, int(info_filter[0]))) != info_filter[1]:
@@ -464,7 +464,7 @@ class MemoryRepository:
                 and (not exclude_hidden_players or (
                     not (self.players.get(eid) or {}).get("hide_rank", False)
                     and not (self.players.get(eid) or {}).get("hide_profile", False)
-                ) or names.get(eid) == viewer_id) and held(eid) and not self._ruled_out(eid, rules)
+                )) and held(eid) and not self._ruled_out(eid, rules)
             ]
             rows.sort(key=lambda r: r["value"], reverse=True)
             return rows[offset: offset + limit]

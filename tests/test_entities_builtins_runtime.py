@@ -154,12 +154,13 @@ class BuiltinEventTests(IntegrationBase):
         self.assertTrue(updated["success"], updated)
         self.assertEqual(updated["data"]["privacy"], {"hide_rank": True, "hide_profile": False})
 
-        leaderboard = await c.request({"method": "get", "get": {
-            "type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10,
-            "viewer_id": B,
-        }})
-        self.assertTrue(leaderboard["success"], leaderboard)
-        self.assertEqual([row["target_name"] for row in leaderboard["data"]["rows"]], [B])
+        # out of the ranking for everybody: another player, an admin, and themselves
+        for viewer in ({"viewer_id": B}, {"viewer_id": B, "admin": True}, {"viewer_id": A}, {"viewer_id": A, "admin": True}):
+            with self.subTest(**viewer):
+                leaderboard = await c.request({"method": "get", "get": {
+                    "type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, **viewer}})
+                self.assertTrue(leaderboard["success"], leaderboard)
+                self.assertEqual([row["target_name"] for row in leaderboard["data"]["rows"]], [B])
 
         updated = await c.set_player_privacy(A, False, True)
         self.assertTrue(updated["success"], updated)
