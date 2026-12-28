@@ -1673,17 +1673,6 @@ export function CopyValue({ value, label }: { value: string; label?: string }) {
   );
 }
 
-/** A placeholder shaped like what is loading, for a page that already knows its layout. */
-export function Skeleton({ rows = 3 }: { rows?: number }) {
-  return (
-    <div className="stack tight" aria-hidden="true">
-      {Array.from({ length: rows }, (_item, index) => (
-        <div key={index} className="skeleton" style={{ width: `${100 - index * 12}%` }} />
-      ))}
-    </div>
-  );
-}
-
 /** A removable token: one chosen filter, one permission, one role of an event. */
 export function Chip({ children, onRemove }: { children: ReactNode; onRemove?: () => void }) {
   return (

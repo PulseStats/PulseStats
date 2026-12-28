@@ -25,10 +25,8 @@ import { useUrlState } from "../hooks/useUrlState";
 import {
   AwardGivenCard,
   AwardGrid,
-  AwardMark,
   AwardPeriodHead,
   AwardsByKind,
-  Medal,
   MedalTally,
   groupAwardsByPeriod,
   groupGivenAwards,
@@ -39,12 +37,9 @@ import {
   ErrorBox,
   Pager,
   Spinner,
-  Table,
   Tabs,
-  Thumb,
   formatAgo,
   formatDate,
-  formatTypedValue,
 } from "./ui";
 
 /** The awards page's log (or another of its tabs), narrowed by `filters`: what every "see them all" links to. */
@@ -65,87 +60,6 @@ export function winnerHref(serverRef: string, target: string | null, type: strin
   if (!target) return null;
   if (type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
   return type ? `/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(target)}` : null;
-}
-
-/**
- * Rows of the award log as a plain table: the placing, the award, optionally who won it, the value, the period
- * and when. The awards page groups its log under each award's heading; a short list on an entity's page is
- * read top to bottom, so the award is a column here.
- */
-export function AwardRows({
-  serverRef,
-  awards,
-  showWinner = false,
-}: {
-  serverRef: string;
-  awards: Award[];
-  /** Show who won it: on a map's "won on it" list the winners differ, on its "it won" list they do not. */
-  showWinner?: boolean;
-}) {
-  const head = ["", "Award", ...(showWinner ? ["Winner"] : []), "Value", "Period", "When"];
-  return (
-    <Table
-      head={head}
-      align={showWinner ? [undefined, undefined, undefined, "right"] : [undefined, undefined, "right"]}
-    >
-      {awards.map((award) => {
-        const href = winnerHref(serverRef, award.target_name, award.entity_type);
-        return (
-          <tr key={`${award.award_key}-${award.period_id}-${award.rank}-${award.target_name}`}>
-            <td className="shrink">
-              <Medal rank={award.rank} />
-            </td>
-            <td>
-              <span className="cell-main">
-                <AwardMark src={award.award_image} name={award.display_name} size="sm" />
-                <Link
-                  to={`/servers/${serverRef}/awards/${encodeURIComponent(award.award_key)}`}
-                  className="truncate"
-                  title={award.description ?? award.display_name}
-                >
-                  {award.display_name}
-                </Link>
-              </span>
-            </td>
-            {showWinner && (
-              <td>
-                <span className="cell-main">
-                  <Thumb
-                    src={award.image}
-                    name={award.name ?? award.target_name ?? "?"}
-                    size="xs"
-                    rounded={award.entity_type === "player"}
-                    fit={award.image_fit}
-                  />
-                  {href ? (
-                    <Link to={href} className="truncate">
-                      {award.name ?? award.target_name}
-                    </Link>
-                  ) : (
-                    <span className="truncate">{award.name ?? "—"}</span>
-                  )}
-                </span>
-              </td>
-            )}
-            <td className="numeric">{formatTypedValue(award.value, award.value_type)}</td>
-            <td className="muted">
-              {award.period_id ? (
-                <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>
-                  {award.period_scope_target_name ?? award.period_kind}
-                </Link>
-              ) : (
-                (award.period_kind ?? "—")
-              )}
-              {award.period_scope_target_name && award.period_kind && ` · ${award.period_kind}`}
-            </td>
-            <td className="muted" title={formatDate(award.period_ended_at)}>
-              {formatAgo(award.period_ended_at)}
-            </td>
-          </tr>
-        );
-      })}
-    </Table>
-  );
 }
 
 /** How many of an entity's awards its page shows before "see them all" takes over. */

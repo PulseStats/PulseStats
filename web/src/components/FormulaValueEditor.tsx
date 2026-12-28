@@ -199,16 +199,6 @@ export function branchesJson(value: BranchItem[]): string {
   return JSON.stringify(value, null, 4);
 }
 
-/** The value written on lines, for reading: each branch on its own. */
-export function valueLines(value: unknown): string[] {
-  if (!isBranches(value)) return [valueText(value)];
-  return value.map((item, index) => {
-    if ("else" in item) return `else: ${valueText(item.else)}`;
-    const word = index === 0 ? "if" : "elif";
-    return `${word} ${valueText(item.if ?? item.elif ?? item.elseif)}: ${valueText(item.then)}`;
-  });
-}
-
 /** The way a value is best edited: a number as a number, branches (or `a if b else c`) as branches, the rest as text. */
 export function modeOf(value: unknown): ValueMode {
   if (typeof value === "number" || typeof value === "boolean") return "number";
