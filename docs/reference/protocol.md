@@ -267,7 +267,7 @@ actually uses, and the line it draws is **the events that are only worth points*
 
 | held back while nothing counts | always sent |
 |---|---|
-| `player_death`, `player_infect`, `player_hurt`, `weapon_fire`, the headshots, streaks, dominations and revenges, the bomb and hostage actions, the team rewards, `boss_damage`, `boss_kill`, `boss_fight_end`, `round_top_defender`, `round_top_infector` | `map_start` / `map_end`, `round_start` / `round_end`, `player_team`, `team_score` / `player_score`, `chat_message`, the player pushes, `boss_start`, `boss_dead`, `boss_win` |
+| `player_death`, `player_infect`, `player_hurt`, `weapon_fire`, the headshots, streaks, dominations and revenges, the bomb and hostage actions, the team rewards, `boss_damage`, `boss_kill`, `boss_fight_end`, `round_top_defender`, `round_top_infector`, `mother_zombie_left` | `map_start` / `map_end`, `round_start` / `round_end`, `player_team`, `team_score` / `player_score`, `chat_message`, the player pushes, `boss_start`, `boss_dead`, `boss_win` |
 
 The right-hand column is everything that carries **state**: the daemon's info rules run below `MinPlayers` and
 its periods still open and close, so holding those back would stop a map period or leave `current_team` wrong.
