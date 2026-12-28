@@ -5,9 +5,12 @@ DatabaseHandler under load, without MySQL:
 - a connection handed out without a ping that turns out dead is reconnected by its first statement, when that
   statement is safe to send twice (a read, START TRANSACTION). tools/ci_db_smoke.py checks the same on MySQL.
 """
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 from pulsestats.core import DatabaseHandler as database_module
 from pulsestats.core.DatabaseHandler import DatabaseError, DatabaseHandler, retry_on_lock_conflict
@@ -307,3 +310,18 @@ class DeadConnectionTests(unittest.TestCase):
     def test_a_read_sends_one_statement_and_nothing_else(self):
         self.handler.fetch_all("SELECT 1")
         self.assertEqual((self.conn.sent, self.conn.pings, self.conn.rollbacks), (["SELECT 1"], 1, 0))
+
+
+class MigrationTests(unittest.TestCase):
+    setUp = DeadConnectionTests.setUp
+
+    def test_a_migration_is_recorded_in_the_transaction_of_its_writes(self):
+        """Recorded in a transaction of its own, a daemon stopped between the two ran the migration a second time."""
+        self.handler.fetch_one = lambda query, params: None                # none applied yet
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "042_halve.sql").write_text("UPDATE t SET x = x / 2;", encoding="utf-8")
+            self.handler.config = SimpleNamespace(path=lambda key: Path(folder))
+            self.handler._apply_migrations()
+        self.assertEqual(self.conn.sent, ["START TRANSACTION", "UPDATE t SET x = x / 2",
+                                          "INSERT INTO pulsestats_schema_migrations (version) VALUES (%s)"])
+        self.assertEqual(self.conn.commits, 1)

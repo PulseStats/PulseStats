@@ -3,11 +3,14 @@ The two public pages that read every stat change there is: the ranking of one re
 of a group's players. tools/ci_db_smoke.py checks MySQL accepts the ranking.
 """
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.utils.common import utcnow
+from tests.WebClient import WebClient
 from tests.test_integration import A
 # the module, not the class: a TestCase imported by name is collected (and run) a second time in this file
 from tests import test_country_combined_stats
 
 CHANGES = "/api/servers/test1/entities/country/FR/stat-changes"
+RANKING = "/api/servers/test1/entity-types/player/stat-change-ranking"
 
 
 class RecordingDb:
@@ -37,6 +40,14 @@ class StatChangeCostTests(test_country_combined_stats.CountryCombinedStatsTests)
         self.assertLess(sql.index("p.hide_rank = 0"), sql.index("ORDER BY g.gained DESC, g.entity_id LIMIT"))
         self.assertEqual(params, (1, 9, "player_death", 7, 8, 3, 50, 0))
 
+    async def test_the_whole_log_is_read_in_its_own_order(self):
+        narrowed = ({"reason": "player_death"}, {"entity_ids": [7]}, {"since": utcnow()}, {"until": utcnow()},
+                    {"period_ids": [3]})
+        for asked in ({}, *narrowed):
+            db = RecordingDb([])
+            WebRepository(db).stat_change_ranking(1, 9, **{"reason": None, "type_id": 3, **asked})
+            self.assertEqual("FORCE INDEX (PRIMARY)" in db.statements[0][0], not asked, asked)
+
     async def test_the_biggest_changes_of_a_group_are_sorted_once_a_minute(self):
         calls = []
         changes = self.web_repo.player_stat_changes
@@ -64,6 +75,38 @@ class StatChangeCostTests(test_country_combined_stats.CountryCombinedStatsTests)
         items = (await self.web.get(CHANGES, order="gained")).json()["items"]
         self.assertNotIn(A, {item["player"]["target_name"] for item in items if item["player"]})
         self.assertEqual(len(calls), 6)
+
+    async def test_the_ranking_of_the_whole_log_is_made_once_a_minute(self):
+        calls = []
+        ranking = self.web_repo.stat_change_ranking
+
+        def recorded(*args, **kwargs):
+            calls.append(args)
+            return ranking(*args, **kwargs)
+
+        self.web_repo.stat_change_ranking = recorded
+        first, again = [(await self.web.get(RANKING)).json() for _ in range(2)]
+        self.assertTrue(first["items"])
+        self.assertEqual(first, again)
+        self.assertEqual(len(calls), 1)
+        # another order, page or reason is another answer, and a ranking narrowed to a group is not kept
+        for asked in ({"order": "lost"}, {"limit": 1}, {"reason": "player_death"}):
+            await self.web.get(RANKING, **asked)
+        self.assertEqual(len(calls), 4)
+        for _ in range(2):
+            await self.web.get(RANKING, group_type="country", group="FR")
+        self.assertEqual(len(calls), 6)
+
+    async def test_the_kept_ranking_never_shows_who_hides(self):
+        self.assertIn(A, [item["target_name"] for item in (await self.web.get(RANKING)).json()["items"]])
+        alice = next(eid for (_type, target), eid in self.repo.entities.items() if target == A)
+        self.repo.update_player_privacy(alice, True, False)
+        self.assertNotIn(A, [item["target_name"] for item in (await self.web.get(RANKING)).json()["items"]])
+        # who may see the hidden players has an answer of their own, and leaves the visitors' as it is
+        self.assertEqual((await self.as_admin()).app, self.app)
+        self.assertIn(A, [item["target_name"] for item in (await self.web.get(RANKING)).json()["items"]])
+        visitor = WebClient(self.app)
+        self.assertNotIn(A, [item["target_name"] for item in (await visitor.get(RANKING)).json()["items"]])
 
 
 # only the new tests run from this module

@@ -147,6 +147,8 @@ class ScheduleManager:
                     self._forget(entity_type, safe)
                     for entity_id in set(safe) & self.server.period_manager.held_entity_ids():
                         self.server.period_manager.forget_entity(entity_id)
+                    # an event that changes no stat (below MinPlayers) leaves what it names neither dirty nor held
+                    self.server.forget_deleted_entities(set(safe))
             total += len(safe)
             # a full batch of candidates that must all wait would come back as the same batch: stop for this run
             if len(candidates) < DELETE_BATCH_SIZE or not safe:
@@ -254,6 +256,10 @@ class ScheduleManager:
                 continue
             for definition in definitions:
                 entity.set_stat_value(definition.stat_key, definition.initial_value)
+            session = self.server.player_manager.sessions.get(entity.target_name) if entity_type.is_player else None
+            if session is not None and session.start_stats:
+                # their visit counts from the reset: from the old value, one kill later it had "gained" -19
+                session.start_stats.update((definition.stat_key, definition.initial_value) for definition in definitions)
         if entity_type.is_player:
             self.server.entity_manager.info_manager.ladders_stale = True     # their badges go with their stats
         return int(reset or 0)

@@ -382,6 +382,9 @@ class EntityTypeUpdateBody(Body):
     links: list[dict[str, Any]] | None = Field(
         None, max_length=32, description='The rankings every one of its entities shows on its page ("Most P90 kills", '
                                          'data.links): [] for none, null back to the pack\'s')
+    favourites: dict[str, dict[str, Any]] | None = Field(
+        None, description='What a profile of this type prefers (data.favourites), in the order it draws them: '
+                          '{"<name>": {"group": ...} or {"breakdown": ...}}. {} or null declares none')
     group_ranking: dict[str, Any] | None = Field(
         None, description='A group of other entities (a country, a clan): how it is ranked by its members - '
                           '{"stat": "<member stat>" | "@players" | "info:<key>" | null, "how": "average" | "total"}. '

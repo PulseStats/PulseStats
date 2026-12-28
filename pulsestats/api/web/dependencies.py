@@ -37,7 +37,10 @@ def to_naive_utc(moment: datetime | None) -> datetime | None:
     """
     if moment is None or moment.tzinfo is None:
         return moment
-    return moment.astimezone(timezone.utc).replace(tzinfo=None)
+    try:
+        return moment.astimezone(timezone.utc).replace(tzinfo=None)
+    except OverflowError:                       # year 1 or 9999, and the offset goes past the calendar: a 422
+        raise ValueError("this date is out of range") from None
 
 
 # What every `?since=` / `?until=` filter is declared with:

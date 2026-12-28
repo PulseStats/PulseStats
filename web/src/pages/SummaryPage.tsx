@@ -230,32 +230,34 @@ export default function SummaryPage() {
                   ))}
                 </div>
               )}
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Name</th>
-                    {section.stats.map((stat) => (
-                      <th key={stat.stat_key} className="numeric">
-                        {stat.display_name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {section.items.map((item) => (
-                    <tr key={item.target_name}>
-                      <td>{item.rank}</td>
-                      <td>{item.name}</td>
+              <div className="sheet-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Name</th>
                       {section.stats.map((stat) => (
-                        <td key={stat.stat_key} className="numeric">
-                          {formatTypedValue(item.stats[stat.stat_key], stat.type)}
-                        </td>
+                        <th key={stat.stat_key} className="numeric">
+                          {stat.display_name}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {section.items.map((item) => (
+                      <tr key={item.target_name}>
+                        <td>{item.rank}</td>
+                        <td>{item.name}</td>
+                        {section.stats.map((stat) => (
+                          <td key={stat.stat_key} className="numeric">
+                            {formatTypedValue(item.stats[stat.stat_key], stat.type)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           ))}
           {data.sections.length === 0 && <Empty>Nothing was counted here.</Empty>}

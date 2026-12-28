@@ -280,6 +280,9 @@ stock void PulseStats_PushCurrentMap()
 /** map_start / map_end with the map as the "map" role (the "map" period of the pack opens and closes on them). */
 stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
 {
+	// the lines still waiting were typed on the map that ends
+	if (StrEqual(name, "map_end"))
+		PulseStats_FlushChatBuffer();
 	PulseStatsEvent event = new PulseStatsEvent(name);
 	event.SetString("map", map);
 	event.Send();
@@ -293,7 +296,7 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
  */
 enum struct PulseStatsChatMessage
 {
-	int clientUserid;
+	char playerId[32];        // the id as it was when the line was typed: who left since still said it
 	char text[192];
 }
 
@@ -328,7 +331,8 @@ public void PulseStats_Event_PlayerSay(Event event, const char[] name, bool dont
 		return;
 
 	PulseStatsChatMessage message;
-	message.clientUserid = GetClientUserId(client);
+	if (!PulseStats_GetClientId(client, message.playerId, sizeof(PulseStatsChatMessage::playerId)))
+		return;
 	strcopy(message.text, sizeof(message.text), text);
 	g_alPulseStatsChatBuffer.PushArray(message);
 }
@@ -343,7 +347,8 @@ public Action PulseStats_Timer_FlushChat(Handle timer)
 
 stock void PulseStats_FlushChatBuffer()
 {
-	int count = g_alPulseStatsChatBuffer.Length;
+	// null: a plugin that sends no chat (PulseStats_HookChat was not called)
+	int count = g_alPulseStatsChatBuffer != null ? g_alPulseStatsChatBuffer.Length : 0;
 	if (count <= 0)
 		return;
 	// turned off with lines still waiting: they go nowhere
@@ -357,24 +362,16 @@ stock void PulseStats_FlushChatBuffer()
 	for (int i = 0; i < count; i++)
 	{
 		g_alPulseStatsChatBuffer.GetArray(i, message);
-		int client = GetClientOfUserId(message.clientUserid);
-		if (!client)
-			continue;
-
-		PulseStats_PushChatMessage(client, message.text);
+		PulseStats_PushChatMessage(message.playerId, message.text);
 	}
 	g_alPulseStatsChatBuffer.Clear();
 }
 
 /** One buffered line: {"player": .., "chat": "<generated id>", "text": ..}. No notification: chat isn't shown back. */
-stock bool PulseStats_PushChatMessage(int client, const char[] text)
+stock bool PulseStats_PushChatMessage(const char[] playerId, const char[] text)
 {
 	PulseStatsEvent event = new PulseStatsEvent("chat_message");
-	if (!event.SetClient("player", client))
-	{
-		event.Cancel();
-		return false;
-	}
+	event.SetString("player", playerId);
 	char id[32];
 	FormatEx(id, sizeof(id), "%d.%d", GetTime(), g_iPulseStatsChatCounter++);
 	event.SetString("chat", id);

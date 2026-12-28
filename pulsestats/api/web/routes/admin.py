@@ -27,7 +27,14 @@ from pulsestats.api.web import packs
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import client_ip, get_context, get_viewer, require, web_repository
+from pulsestats.api.web.dependencies import (
+    client_ip,
+    get_context,
+    get_server,
+    get_viewer,
+    require,
+    web_repository,
+)
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import (
     GameCreateBody,
@@ -297,6 +304,8 @@ async def update_game(
     fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    if "short_name" in fields and context.find_game(fields["short_name"]) not in (None, game):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The game '{fields['short_name']}' already exists")
     await context.run(repository.update_game, game.id, **fields)
     for key, value in fields.items():               # the in-memory game, so the next page load shows the change
         setattr(game, key, value)
@@ -389,10 +398,10 @@ async def create_server(
 
 @router.patch("/servers/{server_ref}/settings")
 async def update_server(
-    server_ref: str,
     body: ServerUpdateBody,
     request: Request,
     context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
@@ -401,9 +410,6 @@ async def update_server(
     so `main_player_stat` and `disabled` apply without a restart; a changed ip/port only matters for the next
     connection anyway. Disabling a server also closes its live connection (the next handshake is refused).
     """
-    server = context.find_server(server_ref)
-    if server is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
     fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
@@ -422,6 +428,12 @@ async def update_server(
                 or definition.is_hidden):
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{fields['main_player_stat']}' is not a leaderboard stat of this server's players")
+    if "short_name" in fields and context.find_server(fields["short_name"]) not in (None, server):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The server '{fields['short_name']}' already exists")
+    ip, port = fields.get("ip", server.ip), fields.get("port", server.port)
+    if any(other is not server and other.ip == ip and other.port == port
+           for other in context.handler.server_manager.servers.values()):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{ip}:{port} is already registered")
     await context.run(repository.update_server, server.id, **fields)
     for key, value in fields.items():
         setattr(server, key, value)
@@ -434,10 +446,10 @@ async def update_server(
 
 @router.delete("/servers/{server_ref}")
 async def delete_server(
-    server_ref: str,
     request: Request,
     confirm: str = "",
     context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
@@ -449,9 +461,6 @@ async def delete_server(
     The server is taken out of the daemon first, so nothing writes to it while its rows go. A failure part way is a
     500 naming what is left: the server stays out of the daemon until it is restarted, and deleting again finishes.
     """
-    server = context.find_server(server_ref)
-    if server is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
     if confirm != server.short_name:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"Deleting '{server.short_name}' wipes all its data: send confirm={server.short_name}")
@@ -517,17 +526,25 @@ async def update_status(context: WebContext = Depends(get_context), refresh: boo
 
 
 @router.post("/update")
-async def update_install(context: WebContext = Depends(get_context), viewer: Viewer = Depends(require("settings.manage"))) -> dict:
+async def update_install(request: Request, context: WebContext = Depends(get_context),
+                         viewer: Viewer = Depends(require("settings.manage"))) -> dict:
     """
     Install the latest release and restart. Only a full administrator: it runs new code. The release goes to
     `updates/<version>/`, nothing of the installation, the database or the uploads is overwritten (updater.py).
+    One at a time: two would share a staging folder and delete each other's files.
     """
     if not perms.has_permission(viewer.granted, perms.WILDCARD):
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only an administrator ('{perms.WILDCARD}') can install an update")
+    if context.update_lock.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, "An update is already being installed")
     log: list[str] = []
-    try:
-        version = await context.run(updater.install, log)
-    except Exception as e:  # noqa: BLE001 - every failure is the operator's to read
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The update failed: {e}") from e
+    async with context.update_lock:
+        try:
+            version = await context.run(updater.install, log)
+        except Exception as e:  # noqa: BLE001 - every failure is the operator's to read
+            await context.audit(viewer, "update.failed", "update", {"error": str(e)}, client_ip(request))
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The update failed: {e}") from e
+        # written before the restart, which this entry explains
+        await context.audit(viewer, "update.install", f"version:{version}", {"from": __version__}, client_ip(request))
     restarting = updater.request_restart(2.0)
     return {"version": version, "log": log, "restarting": restarting}

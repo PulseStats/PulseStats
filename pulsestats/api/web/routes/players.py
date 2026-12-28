@@ -53,6 +53,7 @@ from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_S
                                           WebRepository)
 from pulsestats.api.web.routes import breakdowns, website
 from pulsestats.api.web.routes.events import with_server_roles, without_unseen_types
+from pulsestats.Constants import HIDDEN_PLAYER_NAME
 from pulsestats.core.Repository import RankingRules
 from pulsestats.entity import breakdown
 from pulsestats.period.PeriodManager import is_part
@@ -269,7 +270,9 @@ async def list_players(
                                 f"{around} is not in this ranking (a bot, or not seen for too long, are not ranked)")
         offset = position // paging.limit * paging.limit
     # a computed stat (a KPD) has no column to order by: the order is worked out apart from the listing
-    by_formula = by_info is not None or (ranked is not None and ranked.is_derived)
+    # - and so is the playtime's, a sum over every session
+    ordered_by = by_info or (sort if sort in ("playtime", "active_playtime") else ranked)
+    by_formula = by_info is not None or isinstance(ordered_by, str) or (ranked is not None and ranked.is_derived)
     stored = ranked if ranked is not None and not by_formula else None
     # an old name always finds them; an address only for who may see addresses, and only when it is one (#778)
     search_ips = bool(search) and _sensitive(viewer) and looks_like_ip(search)
@@ -284,7 +287,7 @@ async def list_players(
                                 sort_stat_id=stored.id if stored else None,
                                 sort_column=stored.stat_type.column if stored else None, **filters)
     if by_formula:
-        rows, total = await listings.page_by_formula(context, repository, player_type, by_info or ranked, listing,
+        rows, total = await listings.page_by_formula(context, repository, player_type, ordered_by, listing,
                                                      order == "desc", offset, paging.limit)
     else:
         # the total counts every player the filters keep: kept a minute, by the filters (the rules' active_since
@@ -331,7 +334,8 @@ async def list_players(
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
-    await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items)
+    await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items,
+                                _sensitive(viewer))
     # the bars an admin drew in the table (data.ranking_bars), each row's counted here
     drawn = await bars.attach_bars(context, repository, server, player_type, columns, rows, items)
     payload = ser.page(items, total, paging.limit, offset)
@@ -640,7 +644,8 @@ async def daily_ranking(
         if _sensitive(viewer):
             item["ip"] = row.get("current_ip") or ""
         items.append(item)
-    await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items)
+    await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items,
+                                _sensitive(viewer))
     # the table's bars too (data.ranking_bars): a stat's "ratio" bar counts what it gained that day
     payload["bars"] = await bars.attach_bars(context, repository, server, player_type, columns, rows, items)
     payload.update(ser.page(items, total, paging.limit, paging.offset))
@@ -1360,7 +1365,7 @@ async def get_player(
         if ranked and not hidden_rank and not not_ranked else _given(None),
         breakdowns.player_favourites(context, server, entity_id),
         # their clan and their country by name, not by the Steam group's id or a code
-        listings.name_entity_infos(context, repository, player_type, payload.get("infos") or []),
+        listings.name_entity_infos(context, repository, server, player_type, payload.get("infos") or [], sensitive),
     )
 
     payload["profile"] = {
@@ -1555,15 +1560,27 @@ async def player_opponents(
                                      [int(found["id"]) for found in events]) if events else {}
     sections = await context.run(opponents.aggregate, server, stats, entity_id, events, participants,
                                  None if show_all else limit)
+    if not _sensitive(viewer):
+        # an opponent who hid their profile keeps their row, so the shares and the total hold, without saying who
+        for section in sections:
+            for one in section["opponents"]:
+                if one["hidden"]:
+                    one.update(entity_id=None, target_name=None, name=HIDDEN_PLAYER_NAME)
     # their picture, resolved like every other player's: only the named opponents are looked up, in one query
-    wanted = {(player_type.id, str(one["target_name"])) for section in sections for one in section["opponents"]}
+    wanted = {(player_type.id, str(one["target_name"])) for section in sections for one in section["opponents"]
+              if one["target_name"] is not None}
     pictures = await context.run(repository.entity_data_for, wanted) if wanted else {}
     # the stat this server ranks players by (skill, by default): the table shows how each opponent stands in it
-    opponent_ids = sorted({int(one["entity_id"]) for section in sections for one in section["opponents"]})
+    opponent_ids = sorted({int(one["entity_id"]) for section in sections for one in section["opponents"]
+                           if one["entity_id"] is not None})
     main_values = await context.run(repository.stat_values_for, opponent_ids, [main.id]) \
         if main is not None and opponent_ids else {}
     for section in sections:
         for one in section["opponents"]:
+            del one["hidden"]
+            if one["target_name"] is None:
+                one["image"] = one["main_stat_value"] = None
+                continue
             data = pictures.get((player_type.id, str(one["target_name"])))
             one["image"] = ser.entity_image(data, player_type, one["target_name"])
             if main is not None:

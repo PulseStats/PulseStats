@@ -7,7 +7,8 @@ permissions to render (the anonymous visitor included, so the public pages know 
 A login creates a row in `pulsestats_web_sessions` and sets the session cookie. The token is also returned in the
 body for a script that cannot keep cookies; only its SHA-256 is stored, so a stolen database cannot be used to
 sign in. Failed logins are counted per address and per address and username (`WebAPI.MaxLoginAttemptsPerMinute`,
-security.LoginThrottle); a username under attack from many addresses never locks its owner out.
+security.LoginThrottle); a username under attack from many addresses never locks its owner out. The current password
+asked for by a password change is counted the same way: a session left open is not a way to search for it.
 """
 from __future__ import annotations
 
@@ -65,6 +66,10 @@ async def login(
         # threads and connections with PBKDF2, which would stall every other page of the website meanwhile.
         async with context.login_slots:
             user = await context.run(repository.get_user_by_username, body.username)
+            # MySQL ignores spaces at the end of a name (and more, depending on the column's collation), the throttle
+            # does not: a name it counts apart must not open the account, or each spelling buys more guesses at it.
+            if user is not None and user["username"].lower() != body.username.lower():
+                user = None
             # The same message and the same work (PBKDF2 against a dummy hash) for "no such user" and "wrong
             # password": a caller cannot probe usernames, by the answer or by its timing. The hashing runs off the
             # event loop.
@@ -176,14 +181,28 @@ async def change_password(
     """Change the viewer's own password; by default every other session is signed out."""
     if not viewer.is_authenticated:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first")
-    user = await context.run(repository.get_user, viewer.user_id)
-    if user is None or not await context.run(verify_password, body.current_password, user["password_hash"]):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "The current password is wrong")
+    ip = client_ip(request)
+    # the same limits as a sign-in (login() above): it is the same guess, and the same slow hash
+    attempt = context.throttle.begin(ip, viewer.username)
+    if attempt is None:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many wrong passwords, try again in a minute")
+    try:
+        async with context.login_slots:
+            user = await context.run(repository.get_user, viewer.user_id)
+            valid = user is not None and await context.run(verify_password, body.current_password,
+                                                           user["password_hash"])
+        if not valid:
+            attempt.failed()
+            logger.info("Panel: wrong current password for '%s' from %s", viewer.username, ip)
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "The current password is wrong")
+        attempt.succeeded()
+    finally:
+        attempt.release()                   # an error: not a guess, the count is taken back
     if body.new_password == body.current_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "The new password must be different")
 
     await context.run(repository.set_password, viewer.user_id, await context.run(hash_password, body.new_password))
     if body.logout_other_sessions:
         await context.run(repository.delete_user_sessions, viewer.user_id, viewer.session_id)
-    await context.audit(viewer, "auth.password", f"user:{viewer.username}", ip=client_ip(request))
+    await context.audit(viewer, "auth.password", f"user:{viewer.username}", ip=ip)
     return {"success": True}

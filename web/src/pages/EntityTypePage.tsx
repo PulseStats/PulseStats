@@ -724,6 +724,8 @@ export default function EntityTypePage() {
    * is the server's.
    */
   const rowActions = can("entities.manage") && !detail.is_server;
+  // a player and their history take one more permission (the API asks for the same)
+  const rowDelete = rowActions && (!detail.is_player || can("players.manage"));
 
   /**
    * Is this type a **log** rather than a collection of things?
@@ -1388,7 +1390,7 @@ export default function EntityTypePage() {
                         return (
                           <td key={`info-${column.info_key}`} className="muted wrap">
                             {blank ? (
-                              "—"
+                              (info?.display ?? "—")
                             ) : href ? (
                               <Link to={href} title={String(info!.value)} className="info-link">
                                 {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
@@ -1518,7 +1520,7 @@ export default function EntityTypePage() {
                           return (
                             <td key={column.info_key} className={column.entity_type ? "nowrap" : "wrap"}>
                               {blank ? (
-                                <span className="muted">—</span>
+                                <span className="muted">{info?.display ?? "—"}</span>
                               ) : href ? (
                                 // the name on screen, the target name in the link and the tooltip: a column of
                                 // SteamIDs is not a chat log anybody can read
@@ -1689,7 +1691,7 @@ export default function EntityTypePage() {
                           return (
                             <td key={column.info_key} className="muted wrap">
                               {blank ? (
-                                "—"
+                                (info?.display ?? "—")
                               ) : href ? (
                                 <Link to={href} title={String(info!.value)} className="info-link">
                                   {info!.image && <img className="info-icon" src={imageSource(info!.image)} alt="" />}
@@ -1715,14 +1717,16 @@ export default function EntityTypePage() {
                               >
                                 <IconEdit />
                               </button>
-                              <button
-                                type="button"
-                                className="button quiet small"
-                                aria-label={`Delete ${row.target_name}`}
-                                onClick={() => void deleteEntity(row)}
-                              >
-                                <IconTrash />
-                              </button>
+                              {rowDelete && (
+                                <button
+                                  type="button"
+                                  className="button quiet small"
+                                  aria-label={`Delete ${row.target_name}`}
+                                  onClick={() => void deleteEntity(row)}
+                                >
+                                  <IconTrash />
+                                </button>
+                              )}
                             </div>
                           </td>
                         )}

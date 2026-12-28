@@ -76,7 +76,7 @@ back.
   page; `0` counts every round). A shorter round adds no round and no round win to anybody, and the pack's
   `round_end` listener says so in the chat: "This round lasted 45s: shorter than 120s, it does not count." It is
   all in the packs (`event.duration >= config.MinRoundSeconds` in each rule): a pack of your own decides the same
-  way, or not at all. A round whose start the plugin did not see (loaded mid-round) sends no duration and counts.
+  way, or not at all. The two zombie packs leave its top defenders and top infectors out too. A round whose start the plugin did not see (loaded mid-round) sends no duration and counts.
 - **Bots.** Bots and events involving bots are ignored, unless you turn them on in **Settings**: killing a bot gives
   no kill, no headshot and no kill streak.
 

@@ -149,6 +149,13 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data.pop("links", None)
         else:
             data["links"] = list(sent["links"])
+    # what a profile of this type prefers, in the order it draws them (data.favourites). None declared is the key
+    # left out: an empty object is refused with the rest of `data`
+    if "favourites" in sent:
+        if sent["favourites"]:
+            data["favourites"] = sent["favourites"]
+        else:
+            data.pop("favourites", None)
     # how a group (a country, a clan) is ranked by its members: their average (the default) or their total, of
     # their main stat or another one. Empty goes back to the default; the shape is checked with the rest of data.
     # the player profiles' Opponents tab (opponents.settings): shown or not, and which stats in which order.

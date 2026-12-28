@@ -63,6 +63,83 @@ class ReconnectTests(IntegrationBase):
         self.assertTrue(self.server.is_online)
 
 
+class QuickReconnectTests(IntegrationBase):
+    """The plugin closes its socket and connects again at once (a reload, sm_pulsestats_reconnect)."""
+
+    async def asyncSetUp(self):
+        self.repo = SlowRepository()
+        self.handler = await self.make_handler(self.repo)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        self.clients = []
+        self.players = [str(76561198000000100 + i) for i in range(12)]
+
+    async def drop_with_players(self):
+        """A connection with every player on, closed; returns once the daemon has begun its cleanup."""
+        first = await self.client()
+        for i, uid in enumerate(self.players):
+            await first.connect_player(uid, f"p{i}", i + 1)
+        first.writer.close()
+        await self.wait_until(lambda: self.server.connection is None)
+
+    async def wait_until(self, condition):
+        for _ in range(5000):
+            if condition():
+                return
+            await asyncio.sleep(0.001)
+        self.fail("timed out")
+
+    async def connect_during_the_cleanup(self):
+        """A connection that has said its token and waits for its handshake's reply."""
+        waiting = await self.client(handshake=False)
+        await waiting.send({"token": "secret-token"})
+        await self.wait_until(lambda: self.server.connection is not None)
+        self.assertTrue(self.server.lifecycle_lock.locked())
+        return waiting
+
+    async def test_the_cleanup_of_the_old_connection_leaves_the_new_sessions(self):
+        await self.drop_with_players()
+        second = await self.client()
+        for i, uid in reversed(list(enumerate(self.players))):          # by client index, not in the order they joined
+            await second.connect_player(uid, f"p{i}", i + 1)
+        await asyncio.sleep(0.3)
+        self.assertEqual(sorted(self.server.player_manager.sessions), self.players)
+        still_open = [s for s in self.repo.sessions.values() if s["disconnected_at"] is None]
+        self.assertEqual(len(still_open), len(self.players))
+
+    async def test_the_server_is_online_in_the_database(self):
+        await self.drop_with_players()
+        await self.client()
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.repo.server_runtime[1]["is_online"], 1)
+
+    async def test_a_connection_that_waits_for_the_cleanup_can_be_dropped(self):
+        await self.drop_with_players()
+        waiting = await self.connect_during_the_cleanup()
+        await self.handler.server_manager.drop_connection(self.server, "its token was replaced")
+        with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
+            await waiting.recv()
+        await self.wait_until(lambda: self.server.connection is None and not self.server.lifecycle_lock.locked())
+        self.assertEqual(self.repo.server_runtime[1]["is_online"], 0)
+
+    async def test_two_reconnections_in_a_row_during_the_cleanup(self):
+        await self.drop_with_players()
+        await self.connect_during_the_cleanup()
+        last = await self.client()
+        self.assertTrue(last.hello["success"], last.hello)
+        await last.connect_player(A, "Alice", 1)
+        await asyncio.sleep(0.2)
+        self.assertEqual(list(self.server.player_manager.sessions), [A])
+        self.assertEqual(self.repo.server_runtime[1]["is_online"], 1)
+
+    async def test_a_shutdown_while_a_connection_waits_for_the_cleanup(self):
+        await self.drop_with_players()
+        await self.connect_during_the_cleanup()
+        async with asyncio.timeout(10):
+            await self.handler.shutdown()
+        self.assertEqual([s for s in self.repo.sessions.values() if s["disconnected_at"] is None], [])
+        self.assertEqual(self.repo.server_runtime[1]["is_online"], 0)
+
+
 class HandshakeFailureTests(IntegrationBase):
     async def test_a_handshake_that_fails_after_connect_runs_the_disconnect_cleanup(self):
         manager = self.handler.server_manager

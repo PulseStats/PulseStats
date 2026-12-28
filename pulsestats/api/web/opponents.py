@@ -195,7 +195,8 @@ def aggregate(server: Any, stats: list[OpponentStat], player_id: int, events: li
     """
     The top `limit` opponents of each stat over `events` (the player's newest, already bounded), biggest first,
     with the stat's total over the same events; `limit=None` names every opponent. A section with nothing against
-    another player is left out: a suicide or a world death is not somebody's kill or somebody's killer.
+    another player is left out: a suicide or a world death is not somebody's kill or somebody's killer. `hidden` says
+    an opponent hid their profile: the route names them only to who may see it.
 
     `events` are rows of `WebRepository.player_events` (id, event_type_id, event_data) and `participants` the
     `WebRepository.event_participants` of those ids.
@@ -244,7 +245,8 @@ def aggregate(server: Any, stats: list[OpponentStat], player_id: int, events: li
             entry = opponents.setdefault(int(other["entity_id"]),
                                          {"entity_id": int(other["entity_id"]),
                                           "target_name": other.get("target_name") or "",
-                                          "name": other.get("name") or other.get("target_name") or "", "count": 0.0})
+                                          "name": other.get("name") or other.get("target_name") or "",
+                                          "hidden": bool(other.get("hidden")), "count": 0.0})
             entry["count"] += amount
 
     sections: list[dict[str, Any]] = []

@@ -146,7 +146,7 @@ class FlushEventsTests(unittest.TestCase):
 class PeriodPlayerCountsTests(unittest.TestCase):
     """WebRepository.period_player_counts: the attendance chart's three ways of counting a period (#774)."""
 
-    def test_each_mode_counts_its_own_players(self):
+    def test_everybody_who_played_is_counted_from_the_period(self):
         from pulsestats.api.web.repository import WebRepository
 
         db = RecordingDb()
@@ -155,21 +155,34 @@ class PeriodPlayerCountsTests(unittest.TestCase):
         self.assertIn("FROM pulsestats_period_players pp WHERE pp.period_id = p.id", sql)
         self.assertEqual(params, (4, "map", 30))
 
-        WebRepository(db).period_player_counts(4, "map", 30, "start")
-        sql, params = db.statements[1]
-        self.assertIn("COUNT(DISTINCT s.player_id) FROM pulsestats_player_sessions s WHERE s.server_id = p.server_id "
-                      "AND s.connected_at <= p.started_at AND (s.disconnected_at IS NULL "
-                      "OR s.disconnected_at > p.started_at)", sql)
-        self.assertEqual(params, (4, "map", 30))
+    def test_the_sessions_are_read_once_for_every_point_of_the_graph(self):
+        """Counted map by map, each point read every session the server ever had."""
+        from pulsestats.api.web.repository import WebRepository
 
-        WebRepository(db).period_player_counts(4, "map", 30, "end")
-        sql, params = db.statements[2]
-        self.assertIn("s.connected_at <= COALESCE(p.ended_at, %s) AND (s.disconnected_at IS NULL "
-                      "OR s.disconnected_at >= COALESCE(p.ended_at, %s))", sql)
-        self.assertEqual(len(params), 5)
-        self.assertEqual(params[0], params[1])                # the open period ends "now", the same now twice
-        self.assertEqual(params[2:], (4, "map", 30))
+        first, second = datetime(2025, 12, 28, 18), datetime(2025, 12, 28, 19)
+        for mode in ("start", "end"):
+            db = RecordingDb(fetched=[[{"id": 8, "started_at": second, "ended_at": None, "data": None},
+                                       {"id": 7, "started_at": first, "ended_at": second, "data": None}],
+                                      [{"id": 7, "players": 12}]])
+            rows = WebRepository(db).period_player_counts(4, "map", 30, mode)
+            self.assertEqual([(row["id"], row["players"]) for row in rows], [(7, 12), (8, 0)])       # oldest first
+            (listed, _params), (sql, params) = db.statements
+            self.assertNotIn("pulsestats_player_sessions", listed)
+            self.assertEqual(params[-2:], (8, 7))
+            if mode == "start":
+                self.assertIn("s.connected_at <= p.started_at AND (s.disconnected_at IS NULL "
+                              "OR s.disconnected_at > p.started_at)", sql)
+                self.assertEqual(params[:-2], (4, first, second))      # nothing that ended before the oldest map began
+            else:
+                self.assertIn("s.connected_at <= COALESCE(p.ended_at, %s) AND (s.disconnected_at IS NULL "
+                              "OR s.disconnected_at >= COALESCE(p.ended_at, %s))", sql)
+                now = params[0]                                        # the open map ends "now", the same now each time
+                self.assertEqual(params[:-2], (now, now, 4, second, now))
 
+    def test_an_unknown_mode_is_refused(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = RecordingDb()
         with self.assertRaises(ValueError):
             WebRepository(db).period_player_counts(4, "map", 30, "peak")
 

@@ -145,6 +145,9 @@ function PickerPanel({
       event.preventDefault();
       event.stopPropagation();
       onClose();
+    } else if (event.key === "Tab") {
+      // the list is at the end of the page: the focus goes back to its button, and Tab moves on from there
+      onClose();
     }
   }
 
@@ -256,7 +259,8 @@ function Floating({
   alignEnd?: boolean;
   children: ReactNode;
 }) {
-  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
+  const [style, setStyle] = useState<CSSProperties>({ left: 0, top: 0, opacity: 0 });
+  // until it is placed it is transparent, not `visibility: hidden`: a hidden search box refuses the focus
   useLayoutEffect(() => {
     let frame = 0;
     const place = () => {

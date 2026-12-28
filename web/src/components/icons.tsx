@@ -317,15 +317,6 @@ export function IconTheme(props: IconProps) {
   );
 }
 
-export function IconSignOut(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M14.5 4.5H6a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6 19.5h8.5" />
-      <path d="M17 8.5l3.5 3.5L17 15.5M20 12h-9" />
-    </Icon>
-  );
-}
-
 export function IconWebsite(props: IconProps) {
   return (
     <Icon {...props}>

@@ -1,4 +1,5 @@
 """Tests for: settings in the database (no config.json), player sessions with AFK/spec time, periods and awards."""
+import asyncio
 import time
 import unittest
 from unittest import mock
@@ -241,9 +242,89 @@ class SessionTests(IntegrationBase):
         self.assertGreaterEqual(seconds["active"], 60)
         self.assertEqual(seconds["afk"], 0)
 
+    async def test_a_state_the_database_could_not_write_still_ends_its_span(self):
+        manager = self.server.player_manager
+        await manager.set_state(unique_id=A, state="afk")
+        manager.sessions[A].state_since -= 600
+        with mock.patch.object(self.repo, "update_session_state", side_effect=RuntimeError("Lost connection")), \
+                self.assertLogs("PlayerManager", level="ERROR"):
+            self.assertTrue(await manager.set_state(unique_id=A, state="active"))
+        self.assertEqual(self.stat("player", A, "afk_time"), 600)
+
     async def test_bots_get_no_session_row(self):
         await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
         self.assertEqual(len(self.repo.sessions), 1)
+
+
+class CountedVisitRowTests(IntegrationBase):
+    """A visit player_disconnect counted leaves no open row: the next start would add its seconds again."""
+
+    async def an_hour_on(self):
+        """Alice has been on for an hour, and the heartbeat has written it."""
+        client = await self.client()
+        await client.connect_player(A, "Alice", userid=11)
+        session = self.server.player_manager.sessions[A]
+        session.connected_at -= 3600
+        session.state_since -= 3600
+        await self.server.player_manager.heartbeat()
+
+    def open_rows(self):
+        return [row for row in self.repo.sessions.values() if row["disconnected_at"] is None]
+
+    async def playtime_after_a_restart(self):
+        await self.handler.shutdown()
+        await self.make_handler(self.repo)
+        player_type = self.server.entity_manager.player_entity_type
+        row = self.repo.stat_values[(self.repo.entities[(player_type.id, A)], player_type.stats["playtime"].id)]
+        return row["value_int"]
+
+    async def test_a_close_the_database_refused_is_written_by_the_next_flush(self):
+        await self.an_hour_on()
+        with mock.patch.object(self.repo, "close_player_session", side_effect=RuntimeError("Lost connection")), \
+                self.assertLogs("PlayerManager", level="ERROR"):
+            await self.server.player_manager.remove_player(A)
+        self.assertEqual(len(self.open_rows()), 1)
+        await self.server.flush()
+        self.assertEqual(self.open_rows(), [])
+        self.assertAlmostEqual(await self.playtime_after_a_restart(), 3600, delta=5)
+
+    async def test_a_row_the_database_keeps_refusing_does_not_hold_the_others_back(self):
+        client = await self.client()
+        for i, uid in enumerate((A, B, C)):
+            await client.connect_player(uid, uid, userid=i + 1)
+        real, refused = self.repo.close_player_session, min(self.repo.sessions)
+        with mock.patch.object(self.repo, "close_player_session", side_effect=RuntimeError("Lost connection")), \
+                self.assertLogs("PlayerManager", level="ERROR"):
+            await self.server.player_manager.clear()
+
+        def close(session_id, *args):
+            if session_id == refused:
+                raise RuntimeError("Data too long")
+            real(session_id, *args)
+        with mock.patch.object(self.repo, "close_player_session", side_effect=close):
+            await self.server.flush()
+            await self.server.flush()
+        self.assertEqual([row["id"] for row in self.open_rows()], [refused])
+
+    async def test_a_visit_replaced_while_it_ends_is_closed(self):
+        await self.an_hour_on()
+        pm = self.server.player_manager
+        old = pm.sessions[A]
+        original, replaced = pm._fire_disconnect, asyncio.Event()
+
+        async def slow(session):
+            totals = await original(session)
+            await replaced.wait()                       # the event takes a while: they are announced again meanwhile
+            return totals
+        with mock.patch.object(pm, "_fire_disconnect", side_effect=slow):
+            ending = asyncio.create_task(pm.remove_player(A))
+            await asyncio.sleep(0)
+            await pm.add_player(A, "Alice", "1.2.3.4", 11, resumed=True)
+            replaced.set()
+            await ending
+        self.assertIsNot(pm.sessions[A], old)
+        self.assertEqual([row["id"] for row in self.open_rows()], [pm.sessions[A].db_id])
+        self.assertAlmostEqual(await self.playtime_after_a_restart(), 3600, delta=5)
 
 
 class AliveAndSessionContextTests(IntegrationBase):

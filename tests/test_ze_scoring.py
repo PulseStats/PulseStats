@@ -18,15 +18,15 @@ DAY = 86400
 
 
 class ZeServer(unittest.IsolatedAsyncioTestCase):
-    async def start(self, **config):
+    async def start(self, pack="css_ze.json", **config):
         """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans. Four players are a full server here."""
         # ...and a win pays the same however few escaped, but in the tests of the solo, duo and trio wins
         small = {f"{fixed}{size}_win_points": 0 for fixed in ("", "fixed_") for size in ("solo", "duo", "trio")}
         # ...and a map pays its popularity's part from the first time it is played, but in the test of the new maps
         # ...and the most played map pays 10%, whatever the pack ships
         config = {"crowd_full_players": 0, "new_map_plays": 0, "map_first_percent": 10, **small, **config}
-        config = {f"css_zescape.{key}": value for key, value in config.items()}
-        self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
+        config = {f"css_zescape.{key}": value for key, value in config.items()} if pack == "css_ze.json" else {}
+        self.handler, self.repo = await start_pack_server(load_pack(pack), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
         self.server = self.handler.server_manager.get_server_by_id(1)
         self.entities = self.server.entity_manager
@@ -389,6 +389,23 @@ class ScoringTests(ZeServer):
         self.server.config.set_override("css_zescape.knife_fixed_win", False)         # like the Normal maps, both podiums
         self.assertEqual(await podium("round_top_defender", "ze_knife"), (8, 5, 3))
 
+    async def test_the_podiums_of_a_round_too_short_to_count_pay_nothing(self):
+        for pack in ("css_ze.json", "css_zombie.json"):
+            for event, side, stat in (("round_top_defender", "humans", "top_defender"),
+                                      ("round_top_infector", "zombies", "top_infector")):
+                with self.subTest(pack=pack, event=event):
+                    await self.start(pack=pack)
+                    # 0 is an older plugin, which does not say
+                    for duration, counted in ((20, 0), (300, 1), (0, 2)):
+                        before = self.stat("player", BOB, "skill")
+                        length = {"duration": duration} if duration else {}
+                        await self.push(event, player=BOB, team=side, map="ze_test", rank=1, humans_count=30,
+                                        zombies_count=10, winner="humans", **length)
+                        self.assertEqual(self.stat("player", BOB, "skill") > before, duration != 20)
+                        self.assertEqual([self.stat("player", BOB, f"{stat}_{key}") for key in ("rounds", "podiums")],
+                                         [counted, counted])
+                        self.assertEqual(self.stat("team", side, f"{stat}s"), counted)
+
     async def test_the_infectors_of_a_round_the_zombies_won_are_paid_like_defenders(self):
         await self.start()
 
@@ -648,6 +665,22 @@ class ScoringTests(ZeServer):
         self.assertEqual((self.server.entity.get_info_value("next_map"), self.server.entity.get_info_value("current_map")),
                          ("", "ze_a"))
 
+    async def test_a_nomination_under_min_players_taken_back_removes_nobody_elses(self):
+        await self.start()
+        for player in (BOB, CARL, DAVE):
+            await self.push("map_nominated", player=player, map="ze_a")
+        self.server.config.set_override("MinPlayers", 10)
+        name = self.server.entity.target_name
+
+        def nominations():
+            return self.stat("map", "ze_a", "nominations"), self.stat("player", ALICE, "nominations"), self.stat("server", name, "nominations")
+
+        for _ in range(2):
+            await self.push("map_nominated", player=ALICE, map="ze_a")
+            self.assertEqual(nominations(), (4, 1, 4))
+            await self.push("map_unnominated", player=ALICE, map="ze_a")
+            self.assertEqual(nominations(), (3, 0, 3))
+
     async def test_nemesis_knife_and_mg_maps_pay_fixed_points(self):
         await self.start()
         self.server.config.set_override("PauseStatsWhen", "")                      # MG maps are paused by default
@@ -677,6 +710,17 @@ class ScoringTests(ZeServer):
         self.assertEqual((self.points(), self.stat("player", ALICE, "skill")), ((3, 0, 0), 1001))
         await self.win(alive=(CARL,))                                             # a Normal map: 25 x a quarter
         self.assertEqual(self.points(), (3, 6, 0))
+
+    async def test_a_mother_zombie_paid_twice_is_told_the_points_they_have(self):
+        await self.start(mother_zombie_win_points=5)
+        await self.describe(ze_nemesis_test="Nemesis")
+        await self.push("map_start", map="ze_nemesis_test")
+        await self.push("round_start", map="ze_nemesis_test")
+        await self.push("player_infect", victim=ALICE, mother=True)
+        await self.push("round_end", team="zombies", winner="zombies", map="ze_nemesis_test", duration=300, alive=",11,")
+        self.assertEqual(self.stat("player", ALICE, "skill"), 1006)
+        self.assertEqual(await self.told("You got 5 points (1,005) as a winning Mother Zombie"), 1)
+        self.assertEqual(await self.told("You got 1 point (1,006) for winning the round"), 1)
 
     async def test_a_map_hardly_played_yet_pays_from_a_lower_base(self):
         shipped = load_pack("css_ze.json")["server_config"]

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Any, TYPE_CHECKING
+from typing import Any, Collection, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
 from pulsestats.entity.EntityType import FavouriteSpec
@@ -58,30 +58,15 @@ def read_player(repository: Any, server_id: int, scope_type_id: int, kind: str |
 
 
 def read_players(repository: Any, server_id: int, scope_type_id: int, kind: str | None, player_ids: list[int],
-                 now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                 now: datetime, stat_ids: Collection[int] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     (presence rows, stat rows) of a group's members over every entity of one scope type (#385), folded into
-    one: what they did together on each map, as if they were one player. Blocking: a worker thread.
+    one: what they did together on each map, as if they were one player. The database adds them up: a big country has
+    hundreds of thousands of (player, map, stat) totals. `stat_ids`: only these stats. Blocking: a worker thread.
     """
     if not player_ids:
         return [], []
-    presence = repository.breakdown_presence(server_id, kind, scope_type_id, now, player_ids=player_ids)
-    stats = repository.breakdown_stats(server_id, kind, scope_type_id, player_ids=player_ids)
-    folded: dict[int, dict[str, Any]] = {}
-    for row in presence:
-        entry = folded.setdefault(row["scope_entity_id"], {**row, "player_id": None, "periods": 0, "seconds": 0,
-                                                           "last_at": None})
-        entry["periods"] += int(row["periods"] or 0)
-        entry["seconds"] += int(row["seconds"] or 0)
-        if row["last_at"] is not None and (entry["last_at"] is None or row["last_at"] > entry["last_at"]):
-            entry["last_at"] = row["last_at"]
-    summed: dict[tuple[int, int], float] = {}
-    for row in stats:
-        key = (row["scope_entity_id"], row["stat_id"])
-        summed[key] = summed.get(key, 0.0) + float(row["value"])
-    return (list(folded.values()),
-            [{"scope_entity_id": scope, "player_id": None, "stat_id": stat_id, "value": value}
-             for (scope, stat_id), value in summed.items()])
+    return repository.breakdown_together(server_id, kind, scope_type_id, now, player_ids, stat_ids)
 
 
 def read_scope(repository: Any, server_id: int, scope_type_id: int, kind: str | None, scope_entity_id: int,
@@ -206,6 +191,15 @@ def favourite_specs(player_type: EntityType, entity_manager: Any) -> list[tuple[
         return [(scope_type, FavouriteSpec(code, breakdown=code)) for code, scope_type in types.items()
                 if has_counts(scope_type)]
     return [(types[spec.breakdown], spec) for spec in specs if spec.breakdown in types]
+
+
+def favourite_stat_ids(player_type: EntityType, spec: FavouriteSpec) -> list[int] | None:
+    """The stats favourite() reads to score by `spec`; None, all of them, when one is worked out by a formula."""
+    definitions = [player_type.stats[key] for key in {**(spec.score or {}), **(spec.multiply or {})}
+                   if key not in COUNTS and key in player_type.stats]
+    if any(definition.is_derived for definition in definitions):
+        return None
+    return [definition.id for definition in definitions]
 
 
 def order_favourites(player_type: EntityType, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

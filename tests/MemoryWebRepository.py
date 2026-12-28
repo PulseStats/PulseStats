@@ -436,12 +436,18 @@ class MemoryWebRepository:
             )
         return resolved
 
-    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+    def hidden_profiles(self, type_id: int, target_names: Collection[str]) -> set[str]:
+        return {str(name) for name in target_names
+                if self._profile_of(self.repository.entities.get((int(type_id), str(name)), 0))["hide_profile"]}
+
+    def entity_ids_named(self, type_id: int, search: str, hidden: bool = True) -> list[str]:
         found = []
         for (entity_type_id, target_name), entity_id in self.repository.entities.items():
             if entity_type_id != int(type_id):
                 continue
             profile = self.repository.players.get(entity_id) or {}
+            if profile.get("hide_profile") and not hidden:
+                continue
             data = self._data_of(entity_id)
             haystack = f"{target_name} {profile.get('current_name') or ''} {data.get('display_name') or ''}"
             if search.lower() in haystack.lower() or str(target_name) == search_steam64(search):
@@ -662,13 +668,6 @@ class MemoryWebRepository:
             rows.sort(key=ranked, reverse=descending)
             rows.sort(key=lambda r: (self.repository.stat_values.get((r["id"], int(sort_stat_id))) or {}).get(
                 sort_column) is None)
-        elif sort in ("playtime", "active_playtime"):
-            part = "total" if sort == "playtime" else "active"
-
-            def playtime(row: dict) -> int:
-                return sum(int((s.get("session_seconds") or {}).get(part) or 0)
-                           for s in self.repository.sessions.values() if s["player_id"] == row["id"])
-            rows.sort(key=playtime, reverse=descending)
         elif sort == "activity":
             rows.sort(key=lambda r: (bool(r["is_online"]), r.get("last_seen") is not None, str(r.get("last_seen") or "")),
                       reverse=descending)
@@ -998,6 +997,12 @@ class MemoryWebRepository:
         return {player_id: {"playtime": entry["playtime"], "active_playtime": entry["active_playtime"],
                             "active_days": len(entry["days"])}
                 for player_id, entry in out.items()}
+
+    def players_playtimes(self, player_type_id: int) -> list[dict]:
+        ids = [eid for (type_id, _target), eid in self.repository.entities.items() if type_id == player_type_id]
+        played = self.players_activity(ids)
+        return [{"id": eid, **{key: (played.get(eid) or {}).get(key, 0) for key in ("playtime", "active_playtime")}}
+                for eid in ids]
 
     def online_players(self, server_id: int) -> list[dict]:
         names = self._entity_ids()
