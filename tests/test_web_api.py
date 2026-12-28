@@ -1130,6 +1130,22 @@ class WriteRoutesTests(WebBase):
                                                      "ip": self.server.ip, "port": self.server.port})
         self.assertEqual(response.status, 409)
 
+    async def test_a_rename_to_a_taken_name_or_address_is_refused(self):
+        admin = await self.as_admin()
+        await admin.post("/api/games", {"name": "Two", "short_name": "g2"})
+        made = await admin.post("/api/servers", {"game": "css", "name": "Two", "short_name": "test2",
+                                                 "ip": self.server.ip, "port": self.server.port + 1})
+        self.assertEqual(made.status, 201, made.text)
+        game, server = "/api/games/css", "/api/servers/test1/settings"
+        for path, body in ((game, {"short_name": "g2"}), (server, {"short_name": "test2"}),
+                           (server, {"port": self.server.port + 1})):
+            refused = await admin.patch(path, body)
+            self.assertEqual(refused.status, 409, f"{path} {body}: {refused.text}")
+        # its own values are not taken: the panel sends the whole form back
+        for path, body in ((game, {"short_name": "css"}),
+                           (server, {"short_name": "test1", "ip": self.server.ip, "port": self.server.port})):
+            self.assertEqual((await admin.patch(path, body)).status, 200, f"{path} {body}")
+
     async def test_a_game_with_servers_cannot_be_deleted(self):
         admin = await self.as_admin()
         self.assertEqual((await admin.delete("/api/games/css")).status, 409)
