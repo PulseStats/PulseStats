@@ -4749,6 +4749,21 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
         self.assertEqual(response.status, 200, response.text)
         self.assertIsNone(self.players().favourite_specs)
 
+    async def test_saving_them_leaves_the_rest_of_the_type_as_it_is(self):
+        """The editor sends the favourites alone: the whole `data` as its page read it undid what was saved since."""
+        admin = await self.as_admin()
+        path = "/api/servers/test1/entity-types/player"
+        await admin.patch(path, {"ranking_columns": ["deaths"]})
+        others = {key: value for key, value in self.players().data.items() if key != "favourites"}
+        for sent, stored in (({"gun": {"group": "weapon"}}, ["gun"]), ({}, None)):       # {}: none declared
+            response = await admin.patch(path, {"favourites": sent})
+            self.assertEqual(response.status, 200, response.text)
+            specs = self.players().favourite_specs
+            self.assertEqual(specs and [spec.key for spec in specs], stored)
+            self.assertEqual({key: value for key, value in self.players().data.items() if key != "favourites"}, others)
+        response = await admin.patch(path, {"favourites": {"weapon": {}}})
+        self.assertEqual(response.status, 400, response.text)
+
     async def test_a_favourite_that_cannot_be_one_is_refused_with_the_reason(self):
         for favourites, expected in (
             ({"weapon": {}}, "exactly one of group"),

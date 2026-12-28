@@ -108,7 +108,7 @@ team by the rounds it won on a map, every map a country plays.
 - A type's page has a **Favourites** card beside its definitions: one block per favourite, each a choice of the
   two sources above (a category group of the type's stats, or the breakdown another type keeps), the optional
   score as a list of values and weights, the name it is shown under, and the order they are drawn in. It saves
-  the type's `data` through `PATCH .../entity-types/{code}`, so `parse_favourites` checks it and a bad entry
+  the type's `favourites` alone through `PATCH .../entity-types/{code}`, so `parse_favourites` checks it and a bad entry
   comes back as the daemon's own message. Declaring none removes the key, which is back to "every group".
 - A stat's editor has **What it is about**: the type it is about, which entity of it (free text with
   suggestions - a pack legitimately tags `team:zombies` before that entity exists), the group it is comparable
