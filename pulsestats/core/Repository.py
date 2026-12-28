@@ -1052,6 +1052,17 @@ class Repository:
                     (seq, server_id),
                 )
 
+    @retry_on_lock_conflict  # one transaction
+    def stored_seq(self, server_id: int) -> int:
+        """
+        The last event seq a flush stored. FOR UPDATE: a flush whose connection was lost can still be finishing in the
+        database, and this waits for it (write_batch updates that row) instead of reading the seq from before it.
+        """
+        with self.db.transaction() as cur:
+            cur.execute("SELECT last_event_seq FROM pulsestats_servers WHERE id = %s FOR UPDATE", (server_id,))
+            row = cur.fetchone()
+            return int(row["last_event_seq"]) if row else 0
+
     # ======================================================================================
     # Global settings
     # ======================================================================================

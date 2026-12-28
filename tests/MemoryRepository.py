@@ -566,6 +566,10 @@ class MemoryRepository:
                     if server["id"] == server_id:
                         server["last_event_seq"] = max(server["last_event_seq"], seq)
 
+    def stored_seq(self, server_id):
+        with self._lock:
+            return next((server["last_event_seq"] for server in self.servers if server["id"] == server_id), 0)
+
     def cleanup_stat_changes(self, older_than_days, batch_size=5000):
         with self._lock:
             cutoff = utcnow() - timedelta(days=older_than_days)
