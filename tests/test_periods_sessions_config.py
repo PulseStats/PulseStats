@@ -242,6 +242,15 @@ class SessionTests(IntegrationBase):
         self.assertGreaterEqual(seconds["active"], 60)
         self.assertEqual(seconds["afk"], 0)
 
+    async def test_a_state_the_database_could_not_write_still_ends_its_span(self):
+        manager = self.server.player_manager
+        await manager.set_state(unique_id=A, state="afk")
+        manager.sessions[A].state_since -= 600
+        with mock.patch.object(self.repo, "update_session_state", side_effect=RuntimeError("Lost connection")), \
+                self.assertLogs("PlayerManager", level="ERROR"):
+            self.assertTrue(await manager.set_state(unique_id=A, state="active"))
+        self.assertEqual(self.stat("player", A, "afk_time"), 600)
+
     async def test_bots_get_no_session_row(self):
         await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
         self.assertEqual(len(self.repo.sessions), 1)

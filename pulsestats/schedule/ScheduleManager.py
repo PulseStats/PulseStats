@@ -256,6 +256,10 @@ class ScheduleManager:
                 continue
             for definition in definitions:
                 entity.set_stat_value(definition.stat_key, definition.initial_value)
+            session = self.server.player_manager.sessions.get(entity.target_name) if entity_type.is_player else None
+            if session is not None and session.start_stats:
+                # their visit counts from the reset: from the old value, one kill later it had "gained" -19
+                session.start_stats.update((definition.stat_key, definition.initial_value) for definition in definitions)
         if entity_type.is_player:
             self.server.entity_manager.info_manager.ladders_stale = True     # their badges go with their stats
         return int(reset or 0)
