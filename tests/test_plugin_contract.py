@@ -679,17 +679,20 @@ class CoreRankingPauseTests(unittest.TestCase):
         zombie = functions(read(SCRIPTING / "pulsestats_zombie.sp"))
         self.assertIn("g_bRoundEndPaused = PulseStats_IsPausedNow();", zombie["Event_RoundEnd"][1])
         self.assertTrue(zombie["Frame_PushPodiums"][1].lstrip().startswith("if (g_bRoundEndPaused)"))
-        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
+        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp", "pulsestats_source/stream.sp"):
             with self.subTest(plugin=name):
                 timer = functions(read(SCRIPTING / name))["Timer_PushScores"]
                 self.assertEqual(timer[0], ["timer", "roundEndPaused"])
                 self.assertIn("if (!roundEndPaused || PulseStats_IsPausedNow())", timer[1])
 
     def test_the_game_plugins_drop_what_they_were_adding_up(self):
-        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp"):
+        for name in ("pulsestats_css.sp", "pulsestats_zombie.sp", "pulsestats_source/stream.sp"):
             with self.subTest(plugin=name):
                 body = functions(read(SCRIPTING / name))["PulseStats_OnRankingPauseChanged"][1]
                 self.assertIn("delete PulseStats_TakeHits();", body)
+                if name != "pulsestats_zombie.sp":                     # it has no streaks and no shots
+                    self.assertIn("g_iKillStreak[client] = 0;", body)
+                    self.assertIn("g_iShots[client] = 0;", body)
 
 
 class CoreStartHoldTests(unittest.TestCase):
