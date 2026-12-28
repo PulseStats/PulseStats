@@ -1580,16 +1580,6 @@
             }
         },
         {
-            "event_name": "player_suicide",
-            "event_displayname": "Player killed themselves",
-            "event_entity_type": "player",
-            "description": "A player used the kill command during a round (pulsestats_zombie). Not an admin's slay, nor a death to the map.",
-            "roles": {
-                "player": "player",
-                "srv": "server"
-            }
-        },
-        {
             "event_name": "mother_zombie_left",
             "event_displayname": "Mother Zombie left",
             "event_entity_type": "player",
@@ -3908,7 +3898,7 @@
             "stat_key": "points_lost",
             "display_name": "Points lost",
             "is_leaderboard": true,
-            "description": "The points this player lost, all together: infected, a boss that wiped the humans, a round lost as a Mother Zombie, leaving as one, killing themselves (css_zescape.*_points_lost).",
+            "description": "The points this player lost, all together: infected, a boss that wiped the humans, a round lost as a Mother Zombie, leaving as one (css_zescape.*_points_lost).",
             "value_config": {
                 "section": "general",
                 "type": "int",
@@ -3943,23 +3933,6 @@
                                             }
                                         ]
                                     }
-                                }
-                            }
-                        ]
-                    },
-                    "player_suicide": {
-                        "role": "srv",
-                        "increment": [
-                            {
-                                "if": "player and server.counting.reason == ''",
-                                "then": {
-                                    "for": "loss in [min(config.css_zescape.suicide_loss, config.css_zescape.loss_room)]",
-                                    "do": [
-                                        {
-                                            "if": "loss > 0",
-                                            "then": "entity_manager.set_entity_stat('player', player, 'skill', 'decrement', loss) and entity_manager.set_entity_stat('player', player, 'points_lost', 'increment', loss) and entity_manager.set_entity_info('player', player, 'round_points_lost', 'increment', loss) and (player_manager.send_notification(player, concat(config.css_zescape.loss_told, 'killing yourself')) or True)"
-                                        }
-                                    ]
                                 }
                             }
                         ]
@@ -5381,7 +5354,6 @@
         "css_zescape.map_first_percent": 10,
         "css_zescape.map_step_percent": 1,
         "css_zescape.infected_points_lost": 1,
-        "css_zescape.suicide_points_lost": 3,
         "css_zescape.mother_left_points_lost": 5,
         "css_zescape.mother_loss_points_lost": 1,
         "css_zescape.boss_wipe_points_lost": 1,
@@ -5397,14 +5369,13 @@
         "css_zescape.loss_told": "concat(config.ChatTag, ' You lost {red}', loss, ' point' if loss == 1 else ' points', '{default} {grey}(', format_num(player.stats.skill - loss), '){default} for ')",
         "css_zescape.mother_left_told": "concat(config.ChatTag, ' {olive}', player.current_name, '{default} left as a Mother Zombie and lost {red}', loss, ' point' if loss == 1 else ' points')",
         "css_zescape.infected_loss": "int(config.css_zescape.infected_points_lost * config.css_zescape.crowd_factor + 0.5)",
-        "css_zescape.suicide_loss": "int(config.css_zescape.suicide_points_lost * config.css_zescape.crowd_factor + 0.5)",
         "css_zescape.mother_left_loss": "int(config.css_zescape.mother_left_points_lost * config.css_zescape.crowd_factor + 0.5)",
         "css_zescape.mother_loss": "int(config.css_zescape.mother_loss_points_lost * config.css_zescape.crowd_factor + 0.5)",
         "css_zescape.boss_wipe_loss": [
             {"if": "boss.stats.wins + boss.stats.fights_count >= 3 and boss.stats.fights_count > boss.stats.wins", "then": "int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)", "label": "A boss the humans usually beat"},
             {"else": "int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)"}
         ],
-        "css_zescape.points_list.losses": "Being infected: -{config.css_zescape.infected_loss} | A boss wipes the humans: -{int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)} | A boss they usually beat does: -{int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)} | The humans win and you were a Mother Zombie: -{config.css_zescape.mother_loss} | Killing yourself: -{config.css_zescape.suicide_loss} | Leaving as a Mother Zombie: -{config.css_zescape.mother_left_loss} | The most in a round: -{config.css_zescape.loss_round_most} | Nobody loses any below: {config.css_zescape.loss_from_points} points"
+        "css_zescape.points_list.losses": "Being infected: -{config.css_zescape.infected_loss} | A boss wipes the humans: -{int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)} | A boss they usually beat does: -{int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)} | The humans win and you were a Mother Zombie: -{config.css_zescape.mother_loss} | Leaving as a Mother Zombie: -{config.css_zescape.mother_left_loss} | The most in a round: -{config.css_zescape.loss_round_most} | Nobody loses any below: {config.css_zescape.loss_from_points} points"
     },
     "server_config_descriptions": {
         "css_zescape.points_groups": "The groups of the game's !pointsinfo, in order: group: name, | between them.",
@@ -5524,7 +5495,6 @@
         "css_zescape.map_first_percent": "What the most played map of a category (Nemesis, Knife, MG, Normal) pays, in percent of map_win_points.",
         "css_zescape.map_step_percent": "How much more each next map of the ranking pays, in percent, up to 100%.",
         "css_zescape.infected_points_lost": "Skill a human loses when a zombie infects or kills them, on a full server. A Mother Zombie's own turning costs nothing. 0: nothing.",
-        "css_zescape.suicide_points_lost": "Skill a player loses for killing themselves (the kill command) during a round, on a full server. An admin's slay and a death to the map cost nothing. 0: nothing.",
         "css_zescape.mother_left_points_lost": "Skill a Mother Zombie loses for leaving the server before the round ends, on a full server. A crash, a timeout, a kick and a map change cost nothing. 0: nothing.",
         "css_zescape.mother_loss_points_lost": "Skill each Mother Zombie loses when the humans win the round, on a full server. 0: nothing.",
         "css_zescape.boss_wipe_points_lost": "Skill the humans who were alive when the fight began lose when the boss wipes them, on a full server. 0: nothing.",
@@ -5533,10 +5503,9 @@
         "css_zescape.loss_floor_points": "No loss takes anybody below this skill.",
         "css_zescape.loss_round_most": "The most skill one player loses in a round, everything together. 0: no limit.",
         "css_zescape.loss_room": "The most a player can still lose now.",
-        "css_zescape.loss_told": "What a player who lost points is told, before what for (being infected, killing yourself...). loss is how many.",
+        "css_zescape.loss_told": "What a player who lost points is told, before what for (being infected, losing to a boss...). loss is how many.",
         "css_zescape.mother_left_told": "What everybody is told when a Mother Zombie leaves and loses points for it. loss is how many.",
         "css_zescape.infected_loss": "What being infected costs with the players on now.",
-        "css_zescape.suicide_loss": "What killing yourself costs with the players on now.",
         "css_zescape.mother_left_loss": "What leaving as a Mother Zombie costs with the players on now.",
         "css_zescape.mother_loss": "What the humans' win costs a Mother Zombie with the players on now.",
         "css_zescape.boss_wipe_loss": "What a boss that wipes the humans costs each of them with the players on now.",
@@ -5544,7 +5513,6 @@
     },
     "formulas": {
         "css_zescape.infected_points_lost": {"display_name": "Points lost for being infected", "category": "Points lost"},
-        "css_zescape.suicide_points_lost": {"display_name": "Points lost for killing yourself", "category": "Points lost"},
         "css_zescape.mother_left_points_lost": {"display_name": "Points lost for leaving as a Mother Zombie", "category": "Points lost"},
         "css_zescape.mother_loss_points_lost": {"display_name": "Points a Mother Zombie loses when the humans win", "category": "Points lost"},
         "css_zescape.boss_wipe_points_lost": {"display_name": "Points lost to a boss that wipes the humans", "category": "Points lost"},
@@ -5556,7 +5524,6 @@
         "css_zescape.loss_told": {"display_name": "What a loss says in chat", "category": "Points lost"},
         "css_zescape.mother_left_told": {"display_name": "What everybody is told of a Mother Zombie who left", "category": "Points lost"},
         "css_zescape.infected_loss": {"display_name": "Loss of an infection", "category": "Points lost"},
-        "css_zescape.suicide_loss": {"display_name": "Loss of a suicide", "category": "Points lost"},
         "css_zescape.mother_left_loss": {"display_name": "Loss of a Mother Zombie who leaves", "category": "Points lost"},
         "css_zescape.mother_loss": {"display_name": "Loss of a Mother Zombie's round", "category": "Points lost"},
         "css_zescape.boss_wipe_loss": {"display_name": "Loss of a boss wipe", "category": "Points lost"},
