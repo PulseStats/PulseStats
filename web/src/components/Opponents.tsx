@@ -279,8 +279,8 @@ function OpponentTable({
       (opponent) =>
         !needle ||
         opponent.name.toLowerCase().includes(needle) ||
-        opponent.target_name.toLowerCase().includes(needle) ||
-        opponent.target_name === steam64,
+        opponent.target_name?.toLowerCase().includes(needle) ||
+        (opponent.target_name !== null && opponent.target_name === steam64),
     )
     .sort((left, right) => {
       const order = compareOpponents(left, right, sort.by) * (sort.desc ? -1 : 1);
@@ -323,13 +323,17 @@ function OpponentTable({
             <td>
               <span className="opponent-player">
                 <Thumb src={opponent.image} name={opponent.name} size="xs" rounded />
-                <Link
-                  className="truncate"
-                  to={`/servers/${serverRef}/players/${encodeURIComponent(opponent.target_name)}`}
-                  title={opponent.name}
-                >
-                  {opponent.name}
-                </Link>
+                {opponent.target_name === null ? (
+                  <span className="truncate muted">{opponent.name}</span>
+                ) : (
+                  <Link
+                    className="truncate"
+                    to={`/servers/${serverRef}/players/${encodeURIComponent(opponent.target_name)}`}
+                    title={opponent.name}
+                  >
+                    {opponent.name}
+                  </Link>
+                )}
               </span>
             </td>
             <td className="numeric">{formatValue(opponent.count)}</td>

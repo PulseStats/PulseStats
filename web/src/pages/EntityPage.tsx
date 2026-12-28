@@ -949,7 +949,9 @@ export default function EntityPage() {
                       <code className="muted">{info.info_key}</code>
                     </td>
                     <td className="muted">{info.type}</td>
-                    <td className="value-figure">{formatTypedValue(info.value, info.type)}</td>
+                    <td className="value-figure">
+                      {info.value === null && info.display ? info.display : formatTypedValue(info.value, info.type)}
+                    </td>
                     {editable && (
                       <td>
                         {info.type === "bool" ? (

@@ -998,7 +998,19 @@ class WebRepository:
         )
         return {int(row["id"]): {**row, "data": json_loads_maybe(row["data"], {}) or {}} for row in rows}
 
-    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+    def hidden_profiles(self, type_id: int, target_names: Collection[str]) -> set[str]:
+        """Which of these players hid their profile: one query for a whole page of names."""
+        if not target_names:
+            return set()
+        names = sorted({str(one) for one in target_names})
+        rows = self.db.fetch_all(
+            f"SELECT e.target_name FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE e.type_id = %s AND e.target_name IN ({_placeholders(names)}) AND p.hide_profile = 1",
+            (int(type_id), *names),
+        )
+        return {str(row["target_name"]) for row in rows}
+
+    def entity_ids_named(self, type_id: int, search: str, hidden: bool = True) -> list[str]:
         """
         The target names of a type whose name matches `search` - a player's current name or an entity's
         `data.display_name`, as well as the target name itself.
@@ -1006,12 +1018,14 @@ class WebRepository:
         This is what makes "search the chat for a player" work. A chat message's own row holds the sender's
         SteamID, not their name, so a LIKE over the message rows can never match "Alice": the matching players
         have to be found first and their SteamIDs used as the filter. Capped, because it feeds an IN clause.
+        Without `hidden`, a player who hid their profile is not found: the search would say who they are.
         """
         rows = self.db.fetch_all(
             "SELECT e.target_name FROM pulsestats_entities e "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "WHERE e.type_id = %s AND (e.target_name LIKE %s OR p.current_name LIKE %s "
-            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s" + _steam_match(search)[0] + ") LIMIT 500",
+            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s" + _steam_match(search)[0] + ") "
+            + ("" if hidden else "AND COALESCE(p.hide_profile, 0) = 0 ") + "LIMIT 500",
             (int(type_id), f"%{search}%", f"%{search}%", f"%{search}%", *_steam_match(search)[1]),
         )
         return [str(row["target_name"]) for row in rows]

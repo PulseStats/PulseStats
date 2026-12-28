@@ -85,6 +85,10 @@ def _hidden_allowed(viewer: Viewer) -> bool:
     return viewer.can(perms.PERM_HIDDEN_VIEW)
 
 
+def _sensitive(viewer: Viewer) -> bool:
+    return viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+
+
 def _read_permission(entity_type: Any) -> str:
     """Players have their own permission: a role may browse players without seeing the rest of the schema."""
     return perms.PERM_PLAYERS_VIEW if entity_type.is_player else perms.PERM_ENTITIES_VIEW
@@ -246,14 +250,32 @@ async def _info_filters(context: WebContext, repository: WebRepository, entity_t
         elif definition.value_entity_type is not None:
             target_type = definition.value_entity_type
             if await context.run(repository.get_entity_row, target_type.id, value) is None:
-                values = tuple(await context.run(repository.entity_ids_named, target_type.id, value))
+                values = tuple(await context.run(repository.entity_ids_named, target_type.id, value, _sensitive(viewer)))
+            elif await _keeps_out(context, repository, target_type, value, viewer):
+                values = ()
             op = {"has": "is", "lacks": "not"}.get(op, op)
         filters.append(InfoFilter(definition.id, op, values, definition.default_value, numeric))
     return filters
 
 
+async def _keeps_out(context: WebContext, repository: WebRepository, target_type: Any, target_name: str,
+                     viewer: Viewer) -> bool:
+    """Whether that entity is a player who hid their profile from this viewer: a filter by their SteamID finds nothing."""
+    return (target_type.is_player and not _sensitive(viewer)
+            and bool(await context.run(repository.hidden_profiles, target_type.id, [target_name])))
+
+
+def _searched_info_ids(definitions: Any, viewer: Viewer) -> list[int]:
+    """
+    The infos a free-text search looks inside: the string-ish ones, never a number or a bool. Not the ones that name a
+    player for who may not see the hidden ones: _search_targets finds the others by their name or SteamID.
+    """
+    return [one.id for one in definitions if one.value_type in (ValueType.STRING, ValueType.ENTITY)
+            and (_sensitive(viewer) or one.value_entity_type is None or not one.value_entity_type.is_player)]
+
+
 async def _search_targets(context: WebContext, repository: WebRepository, info_definitions: Any,
-                          search: str | None) -> dict[int, list[str]]:
+                          search: str | None, viewer: Viewer) -> dict[int, list[str]]:
     """
     "search the chat for Alice": info id -> the target names of the entities it may point at whose name matches. A
     message row holds the sender's SteamID and not their name, so without this a type whose subject is another entity
@@ -262,7 +284,8 @@ async def _search_targets(context: WebContext, repository: WebRepository, info_d
     targets: dict[int, list[str]] = {}
     for definition in info_definitions if search else ():
         if definition.value_entity_type is not None:
-            matches = await context.run(repository.entity_ids_named, definition.value_entity_type.id, search)
+            matches = await context.run(repository.entity_ids_named, definition.value_entity_type.id, search,
+                                        _sensitive(viewer))
             if matches:
                 targets[definition.id] = matches
     return targets
@@ -274,10 +297,10 @@ async def _ranking_search(context: WebContext, repository: WebRepository, entity
     """What a ranking is searched by, read as the listing of the entities reads the same parameters."""
     search = (search or "").strip()
     definitions = ser.listed_info_definitions(entity_type, _hidden_allowed(viewer)) if search else []
-    targets = await _search_targets(context, repository, definitions, search)
+    targets = await _search_targets(context, repository, definitions, search, viewer)
     return RankingSearch(
         search=search,
-        search_info_ids=tuple(one.id for one in definitions if one.value_type in (ValueType.STRING, ValueType.ENTITY)),
+        search_info_ids=tuple(_searched_info_ids(definitions, viewer)),
         search_info_targets=tuple((key, tuple(names)) for key, names in targets.items()),
         info_filters=tuple(await _info_filters(context, repository, entity_type, info_filter, viewer)),
         min_value=min_value, max_value=max_value, created_since=created_since, created_before=created_before)
@@ -458,9 +481,11 @@ async def list_entities(
         if target_type is not None and needle:
             exact = await context.run(repository.get_entity_row, target_type.id, needle)
             if exact is None:
-                named = await context.run(repository.entity_ids_named, target_type.id, needle)
+                named = await context.run(repository.entity_ids_named, target_type.id, needle, _sensitive(viewer))
                 if named:
                     info_values = named
+            elif await _keeps_out(context, repository, target_type, needle, viewer):
+                info_values = []
     info_filters = await _info_filters(context, repository, entity_type, info_filter, viewer)
     # "the Nemesis maps" (#319): a filter sub-type of this type is this listing, narrowed by the sub-type's rule
     stat_filter = None
@@ -470,10 +495,8 @@ async def list_entities(
         by_info, stat_filter = _filter_subtype(server, code, subtype, viewer)
         if by_info is not None:
             filter_info_id, info_values = by_info[0], [by_info[1]]
-    # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
-    searchable_infos = [definition.id for definition in info_definitions
-                        if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
-    # ...and which ones ?text= does: the type's own words only. An entity info holds a SteamID or a map's
+    searchable_infos = _searched_info_ids(info_definitions, viewer)
+    # which infos ?text= looks inside: the type's own words only. An entity info holds a SteamID or a map's
     # target name, which is who or where, not what was said (#216).
     text = (text or "").strip() or None
     text_infos = [definition.id for definition in info_definitions if definition.value_type == ValueType.STRING]
@@ -484,7 +507,7 @@ async def list_entities(
                             f"A search for every word takes at most {TEXT_MAX_WORDS} of them: search the "
                             "phrase instead")
 
-    search_info_targets = await _search_targets(context, repository, info_definitions, search)
+    search_info_targets = await _search_targets(context, repository, info_definitions, search, viewer)
 
     sort_stat_id, sort_column = None, None
     derived_sort = None
@@ -615,7 +638,8 @@ async def list_entities(
                                                             table="entities", extra=extra)
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
-    await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items)
+    await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items,
+                                _sensitive(viewer))
     payload = ser.page(items, total, paging.limit, offset)
     payload["around"] = around
     # the period the listing is narrowed to (#273), so the page can say "the chat of ze_a, 28 Nov" without asking
@@ -873,7 +897,8 @@ async def leaderboard(
         columns = [*columns[:at], {"kind": "builtin", "key": "value"}, *columns[at:]]
     trend = await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows,
                                         items, trend_days)
-    await listings.attach_infos(context, repository, server, entity_type, ranked_infos, rows, items)
+    await listings.attach_infos(context, repository, server, entity_type, ranked_infos, rows, items,
+                                _sensitive(viewer))
     for item in items:
         ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
         item["trend"] = ranked_stat["trend"] if ranked_stat else None
@@ -1079,7 +1104,8 @@ async def get_entity(
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     # an info that points at another entity (a clan, a country, a map) by name, not by its target name
-    await listings.name_entity_infos(context, repository, entity_type, payload.get("infos") or [])
+    await listings.name_entity_infos(context, repository, server, entity_type, payload.get("infos") or [],
+                                     _sensitive(viewer))
     # its tiles with the bar their column has in the ranking tables (data.ranking_bars)
     await bars.tile_bars(context, repository, server, entity_type, target_name, payload)
     return payload
@@ -1169,10 +1195,12 @@ def _link_summary(link: Any) -> dict[str, Any]:
 
 
 async def _find_entity(context: WebContext, repository: WebRepository, server: Any, entity_type: Any, code: str,
-                       target_name: str) -> tuple[str, str, dict[str, Any]]:
+                       target_name: str, viewer: Viewer) -> tuple[str, str, dict[str, Any]]:
     cached = entity_type.get_entity_by_targetname(target_name)
     row = None if cached is not None else await context.run(repository.get_entity_row, entity_type.id, target_name)
     if cached is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    if await _keeps_out(context, repository, entity_type, target_name, viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
     return _entity_identity(cached, row, target_name)
 
@@ -1246,7 +1274,7 @@ async def entity_links(
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
-    target, name, data = await _find_entity(context, repository, server, entity_type, code, target_name)
+    target, name, data = await _find_entity(context, repository, server, entity_type, code, target_name, viewer)
 
     async def block(link: Any) -> dict[str, Any] | None:
         try:
@@ -1278,7 +1306,7 @@ async def entity_link_ranking(
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
-    target, name, data = await _find_entity(context, repository, server, entity_type, code, target_name)
+    target, name, data = await _find_entity(context, repository, server, entity_type, code, target_name, viewer)
     link = next((one for one in _visible_links(server, viewer, entity_type, target, name, data) if one.key == key),
                 None)
     if link is None:

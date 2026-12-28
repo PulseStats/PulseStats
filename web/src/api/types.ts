@@ -401,8 +401,9 @@ export interface FavouriteDetail extends Favourite {
 
 /** One player another player's stat was counted against: GET .../players/{name}/opponents. */
 export interface Opponent {
-  entity_id: number;
-  target_name: string;
+  /** Null, as `target_name`, for a player who hid their profile: `name` says "Hidden player". */
+  entity_id: number | null;
+  target_name: string | null;
   name: string;
   /** Their picture, resolved like every player's: their own avatar or the player type's default. */
   image: string | null;

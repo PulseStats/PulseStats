@@ -239,7 +239,7 @@ export function PlayerLogTable({
                     return (
                       <td key={column.info_key} className={column.entity_type ? "nowrap" : "wrap"}>
                         {blank ? (
-                          <span className="muted">—</span>
+                          <span className="muted">{info?.display ?? "—"}</span>
                         ) : href ? (
                           <Link to={href} title={String(info!.value)}>
                             {info!.display ?? formatTypedValue(info!.value, info!.type)}
