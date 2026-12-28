@@ -5,8 +5,10 @@
  * The stat changes' member filter (#500) was the first of these, narrowed to one group's players; comparing
  * players is the second, over the whole server, so the field lives here rather than twice. `exclude` leaves out
  * the players already picked, which a comparison needs: Alice against Alice is not a comparison.
+ *
+ * The focus stays in the field: the arrows move through the list, Enter picks, Escape closes it.
  */
-import { useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 
 import { serverPath } from "../api/client";
 import type { Page, PlayerRow } from "../api/types";
@@ -47,6 +49,34 @@ export default function PlayerPicker({
   });
   const rows = (found.data?.items ?? []).filter((row) => !exclude.includes(row.target_name));
   const listId = `${id}-list`;
+  const [active, setActive] = useState(0);
+  useEffect(() => setActive(0), [found.data]);
+  const listed = open && typed !== "" && rows.length > 0;
+  const chosen = Math.min(active, rows.length - 1);
+
+  function pick(row: PlayerRow) {
+    onPick(row.target_name, row.name);
+    setText("");
+    setOpen(false);
+  }
+
+  function onKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape" && open && typed) {
+      // the list's own: a dialog it is in must not close with it
+      event.stopPropagation();
+      setOpen(false);
+    } else if (listed && event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive(Math.min(rows.length - 1, chosen + 1));
+    } else if (listed && event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive(Math.max(0, chosen - 1));
+    } else if (listed && event.key === "Enter") {
+      event.preventDefault();
+      pick(rows[chosen]);
+    }
+  }
+
   return (
     <div className="picker">
       <input
@@ -57,31 +87,25 @@ export default function PlayerPicker({
         aria-label={label}
         value={text}
         role="combobox"
-        aria-expanded={open && rows.length > 0}
+        aria-expanded={listed}
         aria-controls={listId}
+        aria-activedescendant={listed ? `${listId}-${chosen}` : undefined}
         onFocus={() => setOpen(true)}
-        // after a pick's click has landed
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKey}
         onChange={(event) => {
           setText(event.target.value);
           setOpen(true);
         }}
       />
       {open && typed && (
-        <ul id={listId} className="picker-list" role="listbox">
+        // a press on the list leaves the focus in the field, whose blur closes the list
+        <ul id={listId} className="picker-list" role="listbox" onMouseDown={(event) => event.preventDefault()}>
           {found.loading && rows.length === 0 && <li className="muted">Searching…</li>}
           {!found.loading && rows.length === 0 && <li className="muted">{empty}</li>}
-          {rows.map((row) => (
-            <li key={row.target_name} role="option" aria-selected={false}>
-              <button
-                type="button"
-                onClick={() => {
-                  onPick(row.target_name, row.name);
-                  setText("");
-                  setOpen(false);
-                }}
-              >
+          {rows.map((row, index) => (
+            <li key={row.target_name} id={`${listId}-${index}`} role="option" aria-selected={index === chosen}>
+              <button type="button" tabIndex={-1} onClick={() => pick(row)}>
                 {row.name} <span className="muted mono">{row.target_name}</span>
               </button>
             </li>
