@@ -56,7 +56,7 @@ class BodyLimit:
         size = int(announced) if announced.isascii() and announced.isdigit() and len(announced) < 20 else 0
         chunks: list[bytes] = []
         received = 0
-        looked_up = False
+        looked_up = complete = False
         while True:
             # what the header says first, then what really came: a chunked body announces nothing
             if max(size, received) > limit:
@@ -66,14 +66,15 @@ class BodyLimit:
                 if max(size, received) > limit:
                     await self._refuse(scope, receive, send, limit)
                     return
+            if complete:
+                break
             message = await receive()
             if message["type"] != "http.request":
                 return                                    # the client hung up in the middle of its body
             chunk = message.get("body", b"")
             received += len(chunk)
             chunks.append(chunk)
-            if not message.get("more_body", False) and received <= limit:
-                break
+            complete = not message.get("more_body", False)      # its size is checked once more, then it goes on
 
         body: bytes | None = b"".join(chunks)
         chunks.clear()

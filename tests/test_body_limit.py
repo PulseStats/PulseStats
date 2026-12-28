@@ -50,6 +50,13 @@ class BodyLimitTests(WebBase):
         body = json.dumps({"username": "admin", "password": "not-the-password"}).encode()
         self.assertEqual((await self._raw(self.web, "/api/auth/login", [body[:9], body[9:20], body[20:]], False))[0], 401)
 
+    async def test_a_large_last_piece_that_was_not_announced_is_answered(self):
+        """The session raises the limit once the body is whole: nothing more is read, there is nothing more to come."""
+        admin = await self.as_admin()
+        for chunks in ([b" " * 100_000], [b" " * 1000, b" " * 100_000]):
+            status, read = await self._raw(admin, "/api/auth/password", chunks, announce=False)
+            self.assertEqual((status, read), (422, len(chunks)))
+
     async def test_signed_in_limits_follow_the_permissions(self):
         admin = await self.as_admin()
         over = [b" " * (body_limit.SIGNED_IN_BYTES + 1)]
