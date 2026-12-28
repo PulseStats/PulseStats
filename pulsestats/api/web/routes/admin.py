@@ -27,7 +27,14 @@ from pulsestats.api.web import packs
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import client_ip, get_context, get_viewer, require, web_repository
+from pulsestats.api.web.dependencies import (
+    client_ip,
+    get_context,
+    get_server,
+    get_viewer,
+    require,
+    web_repository,
+)
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import (
     GameCreateBody,
@@ -389,10 +396,10 @@ async def create_server(
 
 @router.patch("/servers/{server_ref}/settings")
 async def update_server(
-    server_ref: str,
     body: ServerUpdateBody,
     request: Request,
     context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
@@ -401,9 +408,6 @@ async def update_server(
     so `main_player_stat` and `disabled` apply without a restart; a changed ip/port only matters for the next
     connection anyway. Disabling a server also closes its live connection (the next handshake is refused).
     """
-    server = context.find_server(server_ref)
-    if server is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
     fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
@@ -434,10 +438,10 @@ async def update_server(
 
 @router.delete("/servers/{server_ref}")
 async def delete_server(
-    server_ref: str,
     request: Request,
     confirm: str = "",
     context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
@@ -449,9 +453,6 @@ async def delete_server(
     The server is taken out of the daemon first, so nothing writes to it while its rows go. A failure part way is a
     500 naming what is left: the server stays out of the daemon until it is restarted, and deleting again finishes.
     """
-    server = context.find_server(server_ref)
-    if server is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
     if confirm != server.short_name:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"Deleting '{server.short_name}' wipes all its data: send confirm={server.short_name}")

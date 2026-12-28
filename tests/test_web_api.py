@@ -282,6 +282,19 @@ class PermissionTests(WebBase):
         admin = await self.as_admin()
         self.assertEqual((await admin.get("/api/servers/test1")).status, 200)
 
+    async def test_a_hidden_server_is_not_written_without_hidden_view(self):
+        self.web_repo.create_role("Server admin", "", [perms.PERM_PANEL_VIEW, "servers.*"])
+        client = await self.as_role("Server admin", "serveradmin", "serveradmin-password")
+        self.server.hidden = True
+        settings = f"/api/servers/{self.server.id}/settings"
+        self.assertEqual((await client.patch(settings, {"hidden": False})).status, 404)
+        deleted = await client.request("DELETE", "/api/servers/test1", params={"confirm": "test1"})
+        self.assertEqual(deleted.status, 404, deleted.text)
+        self.assertTrue(self.server.hidden)
+        self.assertIs(self.context.find_server("test1"), self.server)
+        manager = await self.as_role("Manager", "manager", "manager-password")
+        self.assertEqual((await manager.patch(settings, {"hidden": False})).status, 200)
+
     async def test_hiding_a_game_hides_its_servers(self):
         game_client = await self.client_with_player()
         manager = await self.as_role("Manager", "manager", "manager-password")
