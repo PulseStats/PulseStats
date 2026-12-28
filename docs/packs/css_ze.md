@@ -1424,8 +1424,8 @@ What the plugins send. A rule reads a role as `attacker.stats.kills` and a field
 | Nomination removed | `map_unnominated` | A nomination was taken back before the vote: by its player (or they left), by an admin, or for another map (pulsestats_mce). One nomination less, also under MinPlayers. | `player`, `map`, `srv` | - |
 | Map won the vote | `map_vote_won` | The map the players chose in the end-of-map vote (pulsestats_mce). | `map`, `srv` | - |
 | Map extended | `map_extended` | The players voted to extend the map being played (pulsestats_mce). | `map`, `srv` | - |
-| Top defender of the round | `round_top_defender` | One per player of the podium srcdslab's TopDefenders crowns at a round's end: 'rank' 1 is the top defender. 'humans_count' / 'zombies_count': the players of each side, no bots. 'winner': humans or zombies, empty from an older plugin. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count`, `winner` |
-| Top infector of the round | `round_top_infector` | One per player of the podium srcdslab's TopInfectors crowns at a round's end: 'rank' 1 is the top infector. 'humans_count' / 'zombies_count': the players of each side, no bots. 'winner': humans or zombies, empty from an older plugin. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count`, `winner` |
+| Top defender of the round | `round_top_defender` | One per player of the podium srcdslab's TopDefenders crowns at a round's end: 'rank' 1 is the top defender. 'humans_count' / 'zombies_count': the players of each side, no bots. 'winner': humans or zombies. 'duration': in seconds. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count`, `winner`, `duration` |
+| Top infector of the round | `round_top_infector` | One per player of the podium srcdslab's TopInfectors crowns at a round's end: 'rank' 1 is the top infector. 'humans_count' / 'zombies_count': the players of each side, no bots. 'winner': humans or zombies. 'duration': in seconds. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count`, `winner`, `duration` |
 
 ## Awards
 

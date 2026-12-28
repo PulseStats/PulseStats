@@ -18,15 +18,15 @@ DAY = 86400
 
 
 class ZeServer(unittest.IsolatedAsyncioTestCase):
-    async def start(self, **config):
+    async def start(self, pack="css_ze.json", **config):
         """A ZE server: Alice is the zombie, Bob, Carl and Dave the humans. Four players are a full server here."""
         # ...and a win pays the same however few escaped, but in the tests of the solo, duo and trio wins
         small = {f"{fixed}{size}_win_points": 0 for fixed in ("", "fixed_") for size in ("solo", "duo", "trio")}
         # ...and a map pays its popularity's part from the first time it is played, but in the test of the new maps
         # ...and the most played map pays 10%, whatever the pack ships
         config = {"crowd_full_players": 0, "new_map_plays": 0, "map_first_percent": 10, **small, **config}
-        config = {f"css_zescape.{key}": value for key, value in config.items()}
-        self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
+        config = {f"css_zescape.{key}": value for key, value in config.items()} if pack == "css_ze.json" else {}
+        self.handler, self.repo = await start_pack_server(load_pack(pack), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
         self.server = self.handler.server_manager.get_server_by_id(1)
         self.entities = self.server.entity_manager
@@ -388,6 +388,23 @@ class ScoringTests(ZeServer):
         self.assertEqual(self.stat("player", BOB, "top_defender_rounds"), 4)          # counted, whatever it pays
         self.server.config.set_override("css_zescape.knife_fixed_win", False)         # like the Normal maps, both podiums
         self.assertEqual(await podium("round_top_defender", "ze_knife"), (8, 5, 3))
+
+    async def test_the_podiums_of_a_round_too_short_to_count_pay_nothing(self):
+        for pack in ("css_ze.json", "css_zombie.json"):
+            for event, side, stat in (("round_top_defender", "humans", "top_defender"),
+                                      ("round_top_infector", "zombies", "top_infector")):
+                with self.subTest(pack=pack, event=event):
+                    await self.start(pack=pack)
+                    # 0 is an older plugin, which does not say
+                    for duration, counted in ((20, 0), (300, 1), (0, 2)):
+                        before = self.stat("player", BOB, "skill")
+                        length = {"duration": duration} if duration else {}
+                        await self.push(event, player=BOB, team=side, map="ze_test", rank=1, humans_count=30,
+                                        zombies_count=10, winner="humans", **length)
+                        self.assertEqual(self.stat("player", BOB, "skill") > before, duration != 20)
+                        self.assertEqual([self.stat("player", BOB, f"{stat}_{key}") for key in ("rounds", "podiums")],
+                                         [counted, counted])
+                        self.assertEqual(self.stat("team", side, f"{stat}s"), counted)
 
     async def test_the_infectors_of_a_round_the_zombies_won_are_paid_like_defenders(self):
         await self.start()
