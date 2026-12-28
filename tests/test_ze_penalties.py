@@ -224,6 +224,29 @@ class PenaltyTests(ZeServer):
         await self.push("round_start", map="ze_test")
         self.assertEqual(await self.lose(30, 10), (0, 0, 0, 2))                    # who only watches this one loses nothing
 
+    async def alive(self, player, alive=True):
+        await self.client.request({"method": "push", "push": {"type": "player", "action": "alive",
+                                                              "player": {"unique_id": player, "alive": alive}}})
+
+    async def test_who_joined_too_late_to_spawn_loses_nothing_on_an_easy_map(self):
+        await self.begin(mother_zombie_win_points=0)
+        await self.push("player_death", victim=CARL)                               # the map killed him
+        await self.alive(CARL, False)
+        await self.alive(DAVE, False)                                              # a suicide: no player_death is sent
+        late = "76561198000000005"
+        self.assertTrue((await self.client.connect_player(late, "Late", userid=15))["success"])
+        self.entities.set_entity_stat("player", late, "skill", "absolute", 2000)
+        await self.push("player_team", player=late, team="humans", oldteam="none")
+        self.assertEqual((await self.lose(30, 10))[1:], (2, 2, 2))
+        self.assertEqual(self.stat("player", late, "skill"), 2000)
+        # dead at the start of the next round still, then spawned late: they are in it from then on
+        await self.push("round_start", map="ze_test")
+        await self.lose(30, 10)
+        self.assertEqual(self.stat("player", late, "skill"), 2000)
+        await self.alive(late)
+        await self.lose(30, 10)
+        self.assertEqual(self.stat("player", late, "skill"), 1998)
+
     async def test_which_maps_are_easy(self):
         await self.begin(mother_zombie_win_points=0, loss_round_most=0)
         for wins, losses, lost in ((30, 10, 2), (12, 8, 2), (11, 9, 0), (5, 30, 0), (8, 0, 0), (0, 0, 0)):

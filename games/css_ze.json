@@ -1247,7 +1247,7 @@
             "info_key": "round_human",
             "display_name": "Was a human this round",
             "is_hidden": true,
-            "description": "Whether they were a human the round took (infected, killed) or who went to spectate. They lose points with a round lost on an easy map, as the humans still alive do. Never a Mother Zombie, nor who joined or spawned as a zombie.",
+            "description": "Whether they were a human the round took (infected, killed) or who went to spectate. They lose points with a round lost on an easy map, as the humans still alive do. Never a Mother Zombie, nor who joined or spawned as a zombie or never spawned.",
             "value_config": {
                 "section": "general",
                 "type": "bool",
@@ -1283,6 +1283,37 @@
                     "round_start": {
                         "role": "this",
                         "absolute": false
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": false
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "round_was_alive",
+            "display_name": "Was alive this round",
+            "is_hidden": true,
+            "description": "Whether they were alive at any moment of the round being played, on either side: who joined the humans' team too late to spawn played no part of it, and loses nothing with it on an easy map.",
+            "value_config": {
+                "section": "general",
+                "type": "bool",
+                "initial": false,
+                "events": {
+                    "round_start": {
+                        "role": "this",
+                        "absolute": "this.is_alive"
+                    },
+                    "player_alive": {
+                        "role": "player",
+                        "absolute": [
+                            {
+                                "if": "event.alive",
+                                "then": true
+                            }
+                        ]
                     },
                     "player_connect": {
                         "role": "player",
@@ -4114,7 +4145,7 @@
                                     "for": "player in server.online_players",
                                     "do": [
                                         {
-                                            "if": "player.infos.round_mz != true and (player.infos.round_human == true or player.infos.current_team.target_name == 'humans')",
+                                            "if": "player.infos.round_mz != true and (player.infos.round_human == true or (player.infos.current_team.target_name == 'humans' and player.infos.round_was_alive == true))",
                                             "then": {
                                                 "for": "loss in [min(config.css_zescape.easy_map_loss, config.css_zescape.loss_room)]",
                                                 "do": [
