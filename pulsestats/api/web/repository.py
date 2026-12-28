@@ -3395,29 +3395,45 @@ class WebRepository:
         """
         if mode not in PERIOD_PLAYER_MODES:
             raise ValueError(f"mode is one of {', '.join(PERIOD_PLAYER_MODES)}, not {mode!r}")
-        params: list[Any] = []
-        if mode == "all":
-            counted = "(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id)"
-        else:
-            # the moment: its start, or its end - and the one still open ends now
-            moment = "p.started_at" if mode == "start" else "COALESCE(p.ended_at, %s)"
-            now = utcnow()
-            params = [] if mode == "start" else [now, now]
-            ended = "s.disconnected_at > p.started_at" if mode == "start" else f"s.disconnected_at >= {moment}"
-            counted = (f"(SELECT COUNT(DISTINCT s.player_id) FROM pulsestats_player_sessions s "
-                       f"WHERE s.server_id = p.server_id AND s.connected_at <= {moment} "
-                       f"AND (s.disconnected_at IS NULL OR {ended}))")
+        counted = ("(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id)" if mode == "all"
+                   else "0")
         rows = self.db.fetch_all(
             "SELECT p.id, p.started_at, p.ended_at, p.data, e.target_name AS scope_target_name, "
             f"{counted} AS players "
             "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             "WHERE p.server_id = %s AND p.kind = %s "
             "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
-            (*params, server_id, kind, int(limit)),
+            (server_id, kind, int(limit)),
         )
+        if mode != "all" and rows:
+            present = self._players_present(server_id, rows, mode)
+            for row in rows:
+                row["players"] = present.get(int(row["id"]), 0)
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return list(reversed(rows))
+
+    def _players_present(self, server_id: int, periods: Sequence[Mapping[str, Any]], mode: str) -> dict[int, int]:
+        """
+        period id -> how many players were on the server when it started or ended (a period_player_counts() mode).
+
+        The sessions are read once for all the periods, from the oldest of those moments on. Counted period by
+        period, each point of the graph read every session of the server: seconds, on a million of them.
+        """
+        now = utcnow()
+        # the moment: its start, or its end - and the one still open ends now
+        moments = [row["started_at"] if mode == "start" else row["ended_at"] or now for row in periods]
+        moment = "p.started_at" if mode == "start" else "COALESCE(p.ended_at, %s)"
+        after = ">" if mode == "start" else ">="
+        ids = [int(row["id"]) for row in periods]
+        rows = self.db.fetch_all(
+            "SELECT p.id, COUNT(DISTINCT s.player_id) AS players "
+            "FROM pulsestats_player_sessions s FORCE INDEX (idx_sessions_open) JOIN pulsestats_periods p "
+            f"ON s.connected_at <= {moment} AND (s.disconnected_at IS NULL OR s.disconnected_at {after} {moment}) "
+            "WHERE s.server_id = %s AND (s.disconnected_at IS NULL OR s.disconnected_at >= %s) AND s.connected_at <= %s "
+            f"AND p.id IN ({_placeholders(ids)}) GROUP BY p.id",
+            (*(() if mode == "start" else (now, now)), int(server_id), min(moments), max(moments), *ids))
+        return {int(row["id"]): int(row["players"]) for row in rows}
 
     def players_tracked(self, server_ids: Sequence[int]) -> int:
         """How many players these servers have ever seen (#341): the dashboard's "tracking N players"."""
