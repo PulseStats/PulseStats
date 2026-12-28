@@ -194,38 +194,38 @@ The keys: `human_damage_per_zombie` (100), `human_damage_required` (1250), `huma
 Every human gets **1** when a boss is taken down. The hits give the rest, next to the top hitter's:
 
 ```text
-points = (1 + 9 x your hits / the top hitter's x the boss's record, 10 at most) x the win's part      1 at least
+points = (1 + 7 x your hits / the top hitter's x the boss's record, 8 at most) x the win's part      1 at least
 ```
 
 | Part | Key | |
 |---|---|---|
 | `1` | `boss_fight_skill_points` | For every human, whether they hit it or not |
-| `9` | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (9) |
+| `7` | `boss_base_points` | **Boss points** on the map's page, else `boss_kill_skill_points` (7) |
 | your hits | `boss_hits_factor` | 1 for the top hitter, 0.5 for half their hits |
 | the boss's record | `boss_multiplier` | 0.5 + the part of its fights it won, 1 at most: 0.5 for a boss the humans always beat, 1 for one that wins half its fights or is new. Or the **Points multiplier** typed on its page |
-| `10` | `boss_max_points` | The most a boss gives a player, where a win gives 25 |
+| `8` | `boss_max_points` | The most a boss gives a player, where a win gives 25 |
 | the win's part | `boss_win_share` | What a round win pays there of its 25: the map's part x the players' part, or 3 of 25 on a Nemesis or Knife map |
 
 On a map that pays 100%, a boss that is x1:
 
 | You hit it | 64 players | 32 players | 16 players |
 |---|---|---|---|
-| the most | 10 | 5 | 3 |
-| three quarters of the top hitter's | 8 | 4 | 2 |
-| half | 6 | 3 | 1 |
-| a quarter | 3 | 2 | 1 |
+| the most | 8 | 4 | 2 |
+| three quarters of the top hitter's | 6 | 3 | 2 |
+| half | 5 | 2 | 1 |
+| a quarter | 3 | 1 | 1 |
 | never | 1 | 1 | 1 |
 
 A boss the humans usually beat pays less for the same hits, with 64 players:
 
 | It won | | The top hitter | Half their hits | Every other human |
 |---|---|---|---|---|
-| half its fights or more, or is new | x1 | 10 | 6 | 1 |
-| 5 of 20 | x0.79 | 8 | 5 | 1 |
-| 1 of 20 | x0.62 | 7 | 4 | 1 |
-| 0 of 100 | x0.52 | 6 | 3 | 1 |
+| half its fights or more, or is new | x1 | 8 | 5 | 1 |
+| 5 of 20 | x0.79 | 7 | 4 | 1 |
+| 1 of 20 | x0.62 | 5 | 3 | 1 |
+| 0 of 100 | x0.52 | 5 | 3 | 1 |
 
-The record never lifts anybody over 10, so more hits stay more points on a hard boss too.
+The record never lifts anybody over 8, so more hits stay more points on a hard boss too.
 
 **The boss earns points too**, for the ranking of the bosses: 2 for each human it kills (`boss_human_kill_points`) and, when it
 wipes them, half a point for each human who was there when the fight began, 1 at least: 20 for 40 humans, 1 for a single one

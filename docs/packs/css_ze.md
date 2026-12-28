@@ -139,11 +139,11 @@ On the server's **Formulas** page: the values the rules score with. [How formula
 | Name | Key | Default | What it does |
 |---|---|---|---|
 | <span id="c-css-zescape-boss-fight-skill-points"></span>Points for taking part in a boss fight | `css_zescape.boss_fight_skill_points` | **1** | Skill every human gets for a boss that is taken down, whether they hit it or not. A player who hit it gets it too, on any side. |
-| <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **9** | Points of the top hitter's hits, on top of boss_fight_skill_points. The others get their part of it: half the top hitter's hits, half the points. For the maps with no boss points of their own. |
+| <span id="c-css-zescape-boss-kill-skill-points"></span>Boss points of a map | `css_zescape.boss_kill_skill_points` | **7** | Points of the top hitter's hits, on top of boss_fight_skill_points. The others get their part of it: half the top hitter's hits, half the points. For the maps with no boss points of their own. |
 | <span id="c-css-zescape-boss-top-hitter-skill-points"></span>Points for the top hitter of a boss | `css_zescape.boss_top_hitter_skill_points` | **0** | Extra skill of the human who hit a defeated boss the most. 0: their hits are their reward. |
 | <span id="c-css-zescape-boss-human-kill-points"></span>Points for a boss kill of a human | `css_zescape.boss_human_kill_points` | **2** | Boss points a boss gets for each human it kills. |
 | <span id="c-css-zescape-boss-wipe-points-per-human"></span>Points for a boss wipe, per human | `css_zescape.boss_wipe_points_per_human` | **0.5** | Boss points a boss gets for each human who was in the fight when it began, when it wipes them out. 0: nothing for a wipe. |
-| <span id="c-css-zescape-boss-max-points"></span>Most points a boss gives a player | `css_zescape.boss_max_points` | **10** | The most a boss gives a player, on a full server and a map that pays 100%. The rest pays its part of it, as a round win does: a win there gives map_win_points. |
+| <span id="c-css-zescape-boss-max-points"></span>Most points a boss gives a player | `css_zescape.boss_max_points` | **8** | The most a boss gives a player, on a full server and a map that pays 100%. The rest pays its part of it, as a round win does: a win there gives map_win_points. |
 
 *Round*
 

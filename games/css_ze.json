@@ -5045,9 +5045,9 @@
         ],
         "css_zescape.human_damage_points": 1,
         "ConnectAnnounce": true,
-        "css_zescape.boss_kill_skill_points": 9,
+        "css_zescape.boss_kill_skill_points": 7,
         "css_zescape.boss_by_record": true,
-        "css_zescape.boss_max_points": 10,
+        "css_zescape.boss_max_points": 8,
         "css_zescape.boss_top_hitter_skill_points": 0,
         "css_zescape.podium_crowd_factor": [
             {"if": "config.css_zescape.crowd_full_players <= 0", "then": 1, "label": "The players on the server do not matter"},
