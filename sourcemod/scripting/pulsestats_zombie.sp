@@ -26,7 +26,8 @@
  *   round_top_defender / round_top_infector
  *                   the podiums srcdslab's TopDefenders and TopInfectors crown when a round ends, one event per
  *                   player on them with their `rank`: read off those plugins' own natives a frame after round_end,
- *                   so nothing is counted twice and the player rewarded is the one they announced. Sent only while
+ *                   so nothing is counted twice and the player rewarded is the one they announced. `duration` is
+ *                   round_end's: a round too short to count pays no podium either (MinRoundSeconds). Sent only while
  *                   the plugin is loaded; neither is needed.
  *   chat_message    buffered chat (PulseStats_HookChat), pushed every sm_pulsestats_chat_batch_interval seconds;
  *                   none with sm_pulsestats_chat 0
@@ -778,6 +779,9 @@ void PushPodiumPlace(const char[] name, int client, int rank, const char[] team,
 	data.SetString("winner", winner == TEAM_ZOMBIES ? "zombies" : "humans");
 	data.SetInt("humans_count", humans);
 	data.SetInt("zombies_count", zombies);
+	// the length of the round just won, as its round_end says it (HoldWonRound)
+	if (g_iWonDuration >= 0)
+		data.SetInt("duration", g_iWonDuration);
 	data.Send();
 }
 

@@ -2104,7 +2104,7 @@
             "event_name": "round_top_defender",
             "event_displayname": "Top defender of the round",
             "event_entity_type": "player",
-            "description": "One per player of the podium srcdslab's TopDefenders crowns at a round's end: `rank` 1 is the top defender. `humans_count` / `zombies_count`: the players of each side, no bots. `winner`: humans or zombies, empty from an older plugin.",
+            "description": "One per player of the podium srcdslab's TopDefenders crowns at a round's end: `rank` 1 is the top defender. `humans_count` / `zombies_count`: the players of each side, no bots. `winner`: humans or zombies. `duration`: in seconds.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -2127,6 +2127,10 @@
                 "winner": {
                     "type": "string",
                     "default": ""
+                },
+                "duration": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         },
@@ -2134,7 +2138,7 @@
             "event_name": "round_top_infector",
             "event_displayname": "Top infector of the round",
             "event_entity_type": "player",
-            "description": "One per player of the podium srcdslab's TopInfectors crowns at a round's end: `rank` 1 is the top infector. `humans_count` / `zombies_count`: the players of each side, no bots. `winner`: humans or zombies, empty from an older plugin.",
+            "description": "One per player of the podium srcdslab's TopInfectors crowns at a round's end: `rank` 1 is the top infector. `humans_count` / `zombies_count`: the players of each side, no bots. `winner`: humans or zombies. `duration`: in seconds.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -2157,6 +2161,10 @@
                 "winner": {
                     "type": "string",
                     "default": ""
+                },
+                "duration": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         }
@@ -2264,7 +2272,10 @@
                         "role": "player",
                         "increment": {
                             "variable": "player_skill_change",
-                            "value": "config.css_zescape.top_defender_payout"
+                            "value": [
+                                {"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": "config.css_zescape.top_defender_payout"},
+                                {"else": 0}
+                            ]
                         },
                         "notification": {
                             "player": {
@@ -2276,7 +2287,10 @@
                         "role": "player",
                         "increment": {
                             "variable": "player_skill_change",
-                            "value": "config.css_zescape.top_infector_payout"
+                            "value": [
+                                {"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": "config.css_zescape.top_infector_payout"},
+                                {"else": 0}
+                            ]
                         },
                         "notification": {
                             "player": {
@@ -3608,7 +3622,7 @@
                         "role": "player",
                         "increment": [
                             {
-                                "if": "event.rank == 1",
+                                "if": "event.rank == 1 and (event.duration == 0 or event.duration >= config.MinRoundSeconds)",
                                 "then": 1
                             }
                         ]
@@ -3628,7 +3642,7 @@
                 "events": {
                     "round_top_defender": {
                         "role": "player",
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -3648,7 +3662,7 @@
                         "role": "player",
                         "increment": [
                             {
-                                "if": "event.rank == 1",
+                                "if": "event.rank == 1 and (event.duration == 0 or event.duration >= config.MinRoundSeconds)",
                                 "then": 1
                             }
                         ]
@@ -3668,7 +3682,7 @@
                 "events": {
                     "round_top_infector": {
                         "role": "player",
-                        "increment": 1
+                        "increment": [{"if": "event.duration == 0 or event.duration >= config.MinRoundSeconds", "then": 1}]
                     }
                 }
             }
@@ -4559,7 +4573,7 @@
                         "role": "team",
                         "increment": [
                             {
-                                "if": "event.rank == 1",
+                                "if": "event.rank == 1 and (event.duration == 0 or event.duration >= config.MinRoundSeconds)",
                                 "then": 1
                             }
                         ]
@@ -4581,7 +4595,7 @@
                         "role": "team",
                         "increment": [
                             {
-                                "if": "event.rank == 1",
+                                "if": "event.rank == 1 and (event.duration == 0 or event.duration >= config.MinRoundSeconds)",
                                 "then": 1
                             }
                         ]
