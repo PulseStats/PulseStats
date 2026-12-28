@@ -553,9 +553,14 @@ export function Unfold({ open, children }: { open: boolean; children: ReactNode 
   );
 }
 
+/** The open dialogs, the last opened at the end: only that one answers the keyboard. */
+const openModals: object[] = [];
+
 /**
  * A modal dialog: `role="dialog"`, `aria-modal`, the first control focused on open, Tab kept inside, Escape and a
  * click on the backdrop close it, and the focus goes back to what had it before.
+ *
+ * A dialog may open another one (a confirmation): Escape closes the one on top, and Tab stays inside it.
  *
  * It comes in (the backdrop fades, the dialog rises into place; a sheet slides up on a phone) and goes out the
  * same way: while it leaves it shows what it showed when it was last open, because a caller's content usually
@@ -597,7 +602,11 @@ export function Modal({
     const first = box.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? box.current)?.focus();
 
+    const self = {};
+    openModals.push(self);
+
     function onKey(event: KeyboardEvent) {
+      if (openModals[openModals.length - 1] !== self) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
@@ -617,6 +626,7 @@ export function Modal({
     }
     document.addEventListener("keydown", onKey);
     return () => {
+      openModals.splice(openModals.indexOf(self), 1);
       document.removeEventListener("keydown", onKey);
       previous?.focus();
     };
