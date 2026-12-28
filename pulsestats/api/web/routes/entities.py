@@ -42,6 +42,7 @@ from pulsestats.api.web.dependencies import (
     Paging,
     can_see_type,
     client_ip,
+    extra_columns,
     get_context,
     get_entity_type,
     get_paging,
@@ -358,6 +359,7 @@ async def list_entities(
                                                     "?order= says, that holds this entity id (a chat message "
                                                     "found by a search, #272). Answers that page's offset"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
+    extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -600,7 +602,7 @@ async def list_entities(
     # the ranking (value_config.ranking, #274); the search above still looks inside the same infos it always did,
     # so choosing a column never narrows what a search finds
     definitions, shown_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer),
-                                                            table="entities")
+                                                            table="entities", extra=extra)
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
     await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items)
@@ -726,6 +728,7 @@ async def leaderboard(
                              Query(description="Only the ones first seen at or after this moment")] = None,
     created_before: Annotated[datetime | None, NAIVE_UTC,
                               Query(description="Only the ones first seen at or before this moment")] = None,
+    extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -837,7 +840,8 @@ async def leaderboard(
 
     # the ranked stat leads every row (it is what the ranking is), the table's other columns follow it: the admin's
     # choice (data.ranking_columns), else the main stats and the infos the pack put in the ranking (#274)
-    listed, ranked_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer), leaderboard=True)
+    listed, ranked_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer), leaderboard=True,
+                                                         extra=extra)
     others = [other for other in listed if other.stat_key != definition.stat_key]
     # the ranked stat is the row's "value" column: where the choice put that stat, else right after the name
     ranked_ref = {"kind": "stat", "key": definition.stat_key}
@@ -909,7 +913,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 # argument is spelled out, a Query() default is not a value outside of a request
                 payload = await leaderboard(code=entity_type.code, stat=None, subtype=None,
                                             # the server's best player is a person: not a bot topping the ranking
-                                            bots="without" if entity_type.is_player else "with", trend_days=7,
+                                            bots="without" if entity_type.is_player else "with", trend_days=7, extra=(),
                                             order="desc", search=None, info_filter=None, min_value=None, max_value=None, created_since=None, created_before=None,
                                             context=context, server=server, viewer=viewer, repository=repository,
                                             paging=first)
@@ -925,7 +929,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                     text=None, text_match="contains", min_value=None, max_value=None, created_since=None,
                     created_before=None, players_stat=None, by_players_count=False, players_how=None,
                     subtype=None, period=None,
-                    around=None, trend_days=7, context=context, server=server, viewer=viewer,
+                    around=None, trend_days=7, extra=(), context=context, server=server, viewer=viewer,
                     repository=repository, paging=first)
                 row = (payload.get("items") or [None])[0]
                 if row is not None and payload.get("sorted_by_players_count"):
@@ -1177,7 +1181,7 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
                                       info_value=target, info_filter=None, order=spec.order, text=None, text_match="contains",
                                       min_value=None, max_value=None, created_since=None, created_before=None,
                                       players_stat=None, by_players_count=False, players_how=None, subtype=None,
-                                      period=None, around=None, trend_days=7, context=context, server=server,
+                                      period=None, around=None, trend_days=7, extra=(), context=context, server=server,
                                       viewer=viewer, repository=repository, paging=ask)
         for index, item in enumerate(payload["items"], start=offset + 1):
             item["position"] = index
@@ -1186,7 +1190,7 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
     else:
         # the route itself, every argument spelled out: a Query() default is not a value outside a request
         payload = await leaderboard(code=link.entity_type.code, stat=link.stat_key, subtype=None,
-                                    bots="without" if link.entity_type.is_player else "with", trend_days=7,
+                                    bots="without" if link.entity_type.is_player else "with", trend_days=7, extra=(),
                                     order=spec.order, search=None, info_filter=None, min_value=None, max_value=None, created_since=None, created_before=None,
                                     context=context, server=server, viewer=viewer,
                                     repository=repository, paging=ask)

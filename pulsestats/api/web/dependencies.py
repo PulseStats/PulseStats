@@ -24,6 +24,7 @@ from pydantic import AfterValidator
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.entity.EntityType import parse_ranking_columns
 from pulsestats.utils.common import hash_token
 
 
@@ -184,6 +185,24 @@ def web_repository(context: WebContext = Depends(get_context)) -> Any:
     if context.web_repository is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The panel has no database connection")
     return context.web_repository
+
+
+# columns of a ranking table a reader may add at once
+MAX_EXTRA_COLUMNS = 12
+
+
+def extra_columns(
+    columns: list[str] | None = Query(None, max_length=MAX_EXTRA_COLUMNS,
+                                      description="Columns to add to the table, named as data.ranking_columns names "
+                                                  "them: a stat (damage), info:country, @playtime, and for a group "
+                                                  "member:kills or member_avg:kills. Repeat it. One the table does not "
+                                                  "have, or that is hidden, is left out"),
+) -> list[tuple[str, str]]:
+    """?columns=: what a reader adds to a ranking table for themselves, after the columns everybody sees."""
+    try:
+        return parse_ranking_columns(columns or [])
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e).replace("data.ranking_columns", "columns")) from None
 
 
 # a period filter (#500): a period's id, or <kind>:<what it was about> for every period of that kind about it -

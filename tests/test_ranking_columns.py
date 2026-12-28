@@ -97,6 +97,36 @@ class RankingColumnsTests(WebBase):
         narrowed = await self.web.get("/api/servers/test1/entity-types/player/entities", stat="kpd", min_value=1)
         self.assertEqual(narrowed.status, 400)
 
+    async def test_a_reader_adds_any_column_for_themselves(self):
+        plain = keys((await self.web.get(PLAYERS)).json())
+        payload = (await self.web.get(PLAYERS, columns=["suicides", "info:country", "@playtime", "kills", "nope"],
+                                      sort="stat", stat="suicides")).json()
+        # after the ones everybody sees; one that is there already, or that does not exist, is not added
+        self.assertEqual(keys(payload), [*plain, "stat:suicides", "info:country", "builtin:playtime"])
+        self.assertEqual(payload["ranked_by"], "suicides")
+        for row in payload["items"]:
+            self.assertIn("suicides", [stat["stat_key"] for stat in row["stats"]])
+        self.assertEqual(keys((await self.web.get(PLAYERS)).json()), plain)                # nobody else's table changed
+
+        board = "/api/servers/test1/entity-types/weapon/leaderboard"
+        self.assertEqual(keys((await self.web.get(board, columns=["info:slot", "@created"])).json())[-2:],
+                         ["info:slot", "builtin:created"] if "info:slot" not in keys((await self.web.get(board)).json())
+                         else [keys((await self.web.get(board)).json())[-1], "builtin:created"])
+        clans = (await self.web.get("/api/servers/test1/entity-types/clan/entities",
+                                    columns=["member:suicides", "member_avg:suicides"])).json()
+        self.assertEqual(keys(clans)[-2:], ["member:suicides", "member_avg:suicides"])
+        self.assertIn("suicides", [stat["stat_key"] for stat in clans["players_stats"]])
+
+        for wrong in ("@nope", "info:", "kills; drop"):
+            self.assertEqual((await self.web.get(PLAYERS, columns=wrong)).status, 400, wrong)
+        self.assertEqual((await self.web.get(PLAYERS, columns=[f"s{n}" for n in range(13)])).status, 422)
+
+    async def test_a_reader_cannot_add_a_hidden_stat(self):
+        self.server.entity_manager.player_entity_type.stats["suicides"].is_hidden = True
+        self.assertNotIn("stat:suicides", keys((await self.web.get(PLAYERS, columns="suicides")).json()))
+        admin = await self.as_admin()
+        self.assertIn("stat:suicides", keys((await admin.get(PLAYERS, columns="suicides")).json()))
+
     async def test_a_wrong_column_is_refused(self):
         admin = await self.as_admin()
         for wrong in (["@nope"], ["info:"], ["kills; drop"]):

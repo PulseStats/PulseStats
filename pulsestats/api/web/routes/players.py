@@ -37,6 +37,7 @@ from pulsestats.api.web.dependencies import (
     Paging,
     can_see_type,
     client_ip,
+    extra_columns,
     get_context,
     get_paging,
     get_server,
@@ -181,6 +182,7 @@ async def list_players(
     favourite: str | None = Query(None, max_length=200,
                                   description="Only the players whose favourite this is, as <favourite>:<target name> "
                                               "(weapon:ak47, map:de_dust2): the ones GET .../players/favourites lists"),
+    extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -205,7 +207,7 @@ async def list_players(
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     # the columns: the admin's choice for the players' ranking table (data.ranking_columns), or the defaults
-    definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden)
+    definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden, extra=extra)
 
     group_id, group_value = _group_filter(server, viewer, country, clan, group_type, group)
 
@@ -469,6 +471,7 @@ async def daily_ranking(
     who: Literal["moved", "all", "unchanged"] = Query(
         "moved", description="moved: who gained or lost the stat that day; all: everybody who played; unchanged: who "
                              "played and ended the day where they began it"),
+    extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -529,7 +532,7 @@ async def daily_ranking(
     activity_days, grace_days, decay_per_day = await website.activity(context, repository)
     # the table is the all-time one's: the admin's columns (data.ranking_columns) or the defaults, in their order -
     # every stat being what it gained that day, and the playtime, sessions and the rest being that day's
-    definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden)
+    definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden, extra=extra)
 
     today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     periods, _total = await context.run(repository.list_periods, server.id, kind=daily["kind"], limit=500,
