@@ -1244,6 +1244,46 @@
         },
         {
             "entity_type": "player",
+            "info_key": "round_human",
+            "display_name": "Was a human this round",
+            "is_hidden": true,
+            "description": "Whether the round took them as a human: a zombie infected or killed them, a boss or the map did. Who loses points when the humans lose a round on an easy map, with the humans still alive. Never a Mother Zombie, nor somebody who joined as a zombie.",
+            "value_config": {
+                "section": "general",
+                "type": "bool",
+                "initial": false,
+                "events": {
+                    "player_infect": {
+                        "role": "victim",
+                        "absolute": [
+                            {
+                                "if": "not event.mother",
+                                "then": true
+                            }
+                        ]
+                    },
+                    "player_death": {
+                        "role": "victim",
+                        "absolute": [
+                            {
+                                "if": "not attacker and this.infos.current_team.target_name == 'humans'",
+                                "then": true
+                            }
+                        ]
+                    },
+                    "round_start": {
+                        "role": "this",
+                        "absolute": false
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": false
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "info_key": "round_defending_points",
             "display_name": "Defending points this round",
             "is_hidden": true,
@@ -3924,7 +3964,7 @@
             "stat_key": "points_lost",
             "display_name": "Points lost",
             "is_leaderboard": true,
-            "description": "The points this player lost, all together: infected, a boss that wiped the humans, a round lost as a Mother Zombie, leaving as one (css_zescape.*_points_lost).",
+            "description": "The points this player lost, all together: infected, a boss that wiped the humans, a round lost on an easy map or as a Mother Zombie, leaving as one (css_zescape.*_points_lost).",
             "value_config": {
                 "section": "general",
                 "type": "int",
@@ -4021,6 +4061,26 @@
                                                     {
                                                         "if": "loss > 0",
                                                         "then": "entity_manager.set_entity_stat('player', player, 'skill', 'decrement', loss) and entity_manager.set_entity_stat('player', player, 'points_lost', 'increment', loss) and entity_manager.set_entity_info('player', player, 'round_points_lost', 'increment', loss) and (player_manager.send_notification(player, concat(config.css_zescape.loss_told, 'losing the round as a {olive}Mother Zombie')) or True)"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "elif": "(event.duration == 0 or event.duration >= config.MinRoundSeconds) and event.winner == 'zombies' and map and server.counting.reason == ''",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.infos.round_mz != true and (player.infos.round_human == true or player.infos.current_team.target_name == 'humans')",
+                                            "then": {
+                                                "for": "loss in [min(config.css_zescape.easy_map_loss, config.css_zescape.loss_room)]",
+                                                "do": [
+                                                    {
+                                                        "if": "loss > 0",
+                                                        "then": "entity_manager.set_entity_stat('player', player, 'skill', 'decrement', loss) and entity_manager.set_entity_stat('player', player, 'points_lost', 'increment', loss) and entity_manager.set_entity_info('player', player, 'round_points_lost', 'increment', loss) and (player_manager.send_notification(player, concat(config.css_zescape.loss_told, 'losing the round on an easy map')) or True)"
                                                     }
                                                 ]
                                             }
@@ -5405,6 +5465,9 @@
         "css_zescape.mother_loss_points_lost": 1,
         "css_zescape.boss_wipe_points_lost": 1,
         "css_zescape.boss_wipe_easy_points_lost": 2,
+        "css_zescape.easy_map_points_lost": 2,
+        "css_zescape.easy_map_win_percent": 60,
+        "css_zescape.easy_map_rounds": 10,
         "css_zescape.loss_from_points": 1500,
         "css_zescape.loss_floor_points": 1000,
         "css_zescape.loss_round_most": 5,
@@ -5415,6 +5478,11 @@
         ],
         "css_zescape.loss_told": "concat(config.ChatTag, ' You lost {red}', loss, ' point' if loss == 1 else ' points', '{default} {grey}(', format_num(player.stats.skill - loss), '){default} for ')",
         "css_zescape.mother_left_told": "concat(config.ChatTag, ' {olive}', player.current_name, '{default} left as a Mother Zombie and lost {red}', loss, ' point' if loss == 1 else ' points')",
+        "css_zescape.easy_map": "map and map.stats.human_wins + map.stats.zombie_wins >= max(1, config.css_zescape.easy_map_rounds) and map.stats.human_wins * 100 >= config.css_zescape.easy_map_win_percent * (map.stats.human_wins + map.stats.zombie_wins)",
+        "css_zescape.easy_map_loss": [
+            {"if": "config.css_zescape.easy_map", "then": "int(config.css_zescape.easy_map_points_lost * config.css_zescape.crowd_factor + 0.5)", "label": "A map the humans usually win"},
+            {"else": 0}
+        ],
         "css_zescape.infected_loss": "int(config.css_zescape.infected_points_lost * config.css_zescape.crowd_factor + 0.5)",
         "css_zescape.mother_left_loss": "int(config.css_zescape.mother_left_points_lost * config.css_zescape.crowd_factor + 0.5)",
         "css_zescape.mother_loss": "int(config.css_zescape.mother_loss_points_lost * config.css_zescape.crowd_factor + 0.5)",
@@ -5422,7 +5490,7 @@
             {"if": "boss.stats.wins + boss.stats.fights_count >= 3 and boss.stats.fights_count > boss.stats.wins", "then": "int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)", "label": "A boss the humans usually beat"},
             {"else": "int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)"}
         ],
-        "css_zescape.points_list.losses": "Being infected: -{config.css_zescape.infected_loss} | A boss wipes the humans: -{int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)} | A boss they usually beat does: -{int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)} | The humans win and you were a Mother Zombie: -{config.css_zescape.mother_loss} | Leaving as a Mother Zombie: -{config.css_zescape.mother_left_loss} | The most in a round: -{config.css_zescape.loss_round_most} | Nobody loses any below: {config.css_zescape.loss_from_points} points"
+        "css_zescape.points_list.losses": "Being infected: -{config.css_zescape.infected_loss} | A boss wipes the humans: -{int(config.css_zescape.boss_wipe_points_lost * config.css_zescape.crowd_factor + 0.5)} | A boss they usually beat does: -{int(config.css_zescape.boss_wipe_easy_points_lost * config.css_zescape.crowd_factor + 0.5)} | The humans lose the round, on this easy map: -{config.css_zescape.easy_map_loss} | The humans win and you were a Mother Zombie: -{config.css_zescape.mother_loss} | Leaving as a Mother Zombie: -{config.css_zescape.mother_left_loss} | The most in a round: -{config.css_zescape.loss_round_most} | Nobody loses any below: {config.css_zescape.loss_from_points} points"
     },
     "server_config_descriptions": {
         "css_zescape.points_groups": "The groups of the game's !pointsinfo, in order: group: name, | between them.",
@@ -5555,12 +5623,17 @@
         "css_zescape.mother_loss_points_lost": "Skill each Mother Zombie loses when the humans win the round, on a full server. 0: nothing.",
         "css_zescape.boss_wipe_points_lost": "Skill the humans who were alive when the fight began lose when the boss wipes them, on a full server. 0: nothing.",
         "css_zescape.boss_wipe_easy_points_lost": "The same for a boss the humans usually beat: 3 fights or more, and more of them won by the humans than by the boss.",
+        "css_zescape.easy_map_points_lost": "Skill everybody who was a human loses when the zombies win the round on an easy map, on a full server. Not the Mother Zombies, nor who joined as a zombie. 0: nothing.",
+        "css_zescape.easy_map_win_percent": "A map is easy when the humans won at least this percent of its rounds.",
+        "css_zescape.easy_map_rounds": "...and it has at least this many rounds won by a side.",
         "css_zescape.loss_from_points": "Players with less skill than this lose nothing. 0: everybody can lose.",
         "css_zescape.loss_floor_points": "No loss takes anybody below this skill.",
         "css_zescape.loss_round_most": "The most skill one player loses in a round, everything together. 0: no limit.",
         "css_zescape.loss_room": "The most a player can still lose now.",
         "css_zescape.loss_told": "What a player who lost points is told, before what for (being infected, losing to a boss...). loss is how many.",
         "css_zescape.mother_left_told": "What everybody is told when a Mother Zombie leaves and loses points for it. loss is how many.",
+        "css_zescape.easy_map": "Whether the map being played is one the humans usually win.",
+        "css_zescape.easy_map_loss": "What a round the humans lose costs each of them on this map, with the players on now.",
         "css_zescape.infected_loss": "What being infected costs with the players on now.",
         "css_zescape.mother_left_loss": "What leaving as a Mother Zombie costs with the players on now.",
         "css_zescape.mother_loss": "What the humans' win costs a Mother Zombie with the players on now.",
@@ -5579,6 +5652,11 @@
         "css_zescape.loss_room": {"display_name": "What a player can still lose", "category": "Points lost"},
         "css_zescape.loss_told": {"display_name": "What a loss says in chat", "category": "Points lost"},
         "css_zescape.mother_left_told": {"display_name": "What everybody is told of a Mother Zombie who left", "category": "Points lost"},
+        "css_zescape.easy_map_points_lost": {"display_name": "Points lost for losing a round on an easy map", "category": "Points lost"},
+        "css_zescape.easy_map_win_percent": {"display_name": "Rounds the humans win on an easy map (%)", "category": "Points lost"},
+        "css_zescape.easy_map_rounds": {"display_name": "Rounds a map needs to be called easy", "category": "Points lost"},
+        "css_zescape.easy_map": {"display_name": "Is this an easy map", "category": "Points lost"},
+        "css_zescape.easy_map_loss": {"display_name": "Loss of a round on an easy map", "category": "Points lost"},
         "css_zescape.infected_loss": {"display_name": "Loss of an infection", "category": "Points lost"},
         "css_zescape.mother_left_loss": {"display_name": "Loss of a Mother Zombie who leaves", "category": "Points lost"},
         "css_zescape.mother_loss": {"display_name": "Loss of a Mother Zombie's round", "category": "Points lost"},

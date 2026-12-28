@@ -5,7 +5,7 @@
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
     - A human gets a point for so much damage to zombies (`human_damage_needed`), more with more active players and on a map that is played more: 4000 to 8000 on a Normal map with 64 players, and never less than what 32 players need. A round gives 5 points for it at most with a full server, fewer with fewer players (`defending_round_most`). [The tables](../packs/formulas.md#2-how-many-are-playing).
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
-    - A few things cost points: being infected 1, a boss that wipes the humans 1 or 2, a round lost as a Mother Zombie 1, leaving as a Mother Zombie 5. Never more than 5 in a round, and nothing below 1500 points ([below](#what-costs-points)).
+    - A few things cost points: being infected 1, a boss that wipes the humans 1 or 2, a round lost on an easy map 2 or as a Mother Zombie 1, leaving as a Mother Zombie 5. Never more than 5 in a round, and nothing below 1500 points ([below](#what-costs-points)).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
 
 Every number is on the server's **Formulas** or **Configuration** page. The keys start with `css_zescape.`.
@@ -114,8 +114,13 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 | A zombie infects or kills you | **-1** | `infected_points_lost` |
 | A boss wipes the humans, and you were alive when the fight began | **-1** | `boss_wipe_points_lost` |
 | The same with a boss the humans usually beat (3 fights or more, most of them won by the humans) | **-2** | `boss_wipe_easy_points_lost` |
+| The zombies win the round on an **easy map**, and you were a human in it | **-2** | `easy_map_points_lost` |
 | The humans win and you were a Mother Zombie | **-1** | `mother_loss_points_lost` |
 | You leave as a Mother Zombie before the round ends | **-5**, and everybody is told | `mother_left_points_lost` |
+
+A map is **easy** when the humans won 60% of its rounds or more (`easy_map_win_percent`), over 10 rounds at least
+(`easy_map_rounds`): **Humans win (%)** on the map's page. Everybody the round took as a human loses it - infected, killed by a
+boss or by the map, or still alive at its end - and never a Mother Zombie or somebody who joined as a zombie.
 
 `0` turns one off. What limits them, for everybody:
 
