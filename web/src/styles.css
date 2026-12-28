@@ -1082,63 +1082,6 @@ textarea:focus-visible,
   }
 }
 
-/* ---- the Website page's layout choice: each layout as a sketch of the page -------------------------------- */
-.layout-options {
-  display: grid;
-  gap: var(--space-2);
-  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
-}
-
-.layout-option {
-  align-items: flex-start;
-}
-
-.layout-sketch {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  display: grid;
-  flex: none;
-  gap: 3px;
-  grid-auto-rows: 7px;
-  padding: 5px;
-  width: 4.2rem;
-}
-
-.layout-sketch > span {
-  background: var(--border-strong);
-  border-radius: 2px;
-}
-
-.layout-sketch .lead {
-  background: var(--accent);
-  grid-row: span 2;
-}
-
-.layout-sketch .block {
-  grid-row: span 2;
-}
-
-.layout-sketch .pair {
-  background: linear-gradient(90deg, var(--border-strong) 48%, transparent 48% 52%, var(--border-strong) 52%);
-}
-
-.layout-sketch .fold {
-  background: none;
-  border: 1px dashed var(--border-strong);
-  height: 5px;
-}
-
-.layout-sketch .row-bar {
-  background: var(--accent);
-  height: 5px;
-}
-
-.layout-sketch .tiles {
-  background: repeating-linear-gradient(90deg, var(--text-muted) 0 22%, transparent 22% 26%);
-  opacity: 0.6;
-}
-
 /* a section folded by the operator (PageSections.tsx): what it holds is already a card, so inside the fold it
    loses its own frame rather than drawing a card in a card */
 .folded-section > .card-body > .card,
@@ -2229,12 +2172,6 @@ textarea.input {
   grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
 }
 
-.inline-field {
-  align-items: center;
-  display: flex;
-  gap: 0.4rem;
-}
-
 .checkbox {
   align-items: center;
   cursor: pointer;
@@ -2342,11 +2279,6 @@ textarea.input {
   padding: var(--space-5) var(--space-4);
 }
 
-.state.center-block {
-  flex-direction: column;
-  text-align: center;
-}
-
 .state.error {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
@@ -2374,29 +2306,11 @@ textarea.input {
   }
 }
 
-/* a placeholder shaped like the thing that is loading */
-.skeleton {
-  animation: pulse 1.4s ease-in-out infinite;
-  background: var(--bg-raised);
-  border-radius: var(--radius-xs);
-  height: 1rem;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
     border-color: var(--accent);
     border-top-color: var(--border);
-  }
-
-  .skeleton {
-    animation: none;
   }
 
   .tile,
@@ -4548,7 +4462,7 @@ a + .dot-label {
 
   html:has(.summary-sheet),
   body:has(.summary-sheet),
-  body:has(.summary-sheet) :is(.app, .layout, .content, .page-enter) {
+  body:has(.summary-sheet) :is(.layout, .content, .page-enter) {
     animation: none;
     background: var(--sheet-bg, #ffffff) !important;
     display: block;
@@ -6587,21 +6501,6 @@ a.team-player-name {
   color: var(--danger, var(--accent));
 }
 
-/* the main stat's reasons (#363): a reason is a button that narrows the log to it */
-.link-button {
-  background: none;
-  border: 0;
-  color: var(--accent);
-  cursor: pointer;
-  font: inherit;
-  padding: 0;
-  text-align: left;
-}
-
-.link-button:hover {
-  text-decoration: underline;
-}
-
 .stat-change-chosen > td {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
@@ -7057,13 +6956,6 @@ a.team-player-name {
 .period-open-name {
   font-weight: 650;
   min-width: 0;
-}
-
-.period-open-scope {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  margin: 0;
-  padding: 0 0.6rem 0.3rem;
 }
 
 .period-open-figures {
@@ -7935,29 +7827,6 @@ td:not(.numeric) > .bar-cell {
 
 .podium-place.place-3 {
   border-color: color-mix(in srgb, var(--bronze) 45%, var(--border));
-}
-
-.podium-medal {
-  border-radius: var(--radius-pill, 999px);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  margin-bottom: 0.2rem;
-  padding: 0.1rem 0.6rem;
-}
-
-.place-1 .podium-medal {
-  background: color-mix(in srgb, var(--gold) 22%, transparent);
-  color: var(--gold);
-}
-
-.place-2 .podium-medal {
-  background: color-mix(in srgb, var(--silver) 20%, transparent);
-  color: var(--silver);
-}
-
-.place-3 .podium-medal {
-  background: color-mix(in srgb, var(--bronze) 20%, transparent);
-  color: var(--bronze);
 }
 
 .podium-name {
@@ -9535,8 +9404,7 @@ input.toggle:focus-visible {
   text-shadow: 0 0 32px rgb(144 133 233 / 38%);
 }
 
-:root:is([data-theme="aurora"], [data-base-theme="aurora"]) h2,
-:root:is([data-theme="aurora"], [data-base-theme="aurora"]) .card-title {
+:root:is([data-theme="aurora"], [data-base-theme="aurora"]) h2 {
   letter-spacing: -0.015em;
 }
 
@@ -9785,9 +9653,6 @@ input.toggle:focus-visible {
 .formula-number {
   font-size: 1.05rem;
 }
-.formula-case-list li {
-  line-height: 1.5;
-}
 /* Normal mode: a case per line, its name and its number */
 .formula-cases {
   display: grid;
@@ -9870,38 +9735,6 @@ input.toggle:focus-visible {
   }
 }
 
-/* A tab's panel comes in from the side of the tab that was picked (the Formulas page's categories, the formula
-   editor's Number / If-elif-else / Expression): a short slide and fade, keyed on the tab so it plays on every switch. */
-.tab-panel-in {
-  animation: tab-panel-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.tab-panel-in[data-direction="back"] {
-  animation-name: tab-panel-in-back;
-}
-@keyframes tab-panel-in {
-  from {
-    opacity: 0;
-    transform: translateX(14px);
-  }
-}
-@keyframes tab-panel-in-back {
-  from {
-    opacity: 0;
-    transform: translateX(-14px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tab-panel-in,
-  .tab-panel-in[data-direction="back"] {
-    animation: tab-panel-fade 0.12s linear both;
-  }
-  @keyframes tab-panel-fade {
-    from {
-      opacity: 0;
-    }
-  }
-}
-
 /* ---- the categories (sections) of a type's stats and infos (entity/sections.py) -------------------------------
    The entity page's main stat heads its stats tab, in no category; the type page lists its definitions under a row
    per category; CategoriesEditor.tsx adds, renames, orders and removes them. */
@@ -9914,15 +9747,6 @@ input.toggle:focus-visible {
 .main-stat-value {
   font-size: 1.6rem;
   font-variant-numeric: tabular-nums;
-}
-.table-group-row td {
-  background: var(--bg-subtle, transparent);
-  border-top: 1px solid var(--border);
-  font-size: 0.85rem;
-  letter-spacing: 0.02em;
-  padding-bottom: 0.35rem;
-  padding-top: 0.6rem;
-  text-transform: uppercase;
 }
 .categories-editor {
   display: grid;
