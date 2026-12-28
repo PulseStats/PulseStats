@@ -43,6 +43,14 @@ class PenaltyTests(ZeServer):
         await self.infect(BOB, attacker=None, mother=True)
         self.assertEqual(self.skills(), (2000,) * 4)
 
+    async def test_spawning_as_a_zombie_costs_nothing(self):
+        await self.begin(mother_zombie_win_points=0)
+        await self.infect(BOB, attacker=None, mother=False)                        # nobody infected them
+        await self.push("player_team", player=BOB, team="zombies", oldteam="humans")
+        self.assertEqual(self.skills(), (2000,) * 4)
+        self.assertEqual(await self.told("You lost"), 0)
+        self.assertEqual((await self.lose(30, 10))[1], 0)                          # nor were they a human of the round
+
     async def test_a_boss_that_wipes_the_humans(self):
         await self.begin()
         # Dave was dead when the fight began, Alice is the zombie
@@ -120,10 +128,10 @@ class PenaltyTests(ZeServer):
             "infected", "mother_left", "mother_loss", "boss_wipe", "boss_wipe_easy")})
         await self.infect(ALICE, attacker=None, mother=True)
         await self.boss()
-        await self.push("player_infect", victim=CARL)
+        await self.infect(CARL, attacker=DAVE)
         await self.push("round_end", team="humans", winner="humans", map="ze_test", duration=300)
         await self.push("mother_zombie_left", player=ALICE)
-        self.assertEqual(self.skills(), (2000,) * 4)
+        self.assertEqual(self.skills(), (2000, 2000, 2000, 2001))                  # Dave got 1 for infecting Carl
         self.assertEqual(await self.told("lost"), 0)
 
     async def lose(self, wins, losses, **data):

@@ -111,7 +111,7 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 | What happened | On a full server | Key |
 |---|---|---|
-| A zombie infects or kills you | **-1** | `infected_points_lost` |
+| A zombie infects or kills you (not turning into one with nobody infecting you) | **-1** | `infected_points_lost` |
 | A boss wipes the humans, and you were alive when the fight began | **-1** | `boss_wipe_points_lost` |
 | The same with a boss the humans usually beat (3 fights or more, most of them won by the humans) | **-2** | `boss_wipe_easy_points_lost` |
 | The zombies win the round on an **easy map**, and you were a human in it | **-2** | `easy_map_points_lost` |
@@ -120,7 +120,7 @@ one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 A map is **easy** when the humans won 60% of its rounds or more (`easy_map_win_percent`), over 10 rounds at least
 (`easy_map_rounds`): **Humans win (%)** on the map's page. Everybody the round took as a human loses it - infected, killed by a
-boss or by the map, or still alive at its end - and never a Mother Zombie or somebody who joined as a zombie.
+boss or by the map, or still alive at its end - and never a Mother Zombie or somebody who joined or spawned as a zombie.
 
 `0` turns one off. What limits them, for everybody:
 
