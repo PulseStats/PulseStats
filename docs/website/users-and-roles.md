@@ -85,7 +85,7 @@ A few rules keep the permissions honest:
   address and username: signing in to your own account clears your address, not the guesses it made at another
   one. An IPv6 address counts by its /64. A sign-in is counted as soon as it starts, so parallel requests do not
   get around it, and only a couple of passwords are checked at a time, so a burst of logins queues instead of
-  slowing the whole website down.
+  slowing the whole website down. The current password asked for when you change yours counts as a sign-in too.
 * A username is never locked for everybody: when it fails ten times the limit in a minute, from many addresses,
   only the addresses that already failed for it are refused. You can always sign in with the right password from
   an address that has not been guessing.

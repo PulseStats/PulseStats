@@ -1513,6 +1513,39 @@ class ReviewFixesTests(WebBase):
         await client.login("admin", "wrong")
         self.assertEqual((await client.login("admin", ADMIN_PASSWORD)).status, 429)
 
+    async def test_a_name_the_database_finds_loosely_is_not_another_way_in(self):
+        """MySQL finds 'admin' for 'admin ': the throttle counts them apart, so only the name itself signs in."""
+        exact = self.web_repo.get_user_by_username
+        with mock.patch.object(self.web_repo, "get_user_by_username", lambda name: exact(name.rstrip(" ").lower())):
+            self.assertEqual((await self.web.login("admin  ", ADMIN_PASSWORD)).status, 401)
+            # another case is the same name for the throttle: whether it exists is up to the column's collation
+            self.assertEqual((await self.web.login("Admin", ADMIN_PASSWORD)).status, 200)
+            self.assertEqual((await self.web.login("admin", ADMIN_PASSWORD)).status, 200)
+
+    async def test_the_current_password_of_a_change_is_throttled(self):
+        client = await self.as_role(perms.VIEWER_ROLE)
+        self.context.throttle.max_attempts = 3
+
+        async def change(current: str) -> int:
+            return (await client.post("/api/auth/password", {"current_password": current,
+                                                             "new_password": "a-new-password"})).status
+
+        with self.assertLogs("pulsestats.webapi", "INFO") as logs:
+            self.assertEqual([await change("wrong") for _ in range(3)], [403] * 3)
+        self.assertIn("wrong current password for 'tester'", logs.output[0])
+        self.assertEqual(await change("tester-password"), 429)
+
+    async def test_a_right_current_password_clears_the_wrong_ones(self):
+        client = await self.as_role(perms.VIEWER_ROLE)
+        self.context.throttle.max_attempts = 3
+        body = {"current_password": "wrong", "new_password": "a-new-password"}
+        for _ in range(2):
+            self.assertEqual((await client.post("/api/auth/password", body)).status, 403)
+        changed = await client.post("/api/auth/password", {**body, "current_password": "tester-password"})
+        self.assertEqual(changed.status, 200, changed.text)
+        for _ in range(3):
+            self.assertEqual((await client.post("/api/auth/password", body)).status, 403)
+
     async def test_nobody_can_lock_the_administrator_out(self):
         """
         Wrong passwords for 'admin' from many addresses: past the username's ceiling, the addresses that failed
