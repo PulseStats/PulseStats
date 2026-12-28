@@ -19,7 +19,7 @@ from tests.test_web_api import WebBase
 COUNTRIES = "/api/servers/test1/entity-types/country/entities"
 
 
-class CountryCombinedStatsTests(WebBase):
+class CountryCombinedBase(WebBase):
     """The CountryPlayerTests fixture - Alice and Bob from FR, Carol from DE - with Carol out-killing France."""
 
     # borrowed rather than inherited, so the tests of #152 do not run a second time from this module
@@ -56,6 +56,8 @@ class CountryCombinedStatsTests(WebBase):
     def combined(rows, key):
         return {stat["stat_key"]: stat for stat in rows}[key]
 
+
+class CountryCombinedStatsTests(CountryCombinedBase):
     # ---------------------------------------------------------------- the listing of countries
     async def test_the_listing_carries_the_players_main_stats_added_up(self):
         payload = (await self.web.get(COUNTRIES)).json()

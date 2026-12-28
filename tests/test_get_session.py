@@ -13,7 +13,7 @@ from tests.test_integration import A, B, death
 from tests.test_periods_awards import PeriodBase
 
 
-class SessionTests(PeriodBase):
+class SessionBase(PeriodBase):
     async def session(self, target=A, **fields):
         reply = await self.c.request({"method": "get", "get": {"type": "session", "target_name": target, **fields}})
         self.assertTrue(reply["success"], reply)
@@ -22,6 +22,8 @@ class SessionTests(PeriodBase):
     def changed(self, data):
         return {change["stat_key"]: change for change in data["changes"]}
 
+
+class SessionTests(SessionBase):
     async def test_a_fresh_session_has_moved_nothing_they_played_for(self):
         """
         Connecting is itself part of the visit, so a `connections` counter legitimately moves; nothing they
@@ -122,7 +124,7 @@ class SessionTests(PeriodBase):
             self.assertNotIn(absent, data, absent)
 
 
-class SessionCategoriesAndPlayerInfoTests(SessionTests):
+class SessionCategoriesAndPlayerInfoTests(SessionBase):
     """
     `!session` opens in the categories `!stats` has (the type's sections), and `!stats`, `!rank`, `!points` and
     `!session` all carry a "Player info" category - their rank, their badge, their clan and country - which keeps

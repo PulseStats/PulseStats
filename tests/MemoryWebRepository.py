@@ -35,6 +35,7 @@ class MemoryWebRepository:
         self.audit: list[dict] = []
         self.server_config_overrides: dict[tuple[int, str], Any] = {}
         self.deleted_entities: list[int] = []
+        self._ruled_names: dict[int, tuple[int, str]] = {}     # _entity_ids() as _ruled_out() last read it
         self._next = {"roles": 0, "users": 0, "sessions": 0, "audit": 0, "schedules": 0, "games": 0, "servers": 0,
                       "countdowns": 0, "webhooks": 0, "stat_pauses": 0}
 
@@ -472,7 +473,9 @@ class MemoryWebRepository:
         """Like RankingRules.clause(): a player the server's ranking leaves out (a bot, one away too long)."""
         if rules is None or not rules.active:
             return False
-        target = (self._entity_ids().get(entity_id) or (None, None))[1]
+        if entity_id not in self._ruled_names:               # built once, not again for every player of a ranking
+            self._ruled_names = self._entity_ids()
+        target = (self._ruled_names.get(entity_id) or (None, None))[1]
         return not rules.keeps(target, (self.repository.players.get(entity_id) or {}).get("last_seen"))
 
     def stat_rank(self, stat_id: int, column: str, value: Any, entity_id: int | None = None,

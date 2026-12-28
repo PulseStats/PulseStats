@@ -169,7 +169,7 @@ class SignatureRenderTests(unittest.TestCase):
         self.assertTrue(0 <= sig.tint_hue("Bob") < 360)
 
 
-class SignatureApiTests(WebBase):
+class SignatureBase(WebBase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.game_client = await self.client()
@@ -195,6 +195,8 @@ class SignatureApiTests(WebBase):
         """
         self.server.entity_manager.player_entity_type.get_entity_by_targetname(target).data["image"] = image
 
+
+class SignatureApiTests(SignatureBase):
     # ---------------------------------------------------------------- it is an image
     async def test_it_answers_with_an_svg_a_browser_will_render(self):
         response = await self.fetch()
@@ -382,7 +384,7 @@ class SignatureApiTests(WebBase):
         self.assertNotIn("<script>", response.text)
 
 
-class SignatureDefaultsTests(SignatureApiTests):
+class SignatureDefaultsTests(SignatureBase):
     """The website's themes, the ranking's own columns and bars, and what a manager makes every card draw."""
 
     async def asyncSetUp(self):
