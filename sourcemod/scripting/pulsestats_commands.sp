@@ -6,6 +6,7 @@
  *                                      categories their stats are in (Combat, Weapons...); a category names one
  *   sm_rank [player]                   where they stand in the server's own ranking, and how big it is
  *   sm_badge [player]                  the badge they wear, and what the next one up the ladder takes
+ *   sm_badges                          every badge of the server, how many wear each, and the best players who do
  *   sm_top [stat]                      the best players, by the server's main stat by default, in a menu
  *   sm_getstats <type> [target]        an entity leaderboard or that entity's stats, in a menu
  *   sm_getserver                       this server's stats and main player stat, in a menu
@@ -79,6 +80,7 @@ char g_sHelp[][][] =
 	{ "stats", "your stats, rank and favourites" },
 	{ "pointsinfo", "the points each action gives now" },
 	{ "badge", "your badge and the next one" },
+	{ "badges", "every badge and who wears it" },
 	{ "session", "what you did since you joined" },
 	{ "awards", "the awards you have won" },
 	{ "top", "the best players" },
@@ -133,6 +135,8 @@ float g_fNextMenuStep[MAXPLAYERS + 1];
 #define PS_MENU_ENTITY "#entity"
 // a !compare menu's "Every stat" / "Leading stats" switch: "#compare\t<1 every stat, 0 not>\t<id,id,...>"
 #define PS_MENU_COMPARE "#compare"
+// where Back goes from the players who wear a badge (the section of RequestGroupTop): the ladder it is on, in !badges
+#define PS_MENU_BADGES "#badges"
 // as many players as the daemon (and the website's Compare page) puts side by side
 #define PS_COMPARE_MAX 4
 
@@ -150,6 +154,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_rank", Command_Stats, "sm_rank [player] [category] - sm_stats");
 	RegConsoleCmd("sm_points", Command_Stats, "sm_points [player] [category] - sm_stats");
 	RegConsoleCmd("sm_badge", Command_Badge, "sm_badge [player] - the badge they wear and what the next one takes");
+	RegConsoleCmd("sm_badges", Command_Badges, "sm_badges - every badge, how many players wear it, and who");
 	RegConsoleCmd("sm_top", Command_Top, "sm_top [stat] - the best players (default: server main stat)");
 	RegConsoleCmd("sm_getstats", Command_GetStats, "sm_getstats <type> [target] - an entity leaderboard or its stats");
 	RegConsoleCmd("sm_getserver", Command_GetServer, "sm_getserver - this server's stats, infos and config");
@@ -176,6 +181,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_psgetsession", Command_GetSession, "sm_psgetsession <player or SteamID> - sm_getsession");
 	RegConsoleCmd("sm_pspointsinfo", Command_PointsInfo, "sm_pspointsinfo - sm_pointsinfo");
 	RegConsoleCmd("sm_psbadge", Command_Badge, "sm_psbadge [player] - sm_badge");
+	RegConsoleCmd("sm_psbadges", Command_Badges, "sm_psbadges - sm_badges");
 	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
 	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
 	RegConsoleCmd("sm_pssession", Command_Session, "sm_pssession [player] - sm_session");
@@ -312,6 +318,13 @@ public Action Command_Badge(int client, int args)
 	char name[MAX_NAME_LENGTH];
 	if (TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_badge <player>"))
 		RequestBadge(client, id);
+	return Plugin_Handled;
+}
+
+/** sm_badges: the ladders, the badges of one, the best players who wear one of them. */
+public Action Command_Badges(int client, int args)
+{
+	RequestBadges(client, "");
 	return Plugin_Handled;
 }
 
@@ -789,6 +802,18 @@ void RequestBadge(int client, const char[] id)
 	Send(client, get, OnBadge, NewReply(client));
 }
 
+/** get badges: every ladder with its badges. `ladder` is the one to open (its type), "" for the list of them. */
+void RequestBadges(int client, const char[] ladder, bool enforceCooldown = true)
+{
+	if (!CanRun(client, enforceCooldown))
+		return;
+	PulseStatsJson get = new PulseStatsJson();
+	get.SetString("type", "badges");
+	DataPack pack = NewReply(client);
+	pack.WriteString(ladder);
+	Send(client, get, OnBadges, pack);
+}
+
 /** get awards: {"type": "awards", "entity_type": "player", "target_name": id, "limit": n}. */
 void RequestAwards(int client, const char[] id, const char[] name, bool enforceCooldown = true)
 {
@@ -1243,6 +1268,178 @@ void ReplyBadgeLadder(int client, const char[] name, PulseStatsJson ladder, cons
 		Reply(client, "%sThat is the highest one there is.", head);
 }
 
+/** !badges: the list of ladders, or the one asked for (the only one there is opens at once); lines in the console. */
+public void OnBadges(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char wanted[64];
+	pack.ReadString(wanted, sizeof(wanted));
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJsonArray ladders = result != null ? view_as<PulseStatsJsonArray>(result.GetObject("ladders")) : null;
+	if (ladders == null || ladders.Length == 0)
+		ReplyError(client, reply);
+	else
+	{
+		char type[64];
+		int open = ladders.Length == 1 ? 0 : -1;
+		for (int i = 0; i < ladders.Length; i++)
+		{
+			PulseStatsJson ladder = ladders.GetObject(i);
+			if (ladder == null)
+				continue;
+			GetJsonString(ladder, "entity_type", type, sizeof(type));
+			if (client == 0)
+				PrintBadges(client, ladder);
+			else if (StrEqual(type, wanted))
+				open = i;
+		}
+		if (client > 0 && open != -1)
+			ShowBadges(client, ladders.GetObject(open), ladders.Length > 1);
+		else if (client > 0)
+			ShowBadgeLadders(client, ladders);
+	}
+	if (reply != null)
+		PulseStats_CloseJson(reply);
+	SetCmdReplySource(previous);
+}
+
+/** "Playtime badges — 9 badges, 24 players" for each ladder. */
+void ShowBadgeLadders(int client, PulseStatsJsonArray ladders)
+{
+	char type[64];
+	char name[128];
+	char line[PS_MENU_ITEM_LENGTH];
+	Menu menu = new Menu(MenuHandler_Badges);
+	MenuTitle(menu, "Badges", "A player wears one of each kind");
+	for (int i = 0; i < ladders.Length; i++)
+	{
+		PulseStatsJson ladder = ladders.GetObject(i);
+		if (ladder == null)
+			continue;
+		GetJsonString(ladder, "entity_type", type, sizeof(type));
+		GetJsonString(ladder, "name", name, sizeof(name));
+		FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
+		PulseStatsJson badges = ladder.GetObject("badges");
+		int players = ladder.GetInt("players");
+		FormatEx(line, sizeof(line), "%s — %d badges, %d player%s", name, badges != null ? badges.Length : 0, players,
+			players == 1 ? "" : "s");
+		menu.AddItem(type, line);
+	}
+	DisplayPulseMenu(client, menu);
+}
+
+/** The badges of one ladder, the highest first: one that somebody wears opens the best players who do. */
+void ShowBadges(int client, PulseStatsJson ladder, bool several)
+{
+	char type[64];
+	char name[128];
+	char target[128];
+	char stat[64];
+	char line[PS_MENU_ITEM_LENGTH];
+	char info[PS_MENU_ITEM_LENGTH];
+	GetJsonString(ladder, "entity_type", type, sizeof(type));
+	GetJsonString(ladder, "name", name, sizeof(name));
+	FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
+	Menu menu = new Menu(MenuHandler_Badges);
+	menu.ExitBackButton = several;
+	MenuTitle(menu, name, "Pick a badge to see who wears it");
+	PulseStatsJsonArray badges = view_as<PulseStatsJsonArray>(ladder.GetObject("badges"));
+	for (int i = badges != null ? badges.Length - 1 : -1; i >= 0; i--)
+	{
+		PulseStatsJson badge = badges.GetObject(i);
+		if (badge == null)
+			continue;
+		BadgeLine(badge, line, sizeof(line));
+		if (badge.GetInt("players") < 1)
+		{
+			MenuLine(menu, line);
+			continue;
+		}
+		GetJsonString(badge, "target_name", target, sizeof(target));
+		GetJsonString(badge, "rank_stat", stat, sizeof(stat));
+		FitText(line, sizeof(line), PS_MENU_LINE_BYTES);
+		FormatEx(info, sizeof(info), "%s\t%s\t%s", type, target, stat);
+		menu.AddItem(info, line);
+	}
+	DisplayPulseMenu(client, menu);
+}
+
+/** The server console: one ladder, a line for each badge. */
+void PrintBadges(int client, PulseStatsJson ladder)
+{
+	char line[PS_MENU_ITEM_LENGTH];
+	GetJsonString(ladder, "name", line, sizeof(line));
+	Reply(client, "%s:", line);
+	PulseStatsJsonArray badges = view_as<PulseStatsJsonArray>(ladder.GetObject("badges"));
+	for (int i = badges != null ? badges.Length - 1 : -1; i >= 0; i--)
+	{
+		PulseStatsJson badge = badges.GetObject(i);
+		if (badge == null)
+			continue;
+		BadgeLine(badge, line, sizeof(line));
+		Reply(client, "  %s", line);
+	}
+}
+
+/** "Elite — 10 players  (3000 Skill)", "Recruit — 5 players  (everyone)", "Legend — nobody yet  (30000 Skill)". */
+void BadgeLine(PulseStatsJson badge, char[] buffer, int maxlen)
+{
+	char name[128];
+	char needed[96];
+	char stat[64];
+	char worn[32];
+	GetJsonString(badge, "name", name, sizeof(name));
+	GetJsonString(badge, "needed_text", needed, sizeof(needed));
+	GetJsonString(badge, "stat_name", stat, sizeof(stat));
+	FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
+	if (StrEqual(needed, "0") || StrEqual(needed, "0s"))
+		strcopy(needed, sizeof(needed), "everyone");
+	else
+		Format(needed, sizeof(needed), "%s %s", needed, stat);
+	int players = badge.GetInt("players");
+	if (players < 1)
+		strcopy(worn, sizeof(worn), "nobody yet");
+	else
+		FormatEx(worn, sizeof(worn), "%d player%s", players, players == 1 ? "" : "s");
+	FormatEx(buffer, maxlen, "%s — %s  (%s)", name, worn, needed);
+}
+
+/** A ladder ("<type>") opens its badges, a badge ("<type>\t<badge>\t<stat>") the best players who wear it. */
+public int MenuHandler_Badges(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack && client > 0)
+	{
+		RequestBadges(client, "", false);
+		return 0;
+	}
+	if (action != MenuAction_Select || client < 1)
+		return 0;
+	char info[PS_MENU_ITEM_LENGTH];
+	char parts[3][128];
+	int style;
+	menu.GetItem(item, info, sizeof(info), style);
+	if (style == ITEMDRAW_DISABLED || info[0] == '\0')
+		return 0;
+	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) == 3)
+		RequestGroupTop(client, parts[0], parts[1], parts[2], PS_MENU_BADGES);
+	else
+		RequestBadges(client, parts[0], false);
+	return 0;
+}
+
 /** One clan or country (#381): a menu of its members' stats together and per member; lines in the console. */
 public void OnGroup(int request_id, bool success, const char[] response, any data)
 {
@@ -1312,7 +1509,7 @@ public void OnGroupTop(int request_id, bool success, const char[] response, any 
 		FormatEx(info, sizeof(info), "back\t%s\t%s\t%s", section, type, target);
 		menu.AddItem(info, "", ITEMDRAW_IGNORE);
 		menu.ExitBackButton = true;
-		FormatEx(title, sizeof(title), "Top %s of %s", members, name);
+		FormatEx(title, sizeof(title), StrEqual(section, PS_MENU_BADGES) ? "Top %s wearing %s" : "Top %s of %s", members, name);
 		FormatEx(line, sizeof(line), "Ranked by %s", stat);
 		MenuTitle(menu, title, line);
 		AddMembersToMenu(menu, memberType, view_as<PulseStatsJsonArray>(result.GetObject("rows")));
@@ -1712,7 +1909,12 @@ public int MenuHandler_Group(Menu menu, MenuAction action, int client, int item)
 	{
 		menu.GetItem(0, info, sizeof(info), style);
 		if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) == 4 && StrEqual(parts[0], "back"))
-			RequestGroup(client, parts[2], "", parts[3], "", false, parts[1]);
+		{
+			if (StrEqual(parts[1], PS_MENU_BADGES))
+				RequestBadges(client, parts[2], false);
+			else
+				RequestGroup(client, parts[2], "", parts[3], "", false, parts[1]);
+		}
 		return 0;
 	}
 	if (action != MenuAction_Select || client < 1)

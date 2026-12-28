@@ -169,6 +169,27 @@ class BadgeTests(PackBase):
         self.assertEqual(data["badge"]["target_name"], "legend")
         self.assertIsNone(data["next"])
 
+    async def test_in_game_every_badge_says_how_many_wear_it(self):
+        """!badges: every ladder, its badges lowest first; the wearers of one are the leaderboard of its group."""
+        await self.join(A, "ct")
+        await self.join(B, "t")
+        manager = self.server.entity_manager
+        manager.player_entity_type.get_entity_by_targetname(A).set_stat_value("skill", 1600)
+        await self.push("player_death", **death(self.seq + 1, B, A)["data"])
+        ladders = (await self.get("badges"))["ladders"]
+        self.assertEqual([ladder["entity_type"] for ladder in ladders], ["badge", "playtime_badge"])
+        skill, playtime = ladders
+        self.assertEqual([badge["target_name"] for badge in skill["badges"]], LADDER)
+        self.assertEqual({badge["target_name"]: badge["players"] for badge in skill["badges"] if badge["players"]},
+                         {"recruit": 1, "soldier": 1})
+        self.assertEqual(skill["players"], 2)
+        # who wears one is ranked by the stat its ladder is about
+        self.assertEqual({badge["rank_stat"] for badge in playtime["badges"]}, {"active_playtime"})
+        for target, wearer in (("soldier", A), ("recruit", B)):
+            reply = await self.c.request({"method": "get", "get": {
+                "type": "leaderboard", "stat_key": "skill", "group": {"entity_type": "badge", "target_name": target}}})
+            self.assertEqual([row["target_name"] for row in reply["data"]["rows"]], [wearer], reply)
+
     async def test_a_server_without_badges_says_so(self):
         await self.join(A, "ct")
         for code in ("badge", "playtime_badge"):
@@ -177,6 +198,8 @@ class BadgeTests(PackBase):
         self.assertFalse(reply["success"], reply)
         self.assertIn("no badges", reply["error"]["message"])
         self.assertIsNone((await self.get("rank"))["badge"])
+        reply = await self.c.request({"method": "get", "get": {"type": "badges"}})
+        self.assertIn("no badges", reply["error"]["message"])
 
     async def test_without_badges_a_player_wears_none(self):
         await self.join(A, "ct")

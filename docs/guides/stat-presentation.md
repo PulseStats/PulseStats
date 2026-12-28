@@ -395,7 +395,7 @@ kills never takes the place of the one for skill. The packs ship two, the skill 
   takes - hours for a time. A badge without a picture gets one of the standard emblems.
 - **Edit** and **Delete** on every ladder, the packs' too. Loading a pack again brings back what was removed from its own.
 
-A new ladder is on the players' profiles, the overview, their ranking table (**Add a column**), `!badge` and `!stats` at once,
+A new ladder is on the players' profiles, the overview, their ranking table (**Add a column**), `!badge`, `!badges` and `!stats` at once,
 and a badge earned is announced in chat if the ladder says so. The players get theirs within seconds, the offline ones too.
 
 A pack can still put badges about different stats on one ladder: a player then wears the highest one by **Order** they
