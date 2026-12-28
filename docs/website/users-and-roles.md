@@ -74,7 +74,8 @@ that is a credential (`Steam.WebAPIKey`) is masked there, down to its last four 
 A few rules keep the permissions honest:
 
 * A role or a user can only be given what the person doing it holds: `users.manage` or `roles.manage` alone cannot
-  create an administrator, and a user can only be edited by someone whose role covers theirs.
+  create an administrator, and a user can only be edited by someone whose role covers theirs. `*` is only covered by
+  `*`: a role with every single permission is not an administrator and cannot make one.
 * The `WebAPI.*`, `PulseStats.*` and `Logging.*` settings (who gets in, where the daemon listens and logs, which game
   servers may connect) can only be written by a role with `*`.
 * A browser write (session cookie) must carry an `X-Requested-With` header, which the panel always sends and another

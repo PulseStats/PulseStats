@@ -1453,6 +1453,24 @@ class ReviewFixesTests(WebBase):
         create = await client.post("/api/roles", {"name": "Sneaky", "permissions": ["users.manage"]})
         self.assertEqual(create.status, 403, create.text)
 
+    async def test_every_permission_but_the_wildcard_cannot_hand_out_the_wildcard(self):
+        client = await self.custom_role("Nearly", list(perms.ALL_PERMISSIONS), "nearly")
+        me = (await client.get("/api/auth/me")).json()
+        administrator = self.web_repo.get_role_by_name(perms.ADMINISTRATOR_ROLE)
+        admin = self.web_repo.get_user_by_username("admin")
+        for method, path, body in (
+                ("PATCH", f"/api/users/{me['id']}", {"role": perms.ADMINISTRATOR_ROLE}),
+                ("PATCH", f"/api/users/{admin['id']}", {"password": "taken-over-1"}),
+                ("POST", "/api/users", {"username": "bob", "password": "bob-password-1",
+                                        "role": perms.ADMINISTRATOR_ROLE}),
+                ("POST", "/api/roles", {"name": "Sneaky", "permissions": ["*"]}),
+                ("PATCH", f"/api/roles/{administrator['id']}", {"description": "Mine"})):
+            response = await client.request(method, path, json_body=body)
+            self.assertEqual(response.status, 403, f"{method} {path}: {response.text}")
+        # what it holds, it may still hand out
+        created = await client.post("/api/roles", {"name": "Servers", "permissions": ["servers.*"]})
+        self.assertEqual(created.status, 201, created.text)
+
     async def test_settings_manage_cannot_change_who_gets_in(self):
         client = await self.custom_role("Settings admins", ["panel.view", "settings.view", "settings.manage"], "settingsadmin")
         response = await client.put("/api/settings", {"values": {"WebAPI.AnonymousRole": perms.ADMINISTRATOR_ROLE}})
