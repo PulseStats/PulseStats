@@ -68,8 +68,12 @@ export function isBranches(value: unknown): value is BranchItem[] {
   );
 }
 
-/** A value as the text of a field: an expression as it is written, a number as the number. */
+/**
+ * A value as the text of a field: an expression as it is written, a number as the number. Never as it is displayed
+ * (1500 as "1,500", 0.125 as "0.13"): what a field holds is read back and saved.
+ */
 export function valueText(value: unknown): string {
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
   return typeof value === "string" ? value : value === undefined || value === null ? "" : formatValue(value);
 }
 
