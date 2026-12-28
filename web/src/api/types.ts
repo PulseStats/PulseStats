@@ -166,6 +166,8 @@ export interface EntityTypeSummary {
    * which a pack can set with `{"is_log": true}`), because the panel never sees the hidden definitions.
    */
   is_log: boolean;
+  /** Its entities are the badges of one ladder: listed together on the Badges page. */
+  is_badge_ladder?: boolean;
   stats_count: number;
   infos_count: number;
   cached_entities: number;
@@ -263,6 +265,35 @@ export interface OpenPeriod {
   is_open: boolean;
 }
 
+/** One ladder of badges, as its editor reads it (GET .../badge-ladders). */
+export interface BadgeLadderDetail {
+  code: string;
+  info_key: string;
+  display_name: string;
+  badge_name: string;
+  /** the stat it climbs; null when its badges are about several */
+  stat: string | null;
+  stat_name: string | null;
+  stat_type: string | null;
+  from_pack: boolean;
+  announced: boolean;
+  badges: {
+    target_name: string;
+    name: string;
+    image: string | null;
+    stat: string;
+    needed: number;
+    order: number;
+    players: number;
+  }[];
+}
+
+export interface BadgeLadders {
+  items: BadgeLadderDetail[];
+  /** the stats a ladder can be about */
+  stats: { stat_key: string; display_name: string; type: string }[];
+}
+
 export interface ServerDetail extends ServerSummary {
   /** The server's own entity — a server is an entity with stats like anything else, when the pack defines one. */
   entity?: EntityDetail;
@@ -271,7 +302,7 @@ export interface ServerDetail extends ServerSummary {
     on_overview: boolean;
     stats: Record<string, { display_name: string; type: string }>;
     /** Every ladder a player climbs - the badges, the playtime badges -, each one a section of the overview. */
-    ladders?: { entity_type: string; display_name: string }[];
+    ladders?: { entity_type: string; display_name: string; info_key?: string }[];
   };
   last_seq: number;
   buffered_events: number;
@@ -464,6 +495,8 @@ export interface EntityDetail {
   /** Every ranking its type gives it, with whether this entity hides it (`data.hidden_links`): the editor's list. */
   type_links?: (EntityLinkSummary & { hidden: boolean })[];
   /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
+  /** Players: the badge they wear on each ladder (the skill one, the playtime one, an admin's own). */
+  badges?: { entity_type: string; label: string; target_name: string; name: string; image: string | null }[];
   favourites: Favourite[];
   /**
    * How many players are from here. Countries only: a country counts no stat of its own - nothing in a game

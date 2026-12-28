@@ -215,6 +215,15 @@ export default function Layout() {
     children: typeItems.filter((part) => part.subtype?.of === type.code).map(typeChild),
   });
   const playerParts = typeItems.filter((type) => playerType && type.subtype?.of === playerType && !type.is_player);
+  // every ladder of badges is one entry, the Badges page: which has them all, however many an admin made
+  const badgeTypes = playerParts.filter((type) => type.is_badge_ladder);
+  const playerChildren: NavChild[] = [
+    ...(badgeTypes.length > 0 || (schemaEditor && playerType)
+      ? [{ to: `/servers/${current}/badges`, label: "Badges", image: badgeTypes[0]?.type_image ?? "/api/images/types/badge.svg",
+           children: [] }]
+      : []),
+    ...playerParts.filter((type) => !type.is_badge_ladder).map(typeChild),
+  ];
   const listedCodes = new Set(typeItems.map((type) => type.code));
   const topTypes = typeItems.filter(
     (type) => !playerParts.includes(type) && !(type.subtype && listedCodes.has(type.subtype.of)),
@@ -224,7 +233,7 @@ export default function Layout() {
     ? [
         { to: `/servers/${current}`, label: "Overview", icon: <IconServer />, permission: "servers.view", end: true },
         { to: `/servers/${current}/players`, label: "Players", icon: <IconPlayers />, permission: "players.view",
-          children: playerParts.map(typeChild) },
+          children: playerChildren },
         { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view",
           end: true, children: topTypes.map(typeChild) },
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },

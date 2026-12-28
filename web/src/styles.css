@@ -10240,3 +10240,49 @@ td .message-preview {
     position: absolute;
   }
 }
+
+/* ---- badges: what a player wears under their name, and the editor of a ladder (pages/BadgesPage.tsx) ---- */
+.worn-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-1) 0 0;
+}
+.ladder-form-head {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+}
+.ladder-steps {
+  display: grid;
+  gap: var(--space-2);
+}
+.ladder-step {
+  align-items: center;
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: 2.75rem minmax(0, 1.6fr) minmax(6rem, 1fr) auto;
+}
+.ladder-step > :last-child { min-width: 2.25rem; }
+.ladder-step-head { font-size: var(--fs-sm); }
+.ladder-step-picture {
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  height: 2.75rem;
+  justify-content: center;
+  padding: 4px;
+}
+.ladder-step-picture:hover,
+.ladder-step-picture[aria-expanded="true"] { border-color: var(--accent); }
+.ladder-step-picture img {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+.ladder-step-image { padding: var(--space-2) 0 var(--space-2) 3.5rem; }
+.ladder-step-add { justify-self: start; }

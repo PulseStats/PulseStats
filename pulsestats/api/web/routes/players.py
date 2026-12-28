@@ -1448,6 +1448,13 @@ async def get_player(
         payload["favourites"] + favourites)
     payload["favourites"] = ser.visible_favourites(server, payload["favourites"], include_hidden,
                                                    restricted_allowed(viewer))
+    # the badge they wear on each ladder they climb, the way `infos` names it
+    infos_by_key = {info["info_key"]: info for info in payload.get("infos") or []}
+    payload["badges"] = [
+        {"entity_type": ladder.code, "label": definition.display_name, "target_name": worn["value"],
+         "name": worn.get("display") or worn["value"], "image": worn.get("image")}
+        for definition, ladder in server.entity_manager.badge_ladders()
+        if can_see_type(server, ladder, viewer) and (worn := infos_by_key.get(definition.info_key)) and worn.get("value")]
     payload["breakdowns"] = breakdowns.describe_types(server, viewer)
     # the logs that are about this player - their chat history (#202). The rows are already an entity type with
     # an info pointing here, so the profile only has to say which types those are; the listing of one narrowed

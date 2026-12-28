@@ -66,6 +66,7 @@ const PlayerPage = page(() => import("./pages/PlayerPage"));
 const PlayersPage = page(() => import("./pages/PlayersPage"));
 const RolesPage = page(() => import("./pages/RolesPage"));
 const SearchPage = page(() => import("./pages/SearchPage"));
+const BadgesPage = page(() => import("./pages/BadgesPage"));
 const CountdownsPage = page(() => import("./pages/CountdownsPage"));
 const WebhooksPage = page(() => import("./pages/WebhooksPage"));
 const SchedulesPage = page(() => import("./pages/SchedulesPage"));
@@ -106,6 +107,7 @@ export default function App() {
           path="servers/:serverRef/types/:code/:targetName/favourites/:group"
           element={guarded(["entities.view", "players.view"], <FavouritePage />)}
         />
+        <Route path="servers/:serverRef/badges" element={guarded(["definitions.view"], <BadgesPage />)} />
         <Route path="servers/:serverRef/types" element={guarded(["definitions.view"], <EntityTypesPage />)} />
         <Route path="servers/:serverRef/types/:code" element={guarded(["definitions.view"], <EntityTypePage />)} />
         <Route

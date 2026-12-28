@@ -72,6 +72,7 @@ import {
   formatAgo,
   formatDate,
   formatTypedValue,
+  imageSource,
 } from "../components/ui";
 
 // `maps` and any other breakdown (`b-<type>`): one tab per type the server keeps a per-player breakdown of,
@@ -264,6 +265,22 @@ export default function PlayerPage() {
                 );
               })}
             </p>
+            {/* the badge they wear on each ladder: skill, playtime, whatever else the server made one of */}
+            {(data.badges ?? []).length > 0 && (
+              <p className="worn-badges">
+                {data.badges!.map((badge) => (
+                  <Link
+                    key={badge.entity_type}
+                    className="info-link"
+                    title={badge.label}
+                    to={`/servers/${serverRef}/types/${encodeURIComponent(badge.entity_type)}/${encodeURIComponent(badge.target_name)}`}
+                  >
+                    {badge.image && <img className="info-icon" src={imageSource(badge.image)} alt="" />}
+                    {badge.name}
+                  </Link>
+                ))}
+              </p>
+            )}
           </div>
         </div>
         <div className="row">

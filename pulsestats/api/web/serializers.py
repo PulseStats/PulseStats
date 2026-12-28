@@ -553,7 +553,8 @@ def badges_summary(server: Server) -> dict[str, Any]:
     ladders = []
     # every ladder a player climbs (EntityManager.badge_ladders): the badges, the playtime badges - one section each
     for _definition, badge_type in server.entity_manager.badge_ladders():
-        ladders.append({"entity_type": badge_type.code, "display_name": badge_type.display_name})
+        ladders.append({"entity_type": badge_type.code, "display_name": badge_type.display_name,
+                        "info_key": _definition.info_key})
         if "stat" not in badge_type.infos:
             continue
         for badge in list(badge_type.entities.values()):
@@ -675,6 +676,9 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # EntityType.is_log. The panel cannot work it out on its own - it never sees the hidden definitions -
         # and a type wrongly read as a log loses its names, its links and its editing.
         "is_log": entity_type.is_log,
+        # the badges of a ladder: the menu has one Badges page for all of them
+        "is_badge_ladder": server is not None and any(ladder is entity_type for _info, ladder in
+                                                      server.entity_manager.badge_ladders()),
         "hidden": entity_type.is_hidden,
         # staff only: seen with entities.view_restricted (or hidden.view), see type_visible
         "restricted": entity_type.is_restricted,

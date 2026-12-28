@@ -387,10 +387,19 @@ Each badge says what it takes with two infos, both edited on its page (**Infos**
   10,000 / 13,000 / 17,000 / 22,000 / 30,000 skill - skill starts at 1,000). A play time is in seconds: 36000 is ten
   hours.
 
-Badges about different stats make one ladder: a player wears the highest one by **Order** they have reached. A
-"Regular" badge with Stat `playtime`, Needed `36000` and Order `3` sits between Soldier and Veteran and goes to
-whoever has played ten hours, whatever their skill. Add one from the Badges page (**New entity**), give it a picture,
-and the ladder has a new step; a player's badge follows at their next event.
+**A ladder is one stat.** A player wears one badge from **each** ladder, the highest they have reached, so a badge for
+kills never takes the place of the one for skill. The packs ship two, the skill badges and the playtime badges. The
+**Badges** page (under Players in the menu) has them all, and with `definitions.manage` it makes and changes them:
+
+- **New ladder**: a name, the stat it climbs (any one a player adds up, not a formula) and its badges, each with what it
+  takes - hours for a time. A badge without a picture gets one of the standard emblems.
+- **Edit** and **Delete** on every ladder, the packs' too. Loading a pack again brings back what was removed from its own.
+
+A new ladder is on the players' profiles, the overview, their ranking table (**Add a column**), `!badge` and `!stats` at once,
+and a badge earned is announced in chat if the ladder says so. The players get theirs within seconds, the offline ones too.
+
+A pack can still put badges about different stats on one ladder: a player then wears the highest one by **Order** they
+have reached, whichever stat it is about. The editor asks for one stat.
 
 Badges are optional. Remove them all and players wear none. **ShowBadgesOnOverview** (server settings, on by default)
 shows or hides the ladder on the server's overview.
@@ -408,7 +417,7 @@ when an event involves them and their stats have changed since it was last worke
 entity of that type furthest up the ladder whose need these stats have met. `entity_manager.highest_reached(type,
 info, value)` is the simpler one-number form (the entity whose number in that info is the highest `value` has
 reached). Any info can follow the stats the same way (`from_stats` reads `stats.*`, `infos.*` and `config.*`).
-A change of a setting, or of what a badge needs, reaches a player at their next stat change or their next connect.
+What a badge needs, once changed, reaches every player within seconds; a change of a setting, at their next stat change or connect.
 
 ## A player's Opponents tab (`opponents`)
 
