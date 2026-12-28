@@ -49,6 +49,7 @@ variables):
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/PulseStats/PulseStats/main/docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/PulseStats/PulseStats/main/.env.example -o .env
+chmod 600 .env                    # it holds passwords
 nano .env                         # set PULSESTATS_DB_PASSWORD, MYSQL_ROOT_PASSWORD and PULSESTATS_WEB_ADMIN_PASSWORD
 docker compose up -d
 docker compose logs -f pulsestats # wait for "Web API listening on http://0.0.0.0:5000"

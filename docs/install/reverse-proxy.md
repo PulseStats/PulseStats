@@ -94,7 +94,9 @@ server {
     location /api/ {
         proxy_pass http://127.0.0.1:5000;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;     # marks the login cookie Secure over HTTPS
         proxy_set_header Host $host;
+        client_max_body_size 10m;                       # pictures uploaded on the website
     }
 
     location / {
