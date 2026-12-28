@@ -8,8 +8,10 @@ open - a map period about one map, a specific day, a specific week, any kind of 
   * the API (StatPauseApiTests): the CRUD, what is refused, and "holds now".
 """
 from datetime import date, datetime, timedelta
+from unittest import mock
 
 from pulsestats.period.PeriodManager import PauseRule, unix
+from pulsestats.utils.common import utcnow
 from tests.test_integration import A, B, C, death
 from tests.test_periods_awards import PERIOD_EVENTS, PeriodBase, award, period_type
 from tests.test_web_api import WebBase
@@ -52,6 +54,29 @@ class StatPauseDaemonTests(PeriodBase):
 
         await self.play_a_map("ze_b")
         self.assertEqual(self.kills(), 4)
+
+    async def test_a_map_paused_for_a_part_gives_no_awards_after_a_restart_either(self):
+        pid = await self.play_a_map("ze_a")
+        self.pm.set_pause_rules([rule(scope="ze_a")])
+        self.pm.set_pause_rules([])                                     # paused and counted again, mid map
+        await self.server.flush()
+        self.assertEqual(self.repo.periods[pid]["data"], {"interrupted": True})
+        await self.handler.shutdown()
+
+        handler = await self.make_handler(self.repo)
+        periods = handler.server_manager.get_server_by_id(1).period_manager
+        self.assertEqual(periods.open["map"].id, pid)
+        await periods.close_period("map", utcnow())
+        self.assertEqual(self.awards(pid), [])
+
+    async def test_a_flush_that_fails_writes_the_interruption_again(self):
+        pid = await self.play_a_map("ze_a")
+        self.pm.set_pause_rules([rule(scope="ze_a")])
+        with mock.patch.object(self.repo, "write_batch", side_effect=RuntimeError("Lost connection")):
+            with self.assertRaises(RuntimeError):
+                await self.server.flush()
+        await self.server.flush()
+        self.assertEqual(self.repo.periods[pid]["data"], {"interrupted": True})
 
     async def test_the_config_pauses_what_a_period_is_about(self):
         """PauseStatsWhen: an expression on the period's entity, which a pack ships and a server overrides."""

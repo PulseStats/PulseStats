@@ -1019,6 +1019,9 @@ class Repository:
                 )
 
             _write_period_rows(cur, batch.period_stats, batch.period_infos, batch.period_players)
+            if batch.interrupted_periods:            # the close writes the period's own `data` over it
+                cur.executemany("UPDATE pulsestats_periods SET data = %s WHERE id = %s AND ended_at IS NULL",
+                                [(json.dumps({"interrupted": True}), period_id) for period_id in batch.interrupted_periods])
 
             # ---- the main player stat's log (#363) -----------------------------------------------
             if batch.stat_changes:
@@ -1210,10 +1213,13 @@ class Repository:
         return {entity_id: str(name) for entity_id, name in names.items() if name}
 
     def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
-        return self.db.fetch_all(
-            "SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, e.target_name AS scope_target "
+        rows = self.db.fetch_all(
+            "SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, p.data, e.target_name AS scope_target "
             "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             "WHERE p.server_id = %s AND p.ended_at IS NULL ORDER BY p.id", (server_id,))
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"])
+        return rows
 
     def load_period_counters(self, period_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
