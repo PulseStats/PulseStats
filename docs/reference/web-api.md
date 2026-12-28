@@ -22,6 +22,10 @@ python -m pulsestats
 `WebAPI.Enabled = false`; the `WebAPI.*` settings (host, port, CORS origins, session lifetime, page sizes, the
 anonymous role) are rows in `pulsestats_settings` like everything else.
 
+A request body is at most 64 KB for a visitor who is not signed in and 1 MB for a signed-in user. Uploading a picture
+(3 MB) and writing a pack (9 MB) take more, for whoever has the permission. Anything larger is refused with a 413,
+before it is parsed.
+
 ## What the API serves
 
 | | |
