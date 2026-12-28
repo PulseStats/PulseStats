@@ -2000,6 +2000,34 @@ class CommandPluginTests(unittest.TestCase):
         # nothing skips it: the only way past is not being a player (the console)
         self.assertNotIn("&& enforceCooldown", can_run)
 
+    def test_a_privacy_choice_waits_like_every_other_menu_step(self):
+        """Each choice is a request and a write in the daemon; one refused shows the menu again as it was."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        handler = commands["MenuHandler_Privacy"][1]
+        refused = handler.index("if (!CanRun(client, false))")
+        self.assertLess(refused, handler.index("ShowPrivacyMenu("))
+        self.assertLess(handler.index("ShowPrivacyMenu("), handler.index("PushPlayerSettings("))
+        # the first line of the menu holds the rank turned over and the profile as it is: read back the same way
+        self.assertIn(r'FormatEx(info, sizeof(info), "%d\t%d", !hideRank, hideProfile);', commands["ShowPrivacyMenu"][1])
+        self.assertIn("ShowPrivacyMenu(client, StringToInt(values[0]) == 0, StringToInt(values[1]) != 0);", handler)
+
+    def test_a_quoted_name_can_be_followed_by_a_category(self):
+        """!stats "Bob Smith" weapons: the closing quote of the name was left in front of the category."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        for name in ("PlayerAndSection", "Command_GetSession"):
+            with self.subTest(function=name):
+                self.assertIn("SplitFirstArg(", commands[name][1])
+                self.assertNotIn("StrContains(", commands[name][1])
+        split = commands["SplitFirstArg"][1]
+        # the line is cut as it was typed: without its quotes, "Bob Smith" is two arguments
+        self.assertLess(split.index("BreakString(line, first, firstLength)"), split.index("StripQuotes(rest)"))
+        self.assertNotIn("StripQuotes(line)", split)
+
+    def test_a_reply_goes_to_a_player_in_game_only(self):
+        """PrintToChat throws for a client who is loading: the rest of the callback, its JSON to free included, did not run."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn("client > 0 && IsClientInGame(client) ? client : -1", commands["ReadReplyTarget"][1])
+
     def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")
         self.assertIn('if (stat[0] != \'\\0\')\n\t\tget.SetString("stat_key", stat);', source)
