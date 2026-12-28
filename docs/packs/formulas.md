@@ -113,8 +113,8 @@ fewer: 5 for the first with 20. It never goes under a quarter (`css_zombie.crowd
 ## Zombie Escape
 
 `css_ze`. A zombie gets 2 for killing a human (`human_kill_skill_points`) and 1 for infecting one (`infect_skill_points`), or 2 on a
-Knife map (`knife_map_infect_points`). A human gets 1 for every 1250 to 4000 damage to zombies, by how many zombies there
-are ([below](#2-how-many-are-playing)), and nothing for the kill itself. A human also
+Knife map (`knife_map_infect_points`). A human gets 1 for so much damage to zombies, by the players and the map
+([below](#2-how-many-are-playing)), and nothing for the kill itself. A human also
 earns with map wins, bosses, defending and the podiums. Four things decide how much.
 
 ### 1. The map
@@ -165,29 +165,36 @@ points = the place's points x map's part x players' part      1 at least
 On a Nemesis map the first defender gets 2, on a Knife map 0, and the first infector 5 on both, whoever won: the second half
 of it and the third a third (`podium_place_factor`).
 
-**Defending** gives 1 point for so much damage (`human_damage_needed`). Fewer people need less:
+**Defending** gives 1 point for so much damage (`human_damage_needed`), by the active players and the place of the map:
 
 ```text
-Normal    100 x zombies, from 1250 to 4000
-Nemesis   5000 with 16 players or fewer, growing to 10000 with 64
-Knife     5000 with 16 players or fewer, growing to 20000 with 64
+damage for 1 point = the players' amount x the map's times
 ```
 
-| Damage for 1 point | |
-|---|---|
-| Normal, up to 12 zombies | 1250 |
-| Normal, 20 zombies | 2000 |
-| Normal, 30 zombies | 3000 |
-| Normal, 40 zombies or more | 4000 |
+The knife's own damage never counts.
 
-| Damage for 1 point | 16 or fewer | 32 players | 48 players | 64 players |
+| The players' amount | 16 or fewer | 32 players | 48 players | 64 players |
 |---|---|---|---|---|
+| Normal | 1250 | 2167 | 3083 | 4000 |
 | Nemesis | 5000 | 6667 | 8333 | 10000 |
-| Knife (the knife's own damage never counts) | 5000 | 10000 | 15000 | 20000 |
+| Knife | 5000 | 10000 | 15000 | 20000 |
 
-The keys: `human_damage_per_zombie` (100), `human_damage_required` (1250), `human_damage_most` (4000),
-`fixed_map_damage_least` (5000, both kinds of map), `special_map_damage_required` (10000, Nemesis) and
-`knife_map_damage_required` (20000).
+**A Normal map takes as many times more as a win there pays less.** Where a win pays 10%, a point takes 10 times the damage:
+
+| Damage for 1 point on a Normal map | A win pays | 16 or fewer | 32 players | 64 players |
+|---|---|---|---|---|
+| The most played | 10% | 12500 | 21667 | 40000 |
+| The 11th | 20% | 6250 | 10833 | 20000 |
+| The 24th | 33% | 3788 | 6566 | 12121 |
+| The 41st | 50% | 2500 | 4333 | 8000 |
+| The 91st on, or played for the first time | 100% | 1250 | 2167 | 4000 |
+
+There are few **Nemesis** and **Knife** maps and a win on one is fixed, so their place counts less: twice the amount on the most
+played one of its kind, 0.1 less for each next one, and the amount itself from the 11th on.
+
+The keys: `human_damage_required` (1250) and `human_damage_most` (4000) for a Normal map, `fixed_map_damage_least` (5000, both other
+kinds), `special_map_damage_required` (10000, Nemesis), `knife_map_damage_required` (20000), `fixed_map_damage_first` (2) and
+`fixed_map_damage_step` (0.1). `damage_by_map` at `false` leaves the map out.
 
 ### 3. The boss
 
