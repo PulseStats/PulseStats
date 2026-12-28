@@ -101,6 +101,10 @@ class DatabaseError(RuntimeError):
     pass
 
 
+class DatabaseUnreachable(DatabaseError):
+    """No connection could be made: the server is down, not ready yet, or refuses the login."""
+
+
 # InnoDB gives up on a transaction that deadlocked (1213) or waited too long for a lock (1205), and asks for it to
 # be run again. The flush, the session rows and the periods of several servers write at the same moment, so under
 # load this happens (a session row lost to "Deadlock found when trying to get lock" in a load test of 16 servers).
@@ -181,7 +185,7 @@ class DatabaseHandler:
             # its own transaction (transaction()).
             self._pool = _Pool(pool_size, dict(charset="utf8mb4", time_zone="+00:00", autocommit=True, **settings))
         except Exception as e:
-            raise DatabaseError(f"Could not connect to the database: {e}") from e
+            raise DatabaseUnreachable(f"Could not connect to the database: {e}") from e
         self._slots = threading.BoundedSemaphore(pool_size)
         self.logger.info("Database pool '%s' ready (%s@%s/%s)", self._pool_name, settings.get("user"),
                          settings.get("host"), settings.get("database"))

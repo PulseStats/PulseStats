@@ -16,6 +16,10 @@ When a newer one is out, an administrator (`*`) clicks **Update**: the daemon do
 - Docker keeps `updates/` in its own volume, so a recreated container still runs the update. A newer image (or a
   `git pull` of a newer version) wins over an older update; deleting `updates/<version>/` goes back to the
   installed version.
+- A release that does not manage to start three times in a row is given up: the version that ran before runs again,
+  and the log says so. Installing it again from the website gives it another try. The database keeps the migrations
+  it had time to apply. A database that is not reachable does not count, and neither does a release that has
+  already run once.
 - A manual installation needs `updates/` writable by the daemon's user. A panel you serve from your own web server
   instead of `WebAPI.PanelPath` is not updated: rebuild it.
 - Then update the [plugins](#the-plugins): each release has them compiled, one zip per game

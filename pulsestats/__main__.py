@@ -18,7 +18,7 @@ from pulsestats import updater
 updater.relaunch()   # a newer release installed from the website (updater.py) runs instead of this code
 
 from pulsestats.core.Config import Config, ConfigError  # noqa: E402
-from pulsestats.core.DatabaseHandler import DatabaseError  # noqa: E402
+from pulsestats.core.DatabaseHandler import DatabaseError, DatabaseUnreachable  # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler  # noqa: E402
 
 
@@ -44,6 +44,7 @@ async def run(config: Config) -> None:
         pass
 
     await handler.start()
+    updater.started()
     try:
         await handler.serve_forever()
     finally:
@@ -65,6 +66,8 @@ def main() -> int:
     except (DatabaseError, ConfigError) as e:
         # a wrong password / missing driver / invalid setting is an operator problem, not a crash with a traceback
         logging.getLogger("pulsestats").error("%s: %s", type(e).__name__, e)
+        if isinstance(e, DatabaseUnreachable):
+            updater.start_not_counted()
         return 1
     # an update was installed from the website: a non-zero code makes systemd (Restart=on-failure) start us again
     return updater.RESTART_EXIT_CODE if updater.restart_requested() else 0
