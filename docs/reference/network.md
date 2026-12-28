@@ -5,7 +5,10 @@
 | `27132` | TCP | game servers → PulseStats | the plugins' connection (length-prefixed JSON, token authentication; see [Protocol](protocol.md)) | `PulseStats.port`, `PULSESTATS_PORT` (Docker) |
 | `8080` (host) / `5000` (container) | HTTP | browsers → PulseStats | the website and its API | `WebAPI.port`, `PULSESTATS_WEB_PORT` (Docker) |
 | `3306` | TCP | PulseStats → MySQL | the database | `PULSESTATS_DB_PORT` |
-| `443` | HTTPS | PulseStats → Steam | avatars, only with `Steam.WebAPIKey` | |
+| `443` | HTTPS | PulseStats → Steam | `api.steampowered.com` and `avatars.steamstatic.com`: avatars, only with `Steam.WebAPIKey`; `steamcommunity.com`: the players' clans | |
+| `443` | HTTPS | PulseStats → GitHub | `api.github.com`: is there a newer release; `github.com` and `*.githubusercontent.com`: its download, when you click [Update](../install/upgrading.md#from-the-website) | |
+| `443` | HTTPS | PulseStats → your webhooks | the messages of your [webhooks](../guides/webhooks.md), to the host of each URL (`discord.com`) | |
+| `443` | HTTPS | PulseStats → PyPI | `pypi.org` and `files.pythonhosted.org`: only for an update whose Python packages changed | |
 
 ## Firewall
 
