@@ -93,6 +93,16 @@ class SecurityTests(IntegrationBase):
         self.assertEqual(perms.unknown_permissions(["servers.view", "nonsense.view"]), ["nonsense.view"])
         self.assertIn(perms.PERM_SERVERS_MANAGE, perms.expand(["*"]))
 
+    async def test_what_a_group_wildcard_does_not_grant(self):
+        """
+        A few permissions are shown in a group whose wildcard does not give them. The role editor saves them by name
+        with "Everything" (RolesPage.tsx); widening the wildcard instead would hand roles.manage to existing roles.
+        """
+        self.assertEqual({(group, name) for group, entry in perms.CATALOG.items() for name in entry["permissions"]
+                          if not perms.has_permission([f"{group}.*"], name)},
+                         {("panel", perms.PERM_HIDDEN_VIEW), ("users", perms.PERM_ROLES_VIEW),
+                          ("users", perms.PERM_ROLES_MANAGE), ("users", perms.PERM_AUDIT_VIEW)})
+
     async def test_every_builtin_role_is_valid(self):
         for name, _description, granted in perms.DEFAULT_ROLES:
             self.assertEqual(perms.unknown_permissions(granted), [], name)
