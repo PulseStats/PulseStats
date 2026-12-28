@@ -521,6 +521,15 @@ async def main() -> int:
     fav_maps = repo.favourites_by_breakdown(srv, "map", fav_map.id, utcnow(), {"periods": 1.0, kills.id: 0.5}, {kills.id: 1.0})
     check("the favourite by breakdown", set(fav_maps) == {row["player_id"] for row in fav_presence} & seen
           and set(fav_maps.values()) <= {row["scope_target"] for row in fav_presence}, (fav_maps, fav_presence))
+    together, together_stats = repo.breakdown_together(srv, "map", fav_map.id, utcnow(), list(seen), [kills.id])
+    apart: dict = {}
+    for row in repo.breakdown_stats(srv, "map", fav_map.id, list(seen)):
+        if row["stat_id"] == kills.id:
+            apart[row["scope_entity_id"]] = apart.get(row["scope_entity_id"], 0.0) + row["value"]
+    check("the breakdowns of a group's players add up in the database",
+          {row["scope_entity_id"]: row["value"] for row in together_stats} == apart
+          and sum(row["periods"] for row in together) == sum(row["periods"] for row in fav_presence if row["player_id"] in seen),
+          (together, together_stats, apart))
     gained, gained_total = web.period_ranking([period["id"]] if period else [], kills.id, player_type.id)
     check("a period's ranking is who gained the most in it, Alice first",
           gained_total >= 1 and gained[0]["target_name"] == A and float(gained[0]["value"]) == 3.0, gained)
