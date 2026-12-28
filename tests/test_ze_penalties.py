@@ -1,6 +1,6 @@
 """
 What costs points on Zombie Escape (css_zescape.*_points_lost): being infected, a boss that wipes the humans, a round lost
-as a Mother Zombie, leaving as one - and what protects a player from losing too much.
+on an easy map or as a Mother Zombie, leaving as one - and what protects a player from losing too much.
 """
 from tests.test_ze_scoring import ALICE, BOB, CARL, DAVE, ZeServer
 
@@ -126,6 +126,45 @@ class PenaltyTests(ZeServer):
         self.assertEqual(self.skills(), (2000,) * 4)
         self.assertEqual(await self.told("lost"), 0)
 
+    async def lose(self, wins, losses, **data):
+        """The zombies win a round on a map with this record: what everybody has lost."""
+        for key, value in (("human_wins", wins), ("zombie_wins", losses)):
+            self.entities.set_entity_stat("map", "ze_test", key, "absolute", value)
+        before = self.skills()
+        await self.push("round_end", **{"team": "zombies", "winner": "zombies", "map": "ze_test", "duration": 300, **data})
+        return tuple(was - now for was, now in zip(before, self.skills(), strict=True))
+
+    async def test_the_humans_who_lose_a_round_on_an_easy_map(self):
+        await self.begin(mother_zombie_win_points=0, infected_points_lost=0)
+        # Alice is the Mother Zombie; Bob was infected, the map killed Carl, Dave is still alive
+        await self.infect(ALICE, attacker=None, mother=True)
+        await self.infect(BOB)
+        await self.push("player_team", player=BOB, team="zombies", oldteam="humans")
+        await self.push("player_death", victim=CARL)
+        await self.push("player_team", player=CARL, team="zombies", oldteam="humans")
+        self.assertEqual(await self.lose(30, 10), (0, 2, 2, 2))
+        self.assertEqual(await self.told("for losing the round on an easy map"), 3)
+
+    async def test_who_was_no_human_loses_nothing_on_an_easy_map(self):
+        await self.begin(mother_zombie_win_points=0)
+        # Bob joined as a zombie, and was a human of the round before
+        await self.infect(BOB)
+        await self.push("player_team", player=BOB, team="zombies", oldteam="humans")
+        await self.push("round_start", map="ze_test")
+        await self.infect(ALICE, attacker=None, mother=True)
+        await self.push("player_death", victim=BOB, attacker=CARL, weapon="p90")                # a zombie's death is not one
+        await self.push("player_death", victim=BOB)
+        self.assertEqual(await self.lose(30, 10), (0, 0, 2, 2))
+
+    async def test_which_maps_are_easy(self):
+        await self.begin(mother_zombie_win_points=0, loss_round_most=0)
+        for wins, losses, lost in ((30, 10, 2), (12, 8, 2), (11, 9, 0), (5, 30, 0), (8, 0, 0), (0, 0, 0)):
+            with self.subTest(wins=wins, losses=losses):
+                self.assertEqual((await self.lose(wins, losses))[1], lost)
+        self.assertEqual(await self.lose(30, 10, duration=60), (0, 0, 0, 0))                    # too short to count
+        self.server.config.set_override("css_zescape.easy_map_points_lost", 0)
+        self.assertEqual(await self.lose(30, 10), (0, 0, 0, 0))
+
     async def test_pointsinfo_lists_what_costs_points(self):
         await self.begin()
         reply = await self.client.request({"method": "get", "get": {"type": "points"}})
@@ -134,3 +173,8 @@ class PenaltyTests(ZeServer):
             "Being infected": "-1", "A boss wipes the humans": "-1", "A boss they usually beat does": "-2",
             "The humans win and you were a Mother Zombie": "-1", "Leaving as a Mother Zombie": "-5",
             "The most in a round": "-5", "Nobody loses any below": "1500 points"})
+        for key, value in (("human_wins", 30), ("zombie_wins", 10)):
+            self.entities.set_entity_stat("map", "ze_test", key, "absolute", value)
+        reply = await self.client.request({"method": "get", "get": {"type": "points"}})
+        losses = next(group for group in reply["data"]["groups"] if group["group"] == "losses")
+        self.assertIn({"label": "The humans lose the round, on this easy map", "value": "-2"}, losses["lines"])

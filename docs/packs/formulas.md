@@ -261,8 +261,8 @@ points](../game-servers/zombie-escape-scoring.md). Every key and formula: [the p
 
 ### What costs points
 
-Being infected 1, a boss that wipes the humans 1 (2 when they usually beat it), a round lost as a Mother Zombie 1, leaving
-as a Mother Zombie 5. That is with 64 players; fewer lose their part of it, rounded:
+Being infected 1, a boss that wipes the humans 1 (2 when they usually beat it), a round the humans lose on an easy map
+(they win 60% of its rounds or more) 2, a round lost as a Mother Zombie 1, leaving as a Mother Zombie 5. That is with 64 players; fewer lose their part of it, rounded:
 
 ```text
 loss = min(points x players' part,  5 - lost this round already,  skill - 1000)      0 with less than 1500 skill
