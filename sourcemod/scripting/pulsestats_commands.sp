@@ -244,14 +244,13 @@ bool PlayerAndSection(int client, int args, int &target, char[] section, int sec
 		else if (args > 1)
 		{
 			char first[MAX_NAME_LENGTH];
-			GetCmdArg(1, first, sizeof(first));
+			char rest[64];
+			SplitFirstArg(first, sizeof(first), rest, sizeof(rest));
 			found = MatchPlayer(client, first);
 			if (found > 0)
 			{
 				target = found;
-				int rest = StrContains(pattern, first) + strlen(first);
-				strcopy(section, sectionLength, pattern[rest]);
-				TrimString(section);
+				strcopy(section, sectionLength, rest);
 			}
 			else
 				strcopy(section, sectionLength, pattern);
@@ -265,6 +264,24 @@ bool PlayerAndSection(int client, int args, int &target, char[] section, int sec
 		return false;
 	}
 	return true;
+}
+
+/**
+ * The command's first argument and what follows it, each without the quotes it was typed in: "Bob Smith" weapons.
+ * Read off the whole line as it was typed: StripQuotes on that line only takes a pair around all of it.
+ */
+void SplitFirstArg(char[] first, int firstLength, char[] rest, int restLength)
+{
+	char line[256];
+	GetCmdArgString(line, sizeof(line));
+	rest[0] = '\0';
+	int next = BreakString(line, first, firstLength);
+	if (next == -1)
+		return;
+	strcopy(rest, restLength, line[next]);
+	TrimString(rest);
+	StripQuotes(rest);
+	TrimString(rest);
 }
 
 /** The one player online `pattern` names (not a bot), 0 when none or several do - without saying so. */
@@ -369,19 +386,8 @@ public Action Command_GetSession(int client, int args)
 		return Plugin_Handled;
 	}
 	char who[MAX_NAME_LENGTH];
-	GetCmdArg(1, who, sizeof(who));
 	char section[64];
-	section[0] = '\0';
-	if (args > 1)
-	{
-		char pattern[MAX_NAME_LENGTH];
-		GetCmdArgString(pattern, sizeof(pattern));
-		StripQuotes(pattern);
-		TrimString(pattern);
-		int rest = StrContains(pattern, who) + strlen(who);
-		strcopy(section, sizeof(section), pattern[rest]);
-		TrimString(section);
-	}
+	SplitFirstArg(who, sizeof(who), section, sizeof(section));
 	char id[32];
 	char name[MAX_NAME_LENGTH];
 	int target = MatchPlayer(client, who);
@@ -3655,6 +3661,15 @@ public int MenuHandler_Privacy(Menu menu, MenuAction action, int client, int ite
 	char values[2][8];
 	if (ExplodeString(info, "\t", values, sizeof(values), sizeof(values[])) != 2)
 		return 0;
+	// each choice is a request and a write in the daemon: the same cooldown as every other menu step. The menu is over
+	// once something is picked, so it is shown again as it was (its first line is the rank, turned over)
+	if (!CanRun(client, false))
+	{
+		menu.GetItem(0, info, sizeof(info));
+		if (ExplodeString(info, "\t", values, sizeof(values), sizeof(values[])) == 2)
+			ShowPrivacyMenu(client, StringToInt(values[0]) == 0, StringToInt(values[1]) != 0);
+		return 0;
+	}
 	PushPlayerSettings(client, values[0], values[1]);
 	return 0;
 }
@@ -3817,7 +3832,10 @@ DataPack NewReply(int client)
 	return pack;
 }
 
-/** Reads what NewReply wrote: the client to answer (0 = the server console), or -1 when the player left. */
+/**
+ * Reads what NewReply wrote: the client to answer (0 = the server console), or -1 when the player left. Or is loading
+ * the next map: PrintToChat throws for a client who is not in game, and the callback stopped there.
+ */
 int ReadReplyTarget(DataPack pack, ReplySource &source)
 {
 	pack.Reset();
@@ -3826,7 +3844,7 @@ int ReadReplyTarget(DataPack pack, ReplySource &source)
 	if (userid == 0)
 		return 0;
 	int client = GetClientOfUserId(userid);
-	return client > 0 ? client : -1;
+	return client > 0 && IsClientInGame(client) ? client : -1;
 }
 
 /** The console, generic admins and root admins (testing the bit of the generic flag would miss a root-only admin). */
