@@ -227,7 +227,7 @@ export default function EntityTypePage() {
   const debouncedInfoFilters = useDebounced(url.infos).split("\n").filter(isSetInfoFilter);
   const around = Number(url.around) > 0 ? url.around : "";
   const extra = readExtra(url.cols);
-  const [choosingExtra, toggleExtra] = useExtraPanel();
+  const [choosingExtra, toggleExtra, extraDrawn] = useExtraPanel();
   // ranked by one of its infos (a map's cooldown), which a stat then is not
   const infoSort = params.get("sort_info") ?? "";
   const stat = infoSort ? "" : (params.get("stat") ?? "");
@@ -265,7 +265,7 @@ export default function EntityTypePage() {
   const type = part ? superType : own;
   // a group's (a country, a clan) members' type, while its table's columns are edited: their stats are columns too
   const membersType = useApi<EntityTypeDetail>(
-    (editingColumns || choosingExtra) && own.data?.subtype?.groups
+    (editingColumns || extraDrawn) && own.data?.subtype?.groups
       ? serverPath(serverRef, `/entity-types/${encodeURIComponent(own.data.subtype.of)}`)
       : null,
   );
@@ -662,8 +662,9 @@ export default function EntityTypePage() {
     </div>
   );
   // ...and what a reader adds for themselves, over the table
-  const extraPanel = choosingExtra && (
+  const extraPanel = (
     <ExtraColumnsPanel
+      open={choosingExtra}
       options={extraOptions({
         stats: detail.stats,
         infos: detail.infos,

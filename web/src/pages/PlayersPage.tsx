@@ -241,7 +241,7 @@ export default function PlayersPage({
 
   // the columns this reader added to the table (ExtraColumns)
   const extra = readExtra(url.cols);
-  const [choosingExtra, toggleExtra] = useExtraPanel();
+  const [choosingExtra, toggleExtra, extraDrawn] = useExtraPanel();
   // the days there is something to rank, for the picker: the same endpoint, asked for a single row
   const calendar = useApi<DailyRanking>(serverPath(serverRef, "/players/daily"), { limit: 1 });
   const days = calendar.data?.days ?? [];
@@ -296,7 +296,7 @@ export default function PlayersPage({
   // the admin's editor of the table's columns (data.ranking_columns): the player type's stats and infos to pick from
   const [editingColumns, setEditingColumns] = useState(false);
   const playerType = useApi<EntityTypeDetail>(
-    editingColumns || choosingExtra ? serverPath(serverRef, "/entity-types/player") : null,
+    editingColumns || extraDrawn ? serverPath(serverRef, "/entity-types/player") : null,
   );
 
   const activeFilters = useMemo(
@@ -650,8 +650,9 @@ export default function PlayersPage({
 
   // the button and the panel of the reader's own columns, on the table of a day and on the all-time one
   const extraButton = <ExtraColumnsButton count={extra.length} open={choosingExtra} onToggle={toggleExtra} />;
-  const extraPanel = choosingExtra && playerType.data && (
+  const extraPanel = playerType.data && (
     <ExtraColumnsPanel
+      open={choosingExtra}
       options={extraOptions({ stats: playerType.data.stats, infos: playerType.data.infos, isPlayer: true, sensitive })}
       shown={laidOut.map(columnKey)}
       value={extra}
