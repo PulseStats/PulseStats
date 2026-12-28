@@ -81,13 +81,23 @@ nothing.
 
 The top defender and the top infector of a round (srcdslab's TopDefenders and TopInfectors) are paid like a win:
 
-| | Normal map | Nemesis | Knife |
+| On a Normal map, at most | #1 | #2 | #3 |
 |---|---|---|---|
-| Top defender | `top_defender_skill_points` (25) x the map's part | `fixed_top_defender_points` (2) | `knife_top_defender_points` (0) |
-| Top infector | `top_infector_skill_points` (25) x the map's part | `fixed_top_infector_points` (5) | the same (5) |
+| Top defenders | **8** (`top_defender_skill_points`) | **5** (`top_defender_second_points`) | **3** (`top_defender_third_points`) |
+| Top infectors | **6** (`top_infector_skill_points`) | **4** (`top_infector_second_points`) | **2** (`top_infector_third_points`) |
+| Top infectors, the zombies won the round | **8** | **5** | **3**, the top defenders' |
 
-That is the first place's. The second gets half of it and the third a third (`podium_place_factor`, `1 / event.rank`): 25, 13 and 8
-on a full server, 13, 6 and 4 with 32 players. A place that pays gives 1 point at least.
+That is on a map that pays 100% with a full server: it is multiplied by the map's part and by the players'. A place that pays
+gives 1 point at least, and a fourth place, where the plugin crowns one, 2 at most. `pulsestats_zombie` says who won
+since these amounts came; with an older one the infectors always get 6, 4 and 2.
+
+On the maps with fixed points the first place gets these, the second half of it and the third a third (`podium_place_factor`,
+`1 / event.rank`), whoever won:
+
+| | Nemesis | Knife |
+|---|---|---|
+| Top defender | `fixed_top_defender_points` (2) | `knife_top_defender_points` (0) |
+| Top infector | `fixed_top_infector_points` (5) | the same (5) |
 
 Both pay in full with `crowd_full_players` (64) players in the round and [their part of it](#the-players-on-the-server)
 with fewer. `pulsestats_zombie` says how many there were on each side when the round ended, dead or alive and without the
