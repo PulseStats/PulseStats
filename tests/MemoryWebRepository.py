@@ -671,13 +671,6 @@ class MemoryWebRepository:
             rows.sort(key=ranked, reverse=descending)
             rows.sort(key=lambda r: (self.repository.stat_values.get((r["id"], int(sort_stat_id))) or {}).get(
                 sort_column) is None)
-        elif sort in ("playtime", "active_playtime"):
-            part = "total" if sort == "playtime" else "active"
-
-            def playtime(row: dict) -> int:
-                return sum(int((s.get("session_seconds") or {}).get(part) or 0)
-                           for s in self.repository.sessions.values() if s["player_id"] == row["id"])
-            rows.sort(key=playtime, reverse=descending)
         elif sort == "activity":
             rows.sort(key=lambda r: (bool(r["is_online"]), r.get("last_seen") is not None, str(r.get("last_seen") or "")),
                       reverse=descending)
@@ -1007,6 +1000,12 @@ class MemoryWebRepository:
         return {player_id: {"playtime": entry["playtime"], "active_playtime": entry["active_playtime"],
                             "active_days": len(entry["days"])}
                 for player_id, entry in out.items()}
+
+    def players_playtimes(self, player_type_id: int) -> list[dict]:
+        ids = [eid for (type_id, _target), eid in self.repository.entities.items() if type_id == player_type_id]
+        played = self.players_activity(ids)
+        return [{"id": eid, **{key: (played.get(eid) or {}).get(key, 0) for key in ("playtime", "active_playtime")}}
+                for eid in ids]
 
     def online_players(self, server_id: int) -> list[dict]:
         names = self._entity_ids()

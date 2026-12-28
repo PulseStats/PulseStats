@@ -2043,6 +2043,8 @@ export interface ConditionRow {
   elseif?: string | boolean;
   else?: unknown;
   then?: unknown;
+  /** What the case is called where the value is shown in Normal mode. */
+  label?: string;
 }
 
 /** One rule block: what a stat does for one event. */
@@ -2096,19 +2098,6 @@ export interface RuleCheck {
   /** Events the rule names that this server does not have — a warning, not an error. */
   unknown_events?: string[];
   is_derived?: boolean;
-}
-
-/** `GET /api/servers/{ref}/schema`: the whole schema, in the shape of a game pack file. */
-export interface SchemaExport {
-  server: { short_name: string; name: string; game: string };
-  entity_types: {
-    code: string;
-    display_name: string;
-    data: Record<string, unknown>;
-    stats: Record<string, unknown>[];
-    infos: Record<string, unknown>[];
-  }[];
-  event_types: Record<string, unknown>[];
 }
 
 /**

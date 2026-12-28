@@ -166,6 +166,13 @@ async def main() -> int:
     except Exception:                                                  # noqa: BLE001
         pass
     check("a failed migration keeps none of its writes", int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
+    recorded = one(reader, "SELECT version FROM pulsestats_schema_migrations LIMIT 1")
+    try:
+        db._run_statements(["INSERT INTO smoke_tx (id) VALUES (4)"], recorded)          # its version is there already
+    except Exception:                                                  # noqa: BLE001
+        pass
+    check("a migration that cannot be recorded keeps none of its writes",
+          int(one(reader, "SELECT COUNT(*) FROM smoke_tx")) == 1)
     db.execute("KILL %s", (int(first["id"]),))                         # the reader's only connection
     after_kill = reader.fetch_one(session)
     check("a read on a killed connection reconnects", int(after_kill["id"]) != int(first["id"]), after_kill)
@@ -521,6 +528,15 @@ async def main() -> int:
     fav_maps = repo.favourites_by_breakdown(srv, "map", fav_map.id, utcnow(), {"periods": 1.0, kills.id: 0.5}, {kills.id: 1.0})
     check("the favourite by breakdown", set(fav_maps) == {row["player_id"] for row in fav_presence} & seen
           and set(fav_maps.values()) <= {row["scope_target"] for row in fav_presence}, (fav_maps, fav_presence))
+    together, together_stats = repo.breakdown_together(srv, "map", fav_map.id, utcnow(), list(seen), [kills.id])
+    apart: dict = {}
+    for row in repo.breakdown_stats(srv, "map", fav_map.id, list(seen)):
+        if row["stat_id"] == kills.id:
+            apart[row["scope_entity_id"]] = apart.get(row["scope_entity_id"], 0.0) + row["value"]
+    check("the breakdowns of a group's players add up in the database",
+          {row["scope_entity_id"]: row["value"] for row in together_stats} == apart
+          and sum(row["periods"] for row in together) == sum(row["periods"] for row in fav_presence if row["player_id"] in seen),
+          (together, together_stats, apart))
     gained, gained_total = web.period_ranking([period["id"]] if period else [], kills.id, player_type.id)
     check("a period's ranking is who gained the most in it, Alice first",
           gained_total >= 1 and gained[0]["target_name"] == A and float(gained[0]["value"]) == 3.0, gained)
@@ -551,7 +567,7 @@ async def main() -> int:
     check("what two players did to each other: Alice killed Bob 3 times and infected him twice",
           duel_counts == {duel_types[0]: 3, duel_types[1]: 2} and not duels_capped, duels)
     # a page of players in every order: the page is chosen in a derived table, then ordered again with its sessions
-    orders = [(sort, {}) for sort in ("last_seen", "first_joined", "name", "playtime", "active_playtime", "activity")]
+    orders = [(sort, {}) for sort in ("last_seen", "first_joined", "name", "activity")]
     orders.append(("stat", {"sort_stat_id": kills.id, "sort_column": kills.stat_type.column}))
     for sort, ranked_by in orders:
         whole, count = web.list_players(srv, player_type.id, sort=sort, **ranked_by)
@@ -560,6 +576,12 @@ async def main() -> int:
               count >= 2 and [row for rows in paged for row in rows] == whole
               and all(int(row["sessions_count"]) == int(one(db, "SELECT COUNT(*) FROM pulsestats_player_sessions WHERE "
                                                                 "player_id = %s", (row["id"],))) for row in whole), whole)
+    # what the players are ordered by for their playtime: the sums each row shows, 0 without a session
+    played = {int(row["id"]): (int(row["playtime"]), int(row["active_playtime"])) for row in web.players_playtimes(player_type.id)}
+    shown = web.players_activity(list(played))
+    check("the players' playtimes, added up for their order, are the ones their rows show",
+          alice in played and played == {one: tuple((shown.get(one) or {}).get(key, 0) for key in ("playtime", "active_playtime"))
+                                         for one in played}, (played, shown))
     # the page read from its sort column's index (#752) is the page read as before: every order, both ways, page by
     # page, with filters, on players tied on every key - one last_seen, one first_joined, names that differ only by
     # case or a trailing space, equal values, a NULL value and none at all
@@ -716,6 +738,9 @@ async def main() -> int:
         "SELECT entity_id, SUM(delta) AS total, COUNT(*) AS changes FROM pulsestats_stat_changes sc WHERE server_id = %s "
         "AND stat_id = %s AND reason = 'player_death' GROUP BY entity_id", (srv, kills.id))}
     ranking, ranked = web.stat_change_ranking(srv, kills.id, "player_death", players_id)
+    everything, _ = web.stat_change_ranking(srv, kills.id, None, players_id)
+    check("the ranking of the whole log, read in its own order",
+          bool(everything) and int(everything[0]["entity_id"]) == int(ranking[0]["entity_id"]), everything)
     check("the ranking of a reason", ranked == len(added_up) > 0 and added_up == {
         int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in ranking}, (ranking, added_up))
     check("a page past its end still says how many there are",

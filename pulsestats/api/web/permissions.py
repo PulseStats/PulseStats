@@ -58,7 +58,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         "permissions": {
             "entities.view": "Browse entities (weapons, maps, teams, countries...) and their values.",
             "entities.view_restricted": "See the entity types an admin made staff only (chat messages, for example).",
-            "entities.manage": "Edit an entity's stat/info values and delete entities.",
+            "entities.manage": "Edit an entity's stat/info values (a player's too, with players.view) and delete entities (a player with players.manage).",
         },
     },
     "players": {
@@ -66,7 +66,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         "permissions": {
             "players.view": "Browse players, their profile and their sessions.",
             "players.view_sensitive": "See player IP addresses and the profiles of players who hid theirs.",
-            "players.manage": "Change a player's privacy flags and delete players.",
+            "players.manage": "Change a player's privacy flags, and with entities.manage delete players.",
         },
     },
     "periods": {

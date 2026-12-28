@@ -81,6 +81,16 @@ function isSimpleConditions(value: unknown): value is ConditionRow[] {
   });
 }
 
+/** A branch turned into an if, an elif or an else: its value and what the form does not show (its label) stay. */
+export function branchAs(row: ConditionRow, nextKey: "if" | "elif" | "else"): ConditionRow {
+  const { if: when, elif, elseif, else: otherwise, then, ...kept } = row;
+  const isElse = "else" in row;
+  const branch = isElse ? otherwise : then;
+  // an else has no condition: turning it into if/elif starts from "true", not from its value
+  const condition = isElse ? "true" : (when ?? elif ?? elseif ?? "true");
+  return nextKey === "else" ? { else: branch, ...kept } : { [nextKey]: condition, then: branch, ...kept };
+}
+
 function isSimpleOperand(value: unknown): boolean {
   return isScalar(value) || isSimpleConditions(value);
 }
@@ -88,14 +98,14 @@ function isSimpleOperand(value: unknown): boolean {
 /**
  * Whether the form can edit this event's rule without rewriting it. The shapes it deliberately refuses: a list of
  * blocks for one event, an operation wrapped in `{variable, value}`, a condition nested inside a `then`, and a
- * notification that is neither a string nor `{message, enabled}`.
+ * notification that is neither a string nor `{message, enabled}`. A block with no operation is still simple: it is
+ * what is left between removing one and adding another.
  */
 export function isSimpleBlock(spec: unknown): spec is EventRule {
   if (typeof spec !== "object" || spec === null || Array.isArray(spec)) return false;
   const block = spec as Record<string, unknown>;
   if (!Object.keys(block).every((key) => BLOCK_KEYS.has(key))) return false;
   if (block.role !== undefined && typeof block.role !== "string") return false;
-  if (!OPERATIONS.some((operation) => operation in block)) return false;
   if (!OPERATIONS.every((operation) => !(operation in block) || isSimpleOperand(block[operation]))) return false;
   const variables = block.variables;
   if (variables !== undefined) {
@@ -322,13 +332,7 @@ function OperationEditor({
                   style={{ maxWidth: "6.5rem" }}
                   aria-label={`Branch ${index + 1} kind`}
                   value={picked}
-                  onChange={(event) => {
-                    const nextKey = event.target.value as "if" | "elif" | "else";
-                    const branch = isElse ? row.else : row.then;
-                    // an else has no condition: turning it into if/elif starts from "true", not from its value
-                    const condition = isElse ? "true" : (row[key] ?? "true");
-                    setRow(index, nextKey === "else" ? { else: branch } : { [nextKey]: condition, then: branch });
-                  }}
+                  onChange={(event) => setRow(index, branchAs(row, event.target.value as "if" | "elif" | "else"))}
                 >
                   <option value="if" disabled={index > 0}>
                     if
@@ -347,7 +351,7 @@ function OperationEditor({
                       placeholder="attacker.stats.kills < 10"
                       value={row[key]}
                       suggestions={suggestions}
-                      onChange={(next) => setRow(index, { [key]: next as string, then: row.then })}
+                      onChange={(next) => setRow(index, { ...row, [key]: next as string })}
                     />
                   </div>
                 )}
@@ -357,14 +361,21 @@ function OperationEditor({
                     numeric
                     value={isElse ? row.else : row.then}
                     suggestions={suggestions}
-                    onChange={(next) => setRow(index, isElse ? { else: next } : { [key]: row[key] as string, then: next })}
+                    onChange={(next) => setRow(index, { ...row, [isElse ? "else" : "then"]: next })}
                   />
                 </div>
                 <button
                   type="button"
                   className="button quiet small"
                   aria-label={`Remove branch ${index + 1}`}
-                  onClick={() => onChange(rows.filter((_row, position) => position !== index))}
+                  // the last branch leaves its value: an empty list is no rule the form could show again
+                  onClick={() =>
+                    onChange(
+                      rows.length === 1
+                        ? (row.then ?? row.else ?? 1)
+                        : rows.filter((_row, position) => position !== index),
+                    )
+                  }
                 >
                   <IconTrash />
                 </button>

@@ -49,6 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [generation, setGeneration] = useState(0);
   const current = useRef<Me | null>(null);
   const pending = useRef<Promise<void> | null>(null);
+  // counts the sign-ins and sign-outs: a /me asked before one of them answers for whoever it was then
+  const changes = useRef(0);
 
   const apply = useCallback((next: Me, expected = false) => {
     const previous = current.current;
@@ -63,15 +65,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback((): Promise<void> => {
     // several 401s at once (a page with three requests) need one /me, not three
     if (pending.current) return pending.current;
+    const asked = changes.current;
     const run = (async () => {
       try {
-        apply(await api.get<Me>("/api/auth/me"));
+        const answer = await api.get<Me>("/api/auth/me");
+        if (asked === changes.current) apply(answer);
       } catch (caught) {
         // keep what we had: a daemon restarting for a few seconds is no reason to show the visitor's view
-        setError(caught instanceof ApiError ? caught.message : String(caught));
+        if (asked === changes.current) setError(caught instanceof ApiError ? caught.message : String(caught));
       } finally {
         setLoading(false);
-        pending.current = null;
+        if (asked === changes.current) pending.current = null;
       }
     })();
     pending.current = run;
@@ -92,6 +96,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (username: string, password: string) => {
       const response = await api.post<{ user: Me }>("/api/auth/login", { username, password });
+      changes.current += 1;
+      pending.current = null;
       apply(response.user);
     },
     [apply],
@@ -101,6 +107,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.post("/api/auth/logout");
     } finally {
+      changes.current += 1;
+      pending.current = null;
       // back to the anonymous role, whatever that grants; signing out on purpose is not an "expired" session
       try {
         apply(await api.get<Me>("/api/auth/me"), true);

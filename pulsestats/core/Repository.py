@@ -1055,6 +1055,17 @@ class Repository:
                     (seq, server_id),
                 )
 
+    @retry_on_lock_conflict  # one transaction
+    def stored_seq(self, server_id: int) -> int:
+        """
+        The last event seq a flush stored. FOR UPDATE: a flush whose connection was lost can still be finishing in the
+        database, and this waits for it (write_batch updates that row) instead of reading the seq from before it.
+        """
+        with self.db.transaction() as cur:
+            cur.execute("SELECT last_event_seq FROM pulsestats_servers WHERE id = %s FOR UPDATE", (server_id,))
+            row = cur.fetchone()
+            return int(row["last_event_seq"]) if row else 0
+
     # ======================================================================================
     # Global settings
     # ======================================================================================
@@ -1372,6 +1383,30 @@ class Repository:
         return [{"scope_entity_id": int(r["scope_entity_id"]), "player_id": int(r["player_id"]),
                  "stat_id": int(r["stat_id"]), "value": float(r["value"])}
                 for r in self.db.fetch_all(sql, params)]
+
+    def breakdown_together(self, server_id: int, kind: str | None, scope_type_id: int, now: Any,
+                           player_ids: Collection[int], stat_ids: Collection[int] | None = None,
+                           ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """
+        breakdown_presence() and breakdown_stats() of these players added up, as if they were one: a row per scope
+        entity, and one per scope entity and stat (`player_id` None). `stat_ids`: only these stats; None, every one.
+        """
+        sql, params = self._breakdown_presence_sql(server_id, kind, scope_type_id, now, player_ids, None)
+        presence = [{"scope_entity_id": int(r["scope_entity_id"]), "scope_target": r["scope_target"], "player_id": None,
+                     "periods": int(r["periods"] or 0), "seconds": int(r["seconds"] or 0), "last_at": r["last_at"]}
+                    for r in self.db.fetch_all(
+                        "SELECT f.scope_entity_id, MAX(f.scope_target) AS scope_target, SUM(f.periods) AS periods, "
+                        f"SUM(f.seconds) AS seconds, MAX(f.last_at) AS last_at FROM ({sql}) f GROUP BY f.scope_entity_id",
+                        params)]
+        stats = []
+        for stat_id in (None,) if stat_ids is None else stat_ids:
+            sql, params = self._breakdown_stats_sql(server_id, kind, scope_type_id, player_ids, None, stat_id)
+            stats += [{"scope_entity_id": int(r["scope_entity_id"]), "player_id": None, "stat_id": int(r["stat_id"]),
+                       "value": float(r["value"])}
+                      for r in self.db.fetch_all(
+                          f"SELECT f.scope_entity_id, f.stat_id, SUM(f.value) AS value FROM ({sql}) f "
+                          "GROUP BY f.scope_entity_id, f.stat_id", params)]
+        return presence, stats
 
     # ---- everybody's favourites at once: the winner of each player's own ranking (EntityType.favourites,
     # entity/breakdown.py favourite), worked out in the database rather than a row per player and stat here ----

@@ -374,7 +374,8 @@ class DatabaseHandler:
         if changed:
             self.logger.info("%d one-line formula(s) are now if / elif / else branches", changed)
 
-    def _run_statements(self, statements: list[str]) -> None:
+    def _run_statements(self, statements: list[str], version: str | None = None) -> None:
+        """`version`: the migration these statements are, recorded in the transaction of its last writes."""
         with self.connection(reset=True) as conn:
             cursor = _cursor(conn)
             try:
@@ -388,6 +389,12 @@ class DatabaseHandler:
                         cursor.execute(statement)
                     except Exception as e:
                         raise DatabaseError(f"SQL statement failed: {e}\n--> {statement[:200]}") from e
+                if version is not None:
+                    # in one transaction with what the migration wrote: recorded after it, a daemon stopped between
+                    # the two ran the migration again, and an UPDATE like 042's is not the same done twice
+                    if not conn.in_transaction:
+                        cursor.execute("START TRANSACTION")
+                    cursor.execute("INSERT INTO pulsestats_schema_migrations (version) VALUES (%s)", (version,))
                 conn.commit()
             finally:
                 cursor.close()
@@ -401,5 +408,4 @@ class DatabaseHandler:
             if self.fetch_one("SELECT 1 AS x FROM pulsestats_schema_migrations WHERE version = %s", (version,)):
                 continue
             self.logger.info("Applying migration %s", version)
-            self._run_statements(split_sql_statements(file.read_text(encoding="utf-8")))
-            self.execute("INSERT INTO pulsestats_schema_migrations (version) VALUES (%s)", (version,))
+            self._run_statements(split_sql_statements(file.read_text(encoding="utf-8")), version)

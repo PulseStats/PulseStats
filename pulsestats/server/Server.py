@@ -149,6 +149,10 @@ class Server:
         # id, stat id) -> what the events added, and (scope entity id, player id) -> when the last of them did
         self.event_breakdown_stats: dict[tuple[int, int, int], float] = {}
         self.event_breakdown_players: dict[tuple[int, int], datetime] = {}
+        # a failed flush that may be stored after all (_settle_failed_flush): the seq it wrote, its rows, which are
+        # back in the buffers, and what it adds to the breakdowns, which waits here
+        self._failed_flush: tuple[int, list[BufferedEvent], list[StatChangeRow],
+                                  dict[tuple[int, int, int], float]] | None = None
         # what MAX_BUFFERED_EVENTS dropped since the last warning about it, and when that warning was (monotonic)
         self._dropped: dict[str, int] = {"events": 0, "stat changes": 0}
         self._dropped_logged_at: float | None = None
@@ -296,6 +300,7 @@ class Server:
         it; nothing is lost and nothing is written twice. After a successful write, offline players leave the cache.
         """
         async with self._flush_lock:
+            await self._settle_failed_flush()
             batch = FlushBatch()
             restore = self.entity_manager.collect_dirty(batch)
             period_restore = self.period_manager.collect_dirty(batch)      # counters, values and players of the open periods
@@ -322,6 +327,9 @@ class Server:
                 self.period_manager.restore_dirty(period_restore)
                 self.requeue_events(events)
                 self._requeue(self.stat_change_buffer, stat_changes, "stat changes")
+                if self.id in batch.server_seqs:
+                    self._failed_flush = (batch.server_seqs[self.id], events, stat_changes, breakdown_stats)
+                    breakdown_stats = {}
                 self._restore_event_breakdowns(breakdown_stats, breakdown_players)
                 raise
 
@@ -335,6 +343,31 @@ class Server:
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
                     + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes)
                     + len(batch.breakdown_stats) + len(batch.breakdown_players))
+
+    async def _settle_failed_flush(self) -> None:
+        """
+        Was the flush that failed stored all the same? The connection can be lost after the database committed and
+        before it said so. The seq written in that transaction tells: when it is there, so is the rest, and the rows
+        that add up (the stat log, the breakdowns) must not be written again. Everything else a flush writes is the
+        same written twice. A flush without a new seq cannot be told apart, and is written again.
+
+        While the database cannot be asked this raises, like the flush it comes before: nothing was taken yet.
+        """
+        if self._failed_flush is None:
+            return
+        seq, events, stat_changes, breakdown_stats = self._failed_flush
+        stored = await asyncio.to_thread(self.repository.stored_seq, self.id)
+        self._failed_flush = None
+        if stored < seq:
+            self._restore_event_breakdowns(breakdown_stats, {})
+            return
+        self.logger.info("[%s] The last flush was stored although the database did not confirm it", self.short_name)
+        self.flushed_seq = max(self.flushed_seq, seq)
+        written = {id(row) for row in (*events, *stat_changes)}
+        for buffer in (self.event_buffer, self.stat_change_buffer):
+            kept = [row for row in buffer if id(row) not in written]
+            buffer.clear()
+            buffer.extend(kept)
 
     def _restore_event_breakdowns(self, stats: dict[tuple[int, int, int], float],
                                   players: dict[tuple[int, int], datetime]) -> None:
@@ -761,7 +794,8 @@ class Server:
         is not undone by the next flush, and a deleted entity leaves no row its foreign key refuses. `as_scope`
         says which side of the (scope, player) totals they are on; None, either.
         """
-        if not entity_ids or not (self.event_breakdown_stats or self.event_breakdown_players):
+        waiting = self._failed_flush[3] if self._failed_flush is not None else {}
+        if not entity_ids or not (self.event_breakdown_stats or self.event_breakdown_players or waiting):
             return
         def hit(scope: int, player: int) -> bool:
             if as_scope is None:
@@ -771,6 +805,8 @@ class Server:
                                       if not hit(key[0], key[1])}
         self.event_breakdown_players = {key: at for key, at in self.event_breakdown_players.items()
                                         if not hit(*key)}
+        for key in [key for key in waiting if hit(key[0], key[1])]:
+            del waiting[key]
 
     def forget_deleted_entities(self, entity_ids: set[int]) -> None:
         """

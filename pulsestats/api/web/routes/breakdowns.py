@@ -88,7 +88,8 @@ async def group_favourites(context: WebContext, server: Any, player_ids: list[in
     now = utcnow()
     for scope_type, spec in breakdown.favourite_specs(player_type, server.entity_manager):
         presence, stats = await context.run(breakdown.read_players, context.repository, server.id, scope_type.id,
-                                            scope_type.breakdown_period, player_ids, now)
+                                            scope_type.breakdown_period, player_ids, now,
+                                            breakdown.favourite_stat_ids(player_type, spec))
         totals = breakdown.describe(player_type, presence, stats, include_hidden=True)
         rows.append(breakdown.favourite(scope_type, totals, spec, player_type))
     return ser.describe_favourites(rows, server.entity_manager, with_stats, hidden)

@@ -197,16 +197,12 @@ function FavouritesDialog({
       if (spec.breakdown && row.spec.multiply && Object.keys(row.spec.multiply).length) spec.multiply = row.spec.multiply;
       favourites[row.key] = spec;
     }
-    // the whole `data` object with `favourites` replaced - and the key REMOVED when there are none, since an
-    // empty object is refused (deliberately: a type with no favourites declares none, not an empty list)
-    const data = { ...(detail.data as Record<string, unknown>) };
-    if (rows.length) data.favourites = favourites;
-    else delete data.favourites;
 
     setBusy(true);
     setError(null);
     try {
-      await api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(detail.code)}`), { data });
+      // this field alone, never the whole `data` as this page read it: that undid what was saved since
+      await api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(detail.code)}`), { favourites });
       toast.success(
         rows.length ? `${rows.length} favourite(s) saved` : "Favourites removed",
         "A profile of this type draws them in this order from now on.",

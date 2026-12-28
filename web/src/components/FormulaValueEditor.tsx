@@ -68,8 +68,12 @@ export function isBranches(value: unknown): value is BranchItem[] {
   );
 }
 
-/** A value as the text of a field: an expression as it is written, a number as the number. */
+/**
+ * A value as the text of a field: an expression as it is written, a number as the number. Never as it is displayed
+ * (1500 as "1,500", 0.125 as "0.13"): what a field holds is read back and saved.
+ */
 export function valueText(value: unknown): string {
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
   return typeof value === "string" ? value : value === undefined || value === null ? "" : formatValue(value);
 }
 
@@ -197,16 +201,6 @@ export function branchesOf(rows: Rows, text = false): BranchItem[] {
 /** Branches as the JSON a pack holds them in, laid out like the packs (4 spaces). */
 export function branchesJson(value: BranchItem[]): string {
   return JSON.stringify(value, null, 4);
-}
-
-/** The value written on lines, for reading: each branch on its own. */
-export function valueLines(value: unknown): string[] {
-  if (!isBranches(value)) return [valueText(value)];
-  return value.map((item, index) => {
-    if ("else" in item) return `else: ${valueText(item.else)}`;
-    const word = index === 0 ? "if" : "elif";
-    return `${word} ${valueText(item.if ?? item.elif ?? item.elseif)}: ${valueText(item.then)}`;
-  });
 }
 
 /** The way a value is best edited: a number as a number, branches (or `a if b else c`) as branches, the rest as text. */

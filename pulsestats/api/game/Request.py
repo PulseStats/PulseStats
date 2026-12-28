@@ -1616,7 +1616,8 @@ class GetRequest(Request):
             now = utcnow()
             for scope_type, spec in breakdown.favourite_specs(members_type, em):
                 presence, stats = await asyncio.to_thread(breakdown.read_players, repository, self.server.id,
-                                                          scope_type.id, scope_type.breakdown_period, ids, now)
+                                                          scope_type.id, scope_type.breakdown_period, ids, now,
+                                                          breakdown.favourite_stat_ids(members_type, spec))
                 totals_by_scope = breakdown.describe(members_type, presence, stats, include_hidden=True)
                 rows.append(breakdown.favourite(scope_type, totals_by_scope, spec, members_type))
             rows = breakdown.order_favourites(members_type, rows)
