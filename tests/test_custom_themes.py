@@ -7,6 +7,7 @@ written with CSS escapes, which the browser decodes and a naive substring check 
 """
 from __future__ import annotations
 
+import time
 import unittest
 
 from pulsestats.api.web import themes
@@ -150,6 +151,34 @@ class CompilerTests(unittest.TestCase):
                 with self.assertRaises(themes.ThemeError) as caught:
                     themes.compile_theme(css)
                 self.assertIn(line, str(caught.exception))
+
+    def test_a_url_that_never_ends_is_refused_at_once(self):
+        """The daemon compiles on its event loop: the longest file a theme may be must not hold it."""
+        for value in ("url(" + " " * 65_000 + "x y)", 'url("a"' + " " * 65_000 + "y)", "url(" * 13_000 + ")" * 13_000):
+            with self.subTest(value=value[:12]):
+                started = time.monotonic()
+                with self.assertRaises(themes.ThemeError):
+                    themes.compile_theme(f":root {{ --a: {value}; }}"[:themes.MAX_CSS_CHARS])
+                self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_the_forms_of_a_url_are_read(self):
+        for value in ("url()", "url(  )", "url(/a.png)", "url(  /a.png  )", 'url( "/a b.png" )', "url('/a (1).png')",
+                      "url(data:image/png;base64,AA==)", 'URL("/a.png"), url(/b.png)'):
+            with self.subTest(value=value):
+                self.assertEqual(themes.compile_theme(f":root {{ --a: {value}; }}").variables,
+                                 {"--a": " ".join(value.split())})
+        for value in ("url(//host/a.png)", 'url( "https://host/a.png" )', "url(/a.png), url( //host )"):
+            with self.subTest(value=value), self.assertRaisesRegex(themes.ThemeError, "another site"):
+                themes.compile_theme(f":root {{ --a: {value}; }}")
+
+    def test_blocks_nested_too_deep_are_refused(self):
+        def nested(depth: int) -> str:
+            return ".a{" * depth + "color:red" + "}" * depth
+
+        self.assertTrue(themes.compile_theme(nested(themes.MAX_DEPTH)).scoped)
+        for depth in (themes.MAX_DEPTH + 1, 2000):
+            with self.assertRaisesRegex(themes.ThemeError, "Line 1: more than"):
+                themes.compile_theme(nested(depth))
 
     def test_an_empty_file_is_refused(self):
         with self.assertRaises(themes.ThemeError):

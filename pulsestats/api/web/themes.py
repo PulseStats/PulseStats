@@ -57,6 +57,7 @@ SETTING_KEY = "Website.CustomThemes"
 
 MAX_THEMES = 12
 MAX_CSS_CHARS = 64 * 1024           # the four built-in blocks together are ~8 KB: 64 KB is a theme and a half
+MAX_DEPTH = 32                      # brackets inside brackets: `_parse` and `_scope` call themselves for each block
 MAX_VALUE_CHARS = 2048              # one variable's value; a data: picture is the long case
 ID_PREFIX = "custom-"
 ID_PATTERN = re.compile(r"^custom-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
@@ -82,7 +83,9 @@ _FORBIDDEN = (
     (re.compile(r"(?<![\w-])src\s*\("), "src() takes a URL as a plain string: use url() with a path on this site"),
     (re.compile(r"<"), "'<' is not allowed in a theme (it could close the <style> tag the preview puts it in)"),
 )
-_URL = re.compile(r"\burl\s*\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s]*))\s*\)", re.IGNORECASE)
+# Read in one pass over the line, whatever it holds: the spaces after the target belong to it (two \s* in a row try
+# every way to share them), and a bare target stops at a ( or a quote, which a browser refuses there anyway.
+_URL = re.compile(r"\burl\s*\(\s*(?:(?:\"([^\"]*)\"|'([^']*)'|([^)(\s\"']+))\s*)?\)", re.IGNORECASE)
 _URL_OPEN = re.compile(r"\burl\s*\(", re.IGNORECASE)
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 _DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]", re.IGNORECASE)
@@ -191,7 +194,7 @@ def _check_balanced(source: _Source) -> None:
     Refuse a ( [ or { that is never closed, or closed by the wrong bracket. The browser's tokenizer reads up to
     the matching ) whatever is in between, so `calc(1px + 2px; }` would swallow the rest of themes.css, and
     `_parse` and `_matching_brace` would disagree about where a block ends. Strings and escapes are skipped,
-    as the browser does.
+    as the browser does. Too many of them inside each other are refused too.
     """
     css, opened = source.css, []
     index = 0
@@ -205,6 +208,8 @@ def _check_balanced(source: _Source) -> None:
             continue
         if character in "([{":
             opened.append((character, index))
+            if len(opened) > MAX_DEPTH:
+                raise ThemeError(f"Line {source.line(index)}: more than {MAX_DEPTH} brackets inside each other")
         elif character in _CLOSERS:
             if not opened:
                 raise ThemeError(f"Line {source.line(index)}: a {character} that closes nothing")
