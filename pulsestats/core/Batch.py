@@ -75,7 +75,8 @@ class FlushBatch:
     # period_id, entity_id, stat_id, counter, value before the first change, value after the last one
     period_stats: list[tuple[int, int, int, float, Any, Any]] = field(default_factory=list)
     period_infos: list[tuple[int, int, int, Any, Any]] = field(default_factory=list)  # period_id, entity_id, info_id, before, after
-    period_players: list[tuple[int, int]] = field(default_factory=list)              # period_id, player entity id
+    # period_id, player entity id, the seconds they were playing in it (None: not known)
+    period_players: list[tuple[int, int, int | None]] = field(default_factory=list)
     stat_changes: list[StatChangeRow] = field(default_factory=list)                   # the main stat's log (#363)
     # what the events of an entity that keeps a breakdown by event moved (#776, EntityType.breakdown_events), added to
     # its totals: (scope entity id, player id, stat id, delta), and (scope entity id, player id, last change)

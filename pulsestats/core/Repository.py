@@ -162,15 +162,19 @@ _PERIOD_INFOS_UPSERT = (
     "INSERT INTO pulsestats_period_infos (period_id, entity_id, info_id, start_value, end_value) VALUES (%s, %s, %s, %s, %s) "
     "ON DUPLICATE KEY UPDATE start_value = VALUES(start_value), end_value = VALUES(end_value)")
 # not INSERT IGNORE: it would also hide a foreign key error, only an already known player is skipped
-_PERIOD_PLAYERS_INSERT = ("INSERT INTO pulsestats_period_players (period_id, player_id) VALUES (%s, %s) "
-                          "ON DUPLICATE KEY UPDATE player_id = VALUES(player_id)")
+_PERIOD_PLAYERS_INSERT = ("INSERT INTO pulsestats_period_players (period_id, player_id, active_seconds) VALUES (%s, %s, %s) "
+                          "ON DUPLICATE KEY UPDATE active_seconds = COALESCE(VALUES(active_seconds), active_seconds)")
 
 
-# How long a player was connected during [start, end): their sessions of that server, clipped to the window. `{start}`
-# and `{end}` are SQL expressions (a column or %s); a session still open counts up to `end`.
+# How long a player was PLAYING (not AFK, not spectating) during the period `p`, [start, end): what the daemon counted
+# (pulsestats_period_players.active_seconds, PeriodManager.count_active), or for a period from before it did, their
+# sessions of that server clipped to the window, each by the part of it they were active. `{start}` and `{end}` are
+# SQL expressions (a column or %s); a session still open counts up to `end`.
+_SESSION_PART = "CAST(JSON_UNQUOTE(JSON_EXTRACT(COALESCE(s.session_seconds, s.live_seconds), '$.%s')) AS SIGNED)"
 _PRESENCE_SECONDS = (
-    "COALESCE((SELECT SUM(GREATEST(0, TIMESTAMPDIFF(SECOND, GREATEST(s.connected_at, {start}), "
-    "LEAST(COALESCE(s.disconnected_at, {end}), {end})))) "
+    "COALESCE(pp.active_seconds, (SELECT ROUND(SUM(GREATEST(0, TIMESTAMPDIFF(SECOND, GREATEST(s.connected_at, {start}), "
+    "LEAST(COALESCE(s.disconnected_at, {end}), {end}))) * LEAST(1, COALESCE("
+    + _SESSION_PART.replace("%s", "active") + " / NULLIF(" + _SESSION_PART.replace("%s", "total") + ", 0), 1)))) "
     "FROM pulsestats_player_sessions s WHERE s.server_id = p.server_id AND s.player_id = pp.player_id "
     "AND s.connected_at < {end} AND (s.disconnected_at IS NULL OR s.disconnected_at > {start})), 0)")
 
@@ -1228,9 +1232,11 @@ class Repository:
             row["start_value"], row["end_value"] = json_loads_maybe(row["start_value"]), json_loads_maybe(row["end_value"])
         return rows
 
-    def load_period_players(self, period_id: int) -> list[int]:
-        return [int(r["player_id"]) for r in self.db.fetch_all(
-            "SELECT player_id FROM pulsestats_period_players WHERE period_id = %s", (period_id,))]
+    def load_period_players(self, period_id: int) -> dict[int, int | None]:
+        """player id -> the seconds they were playing in it, None when they are not known."""
+        return {int(r["player_id"]): None if r["active_seconds"] is None else int(r["active_seconds"])
+                for r in self.db.fetch_all("SELECT player_id, active_seconds FROM pulsestats_period_players "
+                                           "WHERE period_id = %s", (period_id,))}
 
     @retry_on_lock_conflict  # one transaction
     def insert_period(self, server_id: int, kind: str, scope_entity_id: int | None, started_at: Any, parent_id: int | None = None) -> int:

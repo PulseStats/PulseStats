@@ -72,6 +72,7 @@ class MemoryRepository:
         self.period_values: dict[tuple[int, int, int], tuple] = {}                 # (period, entity, stat) -> (before, after)
         self.period_infos: dict[tuple[int, int, int], tuple] = {}                  # (period, entity, info) -> (before, after)
         self.period_players: set[tuple[int, int]] = set()                          # (period, player)
+        self.period_active: dict[tuple[int, int], int] = {}                        # (period, player) -> active_seconds
         self.awards: list[tuple] = []
         self.breakdown_stat_rows: dict[tuple[int, int, int], float] = {}           # (scope, player, stat) -> total
         self.breakdown_player_rows: dict[tuple[int, int], dict] = {}                 # (scope, player) -> periods, seconds, last_at
@@ -792,7 +793,7 @@ class MemoryRepository:
 
     def load_period_players(self, period_id):
         with self._lock:
-            return [player for p, player in self.period_players if p == period_id]
+            return {player: self.period_active.get((p, player)) for p, player in self.period_players if p == period_id}
 
     def insert_period(self, server_id, kind, scope_entity_id, started_at, parent_id=None):
         with self._lock:
@@ -809,7 +810,10 @@ class MemoryRepository:
             self.period_values[(p, e, s)] = (as_json(start), as_json(end))
         for p, e, i, start, end in infos:
             self.period_infos[(p, e, i)] = (as_json(start), as_json(end))
-        self.period_players.update(players)
+        for period, player, active in players:
+            self.period_players.add((period, player))
+            if active is not None:
+                self.period_active[(period, player)] = active
 
     def close_period(self, period_id, ended_at, data, stats, infos, players, awards, breakdown_type_id=None):
         with self._lock:
@@ -825,6 +829,8 @@ class MemoryRepository:
         return next((tid for (tid, _t), eid in self.entities.items() if eid == entity_id), None)
 
     def _presence_seconds(self, period, player_id, end):
+        if (period["id"], player_id) in self.period_active:
+            return self.period_active[(period["id"], player_id)]
         total = 0
         for s in self.sessions.values():
             if s["server_id"] != period["server_id"] or s["player_id"] != player_id or s["connected_at"] >= end:
@@ -832,7 +838,9 @@ class MemoryRepository:
             if s["disconnected_at"] is not None and s["disconnected_at"] <= period["started_at"]:
                 continue
             stop = min(s["disconnected_at"] or end, end)
-            total += max(0, int((stop - max(s["connected_at"], period["started_at"])).total_seconds()))
+            seconds = s["session_seconds"] or s["live_seconds"] or {}
+            part = min(1, seconds["active"] / seconds["total"]) if seconds.get("total") and "active" in seconds else 1
+            total += round(max(0, int((stop - max(s["connected_at"], period["started_at"])).total_seconds())) * part)
         return total
 
     def _period_breakdown(self, period, player_type_id, end):

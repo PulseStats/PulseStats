@@ -529,6 +529,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_infos (
 CREATE TABLE IF NOT EXISTS pulsestats_period_players (
     period_id BIGINT UNSIGNED NOT NULL,
     player_id BIGINT UNSIGNED NOT NULL,
+    -- the seconds they were playing in it, not AFK and not spectating (042), kept for the periods a breakdown is made
+    -- of (a map); NULL when it is not known
+    active_seconds INT UNSIGNED NULL,
 
     PRIMARY KEY (period_id, player_id),
     INDEX idx_period_players_player (player_id),
@@ -539,7 +542,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_players (
 -- Breakdowns: a player's totals per scope entity - what they did on each map, for as long as the map exists. A type
 -- says it keeps one with {"breakdown": {"period": "map"}} in its `data` (EntityType.breakdown_period): when a period of
 -- that kind closes, its players' counters (pulsestats_period_stats) are added here, in the same transaction as the
--- close, along with one more period played and the seconds their sessions overlapped it. Nothing cleans these:
+-- close, along with one more period played and the seconds they were playing in it. Nothing cleans these:
 -- PeriodCleanupTimeDays deletes the per-period rows, which is exactly why the totals are kept apart. A period still
 -- open is read from its own rows instead (Repository.breakdown_*), so the map being played is never missing.
 CREATE TABLE IF NOT EXISTS pulsestats_breakdown_stats (
@@ -560,7 +563,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_breakdown_players (
     scope_entity_id BIGINT UNSIGNED NOT NULL,
     player_id       BIGINT UNSIGNED NOT NULL,
     periods         INT UNSIGNED NOT NULL DEFAULT 0,         -- how many closed periods of the map they played in
-    seconds         BIGINT UNSIGNED NOT NULL DEFAULT 0,      -- how long they were connected during those periods
+    seconds         BIGINT UNSIGNED NOT NULL DEFAULT 0,      -- how long they were playing in them (not AFK, not spectating)
     last_at         DATETIME NULL,                           -- when the last of them ended
 
     PRIMARY KEY (scope_entity_id, player_id),

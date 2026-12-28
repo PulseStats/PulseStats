@@ -191,13 +191,13 @@ totals to be kept:
 ```
 
 - When a period of that kind closes, each of its players' counters is **added** to their total on the period's
-  scope entity (`pulsestats_breakdown_stats`), with one more period played and the seconds their sessions
-  overlapped it (`pulsestats_breakdown_players`). It happens in the same transaction as the close, and only on
+  scope entity (`pulsestats_breakdown_stats`), with one more period played and the seconds they were
+  playing in it (`pulsestats_breakdown_players`). It happens in the same transaction as the close, and only on
   the first one: a close written again after a lost commit does not count the map twice.
 - Every stat that adds up is kept - kills, infections, damage, the time on each team - and the breakdown adds two
   of its own: `periods` (**times played**: the periods of that map they were in - online when it started, joined
-  while it ran, or changed by an event) and `seconds` (**time played**: how long they were connected during
-  them), plus when they last played it. A derived stat is not broken down: its formula reads the player's whole
+  while it ran, or changed by an event) and `seconds` (**time played**: how long they were playing during
+  them, not AFK and not spectating), plus when they last played it. A derived stat is not broken down: its formula reads the player's whole
   history. Nothing cleans these totals; deleting the map or the player deletes theirs.
 - A period still open is read from its own rows, so the map being played right now is in every answer as of the
   last flush, and the close moves it from one side to the other without a gap or a double count.

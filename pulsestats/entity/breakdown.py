@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
 
 # What a breakdown counts itself, on top of the player's stats: in how many periods of the scope entity the player
-# was, and for how long they were connected during them. They are named like stats, and a weight or a sort names
+# was, and for how long they were playing during them (not AFK, not spectating). They are named like stats, and a weight or a sort names
 # them the same way; a player stat with one of these keys is shadowed by them on a breakdown, which is why they are
 # words no pack uses for a stat.
 COUNTS = {

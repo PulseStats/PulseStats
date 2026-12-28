@@ -63,6 +63,7 @@ import json
 import keyword
 import logging
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time as dtime, timedelta
@@ -157,6 +158,9 @@ class Period:
     values: dict[tuple[int, int], list] = field(default_factory=dict)        # (entity_id, stat_id) -> [before first change, after last]
     infos: dict[tuple[int, int], list] = field(default_factory=dict)         # (entity_id, info_id) -> [before first change, after last]
     players: set[int] = field(default_factory=set)                           # player entity ids that played in this period
+    # the seconds each of them was PLAYING in it (count_active): not in it, one whose seconds are not known (a period
+    # opened before they were kept)
+    active: dict[int, float] = field(default_factory=dict)
     meta: dict[int, tuple[str, str]] = field(default_factory=dict)            # entity_id -> (entity type code, target_name)
     dirty: set[tuple[int, int]] = field(default_factory=set)                 # (entity_id, stat_id) not written yet
     dirty_infos: set[tuple[int, int]] = field(default_factory=set)           # (entity_id, info_id) not written yet
@@ -348,7 +352,9 @@ class PeriodManager:
             period.meta[c["entity_id"]] = (c["type_code"], c["target_name"])
         for i in self.repository.load_period_infos(row["id"]):
             period.infos[(i["entity_id"], i["info_id"])] = [i["start_value"], i["end_value"]]
-        period.players.update(self.repository.load_period_players(row["id"]))
+        played = self.repository.load_period_players(row["id"])
+        period.players.update(played)
+        period.active.update({player_id: seconds for player_id, seconds in played.items() if seconds is not None})
         return period
 
     def _scope_type(self, ptype: PeriodType) -> str | None:
@@ -588,7 +594,29 @@ class PeriodManager:
     def _add_player(period: Period, player_id: int) -> None:
         if player_id not in period.players:
             period.players.add(player_id)
+            period.active[player_id] = 0
             period.dirty_players.add(player_id)
+
+    def count_active(self, sessions: Any = None) -> None:
+        """
+        Give the open periods a breakdown is kept of (the map) the seconds each player was playing since the last time:
+        not AFK, not spectating, the "time played" of a map. Before anything that changes who or what the seconds are
+        of - a period opens or closes, a player leaves - and with every heartbeat, so a crash loses a minute at most.
+        """
+        now = time.monotonic()
+        periods = [period for period in self.open.values() if self.breakdown_type_id(period) is not None]
+        for session in list(self.server.player_manager.sessions.values()) if sessions is None else sessions:
+            if session.player is None:
+                continue
+            active = session.totals(now)["active"]
+            gained = active - session.active_counted
+            if gained <= 0:
+                continue
+            session.active_counted = active
+            for period in periods:
+                if session.player.id in period.active:
+                    period.active[session.player.id] += gained
+                    period.dirty_players.add(session.player.id)
 
     def is_closing(self, period: Period) -> bool:
         """True while the close of `period` failed to be written and waits for tick() to retry it."""
@@ -650,6 +678,7 @@ class PeriodManager:
             period.dirty = {key for key in period.dirty if key[0] != entity_id}
             period.dirty_infos = {key for key in period.dirty_infos if key[0] != entity_id}
             period.players.discard(entity_id)
+            period.active.pop(entity_id, None)
             period.dirty_players.discard(entity_id)
             period.meta.pop(entity_id, None)
         self._under_pause = {kind: scope for kind, scope in self._under_pause.items()
@@ -665,7 +694,7 @@ class PeriodManager:
             period.dirty, period.dirty_infos, period.dirty_players = set(), set(), set()
             batch.period_stats.extend(self._stat_row(period, key) for key in stats)
             batch.period_infos.extend((period.id, e, i, *period.infos[(e, i)]) for e, i in infos)
-            batch.period_players.extend((period.id, player_id) for player_id in players)
+            batch.period_players.extend((period.id, player_id, period.active.get(player_id)) for player_id in players)
             restore.append((period, stats, infos, players))
         return restore
 
@@ -714,6 +743,7 @@ class PeriodManager:
     async def open_period(self, ptype: PeriodType, started_at: datetime, scope: Entity | None = None) -> Period:
         if ptype.kind in self.open:
             await self.close_period(ptype.kind, started_at, replaced=True)       # the close event was missed
+        self.count_active()                           # what they played until now is not this period's
         parent = self.super_period(ptype)
         parent_id = parent.id if parent else None
         period_id = await asyncio.to_thread(self.repository.insert_period, self.server.id, ptype.kind,
@@ -1001,6 +1031,7 @@ class PeriodManager:
         """
         if kind not in self.open:
             return None
+        self.count_active()
         await self.close_stacked_on(kind, ended_at, _seen)
         period = self.open.pop(kind, None)
         if period is None:
@@ -1019,7 +1050,8 @@ class PeriodManager:
         # them all made a week's close re-upsert players x tracked stats rows while that server's flushes waited.
         stats = [self._stat_row(period, key) for key in period.dirty if key in period.counters or key in period.values]
         infos = [(period.id, *key, *period.infos[key]) for key in period.dirty_infos if key in period.infos]
-        players = [(period.id, player_id) for player_id in period.dirty_players if player_id in period.players]
+        players = [(period.id, player_id, period.active.get(player_id)) for player_id in period.dirty_players
+                   if player_id in period.players]
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
                 "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
                 "replaced": replaced, "offline": period.offline}
