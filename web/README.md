@@ -50,6 +50,7 @@ Other scripts:
 npm run build        # type-check and bundle into web/dist/
 npm run preview      # serve the built bundle locally
 npm run typecheck    # tsc --noEmit
+npm test             # the unit tests (web/tests)
 ```
 
 ## Deploy it

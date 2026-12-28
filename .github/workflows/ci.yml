@@ -54,7 +54,7 @@ jobs:
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }'
 
   panel:
-    name: Panel (type-check and build)
+    name: Panel (tests, type-check and build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,6 +66,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --ignore-scripts          # the build needs no install script (release.yml says why)
+        working-directory: web
+      - name: Unit tests (web/tests)
+        run: npm test
         working-directory: web
       - name: Type-check and bundle (web/dist)
         run: npm run build
