@@ -2,6 +2,7 @@
 import unittest
 
 from pulsestats.Constants import Operation
+from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
 
 
@@ -9,6 +10,31 @@ def resolver(events):
     r = ValueResolver({"type": "int", "initial": 0, "events": events})
     r.resolve()
     return r
+
+
+class VariableChainTests(unittest.TestCase):
+    """The variables of a rule feed one expression into the next: the size guards hold for the chain too."""
+
+    def chain(self, first, step, levels):
+        # few enough levels to stay small if a guard breaks: the test must fail, not freeze
+        variables = {"v0": first}
+        for level in range(1, levels + 1):
+            variables[f"v{level}"] = step(f"variables.v{level - 1}")
+        return resolver({"e": {"variables": variables, "absolute": "1"}}).evaluate({"event": {}}, "e")
+
+    def test_products_of_products(self):
+        with self.assertRaisesRegex(EvaluationError, "too large"):
+            self.chain("2 ** 64 * 2 ** 64", lambda v: " * ".join([v] * 22), levels=3)
+
+    def test_lists_of_lists(self):
+        for opening, closing in ("[]", "()"):
+            with self.subTest(opening), self.assertRaisesRegex(EvaluationError, "too large"):
+                self.chain("[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", lambda v: opening + ", ".join([v] * 30) + closing, levels=3)  # noqa: B023
+
+    def test_what_a_rule_needs_still_works(self):
+        self.assertEqual(self.chain("2 ** 64 * 2 ** 64", lambda v: f"{v} * 3", levels=5), [(Operation.ABSOLUTE, 1)])
+        self.assertEqual(self.chain("[[1, 2], [3]]", lambda v: f"[{v}, {v}]", levels=5), [(Operation.ABSOLUTE, 1)])
+        self.assertEqual(self.chain(str(tuple(range(100))), lambda v: f"({v}, 'x')", levels=1), [(Operation.ABSOLUTE, 1)])
 
 
 class IfElseFormatTests(unittest.TestCase):

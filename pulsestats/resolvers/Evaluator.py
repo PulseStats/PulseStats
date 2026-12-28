@@ -183,6 +183,21 @@ def _size(value: Any) -> int:
     return 1
 
 
+def _guard_nested(items: Any) -> Any:
+    """
+    `items`, a list or tuple just built, unless the lists in it hold more than MAX_SEQUENCE_LENGTH. The length of an
+    expression bounds one level; a rule's variables put the list of one in the next, and `[v, v, ...]` a few times
+    over takes no memory but is walked item by item by str() or a comparison.
+    """
+    size = 0
+    for item in items:
+        if isinstance(item, (list, tuple)):
+            size += _size(item)
+            if size > MAX_SEQUENCE_LENGTH:
+                raise EvaluationError(f"A list is too large (max {MAX_SEQUENCE_LENGTH} items)")
+    return items
+
+
 @lru_cache(maxsize=2048)
 def _parse(expression: str) -> ast.expr:
     if len(expression) > MAX_EXPRESSION_LENGTH:
@@ -494,6 +509,11 @@ class Evaluator:
             ):
                 raise EvaluationError("Result of ** is too large")
         if op_type is ast.Mult:
+            # a rule's variables chain products of products, which the length of one expression does not bound
+            if type(left) is int and type(right) is int:
+                if left.bit_length() + right.bit_length() > MAX_INT_BITS:
+                    raise EvaluationError("Result of * is too large")
+                return
             # "ab" * 10**9 would allocate gigabytes; [[0] * 10000] * 10000 passes a len() check (1 * 10000) but its str() is 300 MB
             for seq, num in ((left, right), (right, left)):
                 if (
@@ -934,11 +954,11 @@ def _build(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:  # noqa: C901 
         return namespace_call
 
     # ---- list / tuple literals so `x in ("a", "b")` works --------------------------
-    if isinstance(node, ast.List):
+    if isinstance(node, (ast.List, ast.Tuple)):
         elements = [_child(element) for element in node.elts]
-        return lambda context: [element(context) for element in elements]
-    if isinstance(node, ast.Tuple):
-        elements = [_child(element) for element in node.elts]
-        return lambda context: tuple(element(context) for element in elements)
+        kind = list if isinstance(node, ast.List) else tuple
+        if all(isinstance(element, ast.Constant) for element in node.elts):
+            return lambda context: kind([element(context) for element in elements])      # nothing nested to check
+        return lambda context: _guard_nested(kind([element(context) for element in elements]))
 
     return _raiser(f"Unsupported expression node: {type(node).__name__}")
