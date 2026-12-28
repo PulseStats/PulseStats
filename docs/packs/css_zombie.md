@@ -627,8 +627,8 @@ What the plugins send. A rule reads a role as `attacker.stats.kills` and a field
 | Player score | `player_score` | One player's score on the game's own scoreboard, pushed with the team scores | `player` | `score`, `deaths` |
 | Map started | `map_start` | Opens the 'map' period. The map role is the map name, e.g. {"map": "de_dust2"} | `map`, `srv` | `is_change` |
 | Map ended | `map_end` | Closes the 'map' period and gives its awards | `map` | - |
-| Top defender of the round | `round_top_defender` | One per player of the podium srcdslab's TopDefenders crowns at a round's end, sent by pulsestats_zombie when it runs: 'rank' 1 is the top defender. 'humans_count' / 'zombies_count': the players of each side then, bots left out. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count` |
-| Top infector of the round | `round_top_infector` | One per player of the podium srcdslab's TopInfectors crowns at a round's end, sent by pulsestats_zombie when it runs: 'rank' 1 is the top infector. 'humans_count' / 'zombies_count': the players of each side then, bots left out. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count` |
+| Top defender of the round | `round_top_defender` | One per player of the podium srcdslab's TopDefenders crowns at a round's end: 'rank' 1 is the top defender. 'humans_count' / 'zombies_count': the players of each side, no bots. 'winner': humans or zombies, empty from an older plugin. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count`, `winner` |
+| Top infector of the round | `round_top_infector` | One per player of the podium srcdslab's TopInfectors crowns at a round's end: 'rank' 1 is the top infector. 'humans_count' / 'zombies_count': the players of each side, no bots. 'winner': humans or zombies, empty from an older plugin. | `player`, `team`, `srv`, `map` | `rank`, `humans_count`, `zombies_count`, `winner` |
 
 ## Awards
 

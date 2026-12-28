@@ -144,20 +144,26 @@ The last humans alive get more on top: **15** for a solo win, **10** each for a 
 `duo_win_points`, `trio_win_points`), times the map's part and the players' as the win itself. On a Nemesis or Knife map they
 are fixed too: **3**, **2** and **1** (`fixed_solo_win_points`...).
 
-The top defenders and the top infectors of a round are paid like the win, and each place its part of the first one's:
+The top defenders and the top infectors of a round are paid like the win, each place from its own points:
 
 ```text
-points = 25 x map's part x players' part / place      1 at least
+points = the place's points x map's part x players' part      1 at least
 ```
 
 | On a map that pays 100% | 64 players | 48 | 32 | 16 |
 |---|---|---|---|---|
-| #1 | 25 | 19 | 13 | 6 |
-| #2 | 13 | 9 | 6 | 3 |
-| #3 | 8 | 6 | 4 | 2 |
+| Top defender #1 | 8 | 6 | 4 | 2 |
+| #2 | 5 | 4 | 3 | 1 |
+| #3 | 3 | 2 | 2 | 1 |
+| Top infector #1 | 6 | 5 | 3 | 2 |
+| #2 | 4 | 3 | 2 | 1 |
+| #3 | 2 | 2 | 1 | 1 |
 
-On a Nemesis map the first defender's 25 is a 2, on a Knife map a 0, and the first infector's a 5 on both. The part of a place is
-`podium_place_factor`.
+**When the zombies win the round, the top infectors get what the top defenders do**: 8, 5 and 3. The keys:
+`top_defender_skill_points`, `top_defender_second_points`, `top_defender_third_points` and the same three of `top_infector_`.
+
+On a Nemesis map the first defender gets 2, on a Knife map 0, and the first infector 5 on both, whoever won: the second half
+of it and the third a third (`podium_place_factor`).
 
 **Defending** gives 1 point for so much damage (`human_damage_needed`). Fewer people need less:
 

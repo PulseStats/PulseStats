@@ -227,7 +227,7 @@ class Game:
         for event, side, key in (("round_top_defender", "humans", "defenders"), ("round_top_infector", "zombies", "infectors")):
             for rank, player in enumerate((data.get(key) or [])[:3], start=1):
                 await self.push(event, player=self.one({"player": player}, "player")["id"], team=side, map=self.map, rank=rank,
-                                **self.counts())
+                                winner="zombies" if data.get("winner") == "zombies" else "humans", **self.counts())
 
     async def do_end(self, data: dict[str, Any]) -> None:
         """
@@ -323,7 +323,7 @@ td input[type=number]{width:74px;padding:2px 5px}.humans{color:var(--human)}.zom
 <div class="row" style="margin-top:8px"><button id="infect">Zombie infects</button><button id="kill">Zombie kills</button><label>Damage <input id="damage" type="number" min="1" value="5000"></label><button id="hurt">Human shoots</button><button id="knife">Human knifes</button></div>
 <div class="row" style="margin-top:8px"><button id="slay">Human kills the zombie</button><button id="knifekill">Knife kill</button></div>
 <div class="dim" style="margin-top:6px">Let somebody who was infected infect another: who infected them is paid too.</div></section>
-<section class="panel"><h2>Top 3 of the round</h2><div class="row">Defenders <select id="d1"></select><select id="d2"></select><select id="d3"></select></div><div class="row" style="margin-top:8px">Infectors <select id="i1"></select><select id="i2"></select><select id="i3"></select></div><div class="row" style="margin-top:8px"><button id="podium">Crown them</button></div></section>
+<section class="panel"><h2>Top 3 of the round</h2><div class="row">Defenders <select id="d1"></select><select id="d2"></select><select id="d3"></select></div><div class="row" style="margin-top:8px">Infectors <select id="i1"></select><select id="i2"></select><select id="i3"></select></div><div class="row" style="margin-top:8px"><select id="pwin"><option value="humans">The humans won</option><option value="zombies">The zombies won</option></select><button id="podium">Crown them</button></div></section>
 <section class="panel"><h2>Chat <label class="dim" style="font-weight:400">seen by <select id="viewer"></select></label></h2><div id="chat"></div></section>
 <section class="panel"><h2>!pointsinfo</h2><div id="info"></div></section>
 </div></div>
@@ -354,7 +354,7 @@ const end=winner=>send('end',{winner,duration:num('duration'),nuked:winner==='hu
 const pair=()=>({human:$('human').value,zombie:$('zombie').value});$('infect').onclick=()=>send('infect',pair());$('kill').onclick=()=>send('infect',{...pair(),killed:true});
 $('hurt').onclick=()=>send('damage',{...pair(),damage:num('damage')});$('knife').onclick=()=>send('damage',{...pair(),damage:num('damage'),knife:true});
 $('slay').onclick=()=>send('slay',pair());$('knifekill').onclick=()=>send('slay',{...pair(),knife:true});
-$('podium').onclick=()=>send('podium',{defenders:['d1','d2','d3'].map(i=>$(i).value).filter(Boolean),infectors:['i1','i2','i3'].map(i=>$(i).value).filter(Boolean)});
+$('podium').onclick=()=>send('podium',{winner:$('pwin').value,defenders:['d1','d2','d3'].map(i=>$(i).value).filter(Boolean),infectors:['i1','i2','i3'].map(i=>$(i).value).filter(Boolean)});
 send('view').then(deal);
 </script></body></html>"""
 

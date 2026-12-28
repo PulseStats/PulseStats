@@ -544,7 +544,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	if ((winner == TEAM_HUMANS || winner == TEAM_ZOMBIES) && !g_bPodiumsSent)
 	{
 		g_bPodiumsSent = true;
-		RequestFrame(Frame_PushPodiums);
+		RequestFrame(Frame_PushPodiums, winner);
 	}
 }
 
@@ -674,7 +674,7 @@ void SetAlivePlayers(PulseStatsEvent data)
  * on, and sm_topinfectors_players infectors. What a place is worth is the pack's (server_config
  * *.top_defender_skill_points and the like).
  */
-public void Frame_PushPodiums()
+public void Frame_PushPodiums(int winner)
 {
 	if (g_bRoundEndPaused)      // a round of the pause: a resume in between does not make its podiums count (#753)
 		return;
@@ -691,7 +691,7 @@ public void Frame_PushPodiums()
 				continue;
 			int rank = TopDefenders_GetClientRank(client);
 			if (rank >= 1 && rank <= size)
-				PushPodiumPlace("round_top_defender", client, rank, "humans", humans, zombies);
+				PushPodiumPlace("round_top_defender", client, rank, "humans", humans, zombies, winner);
 		}
 	}
 
@@ -705,7 +705,7 @@ public void Frame_PushPodiums()
 				continue;
 			int rank = TopInfectors_GetClientRank(client);
 			if (rank >= 1 && rank <= size)
-				PushPodiumPlace("round_top_infector", client, rank, "zombies", humans, zombies);
+				PushPodiumPlace("round_top_infector", client, rank, "zombies", humans, zombies, winner);
 		}
 	}
 }
@@ -722,7 +722,7 @@ int CountPlayers(int team)
 	return count;
 }
 
-void PushPodiumPlace(const char[] name, int client, int rank, const char[] team, int humans, int zombies)
+void PushPodiumPlace(const char[] name, int client, int rank, const char[] team, int humans, int zombies, int winner)
 {
 	PulseStatsEvent data = new PulseStatsEvent(name);
 	if (!data.SetClient("player", client))
@@ -733,6 +733,8 @@ void PushPodiumPlace(const char[] name, int client, int rank, const char[] team,
 	data.SetString("team", team);
 	data.SetString("map", g_sMap);
 	data.SetInt("rank", rank);
+	// who won the round: a pack may pay the infectors of a round the zombies won more
+	data.SetString("winner", winner == TEAM_ZOMBIES ? "zombies" : "humans");
 	data.SetInt("humans_count", humans);
 	data.SetInt("zombies_count", zombies);
 	data.Send();

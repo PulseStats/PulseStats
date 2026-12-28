@@ -1608,7 +1608,7 @@ class ZombieEscapeTests(unittest.TestCase):
         self.assertNotIn("#include <TopDefenders>", source)
         self.assertNotIn("#include <TopInfectors>", source)
         round_end = self.zombie.code["Event_RoundEnd"][1]
-        self.assertIn("RequestFrame(Frame_PushPodiums)", round_end)
+        self.assertIn("RequestFrame(Frame_PushPodiums, winner)", round_end)
         self.assertIn("!g_bPodiumsSent", round_end)          # ZR's draw after the win is not a second podium
         self.assertIn("g_bPodiumsSent = false;", self.zombie.code["Event_RoundStart"][1])
         podiums = self.zombie.code["Frame_PushPodiums"][1]
@@ -1620,7 +1620,7 @@ class ZombieEscapeTests(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertIn(f'PulseStats_ShouldPushPoints("{event}")', podiums)
                 self.assertEqual(self.zombie.pushed_events()[event],
-                                 {"player", "team", "map", "rank", "humans_count", "zombies_count"})
+                                 {"player", "team", "map", "rank", "winner", "humans_count", "zombies_count"})
 
     # ---- the two packs -------------------------------------------------------------------------------
     def test_the_escape_pack_is_the_zombie_pack_plus_the_escape_half(self):
@@ -1716,9 +1716,9 @@ class ZombieEscapeTests(unittest.TestCase):
                         theirs_rule = json.loads(json.dumps(theirs_rule).replace("infect_payout", "infect_skill_points"))
                     self.assertEqual(normalized(rule), normalized(theirs_rule))
 
-        # the escape pack pays every place of a podium from one formula (podium_place_factor), not an amount for the others
+        # the escape pack has an amount for each place of a podium, not one for all the others
         other_places = {"css_zombie.top_defender_podium_points", "css_zombie.top_infector_podium_points"}
-        self.assertIn("css_zescape.podium_place_factor", escape["server_config"])
+        self.assertIn("css_zescape.top_defender_place_points", escape["server_config"])
         for key in zombie["server_config"].keys() - other_places:
             with self.subTest(config=key):
                 self.assertIn(key.replace("css_zombie.", "css_zescape."), escape["server_config"])

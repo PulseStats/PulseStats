@@ -1082,7 +1082,7 @@
             "event_name": "round_top_defender",
             "event_displayname": "Top defender of the round",
             "event_entity_type": "player",
-            "description": "One per player of the podium srcdslab's TopDefenders crowns at a round's end, sent by pulsestats_zombie when it runs: `rank` 1 is the top defender. `humans_count` / `zombies_count`: the players of each side then, bots left out.",
+            "description": "One per player of the podium srcdslab's TopDefenders crowns at a round's end: `rank` 1 is the top defender. `humans_count` / `zombies_count`: the players of each side, no bots. `winner`: humans or zombies, empty from an older plugin.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1101,6 +1101,10 @@
                 "zombies_count": {
                     "type": "int",
                     "default": 0
+                },
+                "winner": {
+                    "type": "string",
+                    "default": ""
                 }
             }
         },
@@ -1108,7 +1112,7 @@
             "event_name": "round_top_infector",
             "event_displayname": "Top infector of the round",
             "event_entity_type": "player",
-            "description": "One per player of the podium srcdslab's TopInfectors crowns at a round's end, sent by pulsestats_zombie when it runs: `rank` 1 is the top infector. `humans_count` / `zombies_count`: the players of each side then, bots left out.",
+            "description": "One per player of the podium srcdslab's TopInfectors crowns at a round's end: `rank` 1 is the top infector. `humans_count` / `zombies_count`: the players of each side, no bots. `winner`: humans or zombies, empty from an older plugin.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1127,6 +1131,10 @@
                 "zombies_count": {
                     "type": "int",
                     "default": 0
+                },
+                "winner": {
+                    "type": "string",
+                    "default": ""
                 }
             }
         }
