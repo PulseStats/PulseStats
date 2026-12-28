@@ -231,7 +231,7 @@ export default function EntityPage() {
   // the one that showed the spinner, and React answered the second render with "Rendered more hooks than
   // during the previous render" - an error page instead of the entity. A hook cannot sit after a `return`.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  // the category tab of the stats and infos tabs ("" is all of them)
+  // the category tab of the stats and infos tabs ("" is all of them), each tab showing it only when it has it
   const [section, setSection] = useState("");
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
@@ -415,13 +415,17 @@ export default function EntityPage() {
   // nowhere in a section of their own. Nothing is hidden, and a type whose stats have no category at all
   // renders exactly one section, which is the table it had before.
   const allGroups = groupBySection(shownStats, data.sections, data.main_stat);
-  const statGroups = section ? allGroups.filter((group) => group.key === section) : allGroups;
+  // a category the search emptied, or that only the other tab has, has no tab to leave it by: all of them show then
+  const sectionIn = (groups: { key: string }[]) => (groups.some((group) => group.key === section) ? section : "");
+  const statSection = sectionIn(allGroups);
+  const statGroups = statSection ? allGroups.filter((group) => group.key === statSection) : allGroups;
   const mainStat = data.main_stat ? shownStats.find((stat) => stat.stat_key === data.main_stat) : undefined;
   const allInfoGroups = infosBySection(shownInfos, data.sections);
-  const infoGroups = section ? allInfoGroups.filter((group) => group.key === section) : allInfoGroups;
+  const infoSection = sectionIn(allInfoGroups);
+  const infoGroups = infoSection ? allInfoGroups.filter((group) => group.key === infoSection) : allInfoGroups;
   const bigGroup = 10;        // a section longer than this opens closed: the point is not to scroll it
   const groupOpen = (group: StatGroup): boolean =>
-    Boolean(needle) || Boolean(section) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
+    Boolean(needle) || Boolean(statSection) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
 
   // a clan's Steam group, which the daemon read from Steam (#304)
   const steamGroup = data.infos.find((info) => info.info_key === "url")?.value;
@@ -677,7 +681,7 @@ export default function EntityPage() {
                 asSwitch
                 wrap
                 label="Category"
-                value={section}
+                value={statSection}
                 onChange={setSection}
                 options={[
                   { value: "", label: "All", count: allGroups.reduce((sum, group) => sum + group.stats.length, 0) },
@@ -922,7 +926,7 @@ export default function EntityPage() {
             asSwitch
             wrap
             label="Category"
-            value={section}
+            value={infoSection}
             onChange={setSection}
             options={[
               { value: "", label: "All", count: shownInfos.length },
