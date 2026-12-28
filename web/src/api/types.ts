@@ -807,6 +807,20 @@ export interface InfoColumn {
   entity_type: string | null;
 }
 
+/** One favourite the pack declares and how many players have what as theirs (GET .../players/favourites). */
+export interface FavouriteHolders {
+  /** the favourite's key in the pack ("weapon"), what ?favourite=<group>:<target name> starts with */
+  group: string;
+  display_name: string | null;
+  entity_type: string;
+  entity_type_display_name: string | null;
+  image_fit?: ImageFit;
+  /** how many players have a favourite of this kind at all */
+  players: number;
+  /** the ones somebody prefers, the most preferred first */
+  entities: { target_name: string; name: string; image: string | null; players: number }[];
+}
+
 /** The columns a listing's `stats` fill, in order: the ranked stat first. */
 /**
  * One stat of a country's players, for all of them together (#162).

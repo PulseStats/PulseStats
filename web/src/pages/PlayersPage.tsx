@@ -68,6 +68,9 @@ import {
 } from "../components/ui";
 
 import { imageSource } from "../components/ui";
+import { useFavouriteHolders } from "../components/FavouriteOf";
+import { favouriteLabel } from "../components/Favourites";
+import { SearchPicker } from "../components/SearchPicker";
 import Podium from "../components/Podium";
 interface Filters {
   online: "" | "true" | "false";
@@ -79,6 +82,8 @@ interface Filters {
   /** #340: the new players of a window, by when they first joined */
   joinedSince: string;
   joinedBefore: string;
+  /** only who has this as their favourite: "weapon:ak47" */
+  favourite: string;
   order: "desc" | "asc";
 }
 
@@ -90,6 +95,7 @@ const NO_FILTERS: Filters = {
   seenBefore: "",
   joinedSince: "",
   joinedBefore: "",
+  favourite: "",
   order: "desc",
 };
 
@@ -108,6 +114,7 @@ const PLAYERS_SEARCH = {
   seen_before: "",
   joined_since: "",
   joined_before: "",
+  favourite: "",
   order: "desc",
   /** "Go to page" (#342): the ranking opened at the page that holds this player (a target name). */
   around: "",
@@ -197,6 +204,7 @@ export default function PlayersPage({
     seenBefore: url.seen_before,
     joinedSince: url.joined_since,
     joinedBefore: url.joined_before,
+    favourite: url.favourite,
     order: url.order === "asc" ? "asc" : "desc",
   };
   const setFilters = (next: Filters) =>
@@ -209,6 +217,7 @@ export default function PlayersPage({
       seen_before: next.seenBefore,
       joined_since: next.joinedSince,
       joined_before: next.joinedBefore,
+      favourite: next.favourite,
       order: next.order,
     });
   const [offset, setOffset] = useState(0);
@@ -255,11 +264,17 @@ export default function PlayersPage({
     seen_before: asMoment(filters.seenBefore),
     joined_since: asMoment(filters.joinedSince),
     joined_before: asMoment(filters.joinedBefore),
+    favourite: filters.favourite || undefined,
     // "Go to page" (#342): the API picks the page of the ranking that holds them, so no offset goes with it
     around: around || undefined,
     limit: 50,
     offset: around ? undefined : offset,
   });
+  // what the players prefer, for the "Their favourite" filter: every weapon, team and map somebody does
+  const favourites = useFavouriteHolders(serverRef, day ? null : undefined);
+  const preferred = favourites
+    .flatMap((holders) => holders.entities.map((entity) => ({ holders, entity })))
+    .find(({ holders, entity }) => `${holders.group}:${entity.target_name}` === filters.favourite);
   // the admin's editor of the table's columns (data.ranking_columns): the player type's stats and infos to pick from
   const [editingColumns, setEditingColumns] = useState(false);
   const playerType = useApi<EntityTypeDetail>(editingColumns ? serverPath(serverRef, "/entity-types/player") : null);
@@ -274,6 +289,7 @@ export default function PlayersPage({
         filters.seenBefore,
         filters.joinedSince,
         filters.joinedBefore,
+        filters.favourite,
         filters.order === "asc" ? "asc" : "",
       ]
         .filter(Boolean).length,
@@ -297,6 +313,7 @@ export default function PlayersPage({
       seen_before: "",
       joined_since: "",
       joined_before: "",
+      favourite: "",
       order: "desc",
       sort: "stat",
       stat: sort === "stat" ? statKey : "",
@@ -634,6 +651,17 @@ export default function PlayersPage({
               <p>
                 {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
                 {serverRef}
+                {/* a link from a weapon's page opens here: say what the list is narrowed to, and let go of it */}
+                {filters.favourite && (
+                  <>
+                    {" · "}
+                    {preferred ? favouriteLabel(preferred.holders) : "favourite"}{" "}
+                    <strong>{preferred?.entity.name ?? filters.favourite.split(":").slice(1).join(":")}</strong>{" "}
+                    <button type="button" className="button quiet small" onClick={() => change("favourite", "")}>
+                      Show everybody
+                    </button>
+                  </>
+                )}
                 {sort === "stat" && ranked && columns.length > 0 && (
                   <>
                     {" · ranked by "}
@@ -798,6 +826,26 @@ export default function PlayersPage({
               setOffset(0);
             }}
           >
+            {favourites.length > 0 && (
+              <Field label="Their favourite" hint="Only the players who prefer this weapon, team, map...">
+                <SearchPicker
+                  ariaLabel="Their favourite"
+                  value={filters.favourite}
+                  onChange={(value) => change("favourite", value)}
+                  emptyLabel="Anything"
+                  searchPlaceholder="Search a weapon, a map…"
+                  options={favourites.flatMap((holders) =>
+                    holders.entities.map((entity) => ({
+                      value: `${holders.group}:${entity.target_name}`,
+                      label: entity.name,
+                      key: entity.name === entity.target_name ? "" : entity.target_name,
+                      group: favouriteLabel(holders),
+                      note: entity.players === 1 ? "1 player" : `${entity.players.toLocaleString()} players`,
+                    })),
+                  )}
+                />
+              </Field>
+            )}
             <Field label="Playing right now">
               <select className="input" value={filters.online} onChange={(event) => change("online", event.target.value as Filters["online"])}>
                 <option value="">Anyone</option>

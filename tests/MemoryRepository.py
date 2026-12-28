@@ -10,6 +10,7 @@ can only be tested against a real MySQL/MariaDB).
 from __future__ import annotations
 
 import json
+import math
 import threading
 from datetime import timedelta
 from typing import Any
@@ -895,6 +896,39 @@ class MemoryRepository:
                         out[key] = out.get(key, 0.0) + value
             return [{"scope_entity_id": scope, "player_id": player, "stat_id": stat, "value": float(value)}
                     for (scope, player, stat), value in out.items()]
+
+    def _favourite_players(self, hide_bots):
+        names = {eid: name for (_tid, name), eid in self.entities.items()}
+        return {eid for eid, row in self.players.items() if not row.get("hide_rank") and not row.get("hide_profile")
+                and not (hide_bots and names[eid].upper().startswith("BOT"))}
+
+    def favourites_by_stats(self, weights, hide_bots=True):
+        with self._lock:
+            totals = {}
+            for stat_id, name, weight in weights:
+                for eid in self._favourite_players(hide_bots):
+                    row = self.stat_values.get((eid, stat_id)) or {}
+                    value = row.get("value_int") if row.get("value_int") is not None else row.get("value_real")
+                    held = totals.setdefault(eid, {})
+                    held[name] = held.get(name, 0) + (value or 0) * weight
+            return {eid: min(held, key=lambda name: (-held[name], name)) for eid, held in totals.items()
+                    if max(held.values()) > 0}
+
+    def favourites_by_breakdown(self, server_id, kind, scope_type_id, now, score, multiply, hide_bots=True):
+        shown = self._favourite_players(hide_bots)
+        gained = {(row["player_id"], row["scope_entity_id"], row["stat_id"]): row["value"]
+                  for row in self.breakdown_stats(server_id, kind, scope_type_id)}
+        best = {}
+        for row in self.breakdown_presence(server_id, kind, scope_type_id, now):
+            def value(key, row=row):
+                return row[key] if isinstance(key, str) else gained.get((row["player_id"], row["scope_entity_id"], key), 0)
+            total = sum(value(key) * weight for key, weight in score.items())
+            for key, weight in multiply.items():
+                total *= 1 + weight * math.log2(1 + max(0, value(key)))
+            rank = (-total, -row["seconds"], -row["periods"], row["scope_target"])
+            if row["player_id"] in shown and total > 0 and rank < best.get(row["player_id"], (1,)):
+                best[row["player_id"]] = rank
+        return {player_id: rank[3] for player_id, rank in best.items()}
 
     def breakdown_ranking(self, server_id, kind, scope_type_id, scope_entity_id, now, order_by, descending=True,
                           limit=50, offset=0, exclude_hidden_players=True):

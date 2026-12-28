@@ -198,6 +198,48 @@ class FavouritePageTests(BreakdownBase):
         reply = await self.c.get_entity("player", A)
         self.assertEqual(list(reply["data"]["favourites"]), ["map", "team"])
 
+    async def holders(self, **params):
+        response = await self.web.get("/api/servers/test1/players/favourites", **params)
+        self.assertEqual(response.status, 200, response.text)
+        return {item["group"]: item for item in response.json()["items"]}
+
+    async def players(self, favourite, **params):
+        return await self.web.get("/api/servers/test1/players", favourite=favourite, **params)
+
+    async def test_how_many_players_prefer_each_one_and_who_they_are(self):
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).set_stat_value("ct_time", 50)
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(B).set_stat_value("t_time", 70)
+        await self.server.flush()
+        found = await self.holders()
+        self.assertEqual(list(found)[0], "team")                              # the pack's order
+        self.assertEqual({one["target_name"]: one["players"] for one in found["team"]["entities"]},
+                         {"ct": 1, "t": 1})
+        self.assertEqual([(one["target_name"], one["players"]) for one in found["map"]["entities"]], [("ze_b", 3)])
+        self.assertEqual(found["map"]["players"], 3)
+        self.assertEqual(list(await self.holders(entity_type="map")), ["map"])
+        # the count and each profile say the same
+        for player in (A, B, C):
+            payload = (await self.web.get(f"/api/servers/test1/players/{player}")).json()
+            theirs = {row["group"]: row["target_name"] for row in payload["favourites"]}
+            for group in found:
+                listed = (await self.players(f"{group}:{theirs.get(group)}")).json() if theirs.get(group) else {"items": []}
+                self.assertEqual(player in [row["target_name"] for row in listed["items"]], bool(theirs.get(group)), group)
+        page = (await self.players("team:ct", sort="stat")).json()
+        self.assertEqual(([row["target_name"] for row in page["items"]], page["total"]), ([A], 1))
+        self.assertEqual((await self.players("map:ze_a")).json()["total"], 0)
+        for bad in ("map", "nope:x", "map:"):
+            self.assertEqual((await self.players(bad)).status, 400, bad)
+
+    async def test_who_is_out_of_the_rankings_is_nobodys_count(self):
+        await self.c.set_player_privacy(B, hide_rank=False, hide_profile=True)
+        self.assertEqual((await self.holders())["map"]["players"], 2)
+
+    async def test_a_multiplied_score_counts_as_the_profile_does(self):
+        # ze_a: 600 s; ze_b: 900 s, times 1 + 1 x log2(1 + kills) for whoever killed there
+        await self.configure({"map": {"breakdown": "map", "score": {"periods": 1}, "multiply": {"kills": 1}}})
+        self.assertEqual({one["target_name"]: one["players"] for one in (await self.holders())["map"]["entities"]},
+                         {"ze_a": 2, "ze_b": 1})                                # Alice's three kills beat two plays
+
     async def test_an_unknown_favourite_or_a_hidden_profile_is_a_404(self):
         response = await self.web.get(f"/api/servers/test1/players/{A}/favourites/nope")
         self.assertEqual(response.status, 404)

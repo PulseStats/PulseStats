@@ -30,6 +30,7 @@ from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import signature as sig
 from pulsestats.api.web import bars, listings, opponents, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.favourites import favourite_holders
 from pulsestats.api.web.dependencies import (
     PERIOD_FILTER,
     NAIVE_UTC,
@@ -177,6 +178,9 @@ async def list_players(
     group: str | None = Query(None, max_length=128, description="The group's target name (with ?group_type=)"),
     clan: str | None = Query(None, max_length=128,
                              description="Only the members of this clan (its Steam group's SteamID64, #304)"),
+    favourite: str | None = Query(None, max_length=200,
+                                  description="Only the players whose favourite this is, as <favourite>:<target name> "
+                                              "(weapon:ak47, map:de_dust2): the ones GET .../players/favourites lists"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -231,7 +235,8 @@ async def list_players(
     # date filter is its own question about who was here when
     server_rules = server.ranking_rules()
     looking = bool(search) or any(value is not None for value in (seen_since, seen_before, joined_since,
-                                                                  joined_before))
+                                                                  joined_before, favourite))
+    preferring = await _players_preferring(context, server, viewer, favourite) if favourite else None
     rules = RankingRules(hide_bots=bots is None and server_rules.hide_bots,
                          active_since=None if looking else server_rules.active_since)
     offset = paging.offset
@@ -239,7 +244,8 @@ async def list_players(
         narrowed = [name for name, value in (("search", search), ("seen_since", seen_since),
                                              ("seen_before", seen_before), ("online", online),
                                              ("min_sessions", min_sessions), ("joined_since", joined_since),
-                                             ("joined_before", joined_before)) if value not in (None, "")]
+                                             ("joined_before", joined_before),
+                                             ("favourite", favourite)) if value not in (None, "")]
         if bots not in (None, "with"):
             narrowed.append("bots")
         if narrowed or ranked is None or ranked.is_derived:
@@ -263,7 +269,8 @@ async def list_players(
     filters = dict(search=search, include_hidden=_sensitive(viewer), exclude_hidden_ranks=not _sensitive(viewer), seen_since=seen_since, seen_before=seen_before,
                    online=online, min_sessions=min_sessions, info_id=group_id, info_value=group_value,
                    bots={None: None, "with": None, "without": False, "only": True}[bots],
-                   joined_since=joined_since, joined_before=joined_before, rules=rules, search_ips=search_ips)
+                   joined_since=joined_since, joined_before=joined_before, rules=rules, search_ips=search_ips,
+                   entity_ids=preferring)
     listing = functools.partial(repository.list_players, server.id, player_type.id,
                                 sort="last_seen" if by_formula else sort, descending=order == "desc",
                                 sort_stat_id=stored.id if stored else None,
@@ -278,9 +285,9 @@ async def list_players(
         total = None
         if not search:
             since = rules.active_since.replace(second=0, microsecond=0) if rules.active_since else None
-            counted = {name: value for name, value in filters.items() if name != "rules"}
+            counted = {name: value for name, value in filters.items() if name not in ("rules", "entity_ids")}
             total = await context.cached(("players_total", server.id, player_type.id, repr(sorted(counted.items())),
-                                          rules.hide_bots, since), PLAYERS_TOTAL_SECONDS,
+                                          favourite, rules.hide_bots, since), PLAYERS_TOTAL_SECONDS,
                                          functools.partial(repository.players_total, server.id, player_type.id,
                                                            **filters))
         rows, total = await context.run(listing, limit=paging.limit, offset=offset, total=total)
@@ -333,6 +340,56 @@ async def list_players(
     # what the server's ranking leaves out, so the page can say so
     payload["ranking_rules"] = ranking_rules_summary(server)
     return payload
+
+
+async def _players_preferring(context: WebContext, server: Any, viewer: Viewer, favourite: str) -> list[int]:
+    """The ids of the players whose favourite is `<favourite>:<target name>` (?favourite=)."""
+    group, _, target_name = favourite.partition(":")
+    found = next((one for one in await favourite_holders(context, server) if one.group == group), None)
+    entity_type = server.entity_manager.get_entity_type_by_code(found.entity_type) if found is not None else None
+    if not target_name or entity_type is None or not can_see_type(server, entity_type, viewer):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{favourite}' is not a favourite of this server's players: ?favourite= takes "
+                            f"<favourite>:<target name>, as weapon:ak47")
+    return found.players.get(target_name, [])
+
+
+@router.get("/{server_ref}/players/favourites")
+async def players_favourites(
+    entity_type: str | None = Query(None, max_length=64, description="Only the favourites that name one of this type"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    How many players have each weapon, team or map as their favourite, the most first: one item per favourite the
+    pack declares, with the `entities` anybody prefers. `GET .../players?favourite=weapon:ak47` lists who they are.
+    Kept ten minutes. Whoever keeps out of the rankings and the bots are not counted.
+    """
+    em = server.entity_manager
+    items = []
+    for one in await favourite_holders(context, server):
+        about = em.get_entity_type_by_code(one.entity_type)
+        if about is None or not can_see_type(server, about, viewer) or entity_type not in (None, one.entity_type):
+            continue
+        # a map nobody has played since the start is not in memory: its own name and picture are read then
+        unknown = [(about.id, name) for name in one.players if about.get_entity_by_targetname(name) is None]
+        names = await context.run(repository.entity_names_for, unknown) if unknown else {}
+        entities = []
+        for name, ids in sorted(one.players.items(), key=lambda entry: (-len(entry[1]), entry[0])):
+            cached = about.get_entity_by_targetname(name)
+            entities.append({
+                "target_name": name,
+                "name": cached.display_name if cached is not None else names.get((about.id, name), name),
+                "image": ser.entity_image(cached.data if cached is not None else None, about, name),
+                "players": len(ids),
+            })
+        items.append({"group": one.group, "display_name": one.display_name, "entity_type": one.entity_type,
+                      "entity_type_display_name": about.display_name, "image_fit": ser.entity_image_fit(about),
+                      "players": sum(entity["players"] for entity in entities), "entities": entities})
+    return {"items": items}
+
 
 @router.get("/{server_ref}/players/online")
 async def online_players(

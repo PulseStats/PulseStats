@@ -63,6 +63,7 @@ import {
   useToast,
 } from "../components/ui";
 import { useUrlState } from "../hooks/useUrlState";
+import { FavouriteOfTiles } from "../components/FavouriteOf";
 
 type Tab =
   | "overview"
@@ -578,6 +579,11 @@ export default function EntityPage() {
               <div className="stats-row">
                 {mainStats.map((stat) => drawTile({ kind: "stat", key: stat.stat_key }))}
               </div>
+            )}
+
+            {/* how many players have it as their favourite: the AK-47's, a map's */}
+            {!isCountry && !isPlayerLike && can("players.view") && (
+              <FavouriteOfTiles serverRef={serverRef} entityType={code} targetName={targetName} />
             )}
 
             {/* a group's are its members' together (#385): what a clan or a country plays */}
