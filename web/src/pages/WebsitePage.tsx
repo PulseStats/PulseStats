@@ -13,7 +13,7 @@
  * The form keeps a draft and saves the whole thing at once, with a preview of the dashboard notice beside it:
  * the point of a message is how it reads on the page, which a text field alone does not tell you.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import type { WebsiteSettings } from "../api/types";
@@ -51,6 +51,9 @@ const TONES: { value: WebsiteSettings["message_tone"]; label: string }[] = [
 /** A few colours that already pass contrast on both surfaces; anything else can be typed. */
 const SUGGESTED = ["#4c8dff", "#1baf7a", "#eb6834", "#9085e9", "#e34948", "#eda100"];
 
+// an object (the page sections) is compared by what it holds, not by which copy it is
+const same = (a: unknown, b: unknown) => (typeof a === "object" ? JSON.stringify(a) === JSON.stringify(b) : a === b);
+
 export default function WebsitePage() {
   const { site, loading, apply, themes } = useSite();
   // the same families as the visitors' picker, "follow the device" leading the palettes it chooses between
@@ -62,14 +65,21 @@ export default function WebsitePage() {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
-  useEffect(() => setDraft(onlySiteFields(site)), [site]);
+  // the site is read again when an imported theme changes, on this very page: what is being edited stays
+  const base = useRef(site);
+  useEffect(() => {
+    const before = base.current;
+    base.current = site;
+    setDraft((current) => {
+      const edited = (Object.keys(current) as (keyof WebsiteSettings)[]).filter((key) => !same(current[key], before[key]));
+      return onlySiteFields({ ...site, ...Object.fromEntries(edited.map((key) => [key, current[key]])) });
+    });
+  }, [site]);
 
   function set<K extends keyof WebsiteSettings>(key: K, value: WebsiteSettings[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
-  // an object (the page sections) is compared by what it holds, not by which copy it is
-  const same = (a: unknown, b: unknown) => (typeof a === "object" ? JSON.stringify(a) === JSON.stringify(b) : a === b);
   const dirty = (Object.keys(draft) as (keyof WebsiteSettings)[]).filter((key) => !same(draft[key], site[key]));
   const badAccent = Boolean(draft.accent) && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(draft.accent);
 
@@ -81,7 +91,9 @@ export default function WebsitePage() {
       // exactly the fields the API takes: its answer also carries `success` and `changed`, and posting those
       // back is a 422 ("Extra inputs are not permitted") on the next save
       const saved = await api.put<WebsiteSettings>("/api/website", onlySiteFields(draft));
-      apply(onlySiteFields({ ...draft, ...saved }));
+      const stored = onlySiteFields({ ...draft, ...saved });
+      setDraft(stored);
+      apply(stored);
       toast.success("The site was updated", "It is live now — no restart needed.");
     } catch (caught) {
       setError(errorText(caught));
