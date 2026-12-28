@@ -304,6 +304,8 @@ async def update_game(
     fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    if "short_name" in fields and context.find_game(fields["short_name"]) not in (None, game):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The game '{fields['short_name']}' already exists")
     await context.run(repository.update_game, game.id, **fields)
     for key, value in fields.items():               # the in-memory game, so the next page load shows the change
         setattr(game, key, value)
@@ -426,6 +428,12 @@ async def update_server(
                 or definition.is_hidden):
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{fields['main_player_stat']}' is not a leaderboard stat of this server's players")
+    if "short_name" in fields and context.find_server(fields["short_name"]) not in (None, server):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The server '{fields['short_name']}' already exists")
+    ip, port = fields.get("ip", server.ip), fields.get("port", server.port)
+    if any(other is not server and other.ip == ip and other.port == port
+           for other in context.handler.server_manager.servers.values()):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{ip}:{port} is already registered")
     await context.run(repository.update_server, server.id, **fields)
     for key, value in fields.items():
         setattr(server, key, value)
