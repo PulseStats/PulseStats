@@ -69,11 +69,12 @@ function opsOf(info: InfoDefinition | undefined): string[][] {
   return info && ["int", "float", "duration"].includes(info.type) ? NUMBER_OPS : TEXT_OPS;
 }
 
-/** A unix time as a date field writes it, in the reader's own time, and back. */
+/** A unix time as a date field writes it, in the reader's own time, and back. A link may hold no date: an empty field. */
 function toLocal(seconds: string): string {
   if (!seconds) return "";
   const date = new Date(Number(seconds) * 1000);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return Number.isNaN(local.getTime()) ? "" : local.toISOString().slice(0, 16);
 }
 function fromLocal(text: string): string {
   const time = new Date(text).getTime();

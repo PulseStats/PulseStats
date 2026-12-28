@@ -121,6 +121,8 @@ const PLAYERS_SEARCH = {
   order: "desc",
   /** "Go to page" (#342): the ranking opened at the page that holds this player (a target name). */
   around: "",
+  /** the page of the table, so a link and the Back button keep it: the row it starts at */
+  offset: "",
 };
 
 /** The page's `stats` columns, and how each trend beside them was measured. */
@@ -231,7 +233,8 @@ export default function PlayersPage({
       favourite: next.favourite,
       order: next.order,
     });
-  const [offset, setOffset] = useState(0);
+  const offset = Math.max(0, Math.floor(Number(url.offset)) || 0);
+  const setOffset = (value: number) => setUrl({ offset: value ? String(value) : "" });
   // "" is all time; a YYYY-MM-DD ranks that day alone
   const day = url.day;
   const setDay = (value: string) => setUrl({ day: value });
@@ -338,6 +341,7 @@ export default function PlayersPage({
       sort: "stat",
       stat: sort === "stat" ? statKey : "",
       around: targetName,
+      offset: "",
     });
   }
   useEffect(() => {
