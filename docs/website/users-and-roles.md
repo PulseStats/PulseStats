@@ -34,6 +34,9 @@ is simply a viewer with that role's permissions. Set it to `""` and the whole si
 hidden servers and hidden stats are only ever serialized for someone holding `hidden.view` (hiding a game hides its
 servers too), and player IPs (plus the profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
+**Players and the other entities.** Deleting an entity takes `entities.manage`; a player, whose whole history goes too, takes
+`players.manage` as well. Correcting a player's values takes `entities.manage` and `players.view`. So a role that looks after the weapons and the maps (`entities.manage`) cannot delete a player.
+
 **Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
 example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the
 listings, of a profile's chat history and favourites, of the periods' counters, of the awards and of the server's best,
