@@ -56,7 +56,7 @@ On the server's **Configuration** page.
 | <span id="c-milestoneannounce"></span>`MilestoneAnnounce` | `true` | Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections): "Alice just reached 1,000 zombie kills!", and when a player earns a badge: "Alice just earned the Veteran badge!". false turns them all off. |
 | <span id="c-milestonekills"></span>`MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | The zombie kills announced as milestones: a list ("100, 500, 1000"), or one number for each multiple of it (1000). Empty: none. |
 | <span id="c-pausestatsname"></span>`PauseStatsName` | `MG maps do not count` | What the pause of PauseStatsWhen is called: in chat at every round start, and in !ps_status. |
-| <span id="c-css-zescape-crowd-full-players"></span>`css_zescape.crowd_full_players` | `64` | How many players (as MinPlayers counts them: playing, no bots) it takes for a win and a boss to pay in full. Fewer pay their part of it, and need less damage for a defending point on a Nemesis or Knife map. 0: always in full. |
+| <span id="c-css-zescape-crowd-full-players"></span>`css_zescape.crowd_full_players` | `40` | How many players (as MinPlayers counts them: playing, no bots) it takes for a win and a boss to pay in full. Fewer pay their part of it, and need less damage for a defending point on a Nemesis or Knife map. 0: always in full. |
 | <span id="c-css-zescape-crowd-min-percent"></span>`css_zescape.crowd_min_percent` | `25` | The least they pay with few players on the server, in percent. |
 | <span id="c-css-zescape-human-damage-required"></span>`css_zescape.human_damage_required` | `1250` | The amount human_damage_most grows from on a Normal map: what a quarter of a full server (crowd_min_percent) would need if damage_least_players did not hold it up. Before the place of the map (damage_map_factor). |
 | <span id="c-css-zescape-human-damage-most"></span>`css_zescape.human_damage_most` | `4000` | The same on a Normal map with a full server (crowd_full_players). In between it grows with the active players. |
@@ -84,7 +84,7 @@ On the server's **Configuration** page.
 | <span id="c-css-zescape-nemesis-fixed-win"></span>`css_zescape.nemesis_fixed_win` | `true` | Whether a win and the podiums on a Nemesis map pay the fixed points. false: like a Normal map, by how often it is played. |
 | <span id="c-css-zescape-knife-fixed-win"></span>`css_zescape.knife_fixed_win` | `true` | Whether a win and the podiums on a Knife map pay the fixed points. false: like a Normal map, by how often it is played. |
 | <span id="c-css-zescape-mg-fixed-win"></span>`css_zescape.mg_fixed_win` | `true` | Whether a win and the podiums on an MG map pay the fixed points, on a server that does not pause them (PauseStatsWhen). false: like a Normal map, by how often it is played. |
-| <span id="c-css-zescape-map-first-percent"></span>`css_zescape.map_first_percent` | `10` | What the most played map of a category (Nemesis, Knife, MG, Normal) pays, in percent of map_win_points. |
+| <span id="c-css-zescape-map-first-percent"></span>`css_zescape.map_first_percent` | `30` | What the most played map of a category (Nemesis, Knife, MG, Normal) pays, in percent of map_win_points. |
 | <span id="c-css-zescape-map-step-percent"></span>`css_zescape.map_step_percent` | `1` | How much more each next map of the ranking pays, in percent, up to 100%. |
 
 #### `css_zescape.round_alive` { #c-css-zescape-round-alive }
@@ -381,7 +381,7 @@ Used by: [Points of a top infector](#c-css-zescape-top-infector-payout).
 
 `css_zescape.podium_crowd_factor`
 
-The part of its points a podium gets, by the players of both sides its event counted: 32 of crowd_full_players' 64 is 0.5.
+The part of its points a podium gets, by the players of both sides its event counted: 20 of crowd_full_players' 40 is 0.5.
 
 - **The players on the server do not matter**: when `config.css_zescape.crowd_full_players <= 0`, `1`
 - when `event.humans_count + event.zombies_count > 0`, `max(1, config.css_zescape.crowd_min_percent, min(100, (event.humans_count + event.zombies_count) * 100 / config.css_zescape.crowd_full_players)) / 100`
@@ -589,7 +589,7 @@ Used by: [Map points multiplier](#c-css-zescape-map-multiplier).
 
 `css_zescape.map_share`
 
-The part of the points a map pays by its place among the most played of its category: 10% for the first, 11% for the second, 100% from the 91st on.
+The part of the points a map pays by its place among the most played of its category: 30% for the first, 31% for the second, 100% from the 71st on.
 
 - **Never played before**: when `variables.map_rank == 0`, `1`
 - otherwise `min(100, config.css_zescape.map_first_percent + (variables.map_rank - 1) * config.css_zescape.map_step_percent) / 100`
