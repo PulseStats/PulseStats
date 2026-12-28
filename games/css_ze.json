@@ -2047,7 +2047,8 @@
             "event_name": "map_nominated",
             "event_displayname": "Map nominated",
             "event_entity_type": "map",
-            "description": "A player nominated a map (pulsestats_mce, from Nominations Extended). `vip`, `leader`, `admin`: who the map is reserved to, when it is.",
+            "description": "A player nominated a map (pulsestats_mce, from Nominations Extended). `vip`, `leader`, `admin`: who the map is reserved to, when it is. Also under MinPlayers: taken back, it is taken off.",
+            "ignore_min_players": true,
             "roles": {
                 "player": "player",
                 "map": "map",
