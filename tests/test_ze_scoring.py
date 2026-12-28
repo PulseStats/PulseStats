@@ -648,6 +648,22 @@ class ScoringTests(ZeServer):
         self.assertEqual((self.server.entity.get_info_value("next_map"), self.server.entity.get_info_value("current_map")),
                          ("", "ze_a"))
 
+    async def test_a_nomination_under_min_players_taken_back_removes_nobody_elses(self):
+        await self.start()
+        for player in (BOB, CARL, DAVE):
+            await self.push("map_nominated", player=player, map="ze_a")
+        self.server.config.set_override("MinPlayers", 10)
+        name = self.server.entity.target_name
+
+        def nominations():
+            return self.stat("map", "ze_a", "nominations"), self.stat("player", ALICE, "nominations"), self.stat("server", name, "nominations")
+
+        for _ in range(2):
+            await self.push("map_nominated", player=ALICE, map="ze_a")
+            self.assertEqual(nominations(), (4, 1, 4))
+            await self.push("map_unnominated", player=ALICE, map="ze_a")
+            self.assertEqual(nominations(), (3, 0, 3))
+
     async def test_nemesis_knife_and_mg_maps_pay_fixed_points(self):
         await self.start()
         self.server.config.set_override("PauseStatsWhen", "")                      # MG maps are paused by default
