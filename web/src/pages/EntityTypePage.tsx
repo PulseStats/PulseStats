@@ -30,6 +30,8 @@ import type {
   TrendMeta, Section } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { FavouriteCount, useFavouriteHolders } from "../components/FavouriteOf";
+import { favouriteLabel } from "../components/Favourites";
 import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
 import InfoFilters, { isSetInfoFilter } from "../components/InfoFilters";
@@ -297,6 +299,11 @@ export default function EntityTypePage() {
   // the second of the two ways a favourite can be decided. Same tab, same one request.
   const allTypes = useApi<{ items: EntityTypeSummary[] }>(
     tab === "definitions" ? serverPath(serverRef, "/entity-types") : null,
+  );
+
+  const favouriteHolders = useFavouriteHolders(
+    serverRef,
+    type.data && !type.data.is_player && can("players.view") && (tab === "ranking" || tab === "entities") ? code : null,
   );
 
   const ranking = useApi<
@@ -608,6 +615,17 @@ export default function EntityTypePage() {
         return [{ label: "Last change" }];
     }
   });
+  // "Favourite of", the last column: how many players prefer each one, for a type the pack has a favourite about
+  const favouriteHeads: Column[] = favouriteHolders.map((holders) => ({
+    label: `${favouriteLabel(holders)} of`,
+    align: "right",
+  }));
+  const favouriteCells = (targetName: string) =>
+    favouriteHolders.map((holders) => (
+      <td key={`favourite-${holders.group}`} className="numeric">
+        <FavouriteCount holders={holders} targetName={targetName} serverRef={serverRef} />
+      </td>
+    ));
   // where the columns are changed: on the table itself, not in the definitions of the stats and infos
   const columnsButton = schemaEditor ? (
     <button
@@ -1173,7 +1191,7 @@ export default function EntityTypePage() {
                   // every column in the admin's order (Columns), or the defaults: the rank, the name, the ranked
                   // stat, the other main stats, the infos the pack put in the ranking (#274), last seen. Every
                   // stat column (the ranked one too) ranks by itself when its header is clicked, computed or not.
-                  columns={rankingPlan.map((column) => ({
+                  columns={[...rankingPlan.map((column) => ({
                     label:
                       column.kind === "stat"
                         ? column.stat.display_name
@@ -1204,7 +1222,7 @@ export default function EntityTypePage() {
                         : column.kind === "builtin" && column.key === "value"
                           ? ranking.data?.stat.stat_key
                           : undefined,
-                  }))}
+                  })), ...favouriteHeads]}
                   sort={rankingSort}
                   empty={(ranking.data?.items ?? []).length === 0}
                 >
@@ -1306,6 +1324,7 @@ export default function EntityTypePage() {
                           </td>
                         );
                       })(), rankingBars[columnKey(ordered)], row.bars?.[columnKey(ordered)]))}
+                      {favouriteCells(row.target_name)}
                     </tr>
                   ))}
                 </Table>
@@ -1457,6 +1476,7 @@ export default function EntityTypePage() {
                     // #162) come before the dates, and the admin's badge and actions close the row.
                     columns={[
                       ...entityHeads,
+                      ...favouriteHeads,
                       // the "in memory" badge: a schema author's column (#224)
                       ...(schemaEditor ? [{ label: "" }] : []),
                       ...(rowActions ? [{ label: "" }] : []),
@@ -1605,6 +1625,7 @@ export default function EntityTypePage() {
                           );
                         })(), ordered.kind === "group" ? undefined : entityBars[columnKey(ordered)],
                           ordered.kind === "group" ? undefined : row.bars?.[columnKey(ordered)]))}
+                        {favouriteCells(row.target_name)}
                         {schemaEditor && <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>}
                         {rowActions && (
                           <td className="shrink">

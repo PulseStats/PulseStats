@@ -478,6 +478,20 @@ async def main() -> int:
     # the players page's ranking of one day: what a stat GAINED, summed in a derived table and joined after it,
     # which the memory repository of the unit tests cannot say MySQL accepts
     player_type = server.entity_manager.player_entity_type
+    # everybody's favourites in one query each (api/web/favourites.py), against the players' own rows
+    fav_rows = db.fetch_all("SELECT entity_id, value_int FROM pulsestats_stat_values WHERE stat_id = %s AND value_int > 0",
+                            (kills.id,))
+    seen = {int(row["entity_id"]) for row in db.fetch_all(
+        "SELECT p.entity_id FROM pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id "
+        "WHERE p.hide_rank = 0 AND p.hide_profile = 0 AND e.target_name NOT LIKE 'BOT%'")}
+    check("the favourite by categorised stats",
+          repo.favourites_by_stats([(kills.id, "ak47", 1.0)]) == {int(row["entity_id"]): "ak47" for row in fav_rows
+                                                                  if int(row["entity_id"]) in seen}, fav_rows)
+    fav_map = server.entity_manager.get_entity_type(code="map")
+    fav_presence = repo.breakdown_presence(srv, "map", fav_map.id, utcnow())
+    fav_maps = repo.favourites_by_breakdown(srv, "map", fav_map.id, utcnow(), {"periods": 1.0, kills.id: 0.5}, {kills.id: 1.0})
+    check("the favourite by breakdown", set(fav_maps) == {row["player_id"] for row in fav_presence} & seen
+          and set(fav_maps.values()) <= {row["scope_target"] for row in fav_presence}, (fav_maps, fav_presence))
     gained, gained_total = web.period_ranking([period["id"]] if period else [], kills.id, player_type.id)
     check("a period's ranking is who gained the most in it, Alice first",
           gained_total >= 1 and gained[0]["target_name"] == A and float(gained[0]["value"]) == 3.0, gained)

@@ -1362,6 +1362,65 @@ class Repository:
                  "stat_id": int(r["stat_id"]), "value": float(r["value"])}
                 for r in self.db.fetch_all(sql, params)]
 
+    # ---- everybody's favourites at once: the winner of each player's own ranking (EntityType.favourites,
+    # entity/breakdown.py favourite), worked out in the database rather than a row per player and stat here ----
+    @staticmethod
+    def _favourite_winners(totals: str, order: str, hide_bots: bool) -> tuple[str, list[Any]]:
+        """The SQL of (player_id, favourite) over `totals` (player_id, place, total...): players anybody may see only."""
+        bots, params = RankingRules(hide_bots=hide_bots).clause()
+        return (f"SELECT t.player_id, SUBSTRING_INDEX(GROUP_CONCAT(t.place ORDER BY {order} SEPARATOR '\n'), '\n', 1) "
+                f"AS favourite FROM ({totals}) t JOIN pulsestats_entities e ON e.id = t.player_id "
+                "JOIN pulsestats_players p ON p.entity_id = e.id "
+                f"WHERE t.total > 0 AND p.hide_rank = 0 AND p.hide_profile = 0 {bots}GROUP BY t.player_id", params)
+
+    def favourites_by_stats(self, weights: Collection[tuple[int, str, float]],
+                            hide_bots: bool = True) -> dict[int, str]:
+        """
+        player id -> the target name whose stats add up to the most, of `weights`: (stat id, the target name the stat
+        is about, its weight). A tie goes to the first name, and nobody without anything above 0 is in it.
+        """
+        if not weights:
+            return {}
+        names = sorted({name for _stat, name, _weight in weights})
+        rows = [(int(stat_id), names.index(name), float(weight)) for stat_id, name, weight in weights]
+        place = "CASE sv.stat_id " + "WHEN %s THEN %s " * len(rows) + "END"
+        weight = "CASE sv.stat_id " + "WHEN %s THEN %s " * len(rows) + "END"
+        totals = (f"SELECT sv.entity_id AS player_id, {place} AS place, "
+                  f"SUM(COALESCE(sv.value_int, sv.value_real, 0) * {weight}) AS total "
+                  f"FROM pulsestats_stat_values sv WHERE sv.stat_id IN ({_placeholders(rows)}) "
+                  "GROUP BY sv.entity_id, place")
+        sql, params = self._favourite_winners(totals, "t.total DESC, t.place", hide_bots)
+        found = self.db.fetch_all(sql, (*(value for stat, at, _w in rows for value in (stat, at)),
+                                        *(value for stat, _at, w in rows for value in (stat, w)),
+                                        *(stat for stat, _at, _w in rows), *params))
+        return {int(row["player_id"]): names[int(row["favourite"])] for row in found}
+
+    def favourites_by_breakdown(self, server_id: int, kind: str | None, scope_type_id: int, now: Any,
+                                score: Mapping[str | int, float], multiply: Mapping[str | int, float],
+                                hide_bots: bool = True) -> dict[int, str]:
+        """
+        player id -> the scope entity (their map) that scores highest: entity/breakdown.py favourite()'s own score
+        and ties. The keys of `score` and `multiply` are "periods", "seconds" or a stat id.
+        """
+        base, params = self._breakdown_presence_sql(server_id, kind, scope_type_id, now, None, None)
+        joins = ""
+        columns: dict[str | int, str] = {"periods": "g.periods", "seconds": "g.seconds"}
+        for stat_id in sorted({key for key in (*score, *multiply) if isinstance(key, int)}):
+            stats, stats_params = self._breakdown_stats_sql(server_id, kind, scope_type_id, None, None, stat_id)
+            joins += (f" LEFT JOIN ({stats}) s{stat_id} ON s{stat_id}.scope_entity_id = g.scope_entity_id "
+                      f"AND s{stat_id}.player_id = g.player_id")
+            params += stats_params
+            columns[stat_id] = f"COALESCE(s{stat_id}.value, 0)"
+        total = "(" + " + ".join(f"{columns[key]} * {float(weight)!r}" for key, weight in score.items()) + ")"
+        for key, weight in multiply.items():
+            total += f" * (1 + {float(weight)!r} * LOG2(1 + GREATEST(0, {columns[key]})))"
+        totals = (f"SELECT g.player_id, g.scope_target AS place, g.seconds, g.periods, {total} AS total "
+                  f"FROM ({base}) g{joins}")
+        sql, bot_params = self._favourite_winners(totals, "t.total DESC, t.seconds DESC, t.periods DESC, t.place",
+                                                  hide_bots)
+        return {int(row["player_id"]): str(row["favourite"])
+                for row in self.db.fetch_all(sql, (*params, *bot_params))}
+
     def breakdown_ranking(self, server_id: int, kind: str | None, scope_type_id: int, scope_entity_id: int, now: Any,
                           order_by: int | str, descending: bool = True, limit: int = 50, offset: int = 0,
                           exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
