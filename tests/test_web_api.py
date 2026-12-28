@@ -3072,6 +3072,37 @@ class DailyRankingTests(WebBase):
         self.assertEqual(names["unchanged"], names["all"][1:])
         self.assertEqual((await self.web.get("/api/servers/test1/players/daily", who="x")).status, 422)
 
+    async def test_a_day_sorts_by_any_column_from_either_end(self):
+        names = lambda payload: [item["target_name"] for item in payload["items"]]
+        up = await self.ranking(stat="kills", who="all", order="asc")
+        self.assertEqual((names(up)[-1], up["order"]), (A, "asc"))
+        self.assertEqual(up["items"][0]["value"], 0.0)
+        # Bob has been here longer today, and Alice only spectated since
+        now = utcnow()
+        for target, active in ((A, 5), (B, 50)):
+            self.repo.sessions[900 + active] = {
+                "id": 900 + active, "server_id": 1, "player_id": self.entity_id(target), "connected_at": now,
+                "disconnected_at": now, "last_seen": now, "state": "active", "live_seconds": None,
+                "session_seconds": {"total": 100 - active, "active": active}, "session_stats": None}
+        for sort, best in (("active_playtime", B), ("playtime", A)):
+            for order in ("desc", "asc"):
+                with self.subTest(sort=sort, order=order):
+                    payload = await self.ranking(stat="kills", who="all", sort=sort, order=order)
+                    self.assertEqual(names(payload)[0] == best, order == "desc")
+                    values = [item[sort] for item in payload["items"]]
+                    self.assertEqual(values, sorted(values, reverse=order == "desc"))
+                    self.assertEqual([item["rank"] for item in payload["items"]], [1, 2])
+        self.assertEqual(names(await self.ranking(stat="kills", who="all", sort="name")), [B, A])
+        self.assertEqual(names(await self.ranking(stat="kills", who="all", sort="playtime", limit=1, offset=1)), [B])
+        for sort in ("sessions", "activity", "last_seen", "first_joined"):
+            self.assertEqual(len((await self.ranking(stat="kills", who="all", sort=sort))["items"]), 2, sort)
+        self.assertEqual((await self.web.get("/api/servers/test1/players/daily", sort="ip")).status, 422)
+        # a formula ranks by what it comes to over the day's gains
+        kpd = await self.ranking(stat="kpd", who="all")
+        self.assertEqual((names(kpd), kpd["ranked_by"], kpd["items"][0]["value"]), ([A, B], "kpd", 1.0))
+        self.assertEqual(names(await self.ranking(stat="kpd", who="all", order="asc")), [B, A])
+        self.assertEqual(names(await self.ranking(stat="kpd")), [A])
+
     async def test_each_session_says_what_it_gained(self):
         """The Daily tab's table with a visit for a day: the one going on, one that ended, one from before 038."""
         async def sessions():

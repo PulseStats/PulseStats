@@ -397,6 +397,9 @@ async def daily_ranking(
     day: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$",
                             description="YYYY-MM-DD (UTC); the most recent day with a period by default"),
     stat: str | None = Query(None, description="Rank by what this stat gained; defaults to the server's own"),
+    sort: Literal["stat", "playtime", "active_playtime", "sessions", "activity", "last_seen", "first_joined", "name"]
+    = Query("stat", description="stat: what `stat` gained that day; the times and the sessions are that day's own"),
+    order: Literal["desc", "asc"] = Query("desc", description="desc: the highest first; asc: the lowest"),
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
@@ -430,8 +433,10 @@ async def daily_ranking(
 
     The privacy and the columns are the leaderboard's: `hide_rank` and `hide_profile` keep a player out for
     anyone without `players.view_sensitive`, the ranked stat leads, the type's other main stats follow - each
-    the value it GAINED that day. Derived stats are left out: nothing increments a formula, so no period has a
-    counter for one.
+    the value it GAINED that day. A derived stat (a KPD) is computed from the day's gains, and ranks by that.
+
+    `sort` and `order` are any of the table's columns, from the highest or the lowest; `who` stays about the
+    ranked stat, so "everyone who played" by playtime is `?sort=playtime&who=all`.
 
     `?country=FR` narrows it to that country's people, the way the all-time listing does. The country's own
     page is the players page with that one filter, and a day of it has to be the same day of the same people:
@@ -455,10 +460,15 @@ async def daily_ranking(
     main_definitions = [definition for definition in ser.main_stat_definitions(player_type, server, include_hidden)
                         if not definition.is_derived]
     ranked = player_type.stats.get(stat) if stat else (main_definitions[0] if main_definitions else None)
-    if ranked is None or ranked.is_derived or (ranked.is_hidden and not include_hidden):
+    if ranked is None or (ranked.is_hidden and not include_hidden):
         raise HTTPException(status.HTTP_404_NOT_FOUND if stat else status.HTTP_400_BAD_REQUEST,
-                            f"'{stat}' is not a stored stat of this server's players" if stat
+                            f"'{stat}' is not a stat of this server's players" if stat
                             else "These players have no stat to rank by")
+    # who played is read by a stored stat's counters: a formula has none, so by one everybody is read first
+    counted = ranked if not ranked.is_derived else next(
+        (one for one in [*main_definitions, *player_type.stats.values()] if not one.is_derived), None)
+    if counted is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "These players have no stat to rank by")
     activity_days, grace_days, decay_per_day = await website.activity(context, repository)
     # the table is the all-time one's: the admin's columns (data.ranking_columns) or the defaults, in their order -
     # every stat being what it gained that day, and the playtime, sessions and the rest being that day's
@@ -477,7 +487,7 @@ async def daily_ranking(
             for label, rows in sorted(by_day.items(), reverse=True)]
     chosen = day or (days[0]["day"] if days else None)
     selected = next((entry for entry in days if entry["day"] == chosen), None)
-    payload = {**empty, "days": days, "day": chosen, "ranked_by": ranked.stat_key,
+    payload = {**empty, "days": days, "day": chosen, "ranked_by": ranked.stat_key, "sort": sort, "order": order,
                "stat": ser.stat_definition(ranked), "stats": listings.stat_columns(definitions),
                "infos": ser.info_columns(shown_infos), "columns": columns, "activity_days": activity_days}
     if selected is None:
@@ -487,22 +497,36 @@ async def daily_ranking(
 
     period_ids = selected["period_ids"]
     # the server's ranking rules: no bots unless shown (nobody away for months gained anything today anyway)
-    rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
-                                    paging.limit, paging.offset, not _sensitive(viewer), search,
-                                    group_id, group_value,
-                                    RankingRules(hide_bots=server.ranking_rules().hide_bots), who)
+    descending = order == "desc"
+    in_sql = sort == "stat" and not ranked.is_derived
+    ranking = functools.partial(repository.period_ranking, period_ids, counted.id, player_type.id,
+                                exclude_hidden_players=not _sensitive(viewer), search=search, info_id=group_id,
+                                info_value=group_value,
+                                rules=RankingRules(hide_bots=server.ranking_rules().hide_bots))
+    day_start = datetime.strptime(str(chosen), "%Y-%m-%d")
+    day_end = day_start + timedelta(days=1)
+    if in_sql:
+        rows, total = await context.run(ranking, limit=paging.limit, offset=paging.offset, who=who,
+                                        descending=descending)
+    else:
+        # any other column is worked out for everybody of the day (a day is a few thousand players), then cut
+        rows, _count = await context.run(ranking, limit=None, who="all" if ranked.is_derived else who)
+        if ranked.is_derived:
+            await _day_formula(context, repository, player_type, ranked, period_ids, rows)
+            if who != "all":
+                rows = [row for row in rows if bool(row["value"]) is (who == "moved")]
+        rows = await _day_order(context, repository, server, rows, sort, descending, day_start, day_end)
+        rows, total = rows[paging.offset:paging.offset + paging.limit], len(rows)
     entity_ids = [int(row["id"]) for row in rows]
     # a formula column (a KPD) is worked out from the day's own gains, so every stored stat it could read is asked for
     derived = any(definition.is_derived for definition in definitions)
     stored = [definition for definition in (player_type.stats.values() if derived else definitions)
               if not definition.is_derived]
     gains = await context.run(repository.period_gains_for, period_ids, entity_ids,
-                              sorted({definition.id for definition in stored} | {ranked.id}))
-    day_start = datetime.strptime(str(chosen), "%Y-%m-%d")
-    day_end = day_start + timedelta(days=1)
-    spent = await context.run(repository.players_day_activity, entity_ids, day_start, day_end)
+                              sorted({definition.id for definition in stored} | {counted.id}))
+    spent = await _day_spent(context, repository, server, rows, day_start, day_end)
     activity = await context.run(repository.players_activity, entity_ids, activity_days)
-    now, wall = time.monotonic(), utcnow()
+    wall = utcnow()
     items = []
     for index, row in enumerate(rows):
         entity_id = int(row["id"])
@@ -514,18 +538,7 @@ async def daily_ranking(
                     for definition in stored}
         entity = ser.detached_entity(player_type, entity_id, target, row.get("data"), day_rows) if derived else None
         stats = ser.listed_stats(definitions, entity_id, {entity_id: day_rows}, None, entity)
-        day_spent = dict(spent.get(entity_id) or {})
-        # the sitting they are in right now: its seconds are only written on disconnect, so memory adds them
-        live = server.player_manager.sessions.get(target)
-        if live is not None:
-            totals = live.totals(now)
-            length = int(totals.get("total") or 0)
-            share = _overlap_share(wall - timedelta(seconds=length), wall, day_start, day_end)
-            if share > 0:
-                day_spent["playtime"] = int(day_spent.get("playtime") or 0) + round(length * share)
-                day_spent["active_playtime"] = (int(day_spent.get("active_playtime") or 0)
-                                                + round(int(totals.get("active") or 0) * share))
-                day_spent["sessions"] = int(day_spent.get("sessions") or 0) + 1
+        day_spent = spent[entity_id]
         item = {
             "rank": paging.offset + index + 1,
             "id": entity_id,
@@ -555,6 +568,73 @@ async def daily_ranking(
     payload["bars"] = await bars.attach_bars(context, repository, server, player_type, columns, rows, items)
     payload.update(ser.page(items, total, paging.limit, paging.offset))
     return payload
+
+
+async def _day_spent(context: WebContext, repository: WebRepository, server: Any, rows: list[dict[str, Any]],
+                     day_start: datetime, day_end: datetime) -> dict[int, dict[str, int]]:
+    """entity id -> the {playtime, active_playtime, sessions} of that day, for every row, the sitting going on included."""
+    found = await context.run(repository.players_day_activity, [int(row["id"]) for row in rows], day_start, day_end)
+    now, wall = time.monotonic(), utcnow()
+    spent: dict[int, dict[str, int]] = {}
+    for row in rows:
+        day_spent = spent[int(row["id"])] = {"playtime": 0, "active_playtime": 0, "sessions": 0,
+                                             **(found.get(int(row["id"])) or {})}
+        # the sitting they are in right now: its seconds are only written on disconnect, so memory adds them
+        live = server.player_manager.sessions.get(str(row["target_name"]))
+        if live is None:
+            continue
+        totals = live.totals(now)
+        length = int(totals.get("total") or 0)
+        share = _overlap_share(wall - timedelta(seconds=length), wall, day_start, day_end)
+        if share > 0:
+            day_spent["playtime"] += round(length * share)
+            day_spent["active_playtime"] += round(int(totals.get("active") or 0) * share)
+            day_spent["sessions"] += 1
+    return spent
+
+
+async def _day_formula(context: WebContext, repository: WebRepository, player_type: Any, definition: Any,
+                       period_ids: list[int], rows: list[dict[str, Any]]) -> None:
+    """The `value` of each row by a derived stat: the formula over what the day's own counters gained."""
+    stored = [one for one in player_type.stats.values() if not one.is_derived]
+    gains = await context.run(repository.period_gains_for, period_ids, [int(row["id"]) for row in rows],
+                              [one.id for one in stored])
+    for row in rows:
+        entity_id = int(row["id"])
+        gained = gains.get(entity_id) or {}
+        day_rows = {one.id: {one.stat_type.column: gained.get(one.id, 0.0)} for one in stored}
+        entity = ser.detached_entity(player_type, entity_id, str(row["target_name"]), row.get("data"), day_rows)
+        value = ser.listed_stats([definition], entity_id, {entity_id: day_rows}, None, entity)[0]["value"]
+        row["value"] = value if isinstance(value, (int, float)) else 0.0
+
+
+async def _day_order(context: WebContext, repository: WebRepository, server: Any, rows: list[dict[str, Any]],
+                     sort: str, descending: bool, day_start: datetime, day_end: datetime) -> list[dict[str, Any]]:
+    """Every row of a day in the order of a column that is no stored stat of it, ties by id."""
+    if sort in ("playtime", "active_playtime", "sessions"):
+        spent = await _day_spent(context, repository, server, rows, day_start, day_end)
+
+        def key(row: dict[str, Any]) -> Any:
+            return spent[int(row["id"])][sort]
+    elif sort == "activity":
+        manager = server.player_manager
+
+        def key(row: dict[str, Any]) -> Any:
+            # as the bar counts it: who is on now first (#737: not under a guessed id), then who was here last
+            target = str(row["target_name"])
+            here = manager.is_online(target) and not manager.is_guessed(target)
+            return here, row.get("last_seen") or datetime.min
+    elif sort in ("last_seen", "first_joined"):
+        def key(row: dict[str, Any]) -> Any:
+            return row.get(sort) or datetime.min
+    elif sort == "name":
+        def key(row: dict[str, Any]) -> Any:
+            return str(row.get("current_name") or row["target_name"]).casefold()
+    else:
+        def key(row: dict[str, Any]) -> Any:
+            return row["value"]
+    rows = sorted(rows, key=lambda row: int(row["id"]))
+    return sorted(rows, key=key, reverse=descending)
 
 
 def _overlap_share(start: datetime, end: datetime, window_start: datetime, window_end: datetime) -> float:
