@@ -119,7 +119,7 @@ earns with map wins, bosses, defending and the podiums. Four things decide how m
 
 ### 1. The map
 
-A **Normal** map pays more the less it is played. The most played one pays 10% (`map_first_percent`), each next one 1% more
+A **Normal** map pays more the less it is played. The most played one pays 30% (`map_first_percent`), each next one 1% more
 (`map_step_percent`), and a map played for the first time 100%. A map played fewer than 5 times (`new_map_plays`) pays its part of
 **15** instead of 25 (`new_map_win_points`).
 
@@ -128,16 +128,16 @@ The category comes from the map's description in Mapchooser Extended.
 
 ### 2. How many are playing
 
-64 players (`crowd_full_players`) pay in full, 32 half, 16 or fewer a quarter (`crowd_min_percent`).
+40 players (`crowd_full_players`) pay in full, 20 half, 10 or fewer a quarter (`crowd_min_percent`).
 
 What a human gets for a round won, with both together (`map_win_payout`):
 
-| The map | 64 players | 32 players | 16 players |
+| The map | 40 players | 20 players | 10 players |
 |---|---|---|---|
-| The 91st most played on | 25 | 13 | 6 |
+| The 71st most played on | 25 | 13 | 6 |
 | The same, played fewer than 5 times | 15 | 8 | 4 |
-| The 50th most played | 15 | 7 | 4 |
-| The most played | 3 | 1 | 1 |
+| The 50th most played | 20 | 10 | 5 |
+| The most played | 8 | 4 | 2 |
 | Nemesis or Knife (fixed) | 3 | 3 | 3 |
 
 The last humans alive get more on top: **15** for a solo win, **10** each for a duo and **5** each for a trio (`solo_win_points`,
@@ -150,7 +150,7 @@ The top defenders and the top infectors of a round are paid like the win, each p
 points = the place's points x map's part x players' part      1 at least
 ```
 
-| On a map that pays 100% | 64 players | 48 | 32 | 16 |
+| On a map that pays 100% | 40 players | 30 | 20 | 10 |
 |---|---|---|---|---|
 | Top defender #1 | 8 | 6 | 4 | 2 |
 | #2 | 5 | 4 | 3 | 1 |
@@ -168,16 +168,16 @@ of it and the third a third (`podium_place_factor`).
 **Defending** gives 1 point for so much damage (`human_damage_needed`), and so many points a round at most. Both follow the
 **active** players: each one counts, and spectators, AFK players and bots do not. The knife's own damage never counts.
 
-| Damage for 1 point | 32 players or fewer | 40 | 48 | 56 | 64 |
-|---|---|---|---|---|---|
-| Normal, the 91st most played on | 2167 | 2625 | 3083 | 3542 | 4000 |
-| Normal, the 41st | 3370 | 4083 | 4796 | 5509 | 6222 |
-| Normal, the 24th | 3780 | 4579 | 5379 | 6178 | 6978 |
-| Normal, the most played | 4333 | 5250 | 6167 | 7083 | 8000 |
-| Nemesis, the 11th on | 6667 | 7500 | 8333 | 9167 | 10000 |
-| Nemesis, the most played | 13333 | 15000 | 16667 | 18333 | 20000 |
-| Knife, the 11th on | 10000 | 12500 | 15000 | 17500 | 20000 |
-| Knife, the most played | 20000 | 25000 | 30000 | 35000 | 40000 |
+| Damage for 1 point | 32 players or fewer | 36 | 40 or more |
+|---|---|---|---|
+| Normal, the 91st most played on | 3267 | 3633 | 4000 |
+| Normal, the 41st | 5081 | 5652 | 6222 |
+| Normal, the 24th | 5699 | 6338 | 6978 |
+| Normal, the most played | 6533 | 7267 | 8000 |
+| Nemesis, the 11th on | 8667 | 9333 | 10000 |
+| Nemesis, the most played | 17333 | 18667 | 20000 |
+| Knife, the 11th on | 16000 | 18000 | 20000 |
+| Knife, the most played | 32000 | 36000 | 40000 |
 
 - **The players**: a quiet server needs what 32 players do (`damage_least_players`), so it is no place to farm. Each one more needs a
   little more.
@@ -187,13 +187,13 @@ of it and the third a third (`podium_place_factor`).
 
 | Active players | The most points from damage in a round |
 |---|---|
-| 12 or fewer | 1 |
-| 13 to 25 | 2 |
-| 26 to 38 | 3 |
-| 39 to 51 | 4 |
-| 52 or more | 5 |
+| 8 or fewer | 1 |
+| 9 to 16 | 2 |
+| 17 to 24 | 3 |
+| 25 to 32 | 4 |
+| 33 or more | 5 |
 
-That is `defending_round_most` (5) x the players / 64, rounded up, 1 at least; `0` is no limit. What is past it still counts for the
+That is `defending_round_most` (5) x the players / 40, rounded up, 1 at least; `0` is no limit. What is past it still counts for the
 damage stats and the top defenders. The amounts: `human_damage_required` (1250) and `human_damage_most` (4000) for a Normal map,
 `fixed_map_damage_least` (5000), `special_map_damage_required` (10000, Nemesis) and `knife_map_damage_required` (20000), from a quarter of
 a full server to a full one.
@@ -217,7 +217,7 @@ points = (1 + 7 x your hits / the top hitter's x the boss's record, 8 at most) x
 
 On a map that pays 100%, a boss that is x1:
 
-| You hit it | 64 players | 32 players | 16 players |
+| You hit it | 40 players | 20 players | 10 players |
 |---|---|---|---|
 | the most | 8 | 4 | 2 |
 | three quarters of the top hitter's | 6 | 3 | 2 |
@@ -225,7 +225,7 @@ On a map that pays 100%, a boss that is x1:
 | a quarter | 3 | 1 | 1 |
 | never | 1 | 1 | 1 |
 
-A boss the humans usually beat pays less for the same hits, with 64 players:
+A boss the humans usually beat pays less for the same hits, with 40 players:
 
 | It won | | The top hitter | Half their hits | Every other human |
 |---|---|---|---|---|
@@ -262,7 +262,7 @@ points](../game-servers/zombie-escape-scoring.md). Every key and formula: [the p
 ### What costs points
 
 Being infected 1, a boss that wipes the humans 1 (2 when they usually beat it), a round the humans lose on an easy map
-(they win 60% of its rounds or more) 2, a round lost as a Mother Zombie 1, leaving as a Mother Zombie 5. That is with 64 players; fewer lose their part of it, rounded:
+(they win 60% of its rounds or more) 2, a round lost as a Mother Zombie 1, leaving as a Mother Zombie 5. That is with 40 players; fewer lose their part of it, rounded:
 
 ```text
 loss = min(points x players' part,  5 - lost this round already,  skill - 1000)      0 with less than 1500 skill

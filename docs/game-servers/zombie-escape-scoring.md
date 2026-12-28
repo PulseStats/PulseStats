@@ -3,7 +3,7 @@
 !!! abstract "In short"
     - Every round the humans win pays the ones alive, by how often the map is played. A boss taken down pays every human 1 point, and the players who hit it up to 8 by how much they did.
     - A zombie gets `human_kill_skill_points` (2) for killing a human, as the Nemesis zombies do, and `infect_skill_points` (1) for infecting one. On a Knife map an infection gives 2 (`knife_map_infect_points`).
-    - A human gets a point for so much damage to zombies (`human_damage_needed`), more with more active players and on a map that is played more: 4000 to 8000 on a Normal map with 64 players, and never less than what 32 players need. A round gives 5 points for it at most with a full server, fewer with fewer players (`defending_round_most`). [The tables](../packs/formulas.md#2-how-many-are-playing).
+    - A human gets a point for so much damage to zombies (`human_damage_needed`), more with more active players and on a map that is played more: 4000 to 8000 on a Normal map with 40 players, and never less than what 32 players need. A round gives 5 points for it at most with a full server, fewer with fewer players (`defending_round_most`). [The tables](../packs/formulas.md#2-how-many-are-playing).
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
     - A few things cost points: being infected 1, a boss that wipes the humans 1 or 2, a round lost on an easy map 2 or as a Mother Zombie 1, leaving as a Mother Zombie 5. Never more than 5 in a round, and nothing below 1500 points ([below](#what-costs-points)).
     - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
@@ -21,10 +21,10 @@ part = players / crowd_full_players      held between crowd_min_percent and 100%
 
 | Key | Default | |
 |---|---|---|
-| `crowd_full_players` | `64` | How many players it takes to pay in full. `0`: always in full. |
+| `crowd_full_players` | `40` | How many players it takes to pay in full. `0`: always in full. |
 | `crowd_min_percent` | `25` | The least a quiet server pays. |
 
-With 32 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending is
+With 20 players a win of 25 points pays 13, and a boss half its points (the point of taking part stays). Defending is
 different: fewer people, down to 32, need less damage for a point, and get fewer points from it in a round, as [the tables](../packs/formulas.md#2-how-many-are-playing) say. The players are the ones `MinPlayers`
 counts: playing, not spectating or AFK, and no bots (`MinPlayersActive`, `MinPlayersBot`). They are counted when the
 round ends, the boss falls or the hit lands.
@@ -42,11 +42,11 @@ round ends, the boss falls or the hit lands.
 **On a Normal map**, every round the humans win pays the humans who are alive at its end:
 
 ```text
-points = map_win_points x min(100%, 9% + rank x 1%)
+points = map_win_points x min(100%, 29% + rank x 1%)
 ```
 
 `rank` is the map's place by times played among the maps of its [category](#mapchooser-extended) - Nemesis, Knife, MG or
-Normal, each with a ranking of its own: the most played pays 10%, the second 11%, and from the 91st
+Normal, each with a ranking of its own: the most played pays 30%, the second 31%, and from the 71st
 on 100%. A map played for the first time pays 100%. A map played fewer than 5 times (`new_map_plays`) pays the same part of a
 lower base, 15 instead of 25 (`new_map_win_points`), and its solo, duo and trio wins, its podiums and its bosses shrink by
 as much. The place is worked out when the map starts and kept until it ends.
@@ -56,7 +56,7 @@ as much. The place is worked out when the map starts and kept until it ends.
 | `map_win_points` | `25` | A win on a map that pays 100%. `0`: nothing. |
 | `new_map_plays` | `5` | A map played fewer times than this pays from `new_map_win_points`. `0`: no map does. |
 | `new_map_win_points` | `15` | A win on such a map when it pays 100%. |
-| `map_first_percent` | `10` | What the most played map of a category pays. |
+| `map_first_percent` | `30` | What the most played map of a category pays. |
 | `map_step_percent` | `1` | How much more each next map pays. |
 | `map_win_who` | `alive` | `team`: every human, dead or alive. |
 | `map_announce_seconds` | `-1` | Says in chat what a win pays now, at every round start that counts. `240`: only in the map's first 4 minutes. `0`: never. |
@@ -75,7 +75,7 @@ the win:
 
 `0` gives nothing for it. The zombies have none.
 
-The points are rounded to the nearest one: with 25, the first two maps pay 3. A round shorter than `MinRoundSeconds` pays
+The points are rounded to the nearest one: with 25, the first four maps pay 8. A round shorter than `MinRoundSeconds` pays
 nothing.
 
 ## What the round's podiums pay
@@ -100,11 +100,11 @@ On the maps with fixed points the first place gets these, the second half of it 
 | Top defender | `fixed_top_defender_points` (2) | `knife_top_defender_points` (0) |
 | Top infector | `fixed_top_infector_points` (5) | the same (5) |
 
-Both pay in full with `crowd_full_players` (64) players in the round and [their part of it](#the-players-on-the-server)
+Both pay in full with `crowd_full_players` (40) players in the round and [their part of it](#the-players-on-the-server)
 with fewer. `pulsestats_zombie` says how many there were on each side when the round ended, dead or alive and without the
 bots (`humans_count`, `zombies_count`).
 
-The map's part is the win's: 10% for the most played map, 1% more for each next one. A kind of map set to pay like a Normal
+The map's part is the win's: 30% for the most played map, 1% more for each next one. A kind of map set to pay like a Normal
 one (`nemesis_fixed_win`, `knife_fixed_win`) does so here too.
 
 ## What costs points
@@ -124,8 +124,8 @@ boss or by the map, or still alive at its end - and never a Mother Zombie or som
 
 `0` turns one off. What limits them, for everybody:
 
-- With fewer players they shrink [like a win](#the-players-on-the-server): 32 players take 3 for leaving, and an infection
-  costs nothing under 32.
+- With fewer players they shrink [like a win](#the-players-on-the-server): 20 players take 3 for leaving, and an infection
+  costs nothing under 20.
 - `loss_from_points` (1500): a player with less skill loses nothing.
 - `loss_floor_points` (1000): no loss takes anybody below it.
 - `loss_round_most` (5): the most one player loses in a round, everything together.

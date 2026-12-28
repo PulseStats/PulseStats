@@ -23,7 +23,8 @@ class ZeServer(unittest.IsolatedAsyncioTestCase):
         # ...and a win pays the same however few escaped, but in the tests of the solo, duo and trio wins
         small = {f"{fixed}{size}_win_points": 0 for fixed in ("", "fixed_") for size in ("solo", "duo", "trio")}
         # ...and a map pays its popularity's part from the first time it is played, but in the test of the new maps
-        config = {"crowd_full_players": 0, "new_map_plays": 0, **small, **config}
+        # ...and the most played map pays 10%, whatever the pack ships
+        config = {"crowd_full_players": 0, "new_map_plays": 0, "map_first_percent": 10, **small, **config}
         config = {f"css_zescape.{key}": value for key, value in config.items()}
         self.handler, self.repo = await start_pack_server(load_pack("css_ze.json"), config=config)
         self.addAsyncCleanup(self.handler.shutdown)
@@ -191,8 +192,8 @@ class ScoringTests(ZeServer):
 
     async def test_a_boss_pays_at_most_8_and_the_part_a_win_pays(self):
         shipped = load_pack("css_ze.json")["server_config"]
-        self.assertEqual([shipped[f"css_zescape.{key}"] for key in ("crowd_full_players", "map_win_points", "boss_max_points")],
-                         [64, 25, 8])
+        self.assertEqual([shipped[f"css_zescape.{key}"] for key in (
+            "crowd_full_players", "map_first_percent", "map_win_points", "boss_max_points")], [40, 30, 25, 8])
         await self.start(crowd_full_players=4, boss_by_record=False)
 
         async def most(players=4, worth=1.0):
