@@ -261,13 +261,16 @@ class Server:
             # the stats' event index and the awards are rebuilt once for all the stats (EntityStatManager.deferred),
             # and before the events: registering one checks its roles against that index
             with em.stat_manager.deferred() if key == "stats" else contextlib.nullcontext():
-                for item in items:
+                for index, item in enumerate(items):
+                    if not isinstance(item, Mapping):
+                        errors.append(f"{key}[{index}]: must be an object")
+                        continue
                     try:
                         await handler(item)
                         counts[key] += 1
                     except ValueError as e:
                         label = (item.get("code") or item.get("stat_key") or item.get("info_key")
-                                 or item.get("event_name")) if isinstance(item, dict) else "?"
+                                 or item.get("event_name"))
                         errors.append(f"{key}[{label}]: {e}")
         # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
         await em.ensure_builtin_infos()
