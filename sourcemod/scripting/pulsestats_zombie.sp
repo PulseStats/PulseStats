@@ -409,6 +409,9 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	// died to the map or went to spectators, and its hits have a dead attacker. Nobody's hits: not counted.
 	if (!IsClientInGame(attacker) || !IsPlayerAlive(attacker))
 		return;
+	// ...and a zombie the map killed while this hit was landing is a dead victim: ZR throws for it too
+	if (!IsClientInGame(victim) || !IsPlayerAlive(victim))
+		return;
 	// only what a human does to a zombie counts (a zombie's hit infects, it is player_infect)
 	if (!ZR_IsClientHuman(attacker) || !ZR_IsClientZombie(victim))
 		return;

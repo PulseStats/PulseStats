@@ -1229,6 +1229,7 @@ class GamePluginTests(unittest.TestCase):
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
         body = one("pulsestats_zombie.sp").code["Event_PlayerHurt"][1]
         self.assertLess(body.index("IsPlayerAlive(attacker)"), body.index("ZR_IsClientHuman(attacker)"))
+        self.assertLess(body.index("IsPlayerAlive(victim)"), body.index("ZR_IsClientZombie(victim)"))
 
     def test_both_css_plugins_push_player_name_changes(self):
         for plugin in MAIN:
