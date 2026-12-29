@@ -690,7 +690,7 @@ class ScoringTests(ZeServer):
             await self.push("round_start", map=name)
             self.assertFalse(self.server.stats_held)                              # an MG map counts like the others
             category = self.entity("map", name).get_info_value("category")
-            self.assertEqual(await self.told(f"pays 3 points ({category} map, 1 for the zombies)"), 1)
+            self.assertEqual(await self.told(f"pays 3 points{' for each Nemesis' if name == 'ze_nem' else ''} ({category} map, 1 for the zombies)"), 1)
             await self.win(alive=(BOB,), map_name=name)
             await self.win(winner="zombies", alive=(ALICE,), map_name=name)
             self.assertEqual((self.points(), self.stat("player", ALICE, "skill")), ((3 * number, 0, 0), 1000 + number))
@@ -704,12 +704,33 @@ class ScoringTests(ZeServer):
         await self.describe(ze_nem="Nemesis")
         await self.push("map_start", map="ze_nem")
         await self.push("round_start", map="ze_nem")
-        self.assertEqual(await self.told("pays 3 points (Nemesis map, 1 for the zombies)"), 1)
+        self.assertEqual(await self.told("pays 3 points for each Nemesis (Nemesis map, 1 for the zombies)"), 1)
         await self.win(alive=(BOB,), map_name="ze_nem")
         await self.win(winner="zombies", alive=(ALICE,), map_name="ze_nem")
         self.assertEqual((self.points(), self.stat("player", ALICE, "skill")), ((3, 0, 0), 1001))
         await self.win(alive=(CARL,))                                             # a Normal map: 25 x a quarter
         self.assertEqual(self.points(), (3, 6, 0))
+
+    async def test_a_nemesis_win_pays_for_each_nemesis_of_the_round(self):
+        await self.start()
+        await self.describe(ze_nem="Nemesis", ze_knife="Knife Mode")
+        await self.push("map_start", map="ze_nem")
+
+        async def won(*mothers, map_name="ze_nem"):
+            """What Bob gets for a round won against these Mother Zombies."""
+            before = self.points()[0]
+            await self.push("round_start", map=map_name)
+            for mother in mothers:
+                await self.push("player_infect", victim=mother, mother=True)
+            await self.win(alive=(BOB,), map_name=map_name)
+            return self.points()[0] - before
+
+        self.assertEqual([await won(ALICE), await won(ALICE, DAVE), await won()], [3, 6, 3])   # none left: one at least
+        self.server.config.set_override("css_zescape.nemesis_win_points", 0)
+        self.assertEqual(await won(ALICE, DAVE), 3)                               # 0: as on a Knife map
+        self.server.config.set_override("css_zescape.nemesis_win_points", 3)
+        await self.push("map_start", map="ze_knife")
+        self.assertEqual(await won(ALICE, DAVE, map_name="ze_knife"), 3)
 
     async def test_a_mother_zombie_paid_twice_is_told_the_points_they_have(self):
         await self.start(mother_zombie_win_points=5)
