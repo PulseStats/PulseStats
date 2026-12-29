@@ -1287,7 +1287,12 @@ export interface DailyStats {
   daily_kind: PeriodKind | null;
   /** Every kind the server defines, so a reader can ask for a map or a week instead. */
   kinds: PeriodKind[];
-  stats: { stat_key: string; display_name: string; type: string; is_main: boolean }[];
+  stats: { stat_key: string; display_name: string; type: string; is_main: boolean; is_headline?: boolean }[];
+  /** Every stat a day can say the gain of: what a reader can choose as a column. */
+  available: DailyStats["stats"];
+  /** The stat a day is summed up by, and the type these are the stats of (a clan's days are its players'). */
+  main_stat: string | null;
+  stats_type: string;
   days: {
     period_id: number;
     /** `YYYY-MM-DD` of the day the window opened on, which for a daily window IS the day. */
@@ -1296,6 +1301,11 @@ export interface DailyStats {
     ended_at: string | null;
     is_open: boolean;
     duration_seconds?: number | null;
+    /** How long they were playing that day (on a map's own page, how long it ran); null when that is not known. */
+    seconds: number | null;
+    /** The maps of the day, and on a map's own page (where it is empty) how many times it was played. */
+    played: { entity_type: string; target_name: string; name: string; plays: number }[];
+    plays: number;
     /** stat_key -> what it gained that day, and what it stood at when the day closed. */
     stats: Record<string, { gained: number; total: number | null }>;
   }[];

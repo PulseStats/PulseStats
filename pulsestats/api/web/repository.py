@@ -3613,6 +3613,41 @@ class WebRepository:
             row["end_value"] = json_loads_maybe(row["end_value"])
         return rows
 
+    def entity_scopes(self, server_id: int, entity_id: int | Collection[int], kind: str, since: datetime,
+                      players: bool) -> list[dict[str, Any]]:
+        """
+        The periods of `kind` (the maps) still running after `since` that this entity - or any member of a group - had
+        a part in, oldest first: what each was about ({"scope_id", "target_name", "type_id"}), when it ran, and
+        `active_seconds`, how long they were playing in it (NULL when that is not known, and for what is no player).
+
+        A map had a part in its own periods and a weapon in the ones it moved a stat in; a player in the ones they
+        were in, moved or not (see entity_periods).
+        """
+        ids = _entity_ids(entity_id)
+        if not ids:
+            return []
+        marks = _placeholders(ids)
+        columns = "p.id, p.started_at, p.ended_at, e.id AS scope_id, e.target_name, e.type_id"
+        if players:
+            # one player: from their own rows. A group: the periods first, for the reason in entity_period_stats
+            hint, tables = ("", "pulsestats_period_players pp JOIN pulsestats_periods p ON p.id = pp.period_id") \
+                if len(ids) == 1 else ("STRAIGHT_JOIN ", "pulsestats_periods p JOIN pulsestats_period_players pp "
+                                                         "ON pp.period_id = p.id")
+            return self.db.fetch_all(
+                f"SELECT {hint}{columns}, SUM(pp.active_seconds) AS active_seconds FROM {tables} "
+                "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+                f"WHERE p.server_id = %s AND p.kind = %s AND (p.ended_at IS NULL OR p.ended_at > %s) "
+                f"AND pp.player_id IN ({marks}) GROUP BY p.id, p.started_at, p.ended_at, e.id, e.target_name, e.type_id "
+                "ORDER BY p.started_at, p.id",
+                (int(server_id), kind, since, *ids))
+        return self.db.fetch_all(
+            f"SELECT {columns}, NULL AS active_seconds FROM pulsestats_periods p "
+            "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            "WHERE p.server_id = %s AND p.kind = %s AND (p.ended_at IS NULL OR p.ended_at > %s) "
+            f"AND (p.scope_entity_id IN ({marks}) OR EXISTS (SELECT 1 FROM pulsestats_period_stats ps "
+            f"WHERE ps.period_id = p.id AND ps.entity_id IN ({marks}))) ORDER BY p.started_at, p.id",
+            (int(server_id), kind, since, *ids, *ids))
+
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int | None = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,

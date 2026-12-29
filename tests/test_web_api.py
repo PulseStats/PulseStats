@@ -3154,6 +3154,42 @@ class DailyStatsTests(WebBase):
         self.assertIn("kills", {entry["stat_key"] for entry in payload["stats"]})
         self.assertEqual(payload["totals"]["kills"], 1.0)
 
+    async def test_a_day_reads_like_a_session(self):
+        """The main stat, the maps and the time they were playing: what a line of the Sessions tab says."""
+        ran = next(row for row in self.repo.periods.values() if row["kind"] == "map")
+        ran["started_at"] -= timedelta(minutes=10)
+        today = next(row for row in self.repo.periods.values() if row["kind"] == "today")
+        today["started_at"] = ran["started_at"] - timedelta(minutes=1)
+        for player in [player for (period, player) in self.repo.period_players if period == ran["id"]]:
+            self.repo.period_active[(ran["id"], player)] = 300
+        payload = await self.path(A)
+        player_type = self.server.entity_manager.player_entity_type
+        self.assertEqual((payload["main_stat"], payload["stats_type"]), (self.server.main_stat(player_type).stat_key, "player"))
+        self.assertLessEqual({one["stat_key"] for one in payload["stats"]}, {one["stat_key"] for one in payload["available"]})
+        day = payload["days"][0]
+        self.assertEqual((day["seconds"], day["plays"]), (300, 1))
+        self.assertEqual([(one["entity_type"], one["target_name"], one["plays"]) for one in day["played"]],
+                         [("map", "ze_a", 1)])
+        # a map that went past midnight is half in each day
+        today["started_at"] = ran["started_at"] + (ran["ended_at"] - ran["started_at"]) / 2
+        self.assertAlmostEqual((await self.path(A))["days"][0]["seconds"], 150, delta=1)
+        today["started_at"] = ran["started_at"] - timedelta(minutes=1)
+
+        # a map's own page: how long it ran, and not its own name
+        day = (await self.path("ze_a", code="map"))["days"][0]
+        self.assertAlmostEqual(day["seconds"], 600, delta=5)
+        self.assertEqual((day["played"], day["plays"]), ([], 1))
+
+        # a country's days are its players' together
+        for target in (A, B):
+            player_type.get_entity_by_targetname(target).set_info_value("country", "FR")
+        await self.game_client.request({"method": "push", "push": {
+            "type": "info", "entity_type": "country", "target_name": "FR", "info_key": "name", "value": "France"}})
+        await self.server.flush()
+        payload = await self.path("FR", code="country")
+        self.assertEqual((payload["stats_type"], payload["days"][0]["seconds"]), ("player", 600))
+        self.assertEqual(payload["days"][0]["played"][0]["target_name"], "ze_a")
+
     async def test_a_day_of_an_entity_that_is_not_a_player(self):
         """"same goes for any entity": a map gains stats in a day exactly as a player does."""
         payload = await self.path("ze_a", code="map")

@@ -1,41 +1,34 @@
 /**
- * What an entity gained day by day — one row per day, one column per stat that moved.
+ * What an entity gained day by day: the Sessions tab's table (GainsTable) with a day for a visit.
  *
- * The daemon has been counting this all along and nothing read it: a period records what each entity's stats
- * gained while it was open, and a pack's daily period type is a window that opens at midnight, so "how many
- * points did they get on Tuesday" is a row that already exists. The Overview's charts read the same rows, but
- * a chart answers "is this going up" about a few named stats; a day is read for what you did that day, which
- * is all of them at once and the date as the label.
- *
- * Players and every other entity type get the same panel, because a map gains stats in a day the way a player
- * does — `/entities/{type}/{name}/daily` does not care which it is asked about.
- *
- * The totals row is the window, not all time: a reader comparing today against a thirty-day total is reading
- * the useful comparison, and the all-time value is already two tabs away.
+ * Players and every other entity type get the same one, because a map gains stats in a day the way a player does -
+ * `/entities/{type}/{name}/daily` does not care which it is asked about. A clan's or a country's days are its
+ * players' together. What a day lasted is how long they were playing, or how long the map ran on a map's own page;
+ * a weapon has none.
  */
 import { useState } from "react";
 
 import { serverPath } from "../api/client";
 import type { DailyStats as DailyStatsPayload } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Card, Empty, ErrorBox, Spinner, Table, Tabs, formatDate, formatDuration, formatTypedValue } from "./ui";
+import GainsTable, { dayName, type GainLine } from "./GainsTable";
+import { Card, Empty, ErrorBox, Pager, Spinner, Tabs, formatDate } from "./ui";
 
 /** The windows a reader actually asks for: this week, this month, this quarter. */
 const RANGES = [7, 30, 90];
+const PAGE = 25;
 
-/** What a stat gained, and what it stood at after: a day's cell, and a session's. */
-export function GainCell({ entry, type }: { entry: { gained: number; total: number | null } | undefined; type: string }) {
-  if (!entry) return <span className="muted">—</span>;
-  // the gain is the answer and the running total is the context, so the total is quieter
-  return (
-    <>
-      <span className={entry.gained > 0 ? "daily-gain up" : entry.gained < 0 ? "daily-gain down" : "daily-gain"}>
-        {entry.gained > 0 ? "+" : ""}
-        {formatTypedValue(entry.gained, type)}
-      </span>
-      {entry.total != null && <span className="muted daily-total">{formatTypedValue(entry.total, type)}</span>}
-    </>
-  );
+/** A day of the calendar is that date wherever its reader is: "2026-12-27" read as a time would be UTC's midnight. */
+function calendarDay(day: string | null): Date | null {
+  if (!day) return null;
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
+/** The day it is for the server: a day begins at midnight UTC, which is another date than its reader's for some hours. */
+function serverToday(): Date {
+  const now = new Date();
+  return new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
 }
 
 export default function DailyStats({
@@ -51,8 +44,9 @@ export default function DailyStats({
   active: boolean;
 }) {
   const [days, setDays] = useState(30);
+  const [offset, setOffset] = useState(0);
   const { data, error, loading, reload } = useApi<DailyStatsPayload>(
-    active ? serverPath(serverRef, `/entities/${code}/${encodeURIComponent(targetName)}/daily`) : null,
+    active ? serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/daily`) : null,
     { days },
   );
 
@@ -71,60 +65,51 @@ export default function DailyStats({
     );
   }
 
-  const columns = data.stats;
+  const shown = data.days.slice(offset, offset + PAGE);
   return (
-    <Card
-      title={`Day by day — ${data.kind?.display_name ?? data.daily_kind.display_name}`}
+    <GainsTable
+      title="Days"
+      what="day"
+      serverRef={serverRef}
+      total={data.days.length}
+      moved={data.stats}
+      available={data.available}
+      mainKey={data.main_stat}
+      mainTotal={data.main_stat ? (data.totals[data.main_stat] ?? 0) : undefined}
+      // the players' own columns are the ones of their Sessions tab, a clan's days too: one choice for both
+      storageKey={
+        data.stats_type === "player"
+          ? `pulsestats.session-stats.${serverRef}`
+          : `pulsestats.daily-stats.${serverRef}.${data.stats_type}`
+      }
+      timeLabel="Played"
+      whose={data.stats_type === "player" ? "every player" : "every page like this one"}
+      empty="Nothing was played on any day yet."
       action={
         <Tabs
           value={String(days)}
-          onChange={(next) => setDays(Number(next))}
+          onChange={(next) => {
+            setDays(Number(next));
+            setOffset(0);
+          }}
           options={RANGES.map((range) => ({ value: String(range), label: `${range} days` }))}
           label="How far back to read"
           idPrefix="daily-range"
           asSwitch
         />
       }
-      bodyClassName="flush"
-    >
-      <Table
-        align={[undefined, "right", ...columns.map(() => "right" as const)]}
-        head={["Day", "Played", ...columns.map((column) => column.display_name)]}
-        empty={data.days.length === 0}
-      >
-        {data.days.map((day) => (
-          <tr key={day.period_id}>
-            <td>
-              <span className="cell-main">
-                {day.day ?? formatDate(day.started_at, false)}
-                {day.is_open && <span className="muted"> · today</span>}
-              </span>
-            </td>
-            <td className="numeric muted">{formatDuration(day.duration_seconds)}</td>
-            {columns.map((column) => {
-              const entry = day.stats[column.stat_key];
-              return (
-                <td key={column.stat_key} className="numeric">
-                  <GainCell entry={entry} type={column.type} />
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-        {data.days.length > 0 && columns.length > 0 && (
-          <tr className="daily-totals">
-            <td>
-              <strong>{days} days</strong>
-            </td>
-            <td />
-            {columns.map((column) => (
-              <td key={column.stat_key} className="numeric">
-                <strong>{formatTypedValue(data.totals[column.stat_key] ?? 0, column.type)}</strong>
-              </td>
-            ))}
-          </tr>
-        )}
-      </Table>
-    </Card>
+      lines={shown.map((day): GainLine => ({
+        key: day.period_id,
+        day: dayName(calendarDay(day.day), "short", serverToday()) || formatDate(day.started_at, false),
+        clock: (day.plays ?? 0) > 0 && day.played.length === 0 && (
+          <span className="muted">{day.plays === 1 ? "played once" : `played ${day.plays} times`}</span>
+        ),
+        live: false,
+        seconds: day.seconds,
+        gained: day.stats,
+        played: day.played,
+      }))}
+      footer={<Pager total={data.days.length} limit={PAGE} offset={offset} onChange={setOffset} />}
+    />
   );
 }

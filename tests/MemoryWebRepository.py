@@ -1167,6 +1167,28 @@ class MemoryWebRepository:
         return [{"period_id": period_id, "stat_id": stat_id, "value": value, "start_value": None, "end_value": None}
                 for (period_id, stat_id), value in summed.items()]
 
+    def entity_scopes(self, server_id: int, entity_id: Any, kind: str, since: Any, players: bool) -> list[dict]:
+        ids, names, rows = _ids(entity_id), self._entity_ids(), []
+        for period in sorted(self.repository.periods.values(), key=lambda one: (one["started_at"], one["id"])):
+            if (period["server_id"] != int(server_id) or period["kind"] != kind or period["scope_entity_id"] is None
+                    or (period["ended_at"] is not None and period["ended_at"] <= since)):
+                continue
+            active = None
+            if players:
+                here = [player for (pid, player) in self.repository.period_players if pid == period["id"] and player in ids]
+                known = [seconds for one in here
+                         if (seconds := self.repository.period_active.get((period["id"], one))) is not None]
+                active = sum(known) if known else None
+            else:
+                here = period["scope_entity_id"] in ids or any(
+                    pid == period["id"] and entity in ids for (pid, entity, _stat) in self.repository.period_stats)
+            if here:
+                type_id, name = names[period["scope_entity_id"]]
+                rows.append({"id": period["id"], "started_at": period["started_at"], "ended_at": period["ended_at"],
+                             "scope_id": period["scope_entity_id"], "target_name": name, "type_id": type_id,
+                             "active_seconds": active})
+        return rows
+
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
                        search: str | None = None, info_id: int | None = None,
