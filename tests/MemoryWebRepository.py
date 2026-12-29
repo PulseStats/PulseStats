@@ -1167,6 +1167,31 @@ class MemoryWebRepository:
         return [{"period_id": period_id, "stat_id": stat_id, "value": value, "start_value": None, "end_value": None}
                 for (period_id, stat_id), value in summed.items()]
 
+    def group_ranked(self, info_id: int, value: str, exclude_hidden_players: bool = True, rules: Any = None) -> list[dict]:
+        names, rows = self._entity_ids(), []
+        for entity_id in self.info_holder_ids(info_id, value):
+            profile = self.repository.players.get(entity_id) or {}
+            if self._ruled_out(entity_id, rules) or (
+                    exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile"))):
+                continue
+            rows.append({"id": entity_id, "target_name": names[entity_id][1], "current_name": profile.get("current_name"),
+                         "data": self.repository.entity_data.get(entity_id) or {}})
+        return rows
+
+    def group_best(self, info_id: int, value: str, stat_ids: Collection[int], limit: int = 3,
+                   exclude_hidden_players: bool = True, rules: Any = None) -> dict[int, list[dict]]:
+        best: dict[int, list[dict]] = {}
+        for member in self.group_ranked(info_id, value, exclude_hidden_players, rules):
+            for stat_id in stat_ids:
+                row = self.repository.stat_values.get((member["id"], int(stat_id))) or {}
+                held = row.get("value_int") if row.get("value_int") is not None else row.get("value_real")
+                if held is not None and held > 0:
+                    best.setdefault(int(stat_id), []).append({**member, "stat_id": stat_id, "value": held})
+        for rows in best.values():
+            rows.sort(key=lambda row: (-row["value"], row["id"]))
+            rows[:] = [{**row, "place": place} for place, row in enumerate(rows[:limit], start=1)]
+        return best
+
     def entity_scopes(self, server_id: int, entity_id: Any, kind: str, since: Any, players: bool) -> list[dict]:
         ids, names, rows = _ids(entity_id), self._entity_ids(), []
         for period in sorted(self.repository.periods.values(), key=lambda one: (one["started_at"], one["id"])):

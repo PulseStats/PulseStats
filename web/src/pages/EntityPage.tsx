@@ -35,6 +35,7 @@ import DailyStats from "../components/DailyStats";
 import EntityLinks, { EntityLinkRanking } from "../components/EntityLinks";
 import { LinksDialog, readLinks } from "../components/LinksEditor";
 import Favourites from "../components/Favourites";
+import GroupBest from "../components/GroupBest";
 import { InfoTile, OverviewTilesEditor, RankTile, withTileBar } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
 import PlayersPage from "./PlayersPage";
@@ -69,6 +70,7 @@ type Tab =
   | "overview"
   | "players"
   | "together"
+  | "best"
   | "stats"
   | "daily"
   | "changes"
@@ -438,6 +440,8 @@ export default function EntityPage() {
           { value: "players" as Tab, label: "Players", count: data.players_count ?? undefined },
           // what those players did, all of them together: the country's answer to a profile's stats (#162)
           { value: "together" as Tab, label: "Their stats", count: data.players_stats?.length ?? undefined },
+          // ...and who of them has the most of each
+          { value: "best" as Tab, label: "Best of" },
         ]
       : []),
     { value: "overview", label: "Overview" },
@@ -910,6 +914,8 @@ export default function EntityPage() {
             searching={Boolean(needle)}
           />
         )}
+
+        {tab === "best" && isCountry && <GroupBest serverRef={serverRef} code={code} targetName={targetName} />}
 
         {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
 

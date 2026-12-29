@@ -11,6 +11,7 @@ as entities with stats and infos.
     GET  /api/servers/{ref}/entities/{code}/{target_name}     one entity, every stat and info, with its rank
     GET  /api/servers/{ref}/entities/{code}/{target_name}/links   its rankings' first rows ("Most P90 kills")
     GET  /api/servers/{ref}/entities/{code}/{target_name}/links/{key}   one of them, ranked and paged (a tab)
+    GET  /api/servers/{ref}/entities/{code}/{target_name}/best    a group's best member in every stat
     GET  /api/servers/{ref}/best                              the #1 of each type, for the server page's card
     PATCH/DELETE on that last one for the panel's corrections
 
@@ -1155,6 +1156,96 @@ async def entity_favourite(
     return player_routes.favourite_page(server, entity_type, counted_type, rows, group, hidden, {
         "target_name": target_name, "name": entity.display_name,
         "image": ser.entity_image(entity.data, entity_type, target_name)})
+
+
+GROUP_BEST_PLACES = 3
+GROUP_BEST_SECONDS = 60.0
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/best")
+async def group_best(
+    code: str,
+    target_name: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The best of a group in every stat: who of a clan, a country or a badge has the most of each, and the two behind.
+
+    `items` is every stat of the members that ranks them, in the type's order, each with its `holders` (the best
+    first) and the category it is shown in (`section`, of `sections`); a stat nobody has done anything in is left out.
+    `leaders` counts who is first in how many. Rankings of players keep their rules: who hides their rank or profile,
+    a bot, and somebody away for too long hold nothing here. Kept for a minute.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    link = ser.group_link(server.entity_manager, entity_type)
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group: only a group has a best of its members")
+    members_type, info = link
+    _require(viewer, _read_permission(members_type))
+    if not can_see_type(server, members_type, viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    target, name, _data = await _find_entity(context, repository, server, entity_type, code, target_name, viewer)
+    include_hidden, sensitive = _hidden_allowed(viewer), _sensitive(viewer)
+    key = ("group_best", server.id, entity_type.id, target, include_hidden, sensitive)
+    best = await context.refreshed_async(key, GROUP_BEST_SECONDS, lambda: _group_best(
+        context, repository, server, members_type, info, target, include_hidden, not sensitive))
+    return {"entity": {"type": entity_type.code, "target_name": target, "name": name}, **best}
+
+
+async def _group_best(context: WebContext, repository: WebRepository, server: Any, members_type: Any, info: Any,
+                      target: str, include_hidden: bool, hide_privately: bool) -> dict[str, Any]:
+    definitions = [definition for definition in members_type.stats.values()
+                   if (include_hidden or not definition.is_hidden) and ser.combined_aggregate(definition) is not None]
+    rules = server.ranking_rules() if members_type.is_player else None
+    held = await context.run(repository.group_best, info.id, target,
+                             [definition.id for definition in definitions if not definition.is_derived],
+                             GROUP_BEST_PLACES, hide_privately, rules)
+    formulas = [definition for definition in definitions if definition.is_derived]
+    members = await context.run(repository.group_ranked, info.id, target, hide_privately, rules) if formulas else []
+    for definition in formulas:
+        # no column to order by: worked out for every member, a slice at a time (listings.FORMULA_SLICE)
+        stat_rows = await listings.formula_stat_rows(context, repository, members_type, definition, members)
+        values: dict[int, Any] = {}
+        for start in range(0, len(members), listings.FORMULA_SLICE):
+            values |= await listings.derived_values(context, repository, members_type, definition,
+                                                    members[start:start + listings.FORMULA_SLICE], stat_rows)
+            await asyncio.sleep(0)
+        ranked = [{**row, "value": value} for row in members
+                  if isinstance(value := values.get(int(row["id"])), (int, float)) and not isinstance(value, bool)
+                  and math.isfinite(value) and value > 0]
+        held[definition.id] = sorted(ranked, key=lambda row: (-row["value"], int(row["id"])))[:GROUP_BEST_PLACES]
+
+    items, firsts = [], {}
+    for definition in definitions:
+        # the 1000 every skill starts at is nobody's best
+        whole = not definition.is_derived and definition.stat_type.column == "value_int"
+        holders = [{"target_name": row["target_name"], "value": int(row["value"]) if whole else float(row["value"]),
+                    "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
+                    "image": ser.entity_image(row.get("data"), members_type, row["target_name"])}
+                   for row in held.get(definition.id) or [] if row["value"] != definition.initial_value]
+        if not holders:
+            continue
+        items.append({"stat_key": definition.stat_key, "display_name": definition.display_name,
+                      "description": definition.description, "type": definition.stat_type.value,
+                      "is_main": definition.is_main, "is_leaderboard": definition.is_leaderboard,
+                      "is_derived": definition.is_derived, "section": members_type.section_of(definition),
+                      "holders": holders})
+        first = firsts.setdefault(holders[0]["target_name"], {**holders[0], "count": 0})
+        first["count"] += 1
+    main = server.main_stat(members_type)
+    return {
+        "members_type": {"code": members_type.code, "display_name": members_type.display_name,
+                         "is_player": members_type.is_player, "image_fit": ser.entity_image_fit(members_type)},
+        "sections": members_type.sections,
+        "main_stat": main.stat_key if main is not None else None,
+        "items": items,
+        "leaders": [{key: value for key, value in leader.items() if key != "value"}
+                    for leader in sorted(firsts.values(), key=lambda one: (-one["count"], str(one["name"]).casefold()))],
+    }
 
 
 def _entity_identity(cached: Any, row: dict[str, Any] | None, target_name: str) -> tuple[str, str, dict[str, Any]]:
