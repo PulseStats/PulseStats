@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import (
+    HIDDEN_PLAYER_NAME,
     MAX_ENTITIES_PER_PUSH,
     MAX_EVENTS_PER_PUSH,
     PLAYER_ENTITY_TYPE,
@@ -1126,9 +1127,16 @@ class GetRequest(Request):
             position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
                                                definition.stat_type, value, entity.id, True, rules)
         start = None if hidden else (session.start_rank or None)
+        # what this visit did to the stat itself, 0 included: "+0" is an answer, no number is not
+        gain = None
+        before = session.start_stats.get(definition.stat_key)
+        if all(isinstance(one, (int, float)) and not isinstance(one, bool) for one in (before, value)):
+            gain = value - before
         return {
             "stat_key": definition.stat_key, "display_name": definition.display_name, "value": value,
             **_display(definition.stat_type, value),
+            "gain": gain, "display_gain": display_value(definition.stat_type, gain) if gain is not None else None,
+            "hidden": hidden,
             "position": position, "start": start,
             "moved": None if (position is None or start is None) else start - position,
             "total": max(position or 0, await asyncio.to_thread(self.handler.repository.stat_ranked_count,
@@ -1197,12 +1205,27 @@ class GetRequest(Request):
             "entities": len(period.meta),
             "target_name": target_name if gained or target_name is None else target_name,
             "gained": gained,
-            "awards": _period_awards(self.server, period, limit),
+            "awards": await self._visible_awards(period, limit),
             # every kind that is open, so a menu can offer "this map" and "today" without asking again
             "open_kinds": [{"kind": open_period.kind, "display_name": _period_name(manager, open_period.kind),
                             "period_id": open_period.id, "scope_target": open_period.scope_target}
                            for open_period in manager.open.values()],
         })
+
+    async def _visible_awards(self, period: Any, limit: int) -> list[dict[str, Any]]:
+        """
+        _period_awards() as everybody may read it: a player who hid their rank or their profile keeps the place and
+        the value without the name and the id, as on the website (serializers.without_hidden_winners).
+        """
+        awards = _period_awards(self.server, period, limit)
+        winners = {row["entity_id"] for award in awards for row in award["rows"]
+                   if row["entity_type"] == PLAYER_ENTITY_TYPE}
+        hidden = await asyncio.to_thread(self.handler.repository.hidden_players, winners) if winners else set()
+        for award in awards:
+            for row in award["rows"]:
+                if row.pop("entity_id") in hidden:
+                    row.update(target_name=None, name=HIDDEN_PLAYER_NAME)
+        return awards
 
     async def _get_entity(self, get: dict[str, Any]) -> Response:
         em = self.server.entity_manager
@@ -1823,6 +1846,7 @@ def _period_awards(server: Server, period: Any, limit: int) -> list[dict[str, An
         entity = entity_type.get_entity_by_id(entity_id) if entity_type is not None else None
         by_key.setdefault(award_key, []).append({
             "rank": rank,
+            "entity_id": entity_id,
             "entity_type": type_code,
             "target_name": target_name,
             "name": (getattr(entity, "display_name", None) if entity is not None else None) or target_name,

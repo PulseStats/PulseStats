@@ -155,6 +155,17 @@ class OpenPeriodTests(PeriodBase):
                          [(1, A, 2.0), (2, B, 1.0)])
         self.assertEqual(best["rows"][0]["name"], "Alice")
 
+    async def test_a_hidden_player_keeps_the_place_without_the_name(self):
+        await self.play_a_map()
+        for privacy in ({"hide_rank": True, "hide_profile": False}, {"hide_rank": False, "hide_profile": True}):
+            with self.subTest(**privacy):
+                await self.c.request({"method": "push", "push": {"type": "player", "action": "privacy", "player": {
+                    "unique_id": A, **privacy}}})
+                data = await self.period(kind="map", viewer_id=A)
+                best = next(entry for entry in data["awards"] if entry["award_key"] == "best_killer")
+                self.assertEqual([(row["rank"], row["target_name"], row["name"], row["value"]) for row in best["rows"]],
+                                 [(1, None, "Hidden player", 2.0), (2, B, "Bob", 1.0)])
+
     async def test_a_kind_that_is_not_open_and_one_that_does_not_exist(self):
         for kind, in (("map",), ("fortnight",)):
             with self.subTest(kind=kind):
