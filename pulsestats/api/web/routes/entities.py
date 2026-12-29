@@ -69,7 +69,7 @@ from pulsestats.entity import breakdown
 from pulsestats.entity import links as entity_link_specs
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
 from pulsestats.Constants import ValueType
-from pulsestats.utils.common import valid_target_name
+from pulsestats.utils.common import utcnow, valid_target_name
 
 router = APIRouter(prefix="/api/servers", tags=["entities"])
 
@@ -1350,6 +1350,9 @@ async def entity_daily_stats(
     `stats` at the top are the columns - every stat that moved at least once in the window, in the type's own
     order - and `totals` is what the whole window came to. Derived stats are absent on purpose: nothing ever
     increments a formula, so no period recorded a change to one.
+
+    A day reads like a session of `.../players/{id}/sessions`: `played` is the maps of it, `seconds` how long it was
+    played (_day_scopes), `main_stat` the stat it is summed up by and `available` the ones a reader can choose.
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
@@ -1384,7 +1387,7 @@ async def entity_daily_stats(
     if chosen is None:
         # no daily period type: the rows do not exist, and saying so is the answer. A pack can add one.
         return {"entity": entity_payload, "kind": None, "daily_kind": None, "kinds": kinds,
-                "stats": [], "days": [], "totals": {}}
+                "stats": [], "available": [], "main_stat": None, "stats_type": stats_type.code, "days": [], "totals": {}}
 
     period_rows = await context.run(repository.entity_periods, server.id, subject, chosen["kind"], days)
     stat_rows = await context.run(repository.entity_period_stats, subject,
@@ -1408,22 +1411,83 @@ async def entity_daily_stats(
 
     moved = [definition for definition in by_id.values()
              if any(definition.id in day for day in gained.values())]
+    spent = await _day_scopes(context, repository, server, viewer, stats_type, subject, chosen["kind"], period_rows)
+    main = server.main_stat(stats_type)
+
+    def column(definition: Any) -> dict[str, Any]:
+        return {"stat_key": definition.stat_key, "display_name": definition.display_name,
+                "type": definition.stat_type.value, "is_main": definition.is_main,
+                # what leads a day until its reader chooses, as a session (list_player_sessions)
+                "is_headline": (definition.is_main or definition.is_leaderboard) and definition.category is None}
+
     return {
         "entity": entity_payload,
         "kind": chosen,
         "daily_kind": daily,
         "kinds": kinds,
-        "stats": [{"stat_key": definition.stat_key, "display_name": definition.display_name,
-                   "type": definition.stat_type.value, "is_main": definition.is_main}
-                  for definition in moved],
+        "stats": [column(definition) for definition in moved],
+        # every stat a day can say the gain of, for a page that lets its reader choose
+        "available": [column(definition) for definition in by_id.values()
+                      if definition.stat_key in totals or definition.stat_type.is_cumulative],
+        # the stat a day is summed up by, and whose stats these are: a clan's days are its players'
+        "main_stat": main.stat_key if main is not None and main.id in by_id else None,
+        "stats_type": stats_type.code,
         "days": [
-            {**ser.period_day(period),
+            {**ser.period_day(period), **spent[int(period["id"])],
              "stats": {by_id[stat_id].stat_key: entry
                        for stat_id, entry in (gained.get(int(period["id"])) or {}).items()}}
             for period in period_rows
         ],
         "totals": totals,
     }
+
+
+async def _day_scopes(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer, stats_type: Any,
+                      subject: int | list[int], day_kind: str, days: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """
+    day id -> {"seconds", "played", "plays"}: the maps of each day (the scopes of the finest period kind), in the
+    order they were first played, each with how many times.
+
+    `seconds` is how long they were PLAYING, not AFK and not spectating - a group's players added up - or, on a map's
+    own page, how long it ran (its `played` is then empty: it is the page's own). None for anything else, and for days
+    from before it was counted. A map that went past midnight is in both days, its time split.
+    """
+    found: dict[int, dict[str, Any]] = {int(day["id"]): {"seconds": None, "played": [], "plays": 0} for day in days}
+    kind = listings.trend_kind(server)
+    if not days or kind is None or kind == day_kind:
+        return found
+    rows = await context.run(repository.entity_scopes, server.id, subject, kind,
+                             min(day["started_at"] for day in days), stats_type.is_player)
+    types = {entity_type.id: entity_type for entity_type in server.entity_manager.entity_types.values()
+             if can_see_type(server, entity_type, viewer)}
+    now = utcnow()
+    for day in days:
+        start, end, one = day["started_at"], day["ended_at"] or now, found[int(day["id"])]
+        played: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            row_end = row["ended_at"] or now
+            overlap = (min(end, row_end) - max(start, row["started_at"])).total_seconds()
+            if overlap < 0 or row["started_at"] >= end or row_end <= start:
+                continue
+            itself = row["scope_id"] == subject
+            length = (row_end - row["started_at"]).total_seconds()
+            ran = length if itself else row["active_seconds"]
+            if ran is not None:
+                one["seconds"] = (one["seconds"] or 0) + float(ran) * (overlap / length if length > 0 else 1)
+            one["plays"] += 1
+            entity_type = types.get(row["type_id"])
+            if itself or entity_type is None:
+                continue
+            if row["scope_id"] not in played:
+                cached = entity_type.get_entity_by_targetname(row["target_name"])
+                played[row["scope_id"]] = {
+                    "entity_type": entity_type.code, "target_name": row["target_name"], "plays": 0,
+                    "name": cached.display_name if cached is not None else row["target_name"]}
+            played[row["scope_id"]]["plays"] += 1
+        one["played"] = list(played.values())
+        if one["seconds"] is not None:
+            one["seconds"] = round(one["seconds"])
+    return found
 
 
 @router.patch("/{server_ref}/entities/{code}/{target_name}")

@@ -387,6 +387,12 @@ async def main() -> int:
     around_it = repo.open_player_session(srv, alice, span["started_at"] - timedelta(hours=1))
     repo.close_player_session(around_it, utcnow() + timedelta(hours=1), {"total": 60})
     scopes = web.sessions_scopes([around_it], "map").get(around_it)
+    long_ago = span["started_at"] - timedelta(days=1)
+    smoked = next(int(row["scope_id"]) for row in web.entity_scopes(srv, alice, "map", long_ago, True)
+                  if row["target_name"] == "ze_smoke")
+    check("a day says its maps: a player's, a group's and a map's own",
+          [[row["target_name"] for row in web.entity_scopes(srv, who, "map", long_ago, players)].count("ze_smoke") > 0
+           for who, players in ((alice, True), ([alice, bob], True), (smoked, False), ([smoked], False))] == [True] * 4)
     db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (around_it,))
     check("a session says the maps it was played on", scopes is not None and scopes[0]["target_name"] == "ze_smoke", scopes)
     db.execute("DELETE FROM pulsestats_player_sessions WHERE id = %s", (visit,))
