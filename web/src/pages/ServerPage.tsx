@@ -897,7 +897,8 @@ function titleCase(key: string): string {
  * same height whether a side holds twenty players or two. Two sides of visibly different size are a scoreboard
  * that reads as "one of these matters more", and that is not what twenty-versus-two means.
  *
- * Everything with no order follows underneath: the spectators, every team of a pack that sets none (then this
+ * Everything with no order follows underneath, in the columns of the sides so the blocks line up with them (one
+ * alone takes the row): the spectators, every team of a pack that sets none (then this
  * is the pack-ordered list it has always been), and the players on no team at all. Those last are a block of
  * their own rather than being dropped — on a pack with teams, somebody with no team is usually mid-join, and a
  * player who is online but on no list reads as a bug.
@@ -922,6 +923,7 @@ function OnlineTeams({
   const rest = teams.filter((team) => team.order <= 0);
   const on = (team: OnlineTeam) =>
     players.filter((player) => player.team?.target_name === team.target_name);
+  const under = rest.length + (unassigned.length > 0 ? 1 : 0);
 
   return (
     <div className="team-scoreboard">
@@ -940,7 +942,10 @@ function OnlineTeams({
         </div>
       )}
       {(rest.length > 0 || unassigned.length > 0) && (
-        <div className="team-lists">
+        <div
+          className={`team-lists${sides.length > 0 ? " sides" : ""}`}
+          style={sides.length > 0 ? ({ "--sides": Math.min(sides.length, under) } as CSSProperties) : undefined}
+        >
           {rest.map((team) => (
             <TeamList
               key={team.target_name}
@@ -958,7 +963,7 @@ function OnlineTeams({
               columns={columns}
               serverRef={serverRef}
               live={live}
-              className="unassigned"
+              className={sides.length > 0 && under <= sides.length ? "" : "unassigned"}
             />
           )}
         </div>
@@ -994,7 +999,7 @@ function TeamList({
   serverRef: string;
   /** Whether the session times are still running: false for the open rows of a server the daemon has lost. */
   live?: boolean;
-  /** `unassigned` puts the block on its own full-width row under the real teams. */
+  /** `unassigned` puts the block on its own full-width row, when it has no place beside the other teams. */
   className?: string;
 }) {
   const color = teamColor(team?.color);
