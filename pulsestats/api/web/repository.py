@@ -3613,6 +3613,51 @@ class WebRepository:
             row["end_value"] = json_loads_maybe(row["end_value"])
         return rows
 
+    def group_best(self, info_id: int, value: str, stat_ids: Collection[int], limit: int = 3,
+                   exclude_hidden_players: bool = True,
+                   rules: RankingRules | None = None) -> dict[int, list[dict[str, Any]]]:
+        """
+        stat id -> the `limit` best of the entities whose info holds `value` (a clan's players), the best first: every
+        stat of a group's page in one query. Ordered and filtered as leaderboard() does, so the first one here is the
+        first one of that stat's ranking narrowed to the group. A 0 is nobody's best.
+        """
+        if not stat_ids:
+            return {}
+        number = "COALESCE(v.value_int, v.value_real)"
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        rows = self.db.fetch_all(
+            "SELECT best.stat_id, best.place, COALESCE(best.value_int, best.value_real) AS value, e.id, e.target_name, "
+            "e.data, p.current_name FROM ("
+            "  SELECT v.stat_id, v.entity_id, v.value_int, v.value_real, "
+            f"  ROW_NUMBER() OVER (PARTITION BY v.stat_id ORDER BY {number} DESC, v.entity_id) AS place "
+            "  FROM pulsestats_info_values iv JOIN pulsestats_stat_values v ON v.entity_id = iv.entity_id "
+            "  JOIN pulsestats_entities e ON e.id = v.entity_id "
+            "  LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"  WHERE iv.info_id = %s AND iv.value_key = %s AND v.stat_id IN ({_placeholders(stat_ids)}) "
+            f"  AND {number} > 0 {_RANK_VISIBILITY if exclude_hidden_players else ''}{ruled}"
+            ") best JOIN pulsestats_entities e ON e.id = best.entity_id "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "WHERE best.place <= %s ORDER BY best.stat_id, best.place",
+            (int(info_id), str(value), *(int(one) for one in stat_ids), *ruled_params, int(limit)))
+        best: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+            best.setdefault(int(row["stat_id"]), []).append(row)
+        return best
+
+    def group_ranked(self, info_id: int, value: str, exclude_hidden_players: bool = True,
+                     rules: RankingRules | None = None) -> list[dict[str, Any]]:
+        """The members of a group that a ranking counts, by id: whom a formula is worked out for (group_best has the rest)."""
+        ruled, ruled_params = (rules or RankingRules()).clause()
+        rows = self.db.fetch_all(
+            "SELECT e.id, e.target_name, e.data, p.current_name FROM pulsestats_info_values iv "
+            "JOIN pulsestats_entities e ON e.id = iv.entity_id LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE iv.info_id = %s AND iv.value_key = %s {_RANK_VISIBILITY if exclude_hidden_players else ''}{ruled}"
+            "ORDER BY e.id", (int(info_id), str(value), *ruled_params))
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows
+
     def entity_scopes(self, server_id: int, entity_id: int | Collection[int], kind: str, since: datetime,
                       players: bool) -> list[dict[str, Any]]:
         """

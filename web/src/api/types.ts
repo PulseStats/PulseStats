@@ -878,6 +878,29 @@ export interface CombinedStat {
   section?: string;
 }
 
+/** The best of a group in every stat (`GET .../entities/{type}/{name}/best`): who holds each, and the two behind. */
+export interface GroupBest {
+  entity: { type: string; target_name: string; name: string };
+  members_type: { code: string; display_name: string; is_player: boolean; image_fit?: ImageFit };
+  sections: Section[];
+  main_stat: string | null;
+  items: GroupBestStat[];
+  /** Who is first in how many stats, the most first. */
+  leaders: { target_name: string; name: string; image: string | null; count: number }[];
+}
+
+export interface GroupBestStat {
+  stat_key: string;
+  display_name: string;
+  description: string | null;
+  type: string;
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_derived: boolean;
+  section: string;
+  holders: { target_name: string; name: string; image: string | null; value: number }[];
+}
+
 export interface StatColumn {
   stat_key: string;
   display_name: string;

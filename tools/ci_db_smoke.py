@@ -740,6 +740,10 @@ async def main() -> int:
           and float(groups["ze_smoke"]["value"]) == 3.0, groups)
     together = repo.holders_stat_totals(slot_info.id, [weapon_kills.id], ["ze_smoke"])
     check("one group's stats together", together.get("ze_smoke", {}).get(weapon_kills.id, {}).get("valued") == 1, together)
+    best = web.group_best(slot_info.id, "ze_smoke", [weapon_kills.id], 3, True, RankingRules(hide_bots=True, active_since=utcnow()))
+    check("the best of a group in every stat", [(row["target_name"], float(row["value"]), int(row["place"]))
+                                                for row in best.get(weapon_kills.id, [])] == [("ak47", 3.0, 1)], best)
+    check("the members of it a ranking counts", [row["id"] for row in web.group_ranked(slot_info.id, "ze_smoke")] == [ak47_id])
     check("how many hold each value", web.players_per_info_value(slot_info.id, ["ze_smoke"]) == {"ze_smoke": 1})
     # the ranking of one reason: added up first, then who may be ranked, counted by a window in the same pass
     players_id = server.entity_manager.player_entity_type.id

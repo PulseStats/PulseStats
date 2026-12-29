@@ -10140,3 +10140,89 @@ td .message-preview {
 }
 .ladder-step-image { padding: var(--space-2) 0 var(--space-2) 3.5rem; }
 .ladder-step-add { justify-self: start; }
+
+/* ---- the best of a group in every stat (components/GroupBest.tsx) ---- */
+.best-find {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+.best-find .search { max-width: 26rem; width: 100%; }
+.best-leaders {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.best-leader {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--fs-sm);
+  gap: 0.45rem;
+  max-width: 15rem;
+  min-width: 0;
+  padding: 0.2rem 0.7rem 0.2rem 0.25rem;
+}
+.best-leader:hover { border-color: var(--accent); }
+.best-leader[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+}
+.best-leader strong { font-variant-numeric: tabular-nums; }
+.best-found { margin: 0; }
+.best-podium { margin: 0; }
+.group-best {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.group-best > li {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+}
+.group-best-stat,
+.group-best-stat a { color: var(--text-muted); }
+.group-best-stat { font-size: var(--fs-sm); }
+.group-best-first,
+.group-best-behind li {
+  align-items: center;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.group-best-first > a {
+  color: var(--text);
+  font-weight: 650;
+}
+.group-best-first strong {
+  color: var(--gold);
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.group-best-behind {
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  display: grid;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  gap: 0.2rem;
+  list-style: none;
+  margin: auto 0 0;
+  padding: var(--space-2) 0 0;
+}
+.group-best-behind a { color: inherit; }
