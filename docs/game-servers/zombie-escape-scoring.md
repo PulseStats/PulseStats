@@ -6,7 +6,7 @@
     - A human gets a point for so much damage to zombies (`human_damage_needed`), more with more active players and on a map that is played more: 4000 to 8000 on a Normal map with 40 players, and never less than what 32 players need. A round gives 5 points for it at most with a full server, fewer with fewer players (`defending_round_most`). [The tables](../packs/formulas.md#2-how-many-are-playing).
     - Killing a zombie gives no points of its own: the damage to it does. `css_zescape.zombie_kill_skill_points` above `0` pays the kill too. On a Knife map a kill with a knife gives 2 (`knife_map_knife_kill_points`).
     - A few things cost points: being infected 1, a boss that wipes the humans 1 or 2, a round lost on an easy map 2 or as a Mother Zombie 1, leaving as a Mother Zombie 5. Never more than 5 in a round, and nothing below 1500 points ([below](#what-costs-points)).
-    - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis or a Knife map pays a fixed 3 points to the humans and 1 to the zombies; an MG map counts nothing.
+    - The maps are split into Nemesis, Knife, MG and Normal. A win on a Nemesis map pays the humans 3 points for each Nemesis of the round, on a Knife map a fixed 3; the zombies get 1 on both; an MG map counts nothing.
 
 Every number is on the server's **Formulas** or **Configuration** page. The keys start with `css_zescape.`.
 
@@ -31,11 +31,12 @@ round ends, the boss falls or the hit lands.
 
 ## What a round win pays
 
-**On a Nemesis or a Knife map** (and on an MG map, on a server that [does not pause them](#mapchooser-extended)), every round pays the winners who are alive at its end a fixed number of points, however many are playing:
+**On a Nemesis or a Knife map** (and on an MG map, on a server that [does not pause them](#mapchooser-extended)), every round pays the winners who are alive at its end a fixed number of points, however many are playing (on a Nemesis map, for each Nemesis of the round):
 
 | Key | Default | |
 |---|---|---|
-| `fixed_human_win_points` | `3` | A round the humans win. |
+| `nemesis_win_points` | `3` | A round the humans win on a Nemesis map, for each Nemesis (Mother Zombie) of the round still on the server: 6 against two. A win pays for one at least. `0`: `fixed_human_win_points`. |
+| `fixed_human_win_points` | `3` | A round the humans win on a Knife or an MG map. |
 | `fixed_zombie_win_points` | `1` | A round the zombies win. A Mother Zombie has `mother_zombie_win_points` on top, as on every map. |
 | `nemesis_fixed_win`, `knife_fixed_win`, `mg_fixed_win` | `true` | `false`: this kind of map pays like a Normal one, below. |
 
