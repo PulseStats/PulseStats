@@ -6305,6 +6305,7 @@ th.center .th-sort {
  */
 /* the sides of the game as one row, then everything that is not a side under them */
 .team-scoreboard {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-4);
 }
@@ -6321,13 +6322,15 @@ th.center .th-sort {
 /* The sides of the game (a team's `order` info): one column each, all the same width — and a grid row
    stretches its items, so they are the same height too. That is the point: twenty humans against two
    zombies must not draw as a tall block and a stub, because the sides of a scoreboard are peers whatever
-   the head count. `--sides` is the count the page sets; the fallback keeps the rule sane without it. */
+   the head count. `--sides` is the count the page sets; the fallback keeps the rule sane without it.
+   The teams with no order are a second such row under them, never wider than the sides are many. */
 .team-lists.sides {
   grid-template-columns: repeat(var(--sides, 2), minmax(0, 1fr));
 }
 
-/* two 170px columns are worse than two stacked blocks: below this, each side gets the full width */
-@media (max-width: 760px) {
+/* two narrow columns are worse than two stacked blocks: below this, each side gets the full width. The room is the
+   scoreboard's own, not the screen's (the menu takes its part): two sides of 400px, or the session was cut off */
+@container (max-width: 816px) {
   .team-lists.sides {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -6339,8 +6342,8 @@ th.center .th-sort {
 @media (max-width: 640px) {
 }
 
-/* the players on no team are a footnote, not a team: full width under the real ones, whatever the column
-   count, so "Zombies | Humans" stay side by side instead of being pushed apart by it */
+/* the players on no team when the row has no place left for them, or in a pack whose teams have no order: full
+   width under the real ones, so "Zombies | Humans" stay side by side instead of being pushed apart by it */
 .team-list.unassigned {
   grid-column: 1 / -1;
 }
