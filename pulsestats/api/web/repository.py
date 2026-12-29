@@ -1983,7 +1983,7 @@ class WebRepository:
     def online_players(self, server_id: int) -> list[dict[str, Any]]:
         """The open sessions of a server: the fallback for a daemon that is not connected to the server."""
         return self.db.fetch_all(
-            "SELECT e.target_name, p.current_name, s.connected_at, s.state, s.last_seen "
+            "SELECT e.target_name, p.current_name, p.hide_rank, p.hide_profile, s.connected_at, s.state, s.last_seen "
             "FROM pulsestats_player_sessions s "
             "JOIN pulsestats_entities e ON e.id = s.player_id "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "

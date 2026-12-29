@@ -223,6 +223,9 @@ or info with `value_config.scoreboard` is one of its columns.
   `current_deaths` infos when it has them, then the stat the server ranks players by (`Server.main_stat`). Once
   any player stat or info is flagged, the scoreboard is exactly the flagged ones.
 - A hidden definition is a column only for a viewer with `hidden.view`, as everywhere else.
+- A **player who hides their rank or profile** is on the scoreboard for everybody, in their team and with their session
+  time, but without a single stat or info: no skill, no score, no country, no clan (`hidden: true` in the API). A hidden
+  profile also has no link and no id. A viewer with `players.view_sensitive` sees all of it.
 
 `GET .../players/online` lists the columns as `scoreboard` - each with its `key` (`stats.kills`,
 `infos.round_mz`, the name a rule uses), `source` (`stat` / `info`), `name`, `display_name`, `description` and

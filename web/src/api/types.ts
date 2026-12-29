@@ -1018,8 +1018,12 @@ export interface OnlineTeam {
 }
 
 export interface OnlinePlayer {
-  target_name: string;
+  /** Null for a player who hides their profile: there is nothing to open. */
+  target_name: string | null;
+  userid?: number | null;
   name: string;
+  /** They hide their rank or profile, and this viewer sees none of their stats and infos. */
+  hidden?: boolean;
   state: string;
   /** Alive in the round right now, from what the game plugin pushes. Absent on an offline server's last sessions. */
   is_alive?: boolean;

@@ -1544,6 +1544,10 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
 
     `scoreboard` is their value for each of the scoreboard's columns (`scoreboard_definitions`), keyed by the
     column's `key`: the generic form of `main_stat`, `score` and `deaths`, which stay for older pages.
+
+    A player who hides their rank or their profile is on the list for everybody - they are on the server - but
+    without `include_sensitive` nothing is said about them: `hidden` is true, and every stat and info (the ranked
+    stat, the score, the country, the clan) is empty. One who hides their profile has no id either: it opens nothing.
     """
     now = time.monotonic()
     payload: dict[str, Any] = {
@@ -1567,9 +1571,14 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
         "score": entity_score(session.player),
         "deaths": entity_deaths(session.player),
         "scoreboard": scoreboard_values(scoreboard, session.player),
+        "hidden": False,
     }
     if include_sensitive:
         payload["ip"] = session.ip
+    elif session.player is not None and (session.player.hide_rank or session.player.hide_profile):
+        payload.update(hidden=True, country=None, clan=None, main_stat=None, score=None, deaths=None, scoreboard={})
+        if session.player.hide_profile:
+            payload.update(target_name=None, entity_id=None)
     return payload
 
 

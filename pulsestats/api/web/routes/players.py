@@ -426,6 +426,9 @@ async def online_players(
     `scoreboard` lists the columns of the scoreboard - the player stats and infos whose `value_config` has
     `scoreboard` (true, or a number for the column's place), or `current_score`, `current_deaths` and the
     ranked stat when the pack flags none - and each row's `scoreboard` holds its values, keyed by column.
+
+    A player who hides their rank or their profile is listed for everybody, without a stat or an info of theirs
+    (`hidden`: ser.online_player) unless the viewer has `players.view_sensitive`.
     """
     # the columns the pack chose (`value_config.scoreboard`), or the score, the deaths and the ranked stat
     scoreboard = ser.scoreboard_definitions(server, server.entity_manager.player_entity_type,
@@ -452,11 +455,17 @@ async def online_players(
         # the same columns, with no values: the last known sessions of a lost server have no live scoreboard
         "scoreboard": columns,
         "teams": [],
-        "items": [{"target_name": row["target_name"], "name": row.get("current_name") or row["target_name"],
-                   "state": row["state"], "connected_at": ser.iso(row["connected_at"]), "team": None,
-                   "scoreboard": {}}
-                  for row in rows],
+        "items": [_last_known(row, _sensitive(viewer)) for row in rows],
     }
+
+
+def _last_known(row: dict[str, Any], sensitive: bool) -> dict[str, Any]:
+    """An open session of a server that is not connected, with the privacy of the live list (ser.online_player)."""
+    nameless = bool(row.get("hide_profile")) and not sensitive
+    return {"target_name": None if nameless else row["target_name"],
+            "name": row.get("current_name") or (HIDDEN_PLAYER_NAME if nameless else row["target_name"]),
+            "state": row["state"], "connected_at": ser.iso(row["connected_at"]), "team": None, "scoreboard": {},
+            "hidden": not sensitive and bool(row.get("hide_rank") or row.get("hide_profile"))}
 
 
 DAILY_RANKING_DAYS = 28        # how far back the day picker goes: today and the 28 days before it
