@@ -1010,7 +1010,8 @@ class MemoryWebRepository:
     def online_players(self, server_id: int) -> list[dict]:
         names = self._entity_ids()
         return [{"target_name": names.get(session["player_id"], (0, ""))[1],
-                 "current_name": (self.repository.players.get(session["player_id"]) or {}).get("current_name"),
+                 **{key: (self.repository.players.get(session["player_id"]) or {}).get(key)
+                    for key in ("current_name", "hide_rank", "hide_profile")},
                  "connected_at": session["connected_at"], "state": session.get("state", "active"),
                  "last_seen": session.get("last_seen")}
                 for session in self.repository.sessions.values()

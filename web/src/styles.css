@@ -6480,6 +6480,18 @@ th.center .th-sort {
   min-width: 2.5rem;
 }
 
+/* somebody who hides their rank or profile: on the scoreboard, their numbers are not */
+.online-hidden {
+  color: var(--text-muted);
+  display: inline-flex;
+  flex: none;
+}
+
+.online-hidden svg {
+  height: 0.95em;
+  width: 0.95em;
+}
+
 /* every name in a team's list is a link, its place says so: in the team's colour the accent was 4.2:1 on a
    green tint (dark theme), the text is readable on all of them */
 a.team-player-name {

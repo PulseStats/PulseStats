@@ -148,6 +148,38 @@ class ScoreboardTests(WebBase):
         allowed = (await admin.get(ONLINE)).json()
         self.assertIn("infos.current_deaths", [column["key"] for column in allowed["scoreboard"]])
 
+    async def test_a_hidden_player_is_listed_without_a_stat_or_an_info(self):
+        await self.push(type="info", entity_type="player", target_name=A, info_key="country", value="FR")
+        admin = await self.as_admin()
+        for hide_rank, hide_profile in ((True, False), (False, True)):
+            with self.subTest(hide_rank=hide_rank, hide_profile=hide_profile):
+                await self.game_client.set_player_privacy(A, hide_rank, hide_profile)
+                public = (await WebClient(self.app).get(ONLINE)).json()
+                self.assertEqual(public["players_online"], 2)
+                rows = {player["name"]: player for player in public["items"]}
+                alice = rows["Alice"]
+                self.assertIs(alice["hidden"], True)
+                self.assertEqual(alice["scoreboard"], {})
+                for key in ("main_stat", "score", "deaths", "country", "clan"):
+                    self.assertIsNone(alice[key], key)
+                self.assertNotIn("ip", alice)
+                self.assertIn("total", alice["seconds"])
+                # a hidden rank still has a profile to open; a hidden profile gives no id at all
+                self.assertEqual((alice["target_name"], alice["entity_id"] is None),
+                                 (None, True) if hide_profile else (A, False))
+                self.assertIs(rows["Bob"]["hidden"], False)
+                self.assertEqual(rows["Bob"]["scoreboard"]["stats.kills"], 0)
+
+                seen = next(player for player in (await admin.get(ONLINE)).json()["items"] if player["name"] == "Alice")
+                self.assertEqual((seen["hidden"], seen["target_name"], seen["scoreboard"]["stats.kills"]), (False, A, 2))
+
+                # the last known list of a server that is gone keeps the same privacy
+                with mock.patch.object(type(self.server), "is_online", new_callable=mock.PropertyMock,
+                                       return_value=False):
+                    gone = (await WebClient(self.app).get(ONLINE)).json()["items"]
+                alice = next(player for player in gone if player["name"] == "Alice")
+                self.assertEqual((alice["hidden"], alice["target_name"]), (True, None if hide_profile else A))
+
     async def test_a_bad_scoreboard_value_is_refused(self):
         admin = await self.as_admin()
         for bad in (0, -1, "yes", 1.5):

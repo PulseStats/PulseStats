@@ -44,6 +44,7 @@ import { Chart, type ChartPoint } from "../components/Chart";
 import {
   IconBot,
   IconEdit,
+  IconEyeOff,
   IconLog,
   IconPlayerOnline,
   IconPlayers,
@@ -502,18 +503,12 @@ export default function ServerPage() {
                           head={["Player", ...valueColumns.map((column) => column.display_name), "State", "Session"]}
                           empty={(online.data?.items ?? []).length === 0}
                         >
-                          {(online.data?.items ?? []).map((player) => (
-                            <tr key={player.target_name}>
+                          {(online.data?.items ?? []).map((player, index) => (
+                            <tr key={playerKey(player, index)}>
                               <td>
                                 <span className="cell-main">
                                   <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
-                                  <Link
-                                    to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
-                                    className="truncate"
-                                    title={player.target_name}
-                                  >
-                                    {player.name}
-                                  </Link>
+                                  <OnlineName player={player} serverRef={serverRef} />
                                   <CountryFlag country={player.country} />
                           {player.clan && (
                             <Link
@@ -1040,17 +1035,11 @@ function TeamList({
               <span className="team-player-time">Session</span>
             </li>
           )}
-          {players.map((player) => (
-            <li key={player.target_name} className="team-player">
+          {players.map((player, index) => (
+            <li key={playerKey(player, index)} className="team-player">
               <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
               <span className="team-player-who">
-              <Link
-                to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
-                className="truncate team-player-name"
-                title={player.target_name}
-              >
-                {player.name}
-              </Link>
+              <OnlineName player={player} serverRef={serverRef} className="team-player-name" />
               <CountryFlag country={player.country} />
               {/* what is said about them (clan, bot, AFK, the pack's yes/no columns): beside the name on a wide
                   screen, on a line of its own under it on a phone (display: contents until then) */}
@@ -1094,6 +1083,47 @@ function TeamList({
         </ul>
       )}
     </section>
+  );
+}
+
+/** A row's key: a player who hides their profile has no id, only their slot on the server. */
+function playerKey(player: OnlinePlayer, index: number): string {
+  return player.target_name ?? `hidden:${player.userid ?? index}`;
+}
+
+/**
+ * The name of somebody online, opening their profile. Who hides their rank or profile is on the scoreboard too, as
+ * they are on the server, with a mark that says why their numbers are not; a hidden profile opens nothing.
+ */
+function OnlineName({
+  player,
+  serverRef,
+  className = "",
+}: {
+  player: OnlinePlayer;
+  serverRef: string;
+  className?: string;
+}) {
+  return (
+    <>
+      {player.target_name ? (
+        <Link
+          to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
+          className={`truncate ${className}`}
+          title={player.target_name}
+        >
+          {player.name}
+        </Link>
+      ) : (
+        <span className={`truncate ${className}`}>{player.name}</span>
+      )}
+      {player.hidden && (
+        <span className="online-hidden" title="This player hides their stats">
+          <IconEyeOff />
+          <span className="visually-hidden">hides their stats</span>
+        </span>
+      )}
+    </>
   );
 }
 
