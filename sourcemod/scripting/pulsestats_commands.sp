@@ -2981,27 +2981,53 @@ void SessionTimeLine(PulseStatsJson result, char[] buffer, int maxlen)
 		StrEqual(from, "resume") ? "Counted" : "Here", printed[0] != '\0' ? printed : "a moment", active / 60);
 }
 
-/** "Skill 1204  ·  #42 of 1200 (up 3)". False when they have no place in the ranking to report. */
+/**
+ * "Skill 1204 (+35)  ·  #42 of 1200 (up 3)": the stat the server ranks by, what this visit did to it, and their place.
+ * Somebody with no place to report (not ranked yet, or a rank they hide) keeps the first half. False with no value.
+ */
 bool SessionRankLine(PulseStatsJson result, char[] buffer, int maxlen)
 {
 	PulseStatsJson rank = result.GetObject("rank");
-	if (rank == null || rank.GetType("position") != PulseStatsJson_Int)
+	PulseStatsJsonType type = rank != null ? rank.GetType("value") : PulseStatsJson_Invalid;
+	if (type != PulseStatsJson_Int && type != PulseStatsJson_Int64 && type != PulseStatsJson_Float)
 		return false;
 	char stat[128];
 	GetJsonString(rank, "display_name", stat, sizeof(stat));
 	char value[64];
 	FormatValue(rank, "value", value, sizeof(value));
+	FormatEx(buffer, maxlen, "%s %s", stat, value);
+	// absent from an older daemon
+	if (SignedGain(rank, value, sizeof(value)))
+		Format(buffer, maxlen, "%s (%s)", buffer, value);
+	if (rank.GetType("position") != PulseStatsJson_Int)
+	{
+		if (rank.GetBool("hidden"))
+			Format(buffer, maxlen, "%s  ·  rank hidden", buffer);
+		return true;
+	}
+	Format(buffer, maxlen, "%s  ·  #%d of %d", buffer, rank.GetInt("position"), rank.GetInt("total"));
 	int moved = rank.GetType("moved") == PulseStatsJson_Int ? rank.GetInt("moved") : 0;
 	// positive is places GAINED: a rank improves as its number falls, and "up 3" is what a player means
-	if (moved > 0)
-		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d (up %d)",
-			stat, value, rank.GetInt("position"), rank.GetInt("total"), moved);
-	else if (moved < 0)
-		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d (down %d)",
-			stat, value, rank.GetInt("position"), rank.GetInt("total"), -moved);
-	else
-		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d",
-			stat, value, rank.GetInt("position"), rank.GetInt("total"));
+	if (moved != 0)
+		Format(buffer, maxlen, "%s (%s %d)", buffer, moved > 0 ? "up" : "down", moved > 0 ? moved : -moved);
+	return true;
+}
+
+/** "+35", "-12", "+0", "+1m 54s": a row's `gain`, as it is printed. False when it has none (it is no number). */
+bool SignedGain(PulseStatsJson row, char[] buffer, int maxlen)
+{
+	// A gain is only a number when the stat is one: the daemon sends null for a bool or a string that
+	// changed, and this JSON library has no null type - a key it cannot type reads as Invalid - so the
+	// test is for the types a gain CAN have, the way every other reply is read here.
+	PulseStatsJsonType type = row.GetType("gain");
+	if (type != PulseStatsJson_Int && type != PulseStatsJson_Int64 && type != PulseStatsJson_Float)
+		return false;
+	char printed[64];
+	// a duration has its own printed form, which the daemon writes
+	if (row.GetType("display_gain") != PulseStatsJson_String
+		|| !row.GetString("display_gain", printed, sizeof(printed)) || printed[0] == '\0')
+		FormatValue(row, "gain", printed, sizeof(printed));
+	FormatEx(buffer, maxlen, "%s%s", printed[0] == '-' ? "" : "+", printed);
 	return true;
 }
 
@@ -3013,26 +3039,10 @@ void SessionChangeLine(PulseStatsJson change, char[] buffer, int maxlen)
 	char printed[64];
 	char now[64];
 	FormatValue(change, "new", now, sizeof(now));
-	if (change.GetType("display_gain") == PulseStatsJson_String
-		&& change.GetString("display_gain", printed, sizeof(printed)) && printed[0] != '\0')
-	{
-		FormatEx(buffer, maxlen, "%s:  +%s  (now %s)", stat, printed, now);
-		return;
-	}
-	// A gain is only a number when the stat is one: the daemon sends null for a bool or a string that
-	// changed, and this JSON library has no null type - a key it cannot type reads as Invalid - so the
-	// test is for the types a gain CAN have, the way every other reply is read here.
-	PulseStatsJsonType gain = change.GetType("gain");
-	bool numeric = gain == PulseStatsJson_Int || gain == PulseStatsJson_Float;
-	numeric = numeric || gain == PulseStatsJson_Int64;
-	if (!numeric)
-	{
-		// not a number: then the new value IS the answer
-		FormatEx(buffer, maxlen, "%s:  %s", stat, now);
-		return;
-	}
-	FormatValue(change, "gain", printed, sizeof(printed));
-	FormatEx(buffer, maxlen, "%s:  %s%s  (now %s)", stat, printed[0] == '-' ? "" : "+", printed, now);
+	if (SignedGain(change, printed, sizeof(printed)))
+		FormatEx(buffer, maxlen, "%s:  %s  (now %s)", stat, printed, now);
+	else
+		FormatEx(buffer, maxlen, "%s:  %s", stat, now);           // not a number: then the new value IS the answer
 }
 
 void PrintPeriod(int client, const char[] title, PulseStatsJson result)

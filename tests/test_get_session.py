@@ -85,6 +85,21 @@ class SessionTests(SessionBase):
         self.assertEqual(rank["moved"], 4 - rank["position"])
         self.assertGreater(rank["moved"], 0)
 
+    async def test_the_main_stat_says_what_the_visit_did_to_it(self):
+        """The main stat is in no category: its change is on the rank line, or nowhere."""
+        main = self.server.main_stat(self.server.entity_manager.player_entity_type).stat_key
+        self.assertEqual((await self.session())["rank"]["gain"], 0)
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        before = player.get_stat_value(main)
+        player.set_stat_value(main, before + 35)
+        self.assertEqual((await self.session())["rank"]["gain"], 35)
+        player.set_stat_value(main, before - 5)
+        self.assertEqual((await self.session())["rank"]["gain"], -5)
+        # a hidden rank hides the place, not the stat (which !stats shows too)
+        player.hide_rank = True
+        rank = (await self.session(viewer_id=B))["rank"]
+        self.assertEqual((rank["gain"], rank["position"], rank["hidden"]), (-5, None, True))
+
     async def test_a_resume_counts_from_the_resume_and_says_so(self):
         """
         A session announced again mid-visit (a daemon restart, a dropped connection) has nothing to carry over:
