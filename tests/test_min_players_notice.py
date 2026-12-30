@@ -71,8 +71,8 @@ class CountingNoticeTests(IntegrationBase):
         self.assertEqual(state["counted"], True)                 # MinPlayers is 0 by default
         self.assertEqual((state["players"], state["min_players"]), (0, 0))
         self.assertEqual((state["include_bots_players"], state["include_bots_involed"]), (False, False))
-        # the map's own events (css_default): a map is played whoever is on the server
-        self.assertEqual(state["ignore_min_players"], ["map_end", "map_start"])
+        # css_default: when a map was last on. Its map_start waits for the minimum (tests/test_times_played.py)
+        self.assertEqual(state["ignore_min_players"], ["map_end"])
 
     async def test_nothing_is_sent_while_the_answer_does_not_change(self):
         """MinPlayers 0: every join and leave is the same answer, so the plugin hears nothing."""
@@ -133,7 +133,7 @@ class CountingNoticeTests(IntegrationBase):
         _, errors = await self.server.apply_schema_bundle(BOSS)
         self.assertEqual(errors, [])
         third = await self.client()
-        self.assertEqual(third.hello["counting"]["ignore_min_players"], ["boss_start", "map_end", "map_start"])
+        self.assertEqual(third.hello["counting"]["ignore_min_players"], ["boss_start", "map_end"])
 
     async def test_the_events_with_a_notification_are_named(self):
         named = self.c.hello["counting"]["notify_events"]
@@ -162,7 +162,7 @@ class CountingNoticeTests(IntegrationBase):
         await self.c.request({"method": "edit", "edit": {
             "type": "event", "event_name": "boss_start", "fields": {"is_active": False}}})
         fourth = await self.client()
-        self.assertEqual(fourth.hello["counting"]["ignore_min_players"], ["map_end", "map_start"])
+        self.assertEqual(fourth.hello["counting"]["ignore_min_players"], ["map_end"])
 
 
 class IgnoreMinPlayersTests(IntegrationBase):
@@ -217,15 +217,15 @@ class PackTests(unittest.TestCase):
         exempt = {event["event_name"] for event in bundle["events"] if event.get("ignore_min_players")}
         # the next map and a nomination, made or taken back (#829), are about the map, whoever is on the server
         # boss_win, the fight's other outcome, is counted like boss_dead since #370
-        self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win", "map_start", "map_end",
+        self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win", "map_end",
                                   "next_map", "map_nominated", "map_unnominated"})
 
-    def test_the_other_packs_exempt_only_the_map_events(self):
+    def test_the_other_packs_exempt_only_the_end_of_a_map(self):
         """
-        Every pack of games/ but the ZE one (#146), so a pack added later is checked too. A map is played whoever is
-        on the server: its period counts every player who joins, so its 'played' counts it too.
+        Every pack of games/ but the ZE one (#146), so a pack added later is checked too. map_start is
+        not exempt: a map is played when MinPlayers is reached while it is on.
         """
         for name in (path.name for path in ALL_PACKS if path.name != "css_ze.json"):
             bundle = load_pack(name)
             self.assertEqual(sorted(event["event_name"] for event in bundle["events"]
-                                    if event.get("ignore_min_players")), ["map_end", "map_start"], name)
+                                    if event.get("ignore_min_players")), ["map_end"], name)

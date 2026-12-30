@@ -956,6 +956,20 @@ class EventManager:
         await self._send_notifications(event_name, data, changes)
         return changes
 
+    async def count_late(self, event_name: str, data: Mapping[str, Any]) -> None:
+        """
+        Count the stats of an event that MinPlayers held when it was processed, now that the minimum is reached
+        (PeriodManager.count_waiting: the event that opened the map being played). Only its stats: its infos, its
+        listeners, its row in the log and its periods were done then. Never raises, like fire_builtin.
+        """
+        try:
+            changes = await self.process_event(event_name, data, internal=True, late=True)
+        except Exception:
+            self.logger.exception("[%s] could not count '%s' once MinPlayers was reached", self.server.short_name,
+                                  event_name)
+            return
+        await self._send_notifications(event_name, data, changes)
+
     async def _send_notifications(self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]) -> None:
         server = self.server
         if (not changes or not server.is_online or server.connection is None or not server.connection.handshake_sent
@@ -1078,6 +1092,7 @@ class EventManager:
         internal: bool = False,
         paused: bool = False,
         lag: float = 0.0,
+        late: bool = False,
     ) -> list[StatChange]:
         # every stat its rules change was changed BY this event, which is what the main stat's log says (#363);
         # a period_end it fires on the way sets its own name and puts this one back
@@ -1087,7 +1102,7 @@ class EventManager:
         # which happen now, even the ones a queued event fires on its way
         lag_token = EVENT_LAG.set(0.0 if internal else max(0.0, lag))
         try:
-            return await self._process_event(event_name, data, seq, occurred_at, internal, paused)
+            return await self._process_event(event_name, data, seq, occurred_at, internal, paused, late)
         finally:
             EVENT_LAG.reset(lag_token)
             RANKING_PAUSED.reset(paused_token)
@@ -1101,6 +1116,7 @@ class EventManager:
         occurred_at: datetime | None,
         internal: bool,
         paused: bool = False,
+        late: bool = False,
     ) -> list[StatChange]:
         """
         The whole pipeline of one event:
@@ -1113,6 +1129,8 @@ class EventManager:
         and nothing else: its info rules run (the map, the teams, who is the mother zombie) and so do its
         listeners (a chat line), but no stat rule, no badge, no stat a listener sets, no period opened or closed
         by it, and no row in the event log - which the website reads back to rebuild head-to-head numbers.
+
+        `late`: only the stats of an event processed before, that MinPlayers held then (count_late).
         """
         server = self.server
         event = self._events_by_name.get(event_name)
@@ -1183,7 +1201,7 @@ class EventManager:
         # shot), and what is built FROM them - the chat entity, the damage counters - is kept by the stats and
         # the periods. The seq is still accepted and flushed (`Server.last_seq`), so a reconnection does not
         # resend it and a later saved event keeps its place in the sequence.
-        if not event.dont_save and not stats_off:
+        if not event.dont_save and not stats_off and not late:
             server.buffer_event(
                 BufferedEvent(
                     server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
@@ -1201,7 +1219,8 @@ class EventManager:
         try:
             # ---- infos are state, not stats: they follow the game even below MinPlayers ------------------
             # (the players reconnect after a map change: map_start must still set server.infos.current_map)
-            await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
+            if not late:
+                await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
 
             # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
             # (not for the period events: a weekly award given at midnight on an empty server still counts, and
@@ -1209,7 +1228,7 @@ class EventManager:
             period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
             # ...nor for a visit that ends: its seconds were played before, and whoever left last, on a server that
             # had just dropped below the minimum, lost the play time of their whole visit (and the badge it earns)
-            exempt = (period_event or event.ignore_min_players
+            exempt = (late or period_event or event.ignore_min_players
                       or (event.builtin and event.event_name == "player_disconnect"))
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
@@ -1229,7 +1248,7 @@ class EventManager:
                     [*participants.values(), *(change.entity for change in notifications.moved)], event.event_name,
                     recheck=recheck, changes=None if recheck else info_changes)
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
-            if event.parsed_listeners:
+            if event.parsed_listeners and not late:
                 self._run_listeners(event, payload, participants, standins)
             # the stats' own notifications (milestones): after the listeners, so a milestone reads what they left too
             if notifications.moved:
@@ -1261,11 +1280,12 @@ class EventManager:
         # loop) and its listeners' too
         server.count_event_breakdowns(event.event_name, participants, notifications.moved, occurred)
         # not for an event of the pause either: a map or a round played during it is no period of the ranking
-        if not period_event:                    # a period event: fired by the period manager itself, it could loop
+        if not period_event and not late:       # a period event: fired by the period manager itself, it could loop
             if paused:
                 server.period_manager.note_paused_event(event.event_name, participants)
             else:
-                await server.period_manager.handle_event(event.event_name, participants, occurred)
+                await server.period_manager.handle_event(event.event_name, participants, occurred,
+                                                         payload if below_minimum and not stats_off else None)
         return EventChanges(changes, standins, standin_changes) if standins else changes
 
     def _held_by_stat_pause(self, event: Event, payload: Mapping[str, Any], participants: dict[str, Entity],

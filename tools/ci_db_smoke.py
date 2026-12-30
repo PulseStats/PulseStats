@@ -524,6 +524,19 @@ async def main() -> int:
     closed_row = lambda: int(one(db, "SELECT b.seconds FROM pulsestats_breakdown_players b JOIN pulsestats_entities e ON e.id = b.scope_entity_id "
                                      "WHERE e.target_name = 'ze_active' AND b.player_id = %s", (alice,)))
     check("the time played on a map is the active time", before_active == 123 and closed_row() == 200, (before_active, closed_row()))
+    # a map that never had MinPlayers is no "times played" for its players, while it is on (its data has the payload of
+    # its map_start) and once it closed
+    times = lambda: {row["scope_target"]: row["periods"] for row in repo.breakdown_presence(srv, "map", fav_map.id, utcnow(), [alice])}
+    quiet = repo.insert_period(srv, "map", repo.get_or_create_entity(srv, fav_map.id, "ze_quiet"), presence_now - timedelta(seconds=60))
+    db.execute("INSERT INTO pulsestats_period_players (period_id, player_id, active_seconds) VALUES (%s, %s, 5)", (quiet, alice))
+    times_live = times().get("ze_quiet")
+    db.execute("UPDATE pulsestats_periods SET data = %s WHERE id = %s", ('{"uncounted": {"map": "ze_quiet"}}', quiet))
+    times_waiting = times().get("ze_quiet")
+    repo.close_period(quiet, presence_now, {"uncounted": True}, [], [], [], [], server.entity_manager.player_entity_type.id)
+    check("a map without MinPlayers is not one more time played", (times_live, times_waiting, times().get("ze_quiet")) == (1, 0, 0),
+          (times_live, times_waiting, times()))
+    db.execute("DELETE b FROM pulsestats_breakdown_players b JOIN pulsestats_entities e ON e.id = b.scope_entity_id "
+               "WHERE e.target_name = 'ze_quiet'")               # the checks below read alice's maps
     # migration 042 on totals from before it: each by the part of their sessions the player was active
     parts = db.fetch_one("SELECT SUM(JSON_EXTRACT(session_seconds, '$.active') + 0) AS a, SUM(JSON_EXTRACT(session_seconds, '$.total') + 0) AS t "
                          "FROM pulsestats_player_sessions WHERE player_id = %s AND JSON_EXTRACT(session_seconds, '$.active') IS NOT NULL", (alice,))

@@ -75,6 +75,9 @@ Infos take the same rules. This info marks the Mother Zombie and clears it for e
   one, because "never stored" and "stored, still at the initial value" are different states — only a stored
   row puts the entity in that stat's leaderboard and ranks.
 - Stats follow `MinPlayers`; info rules still run below it (see [Configuration](../reference/settings.md)).
+- The stats of an event that opens a period (`map_start`) wait below `MinPlayers`: they count once, when the minimum is
+  reached while that period is open, and never when it is not. So a map's *Times played* is the times it was played with
+  enough players. A round's start does not wait. An event with `ignore_min_players` counts at once.
 - Info rules of an event are applied **before** its stat rules, so a stat rule on the same event that reads
   `this.infos.round_mz` sees the value the info rule just set.
 - The rule is evaluated once per player, so use it on rare events (`round_start`, `map_start`), not on events that

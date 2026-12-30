@@ -551,9 +551,9 @@ class MemoryRepository:
                 for role, entity_id in event.participants.items():
                     self.participants.append((event_id, role, entity_id))
             self._write_period_rows(batch.period_stats, batch.period_infos, batch.period_players)
-            for period_id in batch.interrupted_periods:
+            for period_id, data in batch.period_data:
                 if self.periods[period_id]["ended_at"] is None:
-                    self.periods[period_id]["data"] = {"interrupted": True}
+                    self.periods[period_id]["data"] = json.loads(json.dumps(data)) or None
             for row in batch.stat_changes:
                 self.stat_changes.append({"id": len(self.stat_changes) + 1, "server_id": row.server_id,
                                           "entity_id": row.entity_id, "stat_id": row.stat_id, "reason": row.reason,
@@ -867,7 +867,7 @@ class MemoryRepository:
             self.breakdown_stat_rows[(scope, player, stat)] = self.breakdown_stat_rows.get((scope, player, stat), 0.0) + value
         for player, played in seconds.items():
             row = self.breakdown_player_rows.setdefault((scope, player), {"periods": 0, "seconds": 0, "last_at": None})
-            row["periods"] += 1
+            row["periods"] += 0 if (period["data"] or {}).get("uncounted") is not None else 1
             row["seconds"] += played
             row["last_at"] = end if row["last_at"] is None else max(row["last_at"], end)
 
@@ -889,7 +889,7 @@ class MemoryRepository:
                     if p != period["id"] or not wanted(period["scope_entity_id"], player):
                         continue
                     row = out.setdefault((period["scope_entity_id"], player), {"periods": 0, "seconds": 0, "last_at": None})
-                    row["periods"] += 1
+                    row["periods"] += 0 if (period["data"] or {}).get("uncounted") is not None else 1
                     row["seconds"] += self._presence_seconds(period, player, now)
                     row["last_at"] = now if row["last_at"] is None else max(row["last_at"], now)
             names = {eid: t for (_tid, t), eid in self.entities.items()}
