@@ -83,7 +83,7 @@ class GlobalPlayerSearchTests(WebBase):
         self.assertEqual([entry["server"] for entry in dolly["servers"]], ["test2", "test1", "tf1"])
         self.assertEqual({entry["game"] for entry in dolly["servers"]}, {"css", "tf2"})
         self.assertEqual(dolly["name"], "Dolly")                 # the name of where they were last seen
-        self.assertEqual(dolly["steam_ids"]["steam32"], DOLLY_STEAM2)
+        self.assertEqual(dolly["steam_ids"]["steam32"], "STEAM_0:1:150507906")     # as CS:S writes it
         self.assertEqual(dolly["match"], "prefix")
         self.assertEqual(body["servers_searched"], 3)
         # the css servers rank by a main stat, and every server entry says which and how much

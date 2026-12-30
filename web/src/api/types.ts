@@ -713,7 +713,7 @@ export interface EntityLinks {
 /** The same Steam account in the spellings people paste elsewhere. Null for a bot, which has no SteamID. */
 export interface SteamIds {
   steam64: string;
-  /** `STEAM_1:Y:Z` — what a SourceMod config wants. */
+  /** `STEAM_X:Y:Z`, X as the servers of the game write it (0 on CS:S) — what a SourceMod config wants. */
   steam32: string;
   /** `[U:1:N]` — what most plugins and APIs want. */
   steam3: string;
