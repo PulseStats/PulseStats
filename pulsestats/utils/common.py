@@ -338,10 +338,14 @@ def is_anonymous_id(unique_id: Any) -> bool:
 # SteamIDs
 # ======================================================================================
 # A player's target_name is their SteamID64. The same account has three other spellings people
-# actually use - a SourceMod config wants STEAM_1:..., a plugin or an API wants [U:1:...] or the
-# bare account id - and converting between them by hand is exactly the kind of arithmetic nobody
-# should do twice. Bots have no SteamID, so every function here answers None for one.
+# actually use - a SourceMod config wants STEAM_0:... (or STEAM_1:..., by the game), a plugin or an
+# API wants [U:1:...] or the bare account id - and converting between them by hand is exactly the
+# kind of arithmetic nobody should do twice. Bots have no SteamID, so every function here answers None for one.
 STEAM64_BASE = 76561197960265728       # the first SteamID64 of the public universe
+
+# The games whose servers write a Steam2 id as STEAM_1:... The others write STEAM_0:... for the same
+# account: SourceMod's gamedata sets UseInvalidUniverseInSteam2IDs on their engines (core.games/engine.*.txt).
+STEAM_1_GAMES = frozenset({"csgo", "l4d", "l4d2", "nd"})
 
 
 def steam_account_id(target_name: Any) -> int | None:
@@ -416,22 +420,23 @@ def search_steam64(text: Any) -> str | None:
     return None
 
 
-def steam_ids(target_name: Any) -> dict[str, str] | None:
+def steam_ids(target_name: Any, game: str = "") -> dict[str, str] | None:
     """
     Every spelling of one SteamID: `{"steam64", "steam32", "steam3", "account_id"}`, or None for a
     target name that is not a SteamID64.
 
-      76561198261281541 -> STEAM_1:1:150507906, [U:1:301015813], 301015813
+      76561198261281541 -> STEAM_0:1:150507906, [U:1:301015813], 301015813
 
-    `steam32` is the `STEAM_X:Y:Z` text (universe 1, the one SourceMod writes); `steam3` is the
-    `[U:1:N]` form. Both are derived, never stored: the SteamID64 is the identity.
+    `steam32` is the `STEAM_X:Y:Z` text as the servers of `game` (its short name) write it: X is 1 on the
+    STEAM_1_GAMES, 0 on the others; `steam3` is the `[U:1:N]` form. Both are derived, never stored: the
+    SteamID64 is the identity.
     """
     account_id = steam_account_id(target_name)
     if account_id is None:
         return None
     return {
         "steam64": str(int(str(target_name).strip())),
-        "steam32": f"STEAM_1:{account_id % 2}:{account_id // 2}",
+        "steam32": f"STEAM_{int(game in STEAM_1_GAMES)}:{account_id % 2}:{account_id // 2}",
         "steam3": f"[U:1:{account_id}]",
         "account_id": str(account_id),
     }

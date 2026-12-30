@@ -1380,9 +1380,9 @@ async def get_player(
     payload["profile"] = {
         "target_name": target_name,
         "name": (profile or {}).get("current_name") or target_name,
-        # the same account in the spellings people paste elsewhere: STEAM_1:..., [U:1:...], the bare
+        # the same account in the spellings people paste elsewhere: STEAM_X:... as this game writes it, [U:1:...], the bare
         # account id. Derived, never stored - the SteamID64 is the identity - and null for a bot.
-        "steam_ids": steam_ids(target_name),
+        "steam_ids": steam_ids(target_name, server.game.short_name),
         "first_joined": ser.iso((profile or {}).get("first_joined")),
         # the how-manieth player of the server they are (#302), next to how long ago they first joined
         "player_number": player_number,
@@ -2170,13 +2170,14 @@ async def search_everywhere(
         person = people.get(key)
         if person is None:
             person = people[key] = {"target_name": target, "name": row.get("current_name") or target,
-                                    "image": None, "steam_ids": steam_ids(target), "match": None,
+                                    "image": None, "steam_ids": None, "match": None,
                                     "matched_on": None, "matched_value": None,
                                     "online": False, "servers": [], "_rank": 4, "_seen": None}
         image = ser.entity_image(row.get("data") or {}, player_type, target)
         newer = person["_seen"] is None or (seen is not None and seen > person["_seen"])
         if newer:
-            # the name and the picture of where they were seen last: the freshest
+            # the name, the picture and the SteamID spelling of where they were seen last: the freshest
+            person["steam_ids"] = steam_ids(target, one.game.short_name)
             person["name"] = row.get("current_name") or target
             person["_seen"] = seen
         if image and (newer or not person["image"]):

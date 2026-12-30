@@ -65,7 +65,7 @@ rather than on the public pages:
 | The event types a server knows — the "Events" page's schema half, and the card of them on a server's overview | `definitions.manage` (the raw log beside it needs `events.view`, so the page as a whole is staff-only) |
 | Which events move a stat, a definition's `hidden` / `derived` / `scoreboard` flags, "in memory", "not cached", "no auto-create", a type's JSON | `definitions.manage` |
 
-A player's SteamID in its other three spellings (`STEAM_1:Y:Z`, `[U:1:N]`, the account id) is on their profile's
+A player's SteamID in its other three spellings (`STEAM_X:Y:Z` as the game's servers write it, `[U:1:N]`, the account id) is on their profile's
 About for everybody: each is worked out from the SteamID64 the page already shows.
 
 The numbers themselves are untouched: a stat means the same thing to a visitor and to an administrator, and the

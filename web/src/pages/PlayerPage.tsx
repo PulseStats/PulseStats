@@ -581,7 +581,7 @@ export default function PlayerPage() {
               <div className="profile-identity">
                 {/* One account, four spellings, for everybody: the SteamID64 is the identity the daemon stores
                     and what a Steam profile link is made of, and the other three are what a reader pastes
-                    elsewhere — a SourceMod config wants STEAM_1:…, a plugin or an API wants [U:1:…]. They are all
+                    elsewhere — a SourceMod config wants STEAM_0:… or STEAM_1:…, a plugin or an API wants [U:1:…]. They are all
                     worked out from the SteamID64, which the page already shows, so none of them is private (they
                     used to need players.manage, #224). A bot has no SteamID and gets the plain row alone. */}
                 <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />

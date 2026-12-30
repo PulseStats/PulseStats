@@ -492,13 +492,13 @@ if __name__ == "__main__":
 class SteamIdTests(unittest.TestCase):
     """
     A player's target_name is their SteamID64; the three other spellings are derived, never stored. A SourceMod
-    config wants STEAM_1:..., a plugin or an API wants [U:1:...], and converting by hand is error-prone busywork.
+    config wants STEAM_0:..., a plugin or an API wants [U:1:...], and converting by hand is error-prone busywork.
     """
 
     def test_a_real_steamid_converts_to_every_spelling(self):
         self.assertEqual(steam_ids("76561198261281541"), {
             "steam64": "76561198261281541",
-            "steam32": "STEAM_1:1:150507906",
+            "steam32": "STEAM_0:1:150507906",
             "steam3": "[U:1:301015813]",
             "account_id": "301015813",
         })
@@ -506,9 +506,15 @@ class SteamIdTests(unittest.TestCase):
     def test_the_parity_bit_is_the_account_ids_own(self):
         # an even account id puts 0 in the Y slot, an odd one puts 1: the halves must round-trip
         even = steam_ids(76561197960265728 + 4)
-        self.assertEqual(even["steam32"], "STEAM_1:0:2")
+        self.assertEqual(even["steam32"], "STEAM_0:0:2")
         odd = steam_ids(76561197960265728 + 5)
-        self.assertEqual(odd["steam32"], "STEAM_1:1:2")
+        self.assertEqual(odd["steam32"], "STEAM_0:1:2")
+
+    def test_the_first_digit_is_the_one_the_games_servers_write(self):
+        for game in ("css", "tf2", "dods", "hl2mp", ""):
+            self.assertEqual(steam_ids("76561198261281541", game)["steam32"], "STEAM_0:1:150507906", game)
+        for game in ("csgo", "l4d", "l4d2", "nd"):
+            self.assertEqual(steam_ids("76561198261281541", game)["steam32"], "STEAM_1:1:150507906", game)
 
     def test_a_number_is_as_good_as_a_string(self):
         self.assertEqual(steam_ids(76561198261281541), steam_ids("76561198261281541"))
