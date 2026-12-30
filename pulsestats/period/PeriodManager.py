@@ -168,7 +168,17 @@ class Period:
     offline: bool = False                                                    # closed because its server went offline (data.offline)
     paused: bool = False                                                     # closed because the ranking was paused (data.paused, #753)
     interrupted: bool = False                                                # a pause held it, all of it or a part: no awards
-    interrupted_saved: bool = False                                          # ...and its row says so (data.interrupted), for a restart
+    # it opened below MinPlayers and the minimum was not reached since: the payload of the event that opened it, whose
+    # stats wait (count_waiting). None: it counts as played
+    uncounted: dict[str, Any] | None = None
+    data_saved: dict[str, Any] | None = field(default_factory=dict)          # what its row's data says; None: not known
+
+    def open_data(self) -> dict[str, Any]:
+        """What the row of an open period says, for a restart and the live breakdowns: a pause cut it, it is uncounted."""
+        data: dict[str, Any] = {"interrupted": True} if self.interrupted else {}
+        if self.uncounted is not None:
+            data["uncounted"] = self.uncounted
+        return data
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -360,7 +370,10 @@ class PeriodManager:
         played = self.repository.load_period_players(row["id"])
         period.players.update(played)
         period.active.update({player_id: seconds for player_id, seconds in played.items() if seconds is not None})
-        period.interrupted = period.interrupted_saved = bool((row.get("data") or {}).get("interrupted"))
+        data = row.get("data") or {}
+        period.interrupted = bool(data.get("interrupted"))
+        period.uncounted = data["uncounted"] if isinstance(data.get("uncounted"), dict) else None
+        period.data_saved = period.open_data()
         return period
 
     def _scope_type(self, ptype: PeriodType) -> str | None:
@@ -711,9 +724,10 @@ class PeriodManager:
             batch.period_players.extend((period.id, player_id, period.active.get(player_id)) for player_id in players)
             restore.append((period, stats, infos, players))
         for period in self.open.values():
-            if period.interrupted and not period.interrupted_saved:
-                batch.interrupted_periods.append(period.id)
-                period.interrupted_saved = True
+            data = period.open_data()
+            if data != period.data_saved:
+                batch.period_data.append((period.id, data))
+                period.data_saved = data
                 restore.append((period, set(), set(), set()))
         return restore
 
@@ -722,7 +736,7 @@ class PeriodManager:
             period.dirty |= stats
             period.dirty_infos |= infos
             period.dirty_players |= players
-            period.interrupted_saved = False              # written again: it may have been in this batch
+            period.data_saved = None                      # written again: it may have been in this batch
 
     @staticmethod
     def _stat_row(period: Period, key: tuple[int, int]) -> tuple:
@@ -733,10 +747,15 @@ class PeriodManager:
     # ----------------------------------------------------------------------------------------------
     # Opening / closing
     # ----------------------------------------------------------------------------------------------
-    async def handle_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime) -> None:
+    async def handle_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime,
+                           uncounted: dict[str, Any] | None = None) -> None:
         """
         Called after every processed event: close the periods bound to it, then open the ones it starts, the highest
         level first so that a super period exists before its sub-periods look for it.
+
+        `uncounted`: the event's payload when MinPlayers held its stats. The period it opens keeps it, and counts
+        once the minimum is reached (count_waiting). Not a part of another period (a round, is_part): what a round's
+        start does to the stats is about that moment, not about the round having been played.
         """
         active = [ptype for ptype in self.types.values() if ptype.is_active]
         for ptype in active:
@@ -755,12 +774,33 @@ class PeriodManager:
                     continue
                 try:
                     scope = participants.get(ptype.scope_role) if ptype.scope_role else None
-                    await self.open_period(ptype, occurred_at, scope)
+                    await self.open_period(ptype, occurred_at, scope,
+                                           None if is_part(ptype, self.types.values()) else uncounted)
                 except Exception:
                     # the event itself is processed; a period that could not be opened starts with the next open event
                     self.logger.exception("[%s] '%s' could not open the '%s' period", self.server.short_name, event_name, ptype.kind)
 
-    async def open_period(self, ptype: PeriodType, started_at: datetime, scope: Entity | None = None) -> Period:
+    async def count_waiting(self) -> None:
+        """
+        MinPlayers was reached while a period that opened below it is still open: it is played after all. The stats of
+        the event that opened it (a map's "times played") are counted now, once, and its players' breakdown counts it.
+        A period that closes before that never counts. Called whenever the counting state may have changed
+        (Server.notify_counting); a pause keeps them waiting.
+        """
+        waiting = [period for period in self.open.values() if period.uncounted is not None]
+        if not waiting or self.server.stats_paused() or not self.server.min_players_state()[0]:
+            return
+        events: dict[str, dict[str, Any]] = {}            # two kinds one event opened: its stats count once
+        for period in waiting:
+            ptype = self.types.get(period.kind)
+            if ptype is not None and ptype.open_event:
+                events[ptype.open_event] = period.uncounted or {}
+            period.uncounted = None                       # before the first await: nobody counts it a second time
+        for event_name, payload in events.items():
+            await self.server.event_manager.count_late(event_name, payload)
+
+    async def open_period(self, ptype: PeriodType, started_at: datetime, scope: Entity | None = None,
+                          uncounted: dict[str, Any] | None = None) -> Period:
         if ptype.kind in self.open:
             await self.close_period(ptype.kind, started_at, replaced=True)       # the close event was missed
         self.count_active()                           # what they played until now is not this period's
@@ -769,7 +809,7 @@ class PeriodManager:
         period_id = await asyncio.to_thread(self.repository.insert_period, self.server.id, ptype.kind,
                                             scope.id if scope else None, started_at, parent_id)
         period = Period(period_id, ptype.kind, started_at, scope.id if scope else None, scope.target_name if scope else None, parent_id,
-                        parent.kind if parent else None, scope.type.code if scope else None)
+                        parent.kind if parent else None, scope.type.code if scope else None, uncounted=uncounted)
         for session in self.server.player_manager.sessions.values():           # who is online plays in it from the start
             if session.player is not None:
                 self._add_player(period, session.player.id)
@@ -1077,6 +1117,8 @@ class PeriodManager:
                 "replaced": replaced, "offline": period.offline}
         if period.paused:
             data["paused"] = True                 # only when it was: the rows of every other period stay as they were
+        if period.uncounted is not None:
+            data["uncounted"] = True              # MinPlayers was never reached: no "times played" for its players
         return data, stats, infos, players, awards
 
     def breakdown_type_id(self, period: Period) -> int | None:

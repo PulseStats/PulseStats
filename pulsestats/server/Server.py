@@ -483,6 +483,7 @@ class Server:
         that would reach the plugin BEFORE its handshake reply - which reads the first frame it gets as that
         reply, and would drop the connection as refused.
         """
+        await self.period_manager.count_waiting()     # the minimum may just have been reached: the map counts as played
         state = self.counting_state()
         previous = self._counting_sent
         if previous is None:

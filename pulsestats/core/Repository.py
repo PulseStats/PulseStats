@@ -178,6 +178,9 @@ _PRESENCE_SECONDS = (
     "FROM pulsestats_player_sessions s WHERE s.server_id = p.server_id AND s.player_id = pp.player_id "
     "AND s.connected_at < {end} AND (s.disconnected_at IS NULL OR s.disconnected_at > {start})), 0)")
 
+# Whether a period is one more "times played" for its players: not one that never had MinPlayers (Period.uncounted).
+_PERIOD_COUNTS = "IF(JSON_EXTRACT(p.data, '$.uncounted') IS NULL, 1, 0)"
+
 # A closed period's players and their counters, added to the per-scope totals (EntityType.breakdown_period). The rows
 # are the ones the close has just written, so the totals are exactly what the period kept - and it happens in the
 # same transaction, so the period is either still open (counted live by the readers below) or in the totals, never
@@ -191,11 +194,11 @@ _BREAKDOWN_STATS_ROLLUP = (
     "ON DUPLICATE KEY UPDATE value = pulsestats_breakdown_stats.value + VALUES(value)")
 _BREAKDOWN_PLAYERS_ROLLUP = (
     "INSERT INTO pulsestats_breakdown_players (scope_entity_id, player_id, periods, seconds, last_at) "
-    "SELECT p.scope_entity_id, pp.player_id, 1, "
+    "SELECT p.scope_entity_id, pp.player_id, " + _PERIOD_COUNTS + ", "
     + _PRESENCE_SECONDS.format(start="p.started_at", end="%s") + ", %s "
     "FROM pulsestats_period_players pp JOIN pulsestats_periods p ON p.id = pp.period_id "
     "WHERE pp.period_id = %s AND p.scope_entity_id IS NOT NULL "
-    "ON DUPLICATE KEY UPDATE periods = pulsestats_breakdown_players.periods + 1, "
+    "ON DUPLICATE KEY UPDATE periods = pulsestats_breakdown_players.periods + VALUES(periods), "
     "seconds = pulsestats_breakdown_players.seconds + VALUES(seconds), "
     "last_at = GREATEST(pulsestats_breakdown_players.last_at, VALUES(last_at))")
 
@@ -1029,9 +1032,9 @@ class Repository:
                 )
 
             _write_period_rows(cur, batch.period_stats, batch.period_infos, batch.period_players)
-            if batch.interrupted_periods:            # the close writes the period's own `data` over it
+            if batch.period_data:                    # the close writes the period's own `data` over it
                 cur.executemany("UPDATE pulsestats_periods SET data = %s WHERE id = %s AND ended_at IS NULL",
-                                [(json.dumps({"interrupted": True}), period_id) for period_id in batch.interrupted_periods])
+                                [(json.dumps(data) if data else None, period_id) for period_id, data in batch.period_data])
 
             # ---- the main player stat's log (#363) -----------------------------------------------
             if batch.stat_changes:
@@ -1324,7 +1327,7 @@ class Repository:
         if kind is not None:
             open_part = (
                 " UNION ALL "
-                "SELECT p.scope_entity_id, pp.player_id, 1, " + _PRESENCE_SECONDS.format(start="p.started_at", end="%s")
+                "SELECT p.scope_entity_id, pp.player_id, " + _PERIOD_COUNTS + ", " + _PRESENCE_SECONDS.format(start="p.started_at", end="%s")
                 + ", CAST(%s AS DATETIME) FROM pulsestats_periods p JOIN pulsestats_period_players pp ON pp.period_id = p.id "
                 "JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
                 f"WHERE p.server_id = %s AND p.kind = %s AND p.ended_at IS NULL AND e.type_id = %s{live}")

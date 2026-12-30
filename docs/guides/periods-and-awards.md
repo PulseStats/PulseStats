@@ -196,7 +196,7 @@ totals to be kept:
   the first one: a close written again after a lost commit does not count the map twice.
 - Every stat that adds up is kept - kills, infections, damage, the time on each team - and the breakdown adds two
   of its own: `periods` (**times played**: the periods of that map they were in - online when it started, joined
-  while it ran, or changed by an event) and `seconds` (**time played**: how long they were playing during
+  while it ran, or changed by an event; not a map that never had `MinPlayers`, as for the map's own *Times played*) and `seconds` (**time played**: how long they were playing during
   them, not AFK and not spectating), plus when they last played it. A derived stat is not broken down: its formula reads the player's whole
   history. Nothing cleans these totals; deleting the map or the player deletes theirs.
 - A period still open is read from its own rows, so the map being played right now is in every answer as of the
