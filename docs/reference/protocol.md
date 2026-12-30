@@ -61,7 +61,7 @@ the other one it sends by itself: `MinPlayers` and whether anything is being cou
 | | `{"type": "period", "kind": "map", "target_name": "7656..."}` | the period running **now**, from the daemon's memory: how long it has been open, how many players, `gained` (what that entity has gained since it opened) and `awards` (what it would give if it closed here, from the same `compute_awards` that really gives them; a player who hides their rank or profile keeps the place as *Hidden player*, with a null `target_name`). `open_kinds` lists every window that is open, so a menu can offer "today" too. Without `kind`, the finest open period — the map |
 | | `{"type": "session", "target_name": "7656..."}` | what that player has done **since they connected**, from the session in memory: `seconds` (total / active / afk / spec) and `team_seconds`, `changes` (every stored, visible stat that moved, biggest movement first, each with `old`, `new`, `gain` and the printed `display` / `display_gain`), and `rank` - the stat the server ranks players by, their `value` and its `gain` this visit (`display_gain` printed), their `position` and `total` now (`hidden` when they hide it from this viewer), the `start` they connected on and `moved`, **positive for places gained**. `counted_from` is `connect`, or `resume` when the daemon was restarted mid-visit and the numbers count from there. A player who is not connected is an error, not an empty answer: a period is a map, a day or a week, and a visit is none of those |
 | | `{"type": "compare", "targets": ["7656...", "7656..."], "all_stats": false}` | two to four players side by side (`!compare`, the website's Compare page): `targets` is a list or one comma separated string. `players` (each with `name`, `online`, `rank` - `position`, `total`, `hidden`, `text` -, `playtime`/`playtime_text`, `awards_total`, `awards_first`, `first_joined`/`last_seen` unix seconds and their `_text`), `facts` (the "who they are" rows: rank, playtime, awards, first joined, last seen) and `stats` (the main and leaderboard stats, or every visible one with `all_stats`; `stat_count` says how many there are), each row with `texts` per player and `best`, the indexes of its leaders (the highest value; nobody on a tie). `rows_led` counts the stat rows each one leads, and `head_to_head.events` what they did to each other per event type with an attacker and a victim who are both players, `counts` of `attacker`/`victim` (indexes) and `times`. A hidden profile refuses the comparison to anybody but them and an admin; a hidden rank reads `hidden` |
-| `trigger` | `{"event": "player_death", "data": {...}, "report": [...]}`: process one event now (no `seq`) | `changes`: old and new value of each stat (only the `report` stats when it is given) |
+| `trigger` | `{"event": "player_death", "data": {...}}`: process one event now (no `seq`) | `changes`: old and new value of each stat |
 | `edit` | change part of a definition or set values, see below | `id` and `fields` / the values |
 | `ping` | none | `{"pong": <time>}` |
 
@@ -185,19 +185,20 @@ out: it is always the server that sends the request, and another name is refused
   value to read. Neither pack has one; such a rule needs the plugin to keep sending that event one by one. The
   plugin sends a line early whenever an event should see it first: the victim's death (or infection), the end and
   the start of a round, the end of the map, a team change and a disconnection.
-- **What an event changed**: a push carries many events under one `request_id`, so an event that wants its result says
-  it with `report`, and the reply gets `reports`, one entry per such event, matched by `seq`:
+- **What an event changed**: a push carries many events under one `request_id`, so the reply has `reports`, matched by
+  `seq`: one entry for every processed event that has a notification rule, and for every duplicate or refused event:
   ```json
-  → {"name": "player_death", "seq": 42, "data": {...}, "report": ["skill"]}
+  → {"name": "player_death", "seq": 42, "data": {...}}
   ← "reports": [{"seq": 42, "status": "processed", "changes": [
         {"entity_type": "player", "target_name": "7656...1", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005},
-        {"entity_type": "player", "target_name": "7656...2", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 997}]}]
+        {"entity_type": "player", "target_name": "7656...2", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 997}],
+      "notifications": [{"recipient": "attacker", "target_name": "7656...1", "message": "..."}]}]
   ```
-  `report` is a list of stat keys (`"skill"` is the skill of every entity type, `"player.kills"` only the players'
-  kills), `true` for every leaderboard stat that is not hidden, or `[]` / `false` for the status alone. Only the values
-  that moved are listed. `status` is `processed`, `duplicate` (already processed: its changes were in a reply that was
-  lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
-  `report` to filter its `changes`.
+  `status` is `processed`, `duplicate` (already processed: its changes were in a reply that was lost) or `error` (with
+  `error`). `notifications` holds the messages to show, and is empty when none is due.
+  An event sent with `"changes": false` gets its report without `changes`, which are most of the reply.
+  `pulsestats_core` sends it for every event except the ones a plugin queued with its own callback
+  (`PulseStats_PushEvent`). An older daemon ignores the field and sends the changes.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
   main stat (for players `main_player_stat` of the server, then the admin's "Ranked by", then the pack's
   `config.MainPlayerStat`; then the type's own `data.main_stat`, then the leaderboard stat with `is_main`, then the

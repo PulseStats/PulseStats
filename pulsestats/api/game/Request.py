@@ -271,15 +271,14 @@ class PushRequest(Request):
                 self.server.seq_processed(seq)
                 processed += 1
                 if has_notification:
-                    report_data = {
-                        "seq": seq,
-                        "status": "processed",
-                        "changes": [change.to_dict() for change in changes],
-                    }
-                    if has_notification:
-                        report_data["notifications"] = await manager.render_notifications(
-                            item["name"], item.get("data") or {}, changes
-                        )
+                    report_data: dict[str, Any] = {"seq": seq, "status": "processed"}
+                    # `"changes": false` (#1047): nobody reads them, and the plugin decodes the whole reply on the
+                    # game thread. A plugin that does not say (an older one) gets them.
+                    if item.get("changes") is not False:
+                        report_data["changes"] = [change.to_dict() for change in changes]
+                    report_data["notifications"] = await manager.render_notifications(
+                        item["name"], item.get("data") or {}, changes
+                    )
                     reports.append(report_data)
             except ValueError as e:
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,

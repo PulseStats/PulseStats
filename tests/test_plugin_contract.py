@@ -192,10 +192,20 @@ class CoreLimitsTests(unittest.TestCase):
 
     def test_a_full_push_is_accepted(self):
         self.assertLessEqual(core_int("PS_EVENTS_PER_PUSH"), MAX_EVENTS_PER_PUSH)
-        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + 64) + 128
-        item = core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + 64
+        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + 128) + 128
+        item = core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + 128
         largest = core_int("PS_EVENTS_PER_PUSH") * item + 128
         self.assertLessEqual(largest, MAX_PACKET_SIZE)
+
+    def test_only_a_plugins_own_callback_asks_for_the_changes(self):
+        # #1047: they are most of a reply, decoded on the game thread, and the display reads only the notifications
+        self.assertIn("event.readsChanges = callback != INVALID_FUNCTION && !displayOnly;", CORE["QueueEvent"][1])
+        send = CORE["SendQueuedEvents"][1]
+        self.assertIn('event.readsChanges ? "" : "\\"changes\\":false,"', send)
+        # the longest item fits its buffer, or its JSON would be cut and the daemon would refuse the whole push
+        extra = int(re.search(r"itemSize = PS_EVENT_NAME \+ PS_EVENT_DATA \+ (\d+);", send).group(1))
+        longest = '{"name":"","seq":-2147483648,"time":-2147483648,"paused":true,"warmup":true,"changes":false,"data":}'
+        self.assertGreater(extra, len(longest))
 
     def test_the_core_reads_every_frame_the_daemon_would_read(self):
         # a reply over its buffer is a protocol error to the core: it drops the connection. 256 KiB was reached by
@@ -238,7 +248,7 @@ class CoreLimitsTests(unittest.TestCase):
         # PulseStatsEvent.Send(true) asks for the report only when the event has a notification
         send = CORE["Native_EventBuilder_Send"][1]
         self.assertIn("EventHasNotifications(builder.name)", send)
-        self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true, Core_ForwardEventNotifications, 0)", send)
+        self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true, Core_ForwardEventNotifications, 0, false, true)", send)
         # a function in a ternary is null-checked on SourceMod 1.13, INVALID_FUNCTION too ("Null object reference")
         self.assertNotRegex(send, r"\?\s*\w+\s*:\s*INVALID_FUNCTION")
         _, shows = HELPERS["PulseStats_EventShowsSomething"]
