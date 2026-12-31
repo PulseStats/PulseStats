@@ -318,6 +318,15 @@ class EntityStatDefinition:
         return self.is_main or self.is_leaderboard
 
     @property
+    def counts_whole_visits(self) -> bool:
+        """
+        Whether it is a time only added up when a player leaves (`playtime`, `active_playtime`): the whole visit at
+        once. A visit spans several maps, so a breakdown cannot say which one it belongs to - the period open at that
+        moment got all of it - and has its own time played instead (entity/breakdown.py COUNTS).
+        """
+        return self.stat_type is ValueType.DURATION and set(self.value_resolver.event_rules) == {"player_disconnect"}
+
+    @property
     def can_be_ranked(self) -> bool:
         """A number, a duration or a time: what a leaderboard can order (not a text, a yes/no or an entity)."""
         return self.stat_type in (ValueType.INT, ValueType.FLOAT, ValueType.DURATION, ValueType.TIME)
