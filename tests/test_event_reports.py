@@ -148,6 +148,17 @@ class EventReportTests(ReportBase):
         self.assertEqual(changed(entry)[("ak47", "kills")], (0, 1))
         self.assertEqual({c["display_name"] for c in entry["changes"] if c["stat_key"] == "skill"}, {"Skill"})
 
+    async def test_changes_false_leaves_the_changes_out_and_keeps_the_messages(self):
+        # #1047: the core asks for it when nobody reads them; per event, since one push mixes both kinds
+        r = await self.c.push_events({**death(1, A, B), "changes": False}, death(2, A, B))
+        short, full = reported(r)[1], reported(r)[2]
+        self.assertEqual(set(short), {"seq", "status", "notifications"})
+        self.assertEqual(short["status"], "processed")
+        self.assertEqual([n["recipient"] for n in short["notifications"]], ["attacker", "victim"])
+        self.assertIn("5 points", short["notifications"][0]["message"])
+        self.assertEqual(changed(full)[(A, "kills")], (1, 2))
+        self.assertEqual(self.stat("player", A, "kills"), 2)
+
     async def test_a_report_key_sent_by_an_old_plugin_is_ignored(self):
         r = await self.c.push_events({**death(1, A, B), "report": "not a list"})
         self.assertEqual((r["data"]["processed"], r["data"]["errors"]), (1, []))

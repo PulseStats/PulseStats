@@ -98,6 +98,7 @@ enum struct QueuedEvent
 	bool paused;                          // queued while the ranking was paused (#753): the daemon counts nothing of it
 	int pauseItem;                        // the pause's own item: PS_PAUSE_STARTS or PS_PAUSE_ENDS, 0 for any event
 	bool warmup;                          // queued during the warmup (#384), which only the plugin knows: so a pack can say it
+	bool readsChanges;                    // a plugin's own callback gets its report: only then are `changes` asked for (#1047)
 	char name[PS_EVENT_NAME];
 	char data[PS_EVENT_DATA];
 }
@@ -1570,8 +1571,9 @@ public any Native_PushEvent(Handle plugin, int numParams)
  * Queue one event (PulseStats_PushEvent, PulseStatsEvent.Send). `callback` is a function of `plugin`.
  * `encoded`: the data is EncodeJson's, whole. It is valid JSON, and parsing it again was one more full pass per
  * event on the game thread.
+ * `displayOnly`: the callback reads nothing but the notifications of the report (Core_ForwardEventNotifications).
  */
-bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata, bool internal = false)
+bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata, bool internal = false, bool displayOnly = false)
 {
 	QueuedEvent event;
 	strcopy(event.name, sizeof(event.name), name);
@@ -1598,6 +1600,7 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 	event.callback = 0;
 	event.paused = g_bPaused;                 // #753: the side of the pause it was played on, kept through every resend
 	event.warmup = g_bWarmup;
+	event.readsChanges = callback != INVALID_FUNCTION && !displayOnly;
 	event.pauseItem = internal && StrEqual(event.name, PS_PAUSE_EVENT) ? (g_bPaused ? PS_PAUSE_ENDS : PS_PAUSE_STARTS) : 0;
 	// a daemon too old for the pause would count a paused event: it is never sent one, so it is not queued either -
 	// a long pause would fill the queue with what can never go, and say the daemon is unreachable
@@ -1758,7 +1761,7 @@ public any Native_EventBuilder_Send(Handle plugin, int numParams)
 	// a function in a ternary is null-checked on SourceMod 1.13, INVALID_FUNCTION included: "Null object
 	// reference" for every event sent without notifications. An if picks it instead.
 	if (GetNativeCell(2) && EventHasNotifications(builder.name))
-		return QueueEvent(GetMyHandle(), builder.name, data, true, Core_ForwardEventNotifications, 0);
+		return QueueEvent(GetMyHandle(), builder.name, data, true, Core_ForwardEventNotifications, 0, false, true);
 	return QueueEvent(GetMyHandle(), builder.name, data, true, INVALID_FUNCTION, 0);
 }
 
@@ -2471,7 +2474,7 @@ void SendQueuedEvents()
 		count = 1;
 	}
 
-	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 96;
+	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 128;
 	int size = count * itemSize + 128;
 	char[] request = new char[size];
 	int requestId = NextRequestId();
@@ -2510,8 +2513,11 @@ void SendQueuedEvents()
 			pushed.Set(idx, event.callback, 1);
 		}
 
-		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,%s%s\"data\":%s}", event.name, event.seq, event.time,
-			event.paused && !marker ? "\"paused\":true," : "", event.warmup && !marker ? "\"warmup\":true," : "", event.data);
+		// #1047: the changes of an event are most of its report, and decoding them all held the game thread for more
+		// than a tick on a busy server. A daemon that does not know the field sends them as before.
+		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,%s%s%s\"data\":%s}", event.name, event.seq, event.time,
+			event.paused && !marker ? "\"paused\":true," : "", event.warmup && !marker ? "\"warmup\":true," : "",
+			event.readsChanges ? "" : "\"changes\":false,", event.data);
 		written += strcopy(request[written], size - written, item);
 	}
 	if (included == 0)
