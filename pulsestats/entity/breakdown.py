@@ -82,7 +82,8 @@ def stat_columns(player_type: EntityType, include_hidden: bool = False, counts: 
     """
     The columns a breakdown has: its own two counts, then every player stat that adds up over a period, then the
     derived stats, computed from those totals (derived_values). A stat that does not add up - a point in time, a
-    text - is left out, since a period counts nothing for it. `counts` False leaves the two counts out: a
+    text - is left out, since a period counts nothing for it, and so is the length of whole visits
+    (EntityStatDefinition.counts_whole_visits), which would all go to the map a player left on. `counts` False leaves the two counts out: a
     breakdown kept by event has none (has_counts).
 
     `is_derived` on a column says the value is computed rather than stored, which is also what makes it
@@ -92,7 +93,7 @@ def stat_columns(player_type: EntityType, include_hidden: bool = False, counts: 
                for key, column in COUNTS.items() if counts]
     derived = []
     for definition in player_type.stats.values():
-        if not definition.is_derived and not definition.stat_type.is_cumulative:
+        if not definition.is_derived and (not definition.stat_type.is_cumulative or definition.counts_whole_visits):
             continue
         if definition.is_hidden and not include_hidden:
             continue
@@ -161,7 +162,8 @@ def describe(player_type: EntityType, presence: list[dict[str, Any]], stats: lis
     for row in stats:
         definition = definitions.get(row["stat_id"])
         entry = out.get(row[key])
-        if definition is None or entry is None or definition.is_derived or not definition.stat_type.is_cumulative:
+        if definition is None or entry is None or definition.is_derived \
+                or not definition.stat_type.is_cumulative or definition.counts_whole_visits:
             continue
         if definition.is_hidden and not include_hidden:
             continue
@@ -229,7 +231,9 @@ def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: Fav
     definitions = player_type.stats if player_type is not None else {}
 
     def known(key: str) -> bool:
-        return player_type is None or key in COUNTS or key in definitions
+        if player_type is None or key in COUNTS:
+            return True
+        return key in definitions and not definitions[key].counts_whole_visits     # not a column (stat_columns)
 
     score = {key: weight for key, weight in (spec.score or {}).items() if known(key)} or dict(DEFAULT_SCORE)
     multiply = {key: weight for key, weight in (spec.multiply or {}).items()

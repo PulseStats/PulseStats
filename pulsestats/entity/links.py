@@ -261,8 +261,10 @@ def _expand(spec: LinkSpec, owned: bool, entity_type: EntityType, target_name: s
                 return []                       # a breakdown kept by event (#776) counts no periods
             return [Link(spec, ranked, key, title(spec, BREAKDOWN_COUNTS[key][0], name, target_name), None, owned)]
         definition = ranked.stats.get(key)
-        # a breakdown keeps what adds up over a period, and a derived stat is computed per map, never stored
-        if definition is None or definition.is_derived or not definition.stat_type.is_cumulative:
+        # a breakdown keeps what adds up over a period, and a derived stat is computed per map, never stored; the
+        # length of whole visits is not one map's (its own "seconds" is)
+        if definition is None or definition.is_derived or not definition.stat_type.is_cumulative \
+                or definition.counts_whole_visits:
             return []
         return [Link(spec, ranked, key, title(spec, definition.display_name, name, target_name), definition, owned)]
 

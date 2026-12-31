@@ -208,6 +208,9 @@ totals to be kept:
   ([which stats a period keeps](#which-stats-a-period-keeps)) reads that stat as its initial here. A derived
   column cannot be sorted by: there is nothing stored to order a map's whole player list on, so the API refuses
   `?sort=` on one and its inputs are sorted instead.
+- **The play time stats are not columns of it**: a duration only `player_disconnect` adds to (`playtime`,
+  `active_playtime`) is the length of a whole visit, which can span many maps, and all of it would go to the map
+  the player left on. The breakdown's own **time played** is the active time on that map.
 - Nothing cleans these totals, so the way to clear them is the `reset_breakdowns`
   [schedule](schedules.md#schedules): a player's on every map, or every player's on one map.
 - Only the named kind counts. `games/css_default.json` scopes its rounds to the map too, and counting both would

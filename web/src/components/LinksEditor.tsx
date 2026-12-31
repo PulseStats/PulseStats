@@ -347,9 +347,15 @@ function LinkRow({
   const detail = useApi<EntityTypeDetail>(serverPath(serverRef, `/entity-types/${encodeURIComponent(ranked)}`));
   const stats = detail.data?.stats ?? [];
   const numeric = stats.filter((stat) => ["int", "float", "duration", "time"].includes(stat.type));
-  // a breakdown keeps what adds up over a period, never a derived stat (it is computed per map, not stored)
+  // a breakdown keeps what adds up over a period, never a derived stat (it is computed per map, not stored) nor the
+  // length of whole visits (a duration only player_disconnect adds to: its own time played is the map's)
+  const wholeVisits = (stat: (typeof stats)[number]) =>
+    stat.type === "duration" && Object.keys(stat.value_config.events ?? {}).join() === "player_disconnect";
   const choices = breakdown
-    ? [...BREAKDOWN_COUNTS, ...numeric.filter((stat) => !stat.is_derived && stat.type !== "time")]
+    ? [
+        ...BREAKDOWN_COUNTS,
+        ...numeric.filter((stat) => !stat.is_derived && stat.type !== "time" && !wholeVisits(stat)),
+      ]
     : numeric;
   const groups = [
     ...new Set(

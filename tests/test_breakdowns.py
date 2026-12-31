@@ -284,6 +284,31 @@ class BreakdownWebTests(BreakdownBase):
         self.assertEqual(images[A], avatar)
         self.assertIn(B, images)                     # no avatar of their own: the type's default, or nothing
 
+    async def test_the_length_of_a_whole_visit_is_no_column(self):
+        """All of it went to the map a player left on, next to the breakdown's own time played there."""
+        _counts, errors = await self.server.apply_schema_bundle({"stats": [
+            {"entity_type": "player", "stat_key": key, "display_name": key, "is_leaderboard": True,
+             "value_config": {"type": kind, "initial": 0, "period_tracked": True, "events": {event: {"increment": by}}}}
+            for key, kind, event, by in (("whole_visit", "duration", "player_disconnect", "event.playtime"),
+                                         ("on_team", "duration", "player_team_time", "event.seconds"),
+                                         ("times_left", "int", "player_disconnect", 1))]})
+        self.assertEqual(errors, [])
+        player_type = self.server.entity_manager.player_entity_type
+        payload = (await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="seconds")).json()
+        columns = {column["stat_key"] for column in payload["columns"]}
+        self.assertNotIn("whole_visit", columns)
+        self.assertLessEqual({"seconds", "on_team", "times_left"}, columns)
+        response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="whole_visit")
+        self.assertEqual(response.status, 400)
+        # totals written before are not shown either, and a favourite scored by one goes by the time played
+        presence = [{"scope_entity_id": 1, "scope_target": "ze_a", "player_id": 1, "periods": 1, "seconds": 60}]
+        rows = breakdown.describe(player_type, presence, [
+            {"scope_entity_id": 1, "stat_id": self.stat_id("whole_visit"), "value": 9000}])
+        self.assertNotIn("whole_visit", rows[1]["values"])
+        map_type = self.server.entity_manager.get_entity_type(code="map")
+        best = breakdown.favourite(map_type, rows, FavouriteSpec("map", breakdown="map", score={"whole_visit": 1}), player_type)
+        self.assertEqual((best["target_name"], best["score"]), ("ze_a", {"seconds": 1.0}))
+
     async def test_an_unknown_column_or_type_is_refused(self):
         response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="nope")
         self.assertEqual(response.status, 400)
