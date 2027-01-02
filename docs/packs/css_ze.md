@@ -1209,7 +1209,7 @@ In **bold**, the ones players and things can be ranked by.
 
 | Stat | Key | What it counts |
 |---|---|---|
-| **Time played** | `time_played` | How long this map was on: the length of each of its sessions (its map period), added when it ends by the server's map_time_played |
+| **Time played** | `time_played` | How long this map was on, its sessions (map periods) added up as each one ends. Like Times played, a session that never had MinPlayers is not counted. Added by the server's map_time_played |
 | **Times played** | `played` | +1 on Map started. |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
 | **Rounds the humans won** | `human_wins` | Counted rounds the humans won on this map. |

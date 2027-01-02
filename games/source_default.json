@@ -1260,7 +1260,7 @@
             "stat_key": "time_played",
             "display_name": "Time played",
             "is_leaderboard": true,
-            "description": "How long this map was on: the length of each of its sessions (its map period), added when it ends by the server's map_time_played",
+            "description": "How long this map was on, its sessions (map periods) added up as each one ends. Like Times played, a session that never had MinPlayers is not counted. Added by the server's map_time_played",
             "value_config": {
                 "section": "general",
                 "type": "duration",
@@ -1281,7 +1281,7 @@
                     "period_end": {
                         "increment": [
                             {
-                                "if": "event.period_kind == 'map' and event.period_duration > 0",
+                                "if": "event.period_kind == 'map' and event.period_counted and event.period_duration > 0",
                                 "then": "event.period_duration if entity_manager.set_entity_stat('map', event.period_scope, 'time_played', 'increment', event.period_duration) else 0"
                             }
                         ]
