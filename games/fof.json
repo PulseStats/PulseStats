@@ -690,6 +690,7 @@
         {
             "period_kind": "day",
             "award_key": "best_deringer_kills",
+            "image": "/api/images/awards/best_deringer_kills.svg",
             "display_name": "Most Deringer kills today",
             "entity_type": "player",
             "value_expression": "kills_deringer",
@@ -700,6 +701,7 @@
         {
             "period_kind": "day",
             "award_key": "best_carbine_kills",
+            "image": "/api/images/awards/best_carbine_kills.svg",
             "display_name": "Most Carbine kills today",
             "entity_type": "player",
             "value_expression": "kills_carbine",
@@ -710,6 +712,7 @@
         {
             "period_kind": "day",
             "award_key": "best_coltnavy_kills",
+            "image": "/api/images/awards/best_coltnavy_kills.svg",
             "display_name": "Most Colt Navy kills today",
             "entity_type": "player",
             "value_expression": "kills_coltnavy",
@@ -720,6 +723,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bow_kills",
+            "image": "/api/images/awards/best_bow_kills.svg",
             "display_name": "Most Bow kills today",
             "entity_type": "player",
             "value_expression": "kills_bow",
@@ -730,6 +734,7 @@
         {
             "period_kind": "day",
             "award_key": "best_arrow_kills",
+            "image": "/api/images/awards/best_arrow_kills.svg",
             "display_name": "Most Arrow kills today",
             "entity_type": "player",
             "value_expression": "kills_arrow",
@@ -740,6 +745,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sharps_kills",
+            "image": "/api/images/awards/best_sharps_kills.svg",
             "display_name": "Most Sharps kills today",
             "entity_type": "player",
             "value_expression": "kills_sharps",
@@ -750,6 +756,7 @@
         {
             "period_kind": "day",
             "award_key": "best_coachgun_kills",
+            "image": "/api/images/awards/best_coachgun_kills.svg",
             "display_name": "Most Coach Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_coachgun",
@@ -760,6 +767,7 @@
         {
             "period_kind": "day",
             "award_key": "best_peacemaker_kills",
+            "image": "/api/images/awards/best_peacemaker_kills.svg",
             "display_name": "Most Peacemaker kills today",
             "entity_type": "player",
             "value_expression": "kills_peacemaker",
@@ -770,6 +778,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -780,6 +789,7 @@
         {
             "period_kind": "day",
             "award_key": "best_physics_kills",
+            "image": "/api/images/awards/best_physics_kills.svg",
             "display_name": "Most Exploding Barrel kills today",
             "entity_type": "player",
             "value_expression": "kills_physics",
@@ -790,6 +800,7 @@
         {
             "period_kind": "day",
             "award_key": "best_thrown_axe_kills",
+            "image": "/api/images/awards/best_thrown_axe_kills.svg",
             "display_name": "Most Thrown Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_thrown_axe",
@@ -800,6 +811,7 @@
         {
             "period_kind": "day",
             "award_key": "best_arrow_fiery_kills",
+            "image": "/api/images/awards/best_arrow_fiery_kills.svg",
             "display_name": "Most Fire Arrow kills today",
             "entity_type": "player",
             "value_expression": "kills_arrow_fiery",
@@ -810,6 +822,7 @@
         {
             "period_kind": "day",
             "award_key": "best_thrown_knife_kills",
+            "image": "/api/images/awards/best_thrown_knife_kills.svg",
             "display_name": "Most Thrown Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_thrown_knife",
@@ -820,6 +833,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dualnavy_kills",
+            "image": "/api/images/awards/best_dualnavy_kills.svg",
             "display_name": "Most Dual Colt Navys kills today",
             "entity_type": "player",
             "value_expression": "kills_dualnavy",
@@ -830,6 +844,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dynamite_kills",
+            "image": "/api/images/awards/best_dynamite_kills.svg",
             "display_name": "Most Dynamite kills today",
             "entity_type": "player",
             "value_expression": "kills_dynamite",
@@ -840,6 +855,7 @@
         {
             "period_kind": "day",
             "award_key": "best_explosive_arrow_kills",
+            "image": "/api/images/awards/best_explosive_arrow_kills.svg",
             "display_name": "Most Explosive Arrow kills today",
             "entity_type": "player",
             "value_expression": "kills_explosive_arrow",
@@ -850,6 +866,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fists_kills",
+            "image": "/api/images/awards/best_fists_kills.svg",
             "display_name": "Most Fists kills today",
             "entity_type": "player",
             "value_expression": "kills_fists",
@@ -860,6 +877,7 @@
         {
             "period_kind": "day",
             "award_key": "best_axe_kills",
+            "image": "/api/images/awards/best_axe_kills.svg",
             "display_name": "Most Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_axe",
@@ -870,6 +888,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dualpeacemaker_kills",
+            "image": "/api/images/awards/best_dualpeacemaker_kills.svg",
             "display_name": "Most Dual Peacemakers kills today",
             "entity_type": "player",
             "value_expression": "kills_dualpeacemaker",
@@ -880,6 +899,7 @@
         {
             "period_kind": "day",
             "award_key": "best_henryrifle_kills",
+            "image": "/api/images/awards/best_henryrifle_kills.svg",
             "display_name": "Most Henry Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_henryrifle",
@@ -890,6 +910,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most Winchester Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",

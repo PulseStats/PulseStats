@@ -153,6 +153,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ctf_combine_turret_kills",
+            "image": "/api/images/awards/best_ctf_combine_turret_kills.svg",
             "display_name": "Most Combine Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_ctf_combine_turret",
@@ -163,6 +164,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ctf_rebel_turret_kills",
+            "image": "/api/images/awards/best_ctf_rebel_turret_kills.svg",
             "display_name": "Most Rebel Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_ctf_rebel_turret",
@@ -173,6 +175,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ctf_oicw_kills",
+            "image": "/api/images/awards/best_ctf_oicw_kills.svg",
             "display_name": "Most OICW Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_ctf_oicw",
@@ -183,6 +186,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ctf_sniper_kills",
+            "image": "/api/images/awards/best_ctf_sniper_kills.svg",
             "display_name": "Most Sniper Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_ctf_sniper",
@@ -193,6 +197,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_ctf_oicw_airburst_kills",
+            "image": "/api/images/awards/best_grenade_ctf_oicw_airburst_kills.svg",
             "display_name": "Most OICW Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_ctf_oicw_airburst",
@@ -203,6 +208,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ctf_alyxgun_kills",
+            "image": "/api/images/awards/best_ctf_alyxgun_kills.svg",
             "display_name": "Most Alyx Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_ctf_alyxgun",

@@ -466,6 +466,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Bundeswehr Advanced Combat Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -476,6 +477,7 @@
         {
             "period_kind": "day",
             "award_key": "best_usp_kills",
+            "image": "/api/images/awards/best_usp_kills.svg",
             "display_name": "Most H&K USP .45 Tactical kills today",
             "entity_type": "player",
             "value_expression": "kills_usp",
@@ -486,6 +488,7 @@
         {
             "period_kind": "day",
             "award_key": "best_glock_kills",
+            "image": "/api/images/awards/best_glock_kills.svg",
             "display_name": "Most Glock 18 Select Fire kills today",
             "entity_type": "player",
             "value_expression": "kills_glock",
@@ -496,6 +499,7 @@
         {
             "period_kind": "day",
             "award_key": "best_deagle_kills",
+            "image": "/api/images/awards/best_deagle_kills.svg",
             "display_name": "Most Desert Eagle .50AE kills today",
             "entity_type": "player",
             "value_expression": "kills_deagle",
@@ -506,6 +510,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp5navy_kills",
+            "image": "/api/images/awards/best_mp5navy_kills.svg",
             "display_name": "Most H&K MP5-Navy kills today",
             "entity_type": "player",
             "value_expression": "kills_mp5navy",
@@ -516,6 +521,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m4a1_kills",
+            "image": "/api/images/awards/best_m4a1_kills.svg",
             "display_name": "Most Colt M4A1 Carbine kills today",
             "entity_type": "player",
             "value_expression": "kills_m4a1",
@@ -526,6 +532,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ak47_kills",
+            "image": "/api/images/awards/best_ak47_kills.svg",
             "display_name": "Most Kalashnikov AK-47 kills today",
             "entity_type": "player",
             "value_expression": "kills_ak47",
@@ -536,6 +543,7 @@
         {
             "period_kind": "day",
             "award_key": "best_awp_kills",
+            "image": "/api/images/awards/best_awp_kills.svg",
             "display_name": "Most Arctic Warfare Magnum (Police) kills today",
             "entity_type": "player",
             "value_expression": "kills_awp",
@@ -546,6 +554,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hegrenade_kills",
+            "image": "/api/images/awards/best_hegrenade_kills.svg",
             "display_name": "Most High Explosive Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_hegrenade",
@@ -556,6 +565,7 @@
         {
             "period_kind": "day",
             "award_key": "best_famas_kills",
+            "image": "/api/images/awards/best_famas_kills.svg",
             "display_name": "Most Fusil Automatique kills today",
             "entity_type": "player",
             "value_expression": "kills_famas",
@@ -566,6 +576,7 @@
         {
             "period_kind": "day",
             "award_key": "best_galil_kills",
+            "image": "/api/images/awards/best_galil_kills.svg",
             "display_name": "Most Galil kills today",
             "entity_type": "player",
             "value_expression": "kills_galil",

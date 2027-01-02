@@ -2306,6 +2306,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_round_won",
+            "image": "/api/images/awards/best_action_round_won.svg",
             "display_name": "Top Won the round today",
             "entity_type": "player",
             "value_expression": "action_round_won",
@@ -2316,6 +2317,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_most_deadly",
+            "image": "/api/images/awards/best_action_award_most_deadly.svg",
             "display_name": "Top Most Deadly today",
             "entity_type": "player",
             "value_expression": "action_award_most_deadly",
@@ -2326,6 +2328,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_most_honorable",
+            "image": "/api/images/awards/best_action_award_most_honorable.svg",
             "display_name": "Top Most Honorable today",
             "entity_type": "player",
             "value_expression": "action_award_most_honorable",
@@ -2336,6 +2339,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_most_professional",
+            "image": "/api/images/awards/best_action_award_most_professional.svg",
             "display_name": "Top Most Professional today",
             "entity_type": "player",
             "value_expression": "action_award_most_professional",
@@ -2346,6 +2350,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_marksmanship",
+            "image": "/api/images/awards/best_action_award_marksmanship.svg",
             "display_name": "Top Marksmanship Award today",
             "entity_type": "player",
             "value_expression": "action_award_marksmanship",
@@ -2356,6 +2361,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_ac10",
+            "image": "/api/images/awards/best_action_award_ac10.svg",
             "display_name": "Top AC-10 Award today",
             "entity_type": "player",
             "value_expression": "action_award_ac10",
@@ -2366,6 +2372,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_most_frantic",
+            "image": "/api/images/awards/best_action_award_most_frantic.svg",
             "display_name": "Top Most Frantic today",
             "entity_type": "player",
             "value_expression": "action_award_most_frantic",
@@ -2376,6 +2383,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_wheres_the_ammo",
+            "image": "/api/images/awards/best_action_award_wheres_the_ammo.svg",
             "display_name": "Top Where's the Ammo? today",
             "entity_type": "player",
             "value_expression": "action_award_wheres_the_ammo",
@@ -2386,6 +2394,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_lemming",
+            "image": "/api/images/awards/best_action_award_lemming.svg",
             "display_name": "Top Lemming today",
             "entity_type": "player",
             "value_expression": "action_award_lemming",
@@ -2396,6 +2405,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_longest_innings",
+            "image": "/api/images/awards/best_action_award_longest_innings.svg",
             "display_name": "Top Longest Innings today",
             "entity_type": "player",
             "value_expression": "action_award_longest_innings",
@@ -2406,6 +2416,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_shortest_innings",
+            "image": "/api/images/awards/best_action_award_shortest_innings.svg",
             "display_name": "Top Shortest Innings today",
             "entity_type": "player",
             "value_expression": "action_award_shortest_innings",
@@ -2416,6 +2427,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_most_dishonorable",
+            "image": "/api/images/awards/best_action_award_most_dishonorable.svg",
             "display_name": "Top Most Dishonorable today",
             "entity_type": "player",
             "value_expression": "action_award_most_dishonorable",
@@ -2426,6 +2438,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_wheres_the_armor",
+            "image": "/api/images/awards/best_action_award_wheres_the_armor.svg",
             "display_name": "Top Where's the Armor? today",
             "entity_type": "player",
             "value_expression": "action_award_wheres_the_armor",
@@ -2436,6 +2449,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_award_mostly_harmless",
+            "image": "/api/images/awards/best_action_award_mostly_harmless.svg",
             "display_name": "Top Mostly Harmless today",
             "entity_type": "player",
             "value_expression": "action_award_mostly_harmless",
@@ -2446,6 +2460,7 @@
         {
             "period_kind": "day",
             "award_key": "best_proximitymine_kills",
+            "image": "/api/images/awards/best_proximitymine_kills.svg",
             "display_name": "Most Proximity Mines kills today",
             "entity_type": "player",
             "value_expression": "kills_proximitymine",
@@ -2456,6 +2471,7 @@
         {
             "period_kind": "day",
             "award_key": "best_autoshotgun_kills",
+            "image": "/api/images/awards/best_autoshotgun_kills.svg",
             "display_name": "Most Automatic Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_autoshotgun",
@@ -2466,6 +2482,7 @@
         {
             "period_kind": "day",
             "award_key": "best_phantom_kills",
+            "image": "/api/images/awards/best_phantom_kills.svg",
             "display_name": "Most Phantom kills today",
             "entity_type": "player",
             "value_expression": "kills_phantom",
@@ -2476,6 +2493,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Hunting Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -2486,6 +2504,7 @@
         {
             "period_kind": "day",
             "award_key": "best_d5k_kills",
+            "image": "/api/images/awards/best_d5k_kills.svg",
             "display_name": "Most D5K Deutsche kills today",
             "entity_type": "player",
             "value_expression": "kills_d5k",
@@ -2496,6 +2515,7 @@
         {
             "period_kind": "day",
             "award_key": "best_silverpp7_kills",
+            "image": "/api/images/awards/best_silverpp7_kills.svg",
             "display_name": "Most Silver PP7 kills today",
             "entity_type": "player",
             "value_expression": "kills_silverpp7",
@@ -2506,6 +2526,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dd44_kills",
+            "image": "/api/images/awards/best_dd44_kills.svg",
             "display_name": "Most DD44 kills today",
             "entity_type": "player",
             "value_expression": "kills_dd44",
@@ -2516,6 +2537,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_kills",
+            "image": "/api/images/awards/best_grenade_kills.svg",
             "display_name": "Most Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade",
@@ -2526,6 +2548,7 @@
         {
             "period_kind": "day",
             "award_key": "best_cougarmagnum_kills",
+            "image": "/api/images/awards/best_cougarmagnum_kills.svg",
             "display_name": "Most Cougar Magnum kills today",
             "entity_type": "player",
             "value_expression": "kills_cougarmagnum",
@@ -2536,6 +2559,7 @@
         {
             "period_kind": "day",
             "award_key": "best_d5k_silenced_kills",
+            "image": "/api/images/awards/best_d5k_silenced_kills.svg",
             "display_name": "Most D5K (Silenced) kills today",
             "entity_type": "player",
             "value_expression": "kills_d5k_silenced",
@@ -2546,6 +2570,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",
@@ -2556,6 +2581,7 @@
         {
             "period_kind": "day",
             "award_key": "best_klobb_kills",
+            "image": "/api/images/awards/best_klobb_kills.svg",
             "display_name": "Most Klobb kills today",
             "entity_type": "player",
             "value_expression": "kills_klobb",
@@ -2566,6 +2592,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rcp90_kills",
+            "image": "/api/images/awards/best_rcp90_kills.svg",
             "display_name": "Most RC-P90 kills today",
             "entity_type": "player",
             "value_expression": "kills_rcp90",
@@ -2576,6 +2603,7 @@
         {
             "period_kind": "day",
             "award_key": "best_remotemine_kills",
+            "image": "/api/images/awards/best_remotemine_kills.svg",
             "display_name": "Most Remote Mines kills today",
             "entity_type": "player",
             "value_expression": "kills_remotemine",
@@ -2586,6 +2614,7 @@
         {
             "period_kind": "day",
             "award_key": "best_kf7soviet_kills",
+            "image": "/api/images/awards/best_kf7soviet_kills.svg",
             "display_name": "Most KF7 Soviet kills today",
             "entity_type": "player",
             "value_expression": "kills_kf7soviet",
@@ -2596,6 +2625,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zmg_kills",
+            "image": "/api/images/awards/best_zmg_kills.svg",
             "display_name": "Most ZMG kills today",
             "entity_type": "player",
             "value_expression": "kills_zmg",
@@ -2606,6 +2636,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sniperrifle_kills",
+            "image": "/api/images/awards/best_sniperrifle_kills.svg",
             "display_name": "Most Sniper Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_sniperrifle",
@@ -2616,6 +2647,7 @@
         {
             "period_kind": "day",
             "award_key": "best_goldpp7_kills",
+            "image": "/api/images/awards/best_goldpp7_kills.svg",
             "display_name": "Most Golden PP7 kills today",
             "entity_type": "player",
             "value_expression": "kills_goldpp7",
@@ -2626,6 +2658,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ar33_kills",
+            "image": "/api/images/awards/best_ar33_kills.svg",
             "display_name": "Most US AR33 Assault kills today",
             "entity_type": "player",
             "value_expression": "kills_ar33",
@@ -2636,6 +2669,7 @@
         {
             "period_kind": "day",
             "award_key": "best_goldengun_kills",
+            "image": "/api/images/awards/best_goldengun_kills.svg",
             "display_name": "Most Golden Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_goldengun",
@@ -2646,6 +2680,7 @@
         {
             "period_kind": "day",
             "award_key": "best_throwingknife_kills",
+            "image": "/api/images/awards/best_throwingknife_kills.svg",
             "display_name": "Most Throwing Knives kills today",
             "entity_type": "player",
             "value_expression": "kills_throwingknife",
@@ -2656,6 +2691,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pp7_kills",
+            "image": "/api/images/awards/best_pp7_kills.svg",
             "display_name": "Most PP7 kills today",
             "entity_type": "player",
             "value_expression": "kills_pp7",
@@ -2666,6 +2702,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pp7_silenced_kills",
+            "image": "/api/images/awards/best_pp7_silenced_kills.svg",
             "display_name": "Most PP7 (Silenced) kills today",
             "entity_type": "player",
             "value_expression": "kills_pp7_silenced",
@@ -2676,6 +2713,7 @@
         {
             "period_kind": "day",
             "award_key": "best_timedmine_kills",
+            "image": "/api/images/awards/best_timedmine_kills.svg",
             "display_name": "Most Timed Mines kills today",
             "entity_type": "player",
             "value_expression": "kills_timedmine",
@@ -2686,6 +2724,7 @@
         {
             "period_kind": "day",
             "award_key": "best_militarylaser_kills",
+            "image": "/api/images/awards/best_militarylaser_kills.svg",
             "display_name": "Most Military Laser kills today",
             "entity_type": "player",
             "value_expression": "kills_militarylaser",
@@ -2696,6 +2735,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenadelauncher_kills",
+            "image": "/api/images/awards/best_grenadelauncher_kills.svg",
             "display_name": "Most Grenade Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_grenadelauncher",
@@ -2706,6 +2746,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rocket_kills",
+            "image": "/api/images/awards/best_rocket_kills.svg",
             "display_name": "Most Rocket Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_rocket",
@@ -2716,6 +2757,7 @@
         {
             "period_kind": "day",
             "award_key": "best_taser_kills",
+            "image": "/api/images/awards/best_taser_kills.svg",
             "display_name": "Most Taser kills today",
             "entity_type": "player",
             "value_expression": "kills_taser",
@@ -2726,6 +2768,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sniperbutt_kills",
+            "image": "/api/images/awards/best_sniperbutt_kills.svg",
             "display_name": "Most Sniper Butt kills today",
             "entity_type": "player",
             "value_expression": "kills_sniperbutt",
@@ -2736,6 +2779,7 @@
         {
             "period_kind": "day",
             "award_key": "best_slapper_kills",
+            "image": "/api/images/awards/best_slapper_kills.svg",
             "display_name": "Most Slappers kills today",
             "entity_type": "player",
             "value_expression": "kills_slapper",
@@ -2746,6 +2790,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rocketlauncher_kills",
+            "image": "/api/images/awards/best_rocketlauncher_kills.svg",
             "display_name": "Most Rocket Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_rocketlauncher",
@@ -2756,6 +2801,7 @@
         {
             "period_kind": "day",
             "award_key": "best_moonraker_kills",
+            "image": "/api/images/awards/best_moonraker_kills.svg",
             "display_name": "Most Moonraker Laser kills today",
             "entity_type": "player",
             "value_expression": "kills_moonraker",

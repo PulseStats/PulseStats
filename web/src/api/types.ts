@@ -1703,6 +1703,9 @@ export interface PeriodDetail extends Period {
   pending_awards?: {
     award_key: string;
     display_name?: string;
+    description?: string | null;
+    /** The award's own picture, as on a stored award. */
+    award_image?: string | null;
     entity_type?: string | null;
     rank: number;
     value: number;

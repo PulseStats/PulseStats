@@ -1540,6 +1540,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_promoted_to_commander",
+            "image": "/api/images/awards/best_action_promoted_to_commander.svg",
             "display_name": "Top Promoted to commander today",
             "entity_type": "player",
             "value_expression": "action_promoted_to_commander",
@@ -1550,6 +1551,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_commander",
+            "image": "/api/images/awards/best_action_killed_commander.svg",
             "display_name": "Top Killed the commander today",
             "entity_type": "player",
             "value_expression": "action_killed_commander",
@@ -1560,6 +1562,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_armoury",
+            "image": "/api/images/awards/best_action_destroyed_armoury.svg",
             "display_name": "Top Destroyed an armoury today",
             "entity_type": "player",
             "value_expression": "action_destroyed_armoury",
@@ -1570,6 +1573,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_artillery",
+            "image": "/api/images/awards/best_action_destroyed_artillery.svg",
             "display_name": "Top Destroyed an artillery today",
             "entity_type": "player",
             "value_expression": "action_destroyed_artillery",
@@ -1580,6 +1584,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_assembler",
+            "image": "/api/images/awards/best_action_destroyed_assembler.svg",
             "display_name": "Top Destroyed an assembler today",
             "entity_type": "player",
             "value_expression": "action_destroyed_assembler",
@@ -1590,6 +1595,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_flamethrower_turret",
+            "image": "/api/images/awards/best_action_destroyed_flamethrower_turret.svg",
             "display_name": "Top Destroyed a flamethrower turret today",
             "entity_type": "player",
             "value_expression": "action_destroyed_flamethrower_turret",
@@ -1600,6 +1606,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_wireless_repeater",
+            "image": "/api/images/awards/best_action_destroyed_wireless_repeater.svg",
             "display_name": "Top Destroyed a wireless repeater today",
             "entity_type": "player",
             "value_expression": "action_destroyed_wireless_repeater",
@@ -1610,6 +1617,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_power_station",
+            "image": "/api/images/awards/best_action_destroyed_power_station.svg",
             "display_name": "Top Destroyed a power station today",
             "entity_type": "player",
             "value_expression": "action_destroyed_power_station",
@@ -1620,6 +1628,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_radar",
+            "image": "/api/images/awards/best_action_destroyed_radar.svg",
             "display_name": "Top Destroyed a radar station today",
             "entity_type": "player",
             "value_expression": "action_destroyed_radar",
@@ -1630,6 +1639,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_power_relay",
+            "image": "/api/images/awards/best_action_destroyed_power_relay.svg",
             "display_name": "Top Destroyed a relay tower today",
             "entity_type": "player",
             "value_expression": "action_destroyed_power_relay",
@@ -1640,6 +1650,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_rocket_turret",
+            "image": "/api/images/awards/best_action_destroyed_rocket_turret.svg",
             "display_name": "Top Destroyed a rocket turret today",
             "entity_type": "player",
             "value_expression": "action_destroyed_rocket_turret",
@@ -1650,6 +1661,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_sonic_turret",
+            "image": "/api/images/awards/best_action_destroyed_sonic_turret.svg",
             "display_name": "Top Destroyed a sonic turret today",
             "entity_type": "player",
             "value_expression": "action_destroyed_sonic_turret",
@@ -1660,6 +1672,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_supply_station",
+            "image": "/api/images/awards/best_action_destroyed_supply_station.svg",
             "display_name": "Top Destroyed a supply station today",
             "entity_type": "player",
             "value_expression": "action_destroyed_supply_station",
@@ -1670,6 +1683,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_transport_gate",
+            "image": "/api/images/awards/best_action_destroyed_transport_gate.svg",
             "display_name": "Top Destroyed a transport gate today",
             "entity_type": "player",
             "value_expression": "action_destroyed_transport_gate",
@@ -1680,6 +1694,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_machinegun_turret",
+            "image": "/api/images/awards/best_action_destroyed_machinegun_turret.svg",
             "display_name": "Top Destroyed a machine gun turret today",
             "entity_type": "player",
             "value_expression": "action_destroyed_machinegun_turret",
@@ -1690,6 +1705,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_team_structure_destroyed",
+            "image": "/api/images/awards/best_team_action_team_structure_destroyed.svg",
             "display_name": "Top Team destroyed a structure today",
             "entity_type": "team",
             "value_expression": "action_team_structure_destroyed",
@@ -1700,6 +1716,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_resource_captured",
+            "image": "/api/images/awards/best_team_action_resource_captured.svg",
             "display_name": "Top Resource captured today",
             "entity_type": "team",
             "value_expression": "action_resource_captured",
@@ -1710,6 +1727,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_bunker_damaged",
+            "image": "/api/images/awards/best_team_action_bunker_damaged.svg",
             "display_name": "Top Damaged the enemy bunker today",
             "entity_type": "team",
             "value_expression": "action_bunker_damaged",
@@ -1720,6 +1738,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_round_lost",
+            "image": "/api/images/awards/best_team_action_round_lost.svg",
             "display_name": "Top Round lost today",
             "entity_type": "team",
             "value_expression": "action_round_lost",
@@ -1730,6 +1749,7 @@
         {
             "period_kind": "day",
             "award_key": "best_armblade_kills",
+            "image": "/api/images/awards/best_armblade_kills.svg",
             "display_name": "Most BLADES kills today",
             "entity_type": "player",
             "value_expression": "kills_armblade",
@@ -1740,6 +1760,7 @@
         {
             "period_kind": "day",
             "award_key": "best_armknives_kills",
+            "image": "/api/images/awards/best_armknives_kills.svg",
             "display_name": "Most KNIVES kills today",
             "entity_type": "player",
             "value_expression": "kills_armknives",
@@ -1750,6 +1771,7 @@
         {
             "period_kind": "day",
             "award_key": "best_artillery_kills",
+            "image": "/api/images/awards/best_artillery_kills.svg",
             "display_name": "Most Artillery kills today",
             "entity_type": "player",
             "value_expression": "kills_artillery",
@@ -1760,6 +1782,7 @@
         {
             "period_kind": "day",
             "award_key": "best_avenger_kills",
+            "image": "/api/images/awards/best_avenger_kills.svg",
             "display_name": "Most C1 AVENGER kills today",
             "entity_type": "player",
             "value_expression": "kills_avenger",
@@ -1770,6 +1793,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bag90_kills",
+            "image": "/api/images/awards/best_bag90_kills.svg",
             "display_name": "Most BAG-90 kills today",
             "entity_type": "player",
             "value_expression": "kills_bag90",
@@ -1780,6 +1804,7 @@
         {
             "period_kind": "day",
             "award_key": "best_chaingun_kills",
+            "image": "/api/images/awards/best_chaingun_kills.svg",
             "display_name": "Most GAU-20P kills today",
             "entity_type": "player",
             "value_expression": "kills_chaingun",
@@ -1790,6 +1815,7 @@
         {
             "period_kind": "day",
             "award_key": "best_commander_damage_kills",
+            "image": "/api/images/awards/best_commander_damage_kills.svg",
             "display_name": "Most Commander Damage Ability kills today",
             "entity_type": "player",
             "value_expression": "kills_commander_damage",
@@ -1800,6 +1826,7 @@
         {
             "period_kind": "day",
             "award_key": "best_commander_poison_kills",
+            "image": "/api/images/awards/best_commander_poison_kills.svg",
             "display_name": "Most Commander Poison Ability kills today",
             "entity_type": "player",
             "value_expression": "kills_commander_poison",
@@ -1810,6 +1837,7 @@
         {
             "period_kind": "day",
             "award_key": "best_daisy_cutter_kills",
+            "image": "/api/images/awards/best_daisy_cutter_kills.svg",
             "display_name": "Most DAISYCUTTER kills today",
             "entity_type": "player",
             "value_expression": "kills_daisy_cutter",
@@ -1820,6 +1848,7 @@
         {
             "period_kind": "day",
             "award_key": "best_f2000_kills",
+            "image": "/api/images/awards/best_f2000_kills.svg",
             "display_name": "Most FN-H F2100 TR kills today",
             "entity_type": "player",
             "value_expression": "kills_f2000",
@@ -1830,6 +1859,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flamethrower_turret_kills",
+            "image": "/api/images/awards/best_flamethrower_turret_kills.svg",
             "display_name": "Most Flamethrower Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_flamethrower_turret",
@@ -1840,6 +1870,7 @@
         {
             "period_kind": "day",
             "award_key": "best_frag_grenade_kills",
+            "image": "/api/images/awards/best_frag_grenade_kills.svg",
             "display_name": "Most M-87 FRAG kills today",
             "entity_type": "player",
             "value_expression": "kills_frag_grenade",
@@ -1850,6 +1881,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_launcher_kills",
+            "image": "/api/images/awards/best_grenade_launcher_kills.svg",
             "display_name": "Most M52 HYDRA kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_launcher",
@@ -1860,6 +1892,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m95_kills",
+            "image": "/api/images/awards/best_m95_kills.svg",
             "display_name": "Most M-95 L.A.W.S. kills today",
             "entity_type": "player",
             "value_expression": "kills_m95",
@@ -1870,6 +1903,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mg_turret_kills",
+            "image": "/api/images/awards/best_mg_turret_kills.svg",
             "display_name": "Most Machine-gun Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_mg_turret",
@@ -1880,6 +1914,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp500_kills",
+            "image": "/api/images/awards/best_mp500_kills.svg",
             "display_name": "Most MP-500 kills today",
             "entity_type": "player",
             "value_expression": "kills_mp500",
@@ -1890,6 +1925,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp7_kills",
+            "image": "/api/images/awards/best_mp7_kills.svg",
             "display_name": "Most MP-7 kills today",
             "entity_type": "player",
             "value_expression": "kills_mp7",
@@ -1900,6 +1936,7 @@
         {
             "period_kind": "day",
             "award_key": "best_nx300_kills",
+            "image": "/api/images/awards/best_nx300_kills.svg",
             "display_name": "Most NX-300 kills today",
             "entity_type": "player",
             "value_expression": "kills_nx300",
@@ -1910,6 +1947,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p12_grenade_kills",
+            "image": "/api/images/awards/best_p12_grenade_kills.svg",
             "display_name": "Most P12 POISON kills today",
             "entity_type": "player",
             "value_expression": "kills_p12_grenade",
@@ -1920,6 +1958,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p900_kills",
+            "image": "/api/images/awards/best_p900_kills.svg",
             "display_name": "Most P-900 kills today",
             "entity_type": "player",
             "value_expression": "kills_p900",
@@ -1930,6 +1969,7 @@
         {
             "period_kind": "day",
             "award_key": "best_paladin_kills",
+            "image": "/api/images/awards/best_paladin_kills.svg",
             "display_name": "Most PALADIN PLR-5 kills today",
             "entity_type": "player",
             "value_expression": "kills_paladin",
@@ -1940,6 +1980,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pp22_kills",
+            "image": "/api/images/awards/best_pp22_kills.svg",
             "display_name": "Most PP-22 kills today",
             "entity_type": "player",
             "value_expression": "kills_pp22",
@@ -1950,6 +1991,7 @@
         {
             "period_kind": "day",
             "award_key": "best_psg_kills",
+            "image": "/api/images/awards/best_psg_kills.svg",
             "display_name": "Most PSG-L kills today",
             "entity_type": "player",
             "value_expression": "kills_psg",
@@ -1960,6 +2002,7 @@
         {
             "period_kind": "day",
             "award_key": "best_r_e_d_kills",
+            "image": "/api/images/awards/best_r_e_d_kills.svg",
             "display_name": "Most R.E.D kills today",
             "entity_type": "player",
             "value_expression": "kills_r_e_d",
@@ -1970,6 +2013,7 @@
         {
             "period_kind": "day",
             "award_key": "best_repair_tool_kills",
+            "image": "/api/images/awards/best_repair_tool_kills.svg",
             "display_name": "Most BLOWTORCH kills today",
             "entity_type": "player",
             "value_expression": "kills_repair_tool",
@@ -1980,6 +2024,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rocket_turret_kills",
+            "image": "/api/images/awards/best_rocket_turret_kills.svg",
             "display_name": "Most Rocket Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_rocket_turret",
@@ -1990,6 +2035,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most SPETZ-9 kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",
@@ -2000,6 +2046,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sonic_turret_kills",
+            "image": "/api/images/awards/best_sonic_turret_kills.svg",
             "display_name": "Most Sonic Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_sonic_turret",
@@ -2010,6 +2057,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sp5_kills",
+            "image": "/api/images/awards/best_sp5_kills.svg",
             "display_name": "Most SP-5 K1 kills today",
             "entity_type": "player",
             "value_expression": "kills_sp5",
@@ -2020,6 +2068,7 @@
         {
             "period_kind": "day",
             "award_key": "best_u23_grenade_kills",
+            "image": "/api/images/awards/best_u23_grenade_kills.svg",
             "display_name": "Most U23 POISON kills today",
             "entity_type": "player",
             "value_expression": "kills_u23_grenade",
@@ -2030,6 +2079,7 @@
         {
             "period_kind": "day",
             "award_key": "best_x01_kills",
+            "image": "/api/images/awards/best_x01_kills.svg",
             "display_name": "Most X-01 kills today",
             "entity_type": "player",
             "value_expression": "kills_x01",

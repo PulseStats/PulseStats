@@ -690,6 +690,7 @@
         {
             "period_kind": "day",
             "award_key": "best_crowbar_kills",
+            "image": "/api/images/awards/best_crowbar_kills.svg",
             "display_name": "Most Crowbar kills today",
             "entity_type": "player",
             "value_expression": "kills_crowbar",
@@ -700,6 +701,7 @@
         {
             "period_kind": "day",
             "award_key": "best_stunstick_kills",
+            "image": "/api/images/awards/best_stunstick_kills.svg",
             "display_name": "Most Stun Stick kills today",
             "entity_type": "player",
             "value_expression": "kills_stunstick",
@@ -710,6 +712,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_kills",
+            "image": "/api/images/awards/best_pistol_kills.svg",
             "display_name": "Most USP Match kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol",
@@ -720,6 +723,7 @@
         {
             "period_kind": "day",
             "award_key": "best_357_kills",
+            "image": "/api/images/awards/best_357_kills.svg",
             "display_name": "Most .357 Magnum kills today",
             "entity_type": "player",
             "value_expression": "kills_357",
@@ -730,6 +734,7 @@
         {
             "period_kind": "day",
             "award_key": "best_smg1_kills",
+            "image": "/api/images/awards/best_smg1_kills.svg",
             "display_name": "Most Sub Machine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_smg1",
@@ -740,6 +745,7 @@
         {
             "period_kind": "day",
             "award_key": "best_smg1_grenade_kills",
+            "image": "/api/images/awards/best_smg1_grenade_kills.svg",
             "display_name": "Most SMG Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_smg1_grenade",
@@ -750,6 +756,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ar2_kills",
+            "image": "/api/images/awards/best_ar2_kills.svg",
             "display_name": "Most Combine Assault Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_ar2",
@@ -760,6 +767,7 @@
         {
             "period_kind": "day",
             "award_key": "best_combine_ball_kills",
+            "image": "/api/images/awards/best_combine_ball_kills.svg",
             "display_name": "Most Combine Ball kills today",
             "entity_type": "player",
             "value_expression": "kills_combine_ball",
@@ -770,6 +778,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",
@@ -780,6 +789,7 @@
         {
             "period_kind": "day",
             "award_key": "best_crossbow_bolt_kills",
+            "image": "/api/images/awards/best_crossbow_bolt_kills.svg",
             "display_name": "Most Crossbow kills today",
             "entity_type": "player",
             "value_expression": "kills_crossbow_bolt",
@@ -790,6 +800,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rpg_missile_kills",
+            "image": "/api/images/awards/best_rpg_missile_kills.svg",
             "display_name": "Most Rocket Propelled Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_rpg_missile",
@@ -800,6 +811,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_frag_kills",
+            "image": "/api/images/awards/best_grenade_frag_kills.svg",
             "display_name": "Most Frag Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_frag",
@@ -810,6 +822,7 @@
         {
             "period_kind": "day",
             "award_key": "best_slam_kills",
+            "image": "/api/images/awards/best_slam_kills.svg",
             "display_name": "Most S.L.A.M kills today",
             "entity_type": "player",
             "value_expression": "kills_slam",
@@ -820,6 +833,7 @@
         {
             "period_kind": "day",
             "award_key": "best_physcannon_kills",
+            "image": "/api/images/awards/best_physcannon_kills.svg",
             "display_name": "Most Gravity Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_physcannon",
@@ -830,6 +844,7 @@
         {
             "period_kind": "day",
             "award_key": "best_physics_kills",
+            "image": "/api/images/awards/best_physics_kills.svg",
             "display_name": "Most Physics kills today",
             "entity_type": "player",
             "value_expression": "kills_physics",

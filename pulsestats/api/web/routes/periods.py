@@ -228,8 +228,7 @@ async def get_period(
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
         payload["awards"] = []
-        titles = {award.award_key: award.display_name for award in manager.applicable_awards(open_period)}
-        value_types = {award.award_key: award.value_type for award in manager.applicable_awards(open_period)}
+        applicable = {award.award_key: award for award in manager.applicable_awards(open_period)}
         pending = []
         for award_key, entity_id, rank, value in computed:
             type_code, target_name = open_period.meta.get(entity_id, (None, None))
@@ -238,9 +237,12 @@ async def get_period(
             name, image, image_fit = _live_winner(server, type_code, entity_id, target_name, stored)
             if entity_id in unnamed:
                 entity_id, target_name, name, image = None, None, HIDDEN_PLAYER_NAME, None
-            pending.append({"award_key": award_key, "display_name": titles.get(award_key) or award_key,
+            award = applicable.get(award_key)
+            pending.append({"award_key": award_key, "display_name": getattr(award, "display_name", None) or award_key,
+                            "description": getattr(award, "description", None),
+                            "award_image": getattr(award, "image", None),
                             "entity_id": entity_id, "entity_type": type_code, "rank": rank, "value": value,
-                            "value_type": value_types.get(award_key), "target_name": target_name, "name": name,
+                            "value_type": getattr(award, "value_type", None), "target_name": target_name, "name": name,
                             "image": image, "image_fit": image_fit})
         payload["pending_awards"] = pending
     else:

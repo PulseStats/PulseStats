@@ -1728,6 +1728,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_assist",
+            "image": "/api/images/awards/best_action_kill_assist.svg",
             "display_name": "Top Kill assist today",
             "entity_type": "player",
             "value_expression": "action_kill_assist",
@@ -1738,6 +1739,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_objective_completed",
+            "image": "/api/images/awards/best_action_objective_completed.svg",
             "display_name": "Top Completed an objective today",
             "entity_type": "player",
             "value_expression": "action_objective_completed",
@@ -1748,6 +1750,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_chest_captured",
+            "image": "/api/images/awards/best_action_chest_captured.svg",
             "display_name": "Top Captured a chest today",
             "entity_type": "player",
             "value_expression": "action_chest_captured",
@@ -1758,6 +1761,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_chest_defended",
+            "image": "/api/images/awards/best_action_chest_defended.svg",
             "display_name": "Top Defended a chest today",
             "entity_type": "player",
             "value_expression": "action_chest_defended",
@@ -1768,6 +1772,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_grail_defended",
+            "image": "/api/images/awards/best_action_grail_defended.svg",
             "display_name": "Top Defended the grail today",
             "entity_type": "player",
             "value_expression": "action_grail_defended",
@@ -1778,6 +1783,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_mvp_1",
+            "image": "/api/images/awards/best_action_mvp_1.svg",
             "display_name": "Top MVP #1 today",
             "entity_type": "player",
             "value_expression": "action_mvp_1",
@@ -1788,6 +1794,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_mvp_2",
+            "image": "/api/images/awards/best_action_mvp_2.svg",
             "display_name": "Top MVP #2 today",
             "entity_type": "player",
             "value_expression": "action_mvp_2",
@@ -1798,6 +1805,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_mvp_3",
+            "image": "/api/images/awards/best_action_mvp_3.svg",
             "display_name": "Top MVP #3 today",
             "entity_type": "player",
             "value_expression": "action_mvp_3",
@@ -1808,6 +1816,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zerking_kills",
+            "image": "/api/images/awards/best_zerking_kills.svg",
             "display_name": "Most Zerking kills today",
             "entity_type": "player",
             "value_expression": "kills_zerking",
@@ -1818,6 +1827,7 @@
         {
             "period_kind": "day",
             "award_key": "best_seaxshield_kills",
+            "image": "/api/images/awards/best_seaxshield_kills.svg",
             "display_name": "Most Langseax & Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_seaxshield",
@@ -1828,6 +1838,7 @@
         {
             "period_kind": "day",
             "award_key": "best_longbow_kills",
+            "image": "/api/images/awards/best_longbow_kills.svg",
             "display_name": "Most Long Bow kills today",
             "entity_type": "player",
             "value_expression": "kills_longbow",
@@ -1838,6 +1849,7 @@
         {
             "period_kind": "day",
             "award_key": "best_parrot_kills",
+            "image": "/api/images/awards/best_parrot_kills.svg",
             "display_name": "Most Parrot kills today",
             "entity_type": "player",
             "value_expression": "kills_parrot",
@@ -1848,6 +1860,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bigaxe_kills",
+            "image": "/api/images/awards/best_bigaxe_kills.svg",
             "display_name": "Most Berserker Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_bigaxe",
@@ -1858,6 +1871,7 @@
         {
             "period_kind": "day",
             "award_key": "best_cutlass_kills",
+            "image": "/api/images/awards/best_cutlass_kills.svg",
             "display_name": "Most Cutlass kills today",
             "entity_type": "player",
             "value_expression": "kills_cutlass",
@@ -1868,6 +1882,7 @@
         {
             "period_kind": "day",
             "award_key": "best_twoaxe_kills",
+            "image": "/api/images/awards/best_twoaxe_kills.svg",
             "display_name": "Most Huscarl Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_twoaxe",
@@ -1878,6 +1893,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spear_kills",
+            "image": "/api/images/awards/best_spear_kills.svg",
             "display_name": "Most Spear kills today",
             "entity_type": "player",
             "value_expression": "kills_spear",
@@ -1888,6 +1904,7 @@
         {
             "period_kind": "day",
             "award_key": "best_vulture_kills",
+            "image": "/api/images/awards/best_vulture_kills.svg",
             "display_name": "Most Vultures kills today",
             "entity_type": "player",
             "value_expression": "kills_vulture",
@@ -1898,6 +1915,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shuriken_kills",
+            "image": "/api/images/awards/best_shuriken_kills.svg",
             "display_name": "Most shuriken kills today",
             "entity_type": "player",
             "value_expression": "kills_shuriken",
@@ -1908,6 +1926,7 @@
         {
             "period_kind": "day",
             "award_key": "best_huscshieldbash_kills",
+            "image": "/api/images/awards/best_huscshieldbash_kills.svg",
             "display_name": "Most Huscarl Shield Bash kills today",
             "entity_type": "player",
             "value_expression": "kills_huscshieldbash",
@@ -1918,6 +1937,7 @@
         {
             "period_kind": "day",
             "award_key": "best_blunderbuss_kills",
+            "image": "/api/images/awards/best_blunderbuss_kills.svg",
             "display_name": "Most Blunderbuss kills today",
             "entity_type": "player",
             "value_expression": "kills_blunderbuss",
@@ -1928,6 +1948,7 @@
         {
             "period_kind": "day",
             "award_key": "best_punch_cpt_kills",
+            "image": "/api/images/awards/best_punch_cpt_kills.svg",
             "display_name": "Most Punch kills today",
             "entity_type": "player",
             "value_expression": "kills_punch_cpt",
@@ -1938,6 +1959,7 @@
         {
             "period_kind": "day",
             "award_key": "best_crossbow_kills",
+            "image": "/api/images/awards/best_crossbow_kills.svg",
             "display_name": "Most Crossbow kills today",
             "entity_type": "player",
             "value_expression": "kills_crossbow",
@@ -1948,6 +1970,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flintlock_kills",
+            "image": "/api/images/awards/best_flintlock_kills.svg",
             "display_name": "Most Flintlock Pistols kills today",
             "entity_type": "player",
             "value_expression": "kills_flintlock",
@@ -1958,6 +1981,7 @@
         {
             "period_kind": "day",
             "award_key": "best_throwaxe_kills",
+            "image": "/api/images/awards/best_throwaxe_kills.svg",
             "display_name": "Most Throwing Axes kills today",
             "entity_type": "player",
             "value_expression": "kills_throwaxe",
@@ -1968,6 +1992,7 @@
         {
             "period_kind": "day",
             "award_key": "best_powderkeg_kills",
+            "image": "/api/images/awards/best_powderkeg_kills.svg",
             "display_name": "Most Powderkeg kills today",
             "entity_type": "player",
             "value_expression": "kills_powderkeg",
@@ -1978,6 +2003,7 @@
         {
             "period_kind": "day",
             "award_key": "best_axesword_kills",
+            "image": "/api/images/awards/best_axesword_kills.svg",
             "display_name": "Most Sword & Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_axesword",
@@ -1988,6 +2014,7 @@
         {
             "period_kind": "day",
             "award_key": "best_cutlass2_kills",
+            "image": "/api/images/awards/best_cutlass2_kills.svg",
             "display_name": "Most Captain's Cutlass kills today",
             "entity_type": "player",
             "value_expression": "kills_cutlass2",
@@ -1998,6 +2025,7 @@
         {
             "period_kind": "day",
             "award_key": "best_vikingshield_kills",
+            "image": "/api/images/awards/best_vikingshield_kills.svg",
             "display_name": "Most Huscarl Sword & Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_vikingshield",
@@ -2008,6 +2036,7 @@
         {
             "period_kind": "day",
             "award_key": "best_thrownkeg_kills",
+            "image": "/api/images/awards/best_thrownkeg_kills.svg",
             "display_name": "Most Thrown Powderkeg kills today",
             "entity_type": "player",
             "value_expression": "kills_thrownkeg",
@@ -2018,6 +2047,7 @@
         {
             "period_kind": "day",
             "award_key": "best_archersword_kills",
+            "image": "/api/images/awards/best_archersword_kills.svg",
             "display_name": "Most Short Sword kills today",
             "entity_type": "player",
             "value_expression": "kills_archersword",
@@ -2028,6 +2058,7 @@
         {
             "period_kind": "day",
             "award_key": "best_twosword_kills",
+            "image": "/api/images/awards/best_twosword_kills.svg",
             "display_name": "Most 2 Handed Sword kills today",
             "entity_type": "player",
             "value_expression": "kills_twosword",
@@ -2038,6 +2069,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hook_kills",
+            "image": "/api/images/awards/best_hook_kills.svg",
             "display_name": "Most Hook kills today",
             "entity_type": "player",
             "value_expression": "kills_hook",
@@ -2048,6 +2080,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hkshieldbash_kills",
+            "image": "/api/images/awards/best_hkshieldbash_kills.svg",
             "display_name": "Most Heavy Knight Bash kills today",
             "entity_type": "player",
             "value_expression": "kills_hkshieldbash",
@@ -2058,6 +2091,7 @@
         {
             "period_kind": "day",
             "award_key": "best_javelin_kills",
+            "image": "/api/images/awards/best_javelin_kills.svg",
             "display_name": "Most Javelins kills today",
             "entity_type": "player",
             "value_expression": "kills_javelin",
@@ -2068,6 +2102,7 @@
         {
             "period_kind": "day",
             "award_key": "best_swordshield_kills",
+            "image": "/api/images/awards/best_swordshield_kills.svg",
             "display_name": "Most Heavy Knight Sword/Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_swordshield",

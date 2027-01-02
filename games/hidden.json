@@ -420,6 +420,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fn2000_kills",
+            "image": "/api/images/awards/best_fn2000_kills.svg",
             "display_name": "Most FN2000 Assault Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_fn2000",
@@ -430,6 +431,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p90_kills",
+            "image": "/api/images/awards/best_p90_kills.svg",
             "display_name": "Most FN P90 Sub Machine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_p90",
@@ -440,6 +442,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most Remington 870 MCS Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",
@@ -450,6 +453,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fn303_kills",
+            "image": "/api/images/awards/best_fn303_kills.svg",
             "display_name": "Most FN303 Less Lethal Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_fn303",
@@ -460,6 +464,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_kills",
+            "image": "/api/images/awards/best_pistol_kills.svg",
             "display_name": "Most FN FiveSeven Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol",
@@ -470,6 +475,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol2_kills",
+            "image": "/api/images/awards/best_pistol2_kills.svg",
             "display_name": "Most FNP-9 Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol2",
@@ -480,6 +486,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Kabar D2 Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -490,6 +497,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_projectile_kills",
+            "image": "/api/images/awards/best_grenade_projectile_kills.svg",
             "display_name": "Most Pipe Bomb kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_projectile",
@@ -500,6 +508,7 @@
         {
             "period_kind": "day",
             "award_key": "best_physics_kills",
+            "image": "/api/images/awards/best_physics_kills.svg",
             "display_name": "Most Physics kills today",
             "entity_type": "player",
             "value_expression": "kills_physics",

@@ -1408,6 +1408,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_smoker",
+            "image": "/api/images/awards/best_action_killed_smoker.svg",
             "display_name": "Top Killed a Smoker today",
             "entity_type": "player",
             "value_expression": "action_killed_smoker",
@@ -1418,6 +1419,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_boomer",
+            "image": "/api/images/awards/best_action_killed_boomer.svg",
             "display_name": "Top Killed a Boomer today",
             "entity_type": "player",
             "value_expression": "action_killed_boomer",
@@ -1428,6 +1430,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_hunter",
+            "image": "/api/images/awards/best_action_killed_hunter.svg",
             "display_name": "Top Killed a Hunter today",
             "entity_type": "player",
             "value_expression": "action_killed_hunter",
@@ -1438,6 +1441,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_tank",
+            "image": "/api/images/awards/best_action_killed_tank.svg",
             "display_name": "Top Killed a Tank today",
             "entity_type": "player",
             "value_expression": "action_killed_tank",
@@ -1448,6 +1452,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_witch",
+            "image": "/api/images/awards/best_action_killed_witch.svg",
             "display_name": "Top Killed a Witch today",
             "entity_type": "player",
             "value_expression": "action_killed_witch",
@@ -1458,6 +1463,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_crowned_witch",
+            "image": "/api/images/awards/best_action_crowned_witch.svg",
             "display_name": "Top Crowned a Witch today",
             "entity_type": "player",
             "value_expression": "action_crowned_witch",
@@ -1468,6 +1474,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_startled_witch",
+            "image": "/api/images/awards/best_action_startled_witch.svg",
             "display_name": "Top Startled a Witch today",
             "entity_type": "player",
             "value_expression": "action_startled_witch",
@@ -1478,6 +1485,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_healed_teammate",
+            "image": "/api/images/awards/best_action_healed_teammate.svg",
             "display_name": "Top Healed a teammate today",
             "entity_type": "player",
             "value_expression": "action_healed_teammate",
@@ -1488,6 +1496,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_revived_teammate",
+            "image": "/api/images/awards/best_action_revived_teammate.svg",
             "display_name": "Top Revived a teammate today",
             "entity_type": "player",
             "value_expression": "action_revived_teammate",
@@ -1498,6 +1507,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_rescued_survivor",
+            "image": "/api/images/awards/best_action_rescued_survivor.svg",
             "display_name": "Top Rescued a survivor today",
             "entity_type": "player",
             "value_expression": "action_rescued_survivor",
@@ -1508,6 +1518,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_hunter_pounce",
+            "image": "/api/images/awards/best_action_hunter_pounce.svg",
             "display_name": "Top Pounced on a survivor today",
             "entity_type": "player",
             "value_expression": "action_hunter_pounce",
@@ -1518,6 +1529,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_smoker_grab",
+            "image": "/api/images/awards/best_action_smoker_grab.svg",
             "display_name": "Top Grabbed a survivor today",
             "entity_type": "player",
             "value_expression": "action_smoker_grab",
@@ -1528,6 +1540,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_boomer_vomit",
+            "image": "/api/images/awards/best_action_boomer_vomit.svg",
             "display_name": "Top Vomited on a survivor today",
             "entity_type": "player",
             "value_expression": "action_boomer_vomit",
@@ -1538,6 +1551,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_incapacitated_survivor",
+            "image": "/api/images/awards/best_action_incapacitated_survivor.svg",
             "display_name": "Top Incapacitated a survivor today",
             "entity_type": "player",
             "value_expression": "action_incapacitated_survivor",
@@ -1548,6 +1562,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_friendly_fire",
+            "image": "/api/images/awards/best_action_friendly_fire.svg",
             "display_name": "Top Friendly fire today",
             "entity_type": "player",
             "value_expression": "action_friendly_fire",
@@ -1558,6 +1573,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rifle_kills",
+            "image": "/api/images/awards/best_rifle_kills.svg",
             "display_name": "Most M16 Assault Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_rifle",
@@ -1568,6 +1584,7 @@
         {
             "period_kind": "day",
             "award_key": "best_autoshotgun_kills",
+            "image": "/api/images/awards/best_autoshotgun_kills.svg",
             "display_name": "Most Auto Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_autoshotgun",
@@ -1578,6 +1595,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pumpshotgun_kills",
+            "image": "/api/images/awards/best_pumpshotgun_kills.svg",
             "display_name": "Most Pump Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_pumpshotgun",
@@ -1588,6 +1606,7 @@
         {
             "period_kind": "day",
             "award_key": "best_smg_kills",
+            "image": "/api/images/awards/best_smg_kills.svg",
             "display_name": "Most Uzi kills today",
             "entity_type": "player",
             "value_expression": "kills_smg",
@@ -1598,6 +1617,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_kills",
+            "image": "/api/images/awards/best_pistol_kills.svg",
             "display_name": "Most Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol",
@@ -1608,6 +1628,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dual_pistols_kills",
+            "image": "/api/images/awards/best_dual_pistols_kills.svg",
             "display_name": "Most Dual Pistols kills today",
             "entity_type": "player",
             "value_expression": "kills_dual_pistols",
@@ -1618,6 +1639,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hunting_rifle_kills",
+            "image": "/api/images/awards/best_hunting_rifle_kills.svg",
             "display_name": "Most Hunting Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_hunting_rifle",
@@ -1628,6 +1650,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pipe_bomb_kills",
+            "image": "/api/images/awards/best_pipe_bomb_kills.svg",
             "display_name": "Most Pipe Bomb kills today",
             "entity_type": "player",
             "value_expression": "kills_pipe_bomb",
@@ -1638,6 +1661,7 @@
         {
             "period_kind": "day",
             "award_key": "best_prop_minigun_kills",
+            "image": "/api/images/awards/best_prop_minigun_kills.svg",
             "display_name": "Most Mounted Machine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_prop_minigun",
@@ -1648,6 +1672,7 @@
         {
             "period_kind": "day",
             "award_key": "best_inferno_kills",
+            "image": "/api/images/awards/best_inferno_kills.svg",
             "display_name": "Most Molotov/Gas Can Fire kills today",
             "entity_type": "player",
             "value_expression": "kills_inferno",
@@ -1658,6 +1683,7 @@
         {
             "period_kind": "day",
             "award_key": "most_common_kills",
+            "image": "/api/images/awards/most_common_kills.svg",
             "display_name": "Most common infected killed today",
             "entity_type": "player",
             "value_expression": "common_kills",
@@ -1668,6 +1694,7 @@
         {
             "period_kind": "day",
             "award_key": "most_special_kills",
+            "image": "/api/images/awards/most_special_kills.svg",
             "display_name": "Most special infected killed today",
             "entity_type": "player",
             "value_expression": "special_kills",

@@ -658,6 +658,22 @@ async def _apply_game_config_default(context: Any, repository: Any, server: Any,
             other.config.set_game_default(key, value, description, formula)
 
 
+# the medals the packs ship with (tools/award_images.py)
+PACK_MEDALS = "/api/images/awards/"
+
+
+def _award_image(server: Any, body: AwardDefinitionBody) -> str | None:
+    """The picture a pack's award gets: a shipped medal never takes the place of a picture chosen in the panel."""
+    image = (body.image or "").strip() or None
+    if image is None or not image.startswith(PACK_MEDALS):
+        return image
+    for row in server.period_manager._award_rows:
+        if (row["period_kind"], row["award_key"], row.get("scope_target") or "") == \
+                (body.period_kind, body.award_key, body.scope_target or ""):
+            return row.get("image") or image
+    return image
+
+
 async def _apply_award(context: Any, repository: Any, server: Any, row: dict[str, Any]) -> None:
     """One award definition, stored and applied the way routes/periods.py `_save_award` does it."""
     body = AwardDefinitionBody(**row)
@@ -670,7 +686,7 @@ async def _apply_award(context: Any, repository: Any, server: Any, row: dict[str
         "period_kind": body.period_kind, "award_key": body.award_key, "display_name": body.display_name,
         "description": body.description, "entity_type_code": entity_type.code,
         "value_expression": body.value_expression, "value_config": body.value_config,
-        "image": (body.image or "").strip() or None, "sort_order": body.sort_order,
+        "image": _award_image(server, body), "sort_order": body.sort_order,
         "min_value": float(body.min_value), "top_n": int(body.top_n),
         "scope_target": body.scope_target, "is_active": body.is_active,
     }

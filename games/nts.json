@@ -719,6 +719,7 @@
         {
             "period_kind": "day",
             "award_key": "best_aa13_kills",
+            "image": "/api/images/awards/best_aa13_kills.svg",
             "display_name": "Most AA13 kills today",
             "entity_type": "player",
             "value_expression": "kills_aa13",
@@ -729,6 +730,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_projectile_kills",
+            "image": "/api/images/awards/best_grenade_projectile_kills.svg",
             "display_name": "Most Frag Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_projectile",
@@ -739,6 +741,7 @@
         {
             "period_kind": "day",
             "award_key": "best_jitte_kills",
+            "image": "/api/images/awards/best_jitte_kills.svg",
             "display_name": "Most Jitte kills today",
             "entity_type": "player",
             "value_expression": "kills_jitte",
@@ -749,6 +752,7 @@
         {
             "period_kind": "day",
             "award_key": "best_jittescoped_kills",
+            "image": "/api/images/awards/best_jittescoped_kills.svg",
             "display_name": "Most Jitte (Scoped) kills today",
             "entity_type": "player",
             "value_expression": "kills_jittescoped",
@@ -759,6 +763,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -769,6 +774,7 @@
         {
             "period_kind": "day",
             "award_key": "best_kyla_kills",
+            "image": "/api/images/awards/best_kyla_kills.svg",
             "display_name": "Most KYLA kills today",
             "entity_type": "player",
             "value_expression": "kills_kyla",
@@ -779,6 +785,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m41_kills",
+            "image": "/api/images/awards/best_m41_kills.svg",
             "display_name": "Most M41 kills today",
             "entity_type": "player",
             "value_expression": "kills_m41",
@@ -789,6 +796,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m41s_kills",
+            "image": "/api/images/awards/best_m41s_kills.svg",
             "display_name": "Most M41S kills today",
             "entity_type": "player",
             "value_expression": "kills_m41s",
@@ -799,6 +807,7 @@
         {
             "period_kind": "day",
             "award_key": "best_milso_kills",
+            "image": "/api/images/awards/best_milso_kills.svg",
             "display_name": "Most MilSO kills today",
             "entity_type": "player",
             "value_expression": "kills_milso",
@@ -809,6 +818,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mpn_kills",
+            "image": "/api/images/awards/best_mpn_kills.svg",
             "display_name": "Most MPN45 kills today",
             "entity_type": "player",
             "value_expression": "kills_mpn",
@@ -819,6 +829,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mx_kills",
+            "image": "/api/images/awards/best_mx_kills.svg",
             "display_name": "Most MX kills today",
             "entity_type": "player",
             "value_expression": "kills_mx",
@@ -829,6 +840,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mx_silenced_kills",
+            "image": "/api/images/awards/best_mx_silenced_kills.svg",
             "display_name": "Most MX Silenced kills today",
             "entity_type": "player",
             "value_expression": "kills_mx_silenced",
@@ -839,6 +851,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pz_kills",
+            "image": "/api/images/awards/best_pz_kills.svg",
             "display_name": "Most PZ252 kills today",
             "entity_type": "player",
             "value_expression": "kills_pz",
@@ -849,6 +862,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_detapack_kills",
+            "image": "/api/images/awards/best_grenade_detapack_kills.svg",
             "display_name": "Most Detpack kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_detapack",
@@ -859,6 +873,7 @@
         {
             "period_kind": "day",
             "award_key": "best_srm_kills",
+            "image": "/api/images/awards/best_srm_kills.svg",
             "display_name": "Most SRM kills today",
             "entity_type": "player",
             "value_expression": "kills_srm",
@@ -869,6 +884,7 @@
         {
             "period_kind": "day",
             "award_key": "best_srm_s_kills",
+            "image": "/api/images/awards/best_srm_s_kills.svg",
             "display_name": "Most SRM-S kills today",
             "entity_type": "player",
             "value_expression": "kills_srm_s",
@@ -879,6 +895,7 @@
         {
             "period_kind": "day",
             "award_key": "best_srs_kills",
+            "image": "/api/images/awards/best_srs_kills.svg",
             "display_name": "Most SRS kills today",
             "entity_type": "player",
             "value_expression": "kills_srs",
@@ -889,6 +906,7 @@
         {
             "period_kind": "day",
             "award_key": "best_supa7_kills",
+            "image": "/api/images/awards/best_supa7_kills.svg",
             "display_name": "Most MURATA SUPA 7 kills today",
             "entity_type": "player",
             "value_expression": "kills_supa7",
@@ -899,6 +917,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tachi_kills",
+            "image": "/api/images/awards/best_tachi_kills.svg",
             "display_name": "Most TACHI kills today",
             "entity_type": "player",
             "value_expression": "kills_tachi",
@@ -909,6 +928,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zr68c_kills",
+            "image": "/api/images/awards/best_zr68c_kills.svg",
             "display_name": "Most ZR68C kills today",
             "entity_type": "player",
             "value_expression": "kills_zr68c",
@@ -919,6 +939,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zr68l_kills",
+            "image": "/api/images/awards/best_zr68l_kills.svg",
             "display_name": "Most ZR68L kills today",
             "entity_type": "player",
             "value_expression": "kills_zr68l",
@@ -929,6 +950,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zr68s_kills",
+            "image": "/api/images/awards/best_zr68s_kills.svg",
             "display_name": "Most ZR68S kills today",
             "entity_type": "player",
             "value_expression": "kills_zr68s",

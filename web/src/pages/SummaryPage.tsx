@@ -10,7 +10,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { serverPath } from "../api/client";
 import type { NewPlayersChart, Page, Period, PeriodDetail, PeriodKind, PlayersChart, ServerSummarySheet } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { groupGivenAwards } from "../components/Awards";
+import { AwardMark, groupGivenAwards } from "../components/Awards";
 import { SheetBars, SheetColumns, type SheetPoint } from "../components/SheetCharts";
 import {
   Empty,
@@ -201,8 +201,11 @@ export default function SummaryPage() {
               <ul className="summary-awards">
                 {given.map((award) => (
                   <li key={award.award_key}>
-                    <strong>{award.display_name}</strong>{" "}
-                    {award.winners.map((one) => `${one.rank}. ${one.name ?? one.target_name ?? "—"} (${formatTypedValue(one.value, one.value_type)})`).join(", ")}
+                    <AwardMark src={award.image} name={award.display_name} size="sm" />
+                    <span>
+                      <strong>{award.display_name}</strong>{" "}
+                      {award.winners.map((one) => `${one.rank}. ${one.name ?? one.target_name ?? "—"} (${formatTypedValue(one.value, one.value_type)})`).join(", ")}
+                    </span>
                   </li>
                 ))}
               </ul>

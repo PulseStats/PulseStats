@@ -19,7 +19,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { OpenPeriod, Page, Period, PeriodDetail, PeriodTypeDefinition } from "../api/types";
-import { groupGivenAwards } from "../components/Awards";
+import { AwardMark, groupGivenAwards } from "../components/Awards";
 import { dayName } from "../components/GainsTable";
 import { PeriodTiles, secondsOf } from "../components/PeriodTiles";
 import { useApi } from "../hooks/useApi";
@@ -501,6 +501,7 @@ function Leader({ award, first }: Pick<ReturnType<typeof useLeader>, "award" | "
           {award.display_name}, {formatTypedValue(first.value, first.value_type)}
         </span>
       </span>
+      {award.image && <AwardMark src={award.image} name={award.display_name} size="sm" />}
     </span>
   );
 }

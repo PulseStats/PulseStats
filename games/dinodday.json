@@ -3039,6 +3039,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_assist",
+            "image": "/api/images/awards/best_action_kill_assist.svg",
             "display_name": "Top Kill assist today",
             "entity_type": "player",
             "value_expression": "action_kill_assist",
@@ -3049,6 +3050,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_point_captured",
+            "image": "/api/images/awards/best_action_point_captured.svg",
             "display_name": "Top Captured a point today",
             "entity_type": "player",
             "value_expression": "action_point_captured",
@@ -3059,6 +3061,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_team_point_captured",
+            "image": "/api/images/awards/best_team_action_team_point_captured.svg",
             "display_name": "Top Team captured a point today",
             "entity_type": "team",
             "value_expression": "action_team_point_captured",
@@ -3069,6 +3072,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_goat",
+            "image": "/api/images/awards/best_action_killed_goat.svg",
             "display_name": "Top Murdered a goat today",
             "entity_type": "player",
             "value_expression": "action_killed_goat",
@@ -3079,6 +3083,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fists_kills",
+            "image": "/api/images/awards/best_fists_kills.svg",
             "display_name": "Most Berserk Punch kills today",
             "entity_type": "player",
             "value_expression": "kills_fists",
@@ -3089,6 +3094,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flechette_kills",
+            "image": "/api/images/awards/best_flechette_kills.svg",
             "display_name": "Most Flechette Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_flechette",
@@ -3099,6 +3105,7 @@
         {
             "period_kind": "day",
             "award_key": "best_jackrabbit_kills",
+            "image": "/api/images/awards/best_jackrabbit_kills.svg",
             "display_name": "Most Jackrabbit kills today",
             "entity_type": "player",
             "value_expression": "kills_jackrabbit",
@@ -3109,6 +3116,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flak30_kills",
+            "image": "/api/images/awards/best_flak30_kills.svg",
             "display_name": "Most Desmatosuchus Flak 30 kills today",
             "entity_type": "player",
             "value_expression": "kills_flak30",
@@ -3119,6 +3127,7 @@
         {
             "period_kind": "day",
             "award_key": "best_k98sniper_kills",
+            "image": "/api/images/awards/best_k98sniper_kills.svg",
             "display_name": "Most Karabiner 98 Sniper kills today",
             "entity_type": "player",
             "value_expression": "kills_k98sniper",
@@ -3129,6 +3138,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mg42_kills",
+            "image": "/api/images/awards/best_mg42_kills.svg",
             "display_name": "Most Maschinengewehr 42 kills today",
             "entity_type": "player",
             "value_expression": "kills_mg42",
@@ -3139,6 +3149,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pterosaur_kills",
+            "image": "/api/images/awards/best_pterosaur_kills.svg",
             "display_name": "Most Pterosaur Strike kills today",
             "entity_type": "player",
             "value_expression": "kills_pterosaur",
@@ -3149,6 +3160,7 @@
         {
             "period_kind": "day",
             "award_key": "best_claws_kills",
+            "image": "/api/images/awards/best_claws_kills.svg",
             "display_name": "Most Claw Attack kills today",
             "entity_type": "player",
             "value_expression": "kills_claws",
@@ -3159,6 +3171,7 @@
         {
             "period_kind": "day",
             "award_key": "best_k98_kills",
+            "image": "/api/images/awards/best_k98_kills.svg",
             "display_name": "Most Karabiner 98 kills today",
             "entity_type": "player",
             "value_expression": "kills_k98",
@@ -3169,6 +3182,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mosin_kills",
+            "image": "/api/images/awards/best_mosin_kills.svg",
             "display_name": "Most Mosin Nagant kills today",
             "entity_type": "player",
             "value_expression": "kills_mosin",
@@ -3179,6 +3193,7 @@
         {
             "period_kind": "day",
             "award_key": "best_artillery_kills",
+            "image": "/api/images/awards/best_artillery_kills.svg",
             "display_name": "Most Artillery Strike kills today",
             "entity_type": "player",
             "value_expression": "kills_artillery",
@@ -3189,6 +3204,7 @@
         {
             "period_kind": "day",
             "award_key": "best_piat_kills",
+            "image": "/api/images/awards/best_piat_kills.svg",
             "display_name": "Most PIAT Mk I kills today",
             "entity_type": "player",
             "value_expression": "kills_piat",
@@ -3199,6 +3215,7 @@
         {
             "period_kind": "day",
             "award_key": "best_stickgrenade_kills",
+            "image": "/api/images/awards/best_stickgrenade_kills.svg",
             "display_name": "Most Stielhandgranate 43 kills today",
             "entity_type": "player",
             "value_expression": "kills_stickgrenade",
@@ -3209,6 +3226,7 @@
         {
             "period_kind": "day",
             "award_key": "best_luger_kills",
+            "image": "/api/images/awards/best_luger_kills.svg",
             "display_name": "Most P08 Luger kills today",
             "entity_type": "player",
             "value_expression": "kills_luger",
@@ -3219,6 +3237,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bar_kills",
+            "image": "/api/images/awards/best_bar_kills.svg",
             "display_name": "Most Browning Automatic Rifle M1918 kills today",
             "entity_type": "player",
             "value_expression": "kills_bar",
@@ -3229,6 +3248,7 @@
         {
             "period_kind": "day",
             "award_key": "best_garand_kills",
+            "image": "/api/images/awards/best_garand_kills.svg",
             "display_name": "Most M1 Garand kills today",
             "entity_type": "player",
             "value_expression": "kills_garand",
@@ -3239,6 +3259,7 @@
         {
             "period_kind": "day",
             "award_key": "best_trenchknife_kills",
+            "image": "/api/images/awards/best_trenchknife_kills.svg",
             "display_name": "Most Kampfmesser kills today",
             "entity_type": "player",
             "value_expression": "kills_trenchknife",
@@ -3249,6 +3270,7 @@
         {
             "period_kind": "day",
             "award_key": "best_kabar_kills",
+            "image": "/api/images/awards/best_kabar_kills.svg",
             "display_name": "Most KA-BAR Combat Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_kabar",
@@ -3259,6 +3281,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_kills",
+            "image": "/api/images/awards/best_pistol_kills.svg",
             "display_name": "Most Colt M1911 kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol",
@@ -3269,6 +3292,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_kills",
+            "image": "/api/images/awards/best_grenade_kills.svg",
             "display_name": "Most Hand Grenade MKII kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade",
@@ -3279,6 +3303,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most Trench Gun M1897 kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",
@@ -3289,6 +3314,7 @@
         {
             "period_kind": "day",
             "award_key": "best_thompson_kills",
+            "image": "/api/images/awards/best_thompson_kills.svg",
             "display_name": "Most M1 Thompson kills today",
             "entity_type": "player",
             "value_expression": "kills_thompson",
@@ -3299,6 +3325,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp40_kills",
+            "image": "/api/images/awards/best_mp40_kills.svg",
             "display_name": "Most Maschinenpistole 40 kills today",
             "entity_type": "player",
             "value_expression": "kills_mp40",
@@ -3309,6 +3336,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sticky_kills",
+            "image": "/api/images/awards/best_sticky_kills.svg",
             "display_name": "Most Sticky Bomb kills today",
             "entity_type": "player",
             "value_expression": "kills_sticky",
@@ -3319,6 +3347,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp44_kills",
+            "image": "/api/images/awards/best_mp44_kills.svg",
             "display_name": "Most Sturmgewehr 44 kills today",
             "entity_type": "player",
             "value_expression": "kills_mp44",
@@ -3329,6 +3358,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dilophosaurus_kills",
+            "image": "/api/images/awards/best_dilophosaurus_kills.svg",
             "display_name": "Most Dilophosaurus Claws kills today",
             "entity_type": "player",
             "value_expression": "kills_dilophosaurus",
@@ -3339,6 +3369,7 @@
         {
             "period_kind": "day",
             "award_key": "best_satchel_kills",
+            "image": "/api/images/awards/best_satchel_kills.svg",
             "display_name": "Most Satchel Charge kills today",
             "entity_type": "player",
             "value_expression": "kills_satchel",
@@ -3349,6 +3380,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sten_kills",
+            "image": "/api/images/awards/best_sten_kills.svg",
             "display_name": "Most Sten Mk II kills today",
             "entity_type": "player",
             "value_expression": "kills_sten",
@@ -3359,6 +3391,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p38_kills",
+            "image": "/api/images/awards/best_p38_kills.svg",
             "display_name": "Most Pistole 38 kills today",
             "entity_type": "player",
             "value_expression": "kills_p38",
@@ -3369,6 +3402,7 @@
         {
             "period_kind": "day",
             "award_key": "best_nagant_kills",
+            "image": "/api/images/awards/best_nagant_kills.svg",
             "display_name": "Most Nagant M1894 kills today",
             "entity_type": "player",
             "value_expression": "kills_nagant",
@@ -3379,6 +3413,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fistsregular_kills",
+            "image": "/api/images/awards/best_fistsregular_kills.svg",
             "display_name": "Most Fists kills today",
             "entity_type": "player",
             "value_expression": "kills_fistsregular",
@@ -3389,6 +3424,7 @@
         {
             "period_kind": "day",
             "award_key": "best_styracosaur_kills",
+            "image": "/api/images/awards/best_styracosaur_kills.svg",
             "display_name": "Most Styracosaur kills today",
             "entity_type": "player",
             "value_expression": "kills_styracosaur",
@@ -3399,6 +3435,7 @@
         {
             "period_kind": "day",
             "award_key": "best_trex_kills",
+            "image": "/api/images/awards/best_trex_kills.svg",
             "display_name": "Most T-Rex Dual-MG42 kills today",
             "entity_type": "player",
             "value_expression": "kills_trex",
@@ -3409,6 +3446,7 @@
         {
             "period_kind": "day",
             "award_key": "best_trexbomb_kills",
+            "image": "/api/images/awards/best_trexbomb_kills.svg",
             "display_name": "Most T-Rex Bomb Throw kills today",
             "entity_type": "player",
             "value_expression": "kills_trexbomb",
@@ -3419,6 +3457,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tankmine_kills",
+            "image": "/api/images/awards/best_tankmine_kills.svg",
             "display_name": "Most Tankmine kills today",
             "entity_type": "player",
             "value_expression": "kills_tankmine",
@@ -3429,6 +3468,7 @@
         {
             "period_kind": "day",
             "award_key": "best_trigger_kills",
+            "image": "/api/images/awards/best_trigger_kills.svg",
             "display_name": "Most Trigger .30cal kills today",
             "entity_type": "player",
             "value_expression": "kills_trigger",
@@ -3439,6 +3479,7 @@
         {
             "period_kind": "day",
             "award_key": "best_stygimoloch_kills",
+            "image": "/api/images/awards/best_stygimoloch_kills.svg",
             "display_name": "Most Stygimoloch MG34 kills today",
             "entity_type": "player",
             "value_expression": "kills_stygimoloch",
@@ -3449,6 +3490,7 @@
         {
             "period_kind": "day",
             "award_key": "best_compy_kills",
+            "image": "/api/images/awards/best_compy_kills.svg",
             "display_name": "Most Compsognathus kills today",
             "entity_type": "player",
             "value_expression": "kills_compy",
@@ -3459,6 +3501,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flamethrower_kills",
+            "image": "/api/images/awards/best_flamethrower_kills.svg",
             "display_name": "Most Flamethrower kills today",
             "entity_type": "player",
             "value_expression": "kills_flamethrower",
@@ -3469,6 +3512,7 @@
         {
             "period_kind": "day",
             "award_key": "best_microraptor_kills",
+            "image": "/api/images/awards/best_microraptor_kills.svg",
             "display_name": "Most Microraptor Claws kills today",
             "entity_type": "player",
             "value_expression": "kills_microraptor",
@@ -3479,6 +3523,7 @@
         {
             "period_kind": "day",
             "award_key": "best_carbine_kills",
+            "image": "/api/images/awards/best_carbine_kills.svg",
             "display_name": "Most M1 Carbine kills today",
             "entity_type": "player",
             "value_expression": "kills_carbine",
@@ -3489,6 +3534,7 @@
         {
             "period_kind": "day",
             "award_key": "best_greasegun_kills",
+            "image": "/api/images/awards/best_greasegun_kills.svg",
             "display_name": "Most M3 Grease Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_greasegun",
@@ -3499,6 +3545,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pounce_kills",
+            "image": "/api/images/awards/best_pounce_kills.svg",
             "display_name": "Most Velociraptor Pounce kills today",
             "entity_type": "player",
             "value_expression": "kills_pounce",
@@ -3509,6 +3556,7 @@
         {
             "period_kind": "day",
             "award_key": "best_desmamelee_kills",
+            "image": "/api/images/awards/best_desmamelee_kills.svg",
             "display_name": "Most Desmatosuchus Melee kills today",
             "entity_type": "player",
             "value_expression": "kills_desmamelee",
@@ -3519,6 +3567,7 @@
         {
             "period_kind": "day",
             "award_key": "best_stygihead_kills",
+            "image": "/api/images/awards/best_stygihead_kills.svg",
             "display_name": "Most Stygimoloch Headbutt kills today",
             "entity_type": "player",
             "value_expression": "kills_stygihead",
@@ -3529,6 +3578,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spit_kills",
+            "image": "/api/images/awards/best_spit_kills.svg",
             "display_name": "Most Microraptor Acidspit kills today",
             "entity_type": "player",
             "value_expression": "kills_spit",
@@ -3539,6 +3589,7 @@
         {
             "period_kind": "day",
             "award_key": "best_triggerhead_kills",
+            "image": "/api/images/awards/best_triggerhead_kills.svg",
             "display_name": "Most Trigger Headbutt kills today",
             "entity_type": "player",
             "value_expression": "kills_triggerhead",
@@ -3549,6 +3600,7 @@
         {
             "period_kind": "day",
             "award_key": "best_stomp_kills",
+            "image": "/api/images/awards/best_stomp_kills.svg",
             "display_name": "Most T-Rex Stomp kills today",
             "entity_type": "player",
             "value_expression": "kills_stomp",

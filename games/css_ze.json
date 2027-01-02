@@ -5094,6 +5094,7 @@
         {
             "period_kind": "map",
             "award_key": "best_zombie_killer",
+            "image": "/api/images/awards/best_zombie_killer.svg",
             "display_name": "Best zombie killer",
             "entity_type": "player",
             "value_expression": "zombie_kills",
@@ -5102,6 +5103,7 @@
         {
             "period_kind": "map",
             "award_key": "best_infector",
+            "image": "/api/images/awards/best_infector.svg",
             "display_name": "Best infector",
             "entity_type": "player",
             "value_expression": "infections",
@@ -5110,6 +5112,7 @@
         {
             "period_kind": "map",
             "award_key": "best_defender",
+            "image": "/api/images/awards/best_defender.svg",
             "display_name": "Best defender",
             "entity_type": "player",
             "value_expression": "damage_total",
@@ -5118,6 +5121,7 @@
         {
             "period_kind": "map",
             "award_key": "boss_slayer",
+            "image": "/api/images/awards/boss_slayer.svg",
             "display_name": "Boss slayer",
             "entity_type": "player",
             "value_expression": "bosses_fights_count",
@@ -5132,6 +5136,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_top",
+            "image": "/api/images/awards/weekly_top.svg",
             "display_name": "Top of the week",
             "entity_type": "player",
             "value_expression": "skill",
@@ -5140,6 +5145,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_super_infector",
+            "image": "/api/images/awards/weekly_super_infector.svg",
             "display_name": "Super infector of the week",
             "entity_type": "player",
             "value_expression": "infections_super",
@@ -5150,6 +5156,7 @@
         {
             "period_kind": "map",
             "award_key": "boss_breaker",
+            "image": "/api/images/awards/boss_breaker.svg",
             "display_name": "Boss breaker",
             "description": "Most damage dealt to the bosses of the map",
             "entity_type": "player",
@@ -5160,6 +5167,7 @@
         {
             "period_kind": "map",
             "award_key": "map_top_defender",
+            "image": "/api/images/awards/map_top_defender.svg",
             "display_name": "Top defender",
             "description": "Most rounds topped as the defender of the humans",
             "entity_type": "player",
@@ -5170,6 +5178,7 @@
         {
             "period_kind": "map",
             "award_key": "map_top_infector",
+            "image": "/api/images/awards/map_top_infector.svg",
             "display_name": "Top infector",
             "description": "Most rounds topped as the infector of the zombies",
             "entity_type": "player",
@@ -5180,6 +5189,7 @@
         {
             "period_kind": "map",
             "award_key": "boss_of_the_map",
+            "image": "/api/images/awards/boss_of_the_map.svg",
             "display_name": "Boss of the map",
             "description": "The boss that took the most points off the humans",
             "entity_type": "boss",
@@ -5190,6 +5200,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_boss_slayer",
+            "image": "/api/images/awards/weekly_boss_slayer.svg",
             "display_name": "Boss slayer of the week",
             "entity_type": "player",
             "value_expression": "boss_damage",
@@ -5207,6 +5218,7 @@
         {
             "period_kind": "day",
             "award_key": "most_nominated_map",
+            "image": "/api/images/awards/most_nominated_map.svg",
             "display_name": "Most nominated map",
             "description": "The map the players nominated the most today.",
             "entity_type": "map",
@@ -5217,6 +5229,7 @@
         {
             "period_kind": "week",
             "award_key": "most_nominated_map_week",
+            "image": "/api/images/awards/most_nominated_map_week.svg",
             "display_name": "Most nominated map of the week",
             "description": "The map the players nominated the most this week.",
             "entity_type": "map",

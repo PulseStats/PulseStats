@@ -15,6 +15,7 @@ your daemon and plugin already use, so a CS:S `weapon = "ak47"` means `games/css
 | `countries.json` | `[{"code": "us", "name": "United States"}, ...]` sorted by name (for dropdowns and filters). |
 | `weapons.json` | per weapon: display_name, category, slot, price, team, kill_award, image: the values for the weapon infos in `games/css_default.json`. |
 | `hitgroups.json` | display name and damage multiplier per hit group. |
+| `awards/` | one medal per award of the packs, `<award_key>.svg`, drawn by `tools/award_images.py` (of the repository): the frame is the period it is given for, the colour what kind of thing it is for, the symbol the thing. Symbols from game-icons.net, see below. |
 | `types/` | one icon per entity type a pack defines - `player server country map team weapon boss chat` - as the picture of the TYPE (`data.type_image`), not of its entities. One neutral palette for all of them, because an `<img>` cannot inherit the page's colour and the same file has to read on a light and on a dark panel. |
 | `previews/` | contact sheets so you can see everything at a glance. |
 | `tools/import_hlstats_images.py` | copies `games/` again from an HLstatsX:CE checkout (see below). |
@@ -66,6 +67,12 @@ their respective owners, and HLstatsX:CE is distributed under the GNU GPL v2.
 
 ## Please read: what the other images are
 
+* **Awards**: the medals are drawn here, the symbols on them are from https://game-icons.net, under
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured. Icons made by Lorc, Delapouite, John Colburn,
+  Felbrigg, John Redman, Carl Olsen, Sbed, PriorBlue, Willdabeast, Viscious Speed, Lord Berandas, Irongamer, HeavenlyDog,
+  Lucas, Faithtoken, Skoll, Andy Meneely, Cathelineau, Kier Heyl, Aussiesim, Sparker, Zeromancer, Rihlsul, Quoting,
+  Guard13007, DarkZaitzev, SpencerDub, GeneralAce135, Zajkonur, Catsu, Starseeker, Pepijn Poolman, Pierre Leducq,
+  Caro Asercion and SeregaCthtuf. Keep this credit where you share them; each file names its symbol.
 * **Flags** were extracted from Google's Noto Color Emoji font (all 259 flag glyphs it contains, including territories,
   `eu`, `un` and `xk` Kosovo). They are the glossy "waving" emoji style, not flat rectangles. License: Noto Color Emoji
   is open source (SIL OFL 1.1 for the font, Apache 2.0 for the emoji images); keep a credit line such as
