@@ -2818,6 +2818,7 @@
         {
             "period_kind": "map",
             "award_key": "best_zombie_killer",
+            "image": "/api/images/awards/best_zombie_killer.svg",
             "display_name": "Best zombie killer",
             "entity_type": "player",
             "value_expression": "zombie_kills",
@@ -2826,6 +2827,7 @@
         {
             "period_kind": "map",
             "award_key": "best_infector",
+            "image": "/api/images/awards/best_infector.svg",
             "display_name": "Best infector",
             "entity_type": "player",
             "value_expression": "infections",
@@ -2834,6 +2836,7 @@
         {
             "period_kind": "map",
             "award_key": "best_defender",
+            "image": "/api/images/awards/best_defender.svg",
             "display_name": "Best defender",
             "entity_type": "player",
             "value_expression": "damage_total",
@@ -2847,6 +2850,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_top",
+            "image": "/api/images/awards/weekly_top.svg",
             "display_name": "Top of the week",
             "entity_type": "player",
             "value_expression": "skill",
@@ -2855,6 +2859,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_super_infector",
+            "image": "/api/images/awards/weekly_super_infector.svg",
             "display_name": "Super infector of the week",
             "entity_type": "player",
             "value_expression": "infections_super",

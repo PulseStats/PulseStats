@@ -4764,6 +4764,7 @@
         {
             "period_kind": "map",
             "award_key": "best_killer",
+            "image": "/api/images/awards/best_killer.svg",
             "display_name": "Best killer",
             "entity_type": "player",
             "value_expression": "kills",
@@ -4772,6 +4773,7 @@
         {
             "period_kind": "day",
             "award_key": "player_of_the_day",
+            "image": "/api/images/awards/player_of_the_day.svg",
             "display_name": "Player of the day",
             "entity_type": "player",
             "value_expression": "kills + headshots",
@@ -4780,6 +4782,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_killer",
+            "image": "/api/images/awards/weekly_killer.svg",
             "display_name": "Killer of the week",
             "entity_type": "player",
             "value_expression": "kills",
@@ -4788,6 +4791,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_climber",
+            "image": "/api/images/awards/weekly_climber.svg",
             "display_name": "Most skill gained this week",
             "entity_type": "player",
             "value_expression": "skill"
@@ -4795,6 +4799,7 @@
         {
             "period_kind": "day",
             "award_key": "most_killer",
+            "image": "/api/images/awards/most_killer.svg",
             "display_name": "Most kills today",
             "entity_type": "player",
             "value_expression": "kills",
@@ -4805,6 +4810,7 @@
         {
             "period_kind": "day",
             "award_key": "most_deaths",
+            "image": "/api/images/awards/most_deaths.svg",
             "display_name": "Most deaths today",
             "entity_type": "player",
             "value_expression": "deaths",
@@ -4815,6 +4821,7 @@
         {
             "period_kind": "day",
             "award_key": "best_headshots",
+            "image": "/api/images/awards/best_headshots.svg",
             "display_name": "Most headshots today",
             "entity_type": "player",
             "value_expression": "headshots",
@@ -4825,6 +4832,7 @@
         {
             "period_kind": "day",
             "award_key": "most_suicides",
+            "image": "/api/images/awards/most_suicides.svg",
             "display_name": "Most suicides today",
             "entity_type": "player",
             "value_expression": "suicides",
@@ -4835,6 +4843,7 @@
         {
             "period_kind": "day",
             "award_key": "most_teamkills",
+            "image": "/api/images/awards/most_teamkills.svg",
             "display_name": "Most team kills today",
             "entity_type": "player",
             "value_expression": "teamkills",
@@ -4845,6 +4854,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_points",
+            "image": "/api/images/awards/best_team_points.svg",
             "display_name": "Most team points today",
             "entity_type": "team",
             "value_expression": "team_points",
@@ -4855,6 +4865,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_begin_bomb_defuse_without_kit",
+            "image": "/api/images/awards/best_action_begin_bomb_defuse_without_kit.svg",
             "display_name": "Top Start Defusing the Bomb Without a Defuse Kit today",
             "entity_type": "player",
             "value_expression": "action_begin_bomb_defuse_without_kit",
@@ -4865,6 +4876,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_begin_bomb_defuse_with_kit",
+            "image": "/api/images/awards/best_action_begin_bomb_defuse_with_kit.svg",
             "display_name": "Top Start Defusing the Bomb With a Defuse Kit today",
             "entity_type": "player",
             "value_expression": "action_begin_bomb_defuse_with_kit",
@@ -4875,6 +4887,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_planted_the_bomb",
+            "image": "/api/images/awards/best_action_planted_the_bomb.svg",
             "display_name": "Top Plant the Bomb today",
             "entity_type": "player",
             "value_expression": "action_planted_the_bomb",
@@ -4885,6 +4898,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_planted_the_bomb",
+            "image": "/api/images/awards/best_team_action_planted_the_bomb.svg",
             "display_name": "Top team: Plant the Bomb today",
             "entity_type": "team",
             "value_expression": "action_planted_the_bomb",
@@ -4895,6 +4909,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_defused_the_bomb",
+            "image": "/api/images/awards/best_action_defused_the_bomb.svg",
             "display_name": "Top Defuse the Bomb today",
             "entity_type": "player",
             "value_expression": "action_defused_the_bomb",
@@ -4905,6 +4920,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_touched_a_hostage",
+            "image": "/api/images/awards/best_action_touched_a_hostage.svg",
             "display_name": "Top Touch a Hostage today",
             "entity_type": "player",
             "value_expression": "action_touched_a_hostage",
@@ -4915,6 +4931,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_rescued_a_hostage",
+            "image": "/api/images/awards/best_action_rescued_a_hostage.svg",
             "display_name": "Top Rescue a Hostage today",
             "entity_type": "player",
             "value_expression": "action_rescued_a_hostage",
@@ -4925,6 +4942,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_rescued_a_hostage",
+            "image": "/api/images/awards/best_team_action_rescued_a_hostage.svg",
             "display_name": "Top team: Rescue a Hostage today",
             "entity_type": "team",
             "value_expression": "action_rescued_a_hostage",
@@ -4935,6 +4953,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_a_hostage",
+            "image": "/api/images/awards/best_action_killed_a_hostage.svg",
             "display_name": "Top Kill a Hostage today",
             "entity_type": "player",
             "value_expression": "action_killed_a_hostage",
@@ -4945,6 +4964,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_killed_a_hostage",
+            "image": "/api/images/awards/best_team_action_killed_a_hostage.svg",
             "display_name": "Top team: Kill a Hostage today",
             "entity_type": "team",
             "value_expression": "action_killed_a_hostage",
@@ -4955,6 +4975,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_spawned_with_the_bomb",
+            "image": "/api/images/awards/best_action_spawned_with_the_bomb.svg",
             "display_name": "Top Spawn with the Bomb today",
             "entity_type": "player",
             "value_expression": "action_spawned_with_the_bomb",
@@ -4965,6 +4986,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_got_the_bomb",
+            "image": "/api/images/awards/best_action_got_the_bomb.svg",
             "display_name": "Top Pick up the Bomb today",
             "entity_type": "player",
             "value_expression": "action_got_the_bomb",
@@ -4975,6 +4997,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_dropped_the_bomb",
+            "image": "/api/images/awards/best_action_dropped_the_bomb.svg",
             "display_name": "Top Drop the Bomb today",
             "entity_type": "player",
             "value_expression": "action_dropped_the_bomb",
@@ -4985,6 +5008,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_cts_win",
+            "image": "/api/images/awards/best_team_action_cts_win.svg",
             "display_name": "Top team: All Terrorists eliminated today",
             "entity_type": "team",
             "value_expression": "action_cts_win",
@@ -4995,6 +5019,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_terrorists_win",
+            "image": "/api/images/awards/best_team_action_terrorists_win.svg",
             "display_name": "Top team: All Counter-Terrorists eliminated today",
             "entity_type": "team",
             "value_expression": "action_terrorists_win",
@@ -5005,6 +5030,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_all_hostages_rescued",
+            "image": "/api/images/awards/best_team_action_all_hostages_rescued.svg",
             "display_name": "Top team: Counter-Terrorists rescued all the hostages today",
             "entity_type": "team",
             "value_expression": "action_all_hostages_rescued",
@@ -5015,6 +5041,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_target_bombed",
+            "image": "/api/images/awards/best_team_action_target_bombed.svg",
             "display_name": "Top team: Terrorists bombed the target today",
             "entity_type": "team",
             "value_expression": "action_target_bombed",
@@ -5025,6 +5052,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_bomb_defused",
+            "image": "/api/images/awards/best_team_action_bomb_defused.svg",
             "display_name": "Top team: Counter-Terrorists defused the bomb today",
             "entity_type": "team",
             "value_expression": "action_bomb_defused",
@@ -5035,6 +5063,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_escaped_as_vip",
+            "image": "/api/images/awards/best_team_action_escaped_as_vip.svg",
             "display_name": "Top team: VIP escaped today",
             "entity_type": "team",
             "value_expression": "action_escaped_as_vip",
@@ -5045,6 +5074,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_assassinated_the_vip",
+            "image": "/api/images/awards/best_team_action_assassinated_the_vip.svg",
             "display_name": "Top team: Terrorists assassinated the VIP today",
             "entity_type": "team",
             "value_expression": "action_assassinated_the_vip",
@@ -5055,6 +5085,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_became_vip",
+            "image": "/api/images/awards/best_action_became_vip.svg",
             "display_name": "Top Become the VIP today",
             "entity_type": "player",
             "value_expression": "action_became_vip",
@@ -5065,6 +5096,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_headshot",
+            "image": "/api/images/awards/best_action_headshot.svg",
             "display_name": "Top Headshot today",
             "entity_type": "player",
             "value_expression": "action_headshot",
@@ -5075,6 +5107,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_round_mvp",
+            "image": "/api/images/awards/best_action_round_mvp.svg",
             "display_name": "Top Round MVP today",
             "entity_type": "player",
             "value_expression": "action_round_mvp",
@@ -5085,6 +5118,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_2",
+            "image": "/api/images/awards/best_action_kill_streak_2.svg",
             "display_name": "Top Double Kill (2 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_2",
@@ -5095,6 +5129,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_3",
+            "image": "/api/images/awards/best_action_kill_streak_3.svg",
             "display_name": "Top Triple Kill (3 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_3",
@@ -5105,6 +5140,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_4",
+            "image": "/api/images/awards/best_action_kill_streak_4.svg",
             "display_name": "Top Domination (4 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_4",
@@ -5115,6 +5151,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_5",
+            "image": "/api/images/awards/best_action_kill_streak_5.svg",
             "display_name": "Top Rampage (5 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_5",
@@ -5125,6 +5162,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_6",
+            "image": "/api/images/awards/best_action_kill_streak_6.svg",
             "display_name": "Top Mega Kill (6 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_6",
@@ -5135,6 +5173,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_7",
+            "image": "/api/images/awards/best_action_kill_streak_7.svg",
             "display_name": "Top Ownage (7 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_7",
@@ -5145,6 +5184,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_8",
+            "image": "/api/images/awards/best_action_kill_streak_8.svg",
             "display_name": "Top Ultra Kill (8 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_8",
@@ -5155,6 +5195,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_9",
+            "image": "/api/images/awards/best_action_kill_streak_9.svg",
             "display_name": "Top Killing Spree (9 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_9",
@@ -5165,6 +5206,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_10",
+            "image": "/api/images/awards/best_action_kill_streak_10.svg",
             "display_name": "Top Monster Kill (10 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_10",
@@ -5175,6 +5217,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_11",
+            "image": "/api/images/awards/best_action_kill_streak_11.svg",
             "display_name": "Top Unstoppable (11 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_11",
@@ -5185,6 +5228,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_12",
+            "image": "/api/images/awards/best_action_kill_streak_12.svg",
             "display_name": "Top God Like (12+ kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_12",
@@ -5195,6 +5239,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_domination",
+            "image": "/api/images/awards/best_action_domination.svg",
             "display_name": "Top Domination today",
             "entity_type": "player",
             "value_expression": "action_domination",
@@ -5205,6 +5250,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_revenge",
+            "image": "/api/images/awards/best_action_revenge.svg",
             "display_name": "Top Revenge today",
             "entity_type": "player",
             "value_expression": "action_revenge",
@@ -5215,6 +5261,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Bundeswehr Advanced Combat Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -5225,6 +5272,7 @@
         {
             "period_kind": "day",
             "award_key": "best_usp_kills",
+            "image": "/api/images/awards/best_usp_kills.svg",
             "display_name": "Most H&K USP .45 Tactical kills today",
             "entity_type": "player",
             "value_expression": "kills_usp",
@@ -5235,6 +5283,7 @@
         {
             "period_kind": "day",
             "award_key": "best_glock_kills",
+            "image": "/api/images/awards/best_glock_kills.svg",
             "display_name": "Most Glock 18 Select Fire kills today",
             "entity_type": "player",
             "value_expression": "kills_glock",
@@ -5245,6 +5294,7 @@
         {
             "period_kind": "day",
             "award_key": "best_deagle_kills",
+            "image": "/api/images/awards/best_deagle_kills.svg",
             "display_name": "Most Desert Eagle .50AE kills today",
             "entity_type": "player",
             "value_expression": "kills_deagle",
@@ -5255,6 +5305,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p228_kills",
+            "image": "/api/images/awards/best_p228_kills.svg",
             "display_name": "Most Sig Sauer P-228 kills today",
             "entity_type": "player",
             "value_expression": "kills_p228",
@@ -5265,6 +5316,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m3_kills",
+            "image": "/api/images/awards/best_m3_kills.svg",
             "display_name": "Most Benelli M3 Super 90 Combat kills today",
             "entity_type": "player",
             "value_expression": "kills_m3",
@@ -5275,6 +5327,7 @@
         {
             "period_kind": "day",
             "award_key": "best_xm1014_kills",
+            "image": "/api/images/awards/best_xm1014_kills.svg",
             "display_name": "Most Benelli/H&K M4 Super 90 XM1014 kills today",
             "entity_type": "player",
             "value_expression": "kills_xm1014",
@@ -5285,6 +5338,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp5navy_kills",
+            "image": "/api/images/awards/best_mp5navy_kills.svg",
             "display_name": "Most H&K MP5-Navy kills today",
             "entity_type": "player",
             "value_expression": "kills_mp5navy",
@@ -5295,6 +5349,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tmp_kills",
+            "image": "/api/images/awards/best_tmp_kills.svg",
             "display_name": "Most Steyr Tactical Machine Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_tmp",
@@ -5305,6 +5360,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p90_kills",
+            "image": "/api/images/awards/best_p90_kills.svg",
             "display_name": "Most FN P90 kills today",
             "entity_type": "player",
             "value_expression": "kills_p90",
@@ -5315,6 +5371,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m4a1_kills",
+            "image": "/api/images/awards/best_m4a1_kills.svg",
             "display_name": "Most Colt M4A1 Carbine kills today",
             "entity_type": "player",
             "value_expression": "kills_m4a1",
@@ -5325,6 +5382,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ak47_kills",
+            "image": "/api/images/awards/best_ak47_kills.svg",
             "display_name": "Most Kalashnikov AK-47 kills today",
             "entity_type": "player",
             "value_expression": "kills_ak47",
@@ -5335,6 +5393,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sg552_kills",
+            "image": "/api/images/awards/best_sg552_kills.svg",
             "display_name": "Most Sig Sauer SG-552 Commando kills today",
             "entity_type": "player",
             "value_expression": "kills_sg552",
@@ -5345,6 +5404,7 @@
         {
             "period_kind": "day",
             "award_key": "best_scout_kills",
+            "image": "/api/images/awards/best_scout_kills.svg",
             "display_name": "Most Steyr Scout kills today",
             "entity_type": "player",
             "value_expression": "kills_scout",
@@ -5355,6 +5415,7 @@
         {
             "period_kind": "day",
             "award_key": "best_awp_kills",
+            "image": "/api/images/awards/best_awp_kills.svg",
             "display_name": "Most Arctic Warfare Magnum (Police) kills today",
             "entity_type": "player",
             "value_expression": "kills_awp",
@@ -5365,6 +5426,7 @@
         {
             "period_kind": "day",
             "award_key": "best_g3sg1_kills",
+            "image": "/api/images/awards/best_g3sg1_kills.svg",
             "display_name": "Most H&K G3/SG1 Sniper Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_g3sg1",
@@ -5375,6 +5437,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m249_kills",
+            "image": "/api/images/awards/best_m249_kills.svg",
             "display_name": "Most M249 PARA Light Machine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_m249",
@@ -5385,6 +5448,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hegrenade_kills",
+            "image": "/api/images/awards/best_hegrenade_kills.svg",
             "display_name": "Most High Explosive Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_hegrenade",
@@ -5395,6 +5459,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flashbang_kills",
+            "image": "/api/images/awards/best_flashbang_kills.svg",
             "display_name": "Most Flashbang kills today",
             "entity_type": "player",
             "value_expression": "kills_flashbang",
@@ -5405,6 +5470,7 @@
         {
             "period_kind": "day",
             "award_key": "best_elite_kills",
+            "image": "/api/images/awards/best_elite_kills.svg",
             "display_name": "Most Dual Beretta 96G Elite kills today",
             "entity_type": "player",
             "value_expression": "kills_elite",
@@ -5415,6 +5481,7 @@
         {
             "period_kind": "day",
             "award_key": "best_aug_kills",
+            "image": "/api/images/awards/best_aug_kills.svg",
             "display_name": "Most Steyr Aug kills today",
             "entity_type": "player",
             "value_expression": "kills_aug",
@@ -5425,6 +5492,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mac10_kills",
+            "image": "/api/images/awards/best_mac10_kills.svg",
             "display_name": "Most Ingram MAC-10 kills today",
             "entity_type": "player",
             "value_expression": "kills_mac10",
@@ -5435,6 +5503,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fiveseven_kills",
+            "image": "/api/images/awards/best_fiveseven_kills.svg",
             "display_name": "Most FN Five-Seven kills today",
             "entity_type": "player",
             "value_expression": "kills_fiveseven",
@@ -5445,6 +5514,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ump45_kills",
+            "image": "/api/images/awards/best_ump45_kills.svg",
             "display_name": "Most H&K UMP45 kills today",
             "entity_type": "player",
             "value_expression": "kills_ump45",
@@ -5455,6 +5525,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sg550_kills",
+            "image": "/api/images/awards/best_sg550_kills.svg",
             "display_name": "Most Sig SG-550 Sniper kills today",
             "entity_type": "player",
             "value_expression": "kills_sg550",
@@ -5465,6 +5536,7 @@
         {
             "period_kind": "day",
             "award_key": "best_famas_kills",
+            "image": "/api/images/awards/best_famas_kills.svg",
             "display_name": "Most Fusil Automatique kills today",
             "entity_type": "player",
             "value_expression": "kills_famas",
@@ -5475,6 +5547,7 @@
         {
             "period_kind": "day",
             "award_key": "best_galil_kills",
+            "image": "/api/images/awards/best_galil_kills.svg",
             "display_name": "Most Galil kills today",
             "entity_type": "player",
             "value_expression": "kills_galil",
@@ -5485,6 +5558,7 @@
         {
             "period_kind": "day",
             "award_key": "best_smokegrenade_projectile_kills",
+            "image": "/api/images/awards/best_smokegrenade_projectile_kills.svg",
             "display_name": "Most Smoke Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_smokegrenade_projectile",
@@ -5495,6 +5569,7 @@
         {
             "period_kind": "day",
             "award_key": "best_prop_physics_kills",
+            "image": "/api/images/awards/best_prop_physics_kills.svg",
             "display_name": "Most Rare Physics kill kills today",
             "entity_type": "player",
             "value_expression": "kills_prop_physics",
@@ -5505,6 +5580,7 @@
         {
             "period_kind": "round",
             "award_key": "best_round_mvp",
+            "image": "/api/images/awards/best_round_mvp.svg",
             "display_name": "Round MVP",
             "entity_type": "player",
             "value_expression": "kills + headshots",
@@ -5514,6 +5590,7 @@
         {
             "period_kind": "day",
             "award_key": "map_of_the_day",
+            "image": "/api/images/awards/map_of_the_day.svg",
             "display_name": "Map of the day",
             "description": "The map that was played the most times today. Ranks the maps themselves, not the players on them.",
             "entity_type": "map",
@@ -5524,6 +5601,7 @@
         {
             "period_kind": "week",
             "award_key": "map_of_the_week",
+            "image": "/api/images/awards/map_of_the_week.svg",
             "display_name": "Map of the week",
             "description": "The map that was played the most times this week.",
             "entity_type": "map",
@@ -5534,6 +5612,7 @@
         {
             "period_kind": "day",
             "award_key": "map_most_rounds",
+            "image": "/api/images/awards/map_most_rounds.svg",
             "display_name": "Most rounds today",
             "description": "The map the most rounds were played on today: a map played twice for a full hour beats one played four times and voted off.",
             "entity_type": "map",
@@ -5544,6 +5623,7 @@
         {
             "period_kind": "day",
             "award_key": "most_playtime",
+            "image": "/api/images/awards/most_playtime.svg",
             "display_name": "Most time played today",
             "description": "Whoever spent the most time playing today (not AFK, not spectating). A session counts when it ends, so somebody still playing is counted on the day they leave.",
             "entity_type": "player",
@@ -5554,6 +5634,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_playtime",
+            "image": "/api/images/awards/weekly_playtime.svg",
             "display_name": "Most time played this week",
             "description": "Whoever spent the most time playing this week (not AFK, not spectating).",
             "entity_type": "player",

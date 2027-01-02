@@ -735,6 +735,7 @@
         {
             "period_kind": "day",
             "award_key": "best_light_katana_kills",
+            "image": "/api/images/awards/best_light_katana_kills.svg",
             "display_name": "Most Light Katana kills today",
             "entity_type": "player",
             "value_expression": "kills_light_katana",
@@ -745,6 +746,7 @@
         {
             "period_kind": "day",
             "award_key": "best_medium_katana_kills",
+            "image": "/api/images/awards/best_medium_katana_kills.svg",
             "display_name": "Most Medium Katana kills today",
             "entity_type": "player",
             "value_expression": "kills_medium_katana",
@@ -755,6 +757,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fatman_fist_kills",
+            "image": "/api/images/awards/best_fatman_fist_kills.svg",
             "display_name": "Most Fatman Fist kills today",
             "entity_type": "player",
             "value_expression": "kills_fatman_fist",
@@ -765,6 +768,7 @@
         {
             "period_kind": "day",
             "award_key": "best_machine_pistol_kills",
+            "image": "/api/images/awards/best_machine_pistol_kills.svg",
             "display_name": "Most Machine Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_machine_pistol",
@@ -775,6 +779,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_kills",
+            "image": "/api/images/awards/best_shotgun_kills.svg",
             "display_name": "Most Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun",
@@ -785,6 +790,7 @@
         {
             "period_kind": "day",
             "award_key": "best_laser_rifle_kills",
+            "image": "/api/images/awards/best_laser_rifle_kills.svg",
             "display_name": "Most Laser Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_laser_rifle",
@@ -795,6 +801,7 @@
         {
             "period_kind": "day",
             "award_key": "best_boltgun_kills",
+            "image": "/api/images/awards/best_boltgun_kills.svg",
             "display_name": "Most Bolt Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_boltgun",
@@ -805,6 +812,7 @@
         {
             "period_kind": "day",
             "award_key": "best_smartlock_pistols_kills",
+            "image": "/api/images/awards/best_smartlock_pistols_kills.svg",
             "display_name": "Most Smartlock Pistols kills today",
             "entity_type": "player",
             "value_expression": "kills_smartlock_pistols",
@@ -815,6 +823,7 @@
         {
             "period_kind": "day",
             "award_key": "best_assault_rifle_kills",
+            "image": "/api/images/awards/best_assault_rifle_kills.svg",
             "display_name": "Most Assault Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_assault_rifle",
@@ -825,6 +834,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_launcher_kills",
+            "image": "/api/images/awards/best_grenade_launcher_kills.svg",
             "display_name": "Most Grenade Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_launcher",
@@ -835,6 +845,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mk_808_rifle_kills",
+            "image": "/api/images/awards/best_mk_808_rifle_kills.svg",
             "display_name": "Most MK-808 Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_mk_808_rifle",
@@ -845,6 +856,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tesla_rifle_kills",
+            "image": "/api/images/awards/best_tesla_rifle_kills.svg",
             "display_name": "Most Tesla Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_tesla_rifle",
@@ -855,6 +867,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rocket_launcher_kills",
+            "image": "/api/images/awards/best_rocket_launcher_kills.svg",
             "display_name": "Most Rocket Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_rocket_launcher",
@@ -865,6 +878,7 @@
         {
             "period_kind": "day",
             "award_key": "best_minigun_kills",
+            "image": "/api/images/awards/best_minigun_kills.svg",
             "display_name": "Most Minigun kills today",
             "entity_type": "player",
             "value_expression": "kills_minigun",
@@ -875,6 +889,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ion_cannon_kills",
+            "image": "/api/images/awards/best_ion_cannon_kills.svg",
             "display_name": "Most Ion Cannon kills today",
             "entity_type": "player",
             "value_expression": "kills_ion_cannon",
@@ -885,6 +900,7 @@
         {
             "period_kind": "day",
             "award_key": "best_basilisk_kills",
+            "image": "/api/images/awards/best_basilisk_kills.svg",
             "display_name": "Most Basilisk kills today",
             "entity_type": "player",
             "value_expression": "kills_basilisk",
@@ -895,6 +911,7 @@
         {
             "period_kind": "day",
             "award_key": "best_frag_grenade_kills",
+            "image": "/api/images/awards/best_frag_grenade_kills.svg",
             "display_name": "Most Frag Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_frag_grenade",
@@ -905,6 +922,7 @@
         {
             "period_kind": "day",
             "award_key": "best_emp_grenade_kills",
+            "image": "/api/images/awards/best_emp_grenade_kills.svg",
             "display_name": "Most EMP Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_emp_grenade",
@@ -915,6 +933,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spider_grenade_kills",
+            "image": "/api/images/awards/best_spider_grenade_kills.svg",
             "display_name": "Most Spider Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_spider_grenade",
@@ -925,6 +944,7 @@
         {
             "period_kind": "day",
             "award_key": "best_cortex_bomb_kills",
+            "image": "/api/images/awards/best_cortex_bomb_kills.svg",
             "display_name": "Most Cortex Bomb kills today",
             "entity_type": "player",
             "value_expression": "kills_cortex_bomb",
@@ -935,6 +955,7 @@
         {
             "period_kind": "day",
             "award_key": "best_leg_boosters_kills",
+            "image": "/api/images/awards/best_leg_boosters_kills.svg",
             "display_name": "Most Leg Boosters kills today",
             "entity_type": "player",
             "value_expression": "kills_leg_boosters",
@@ -945,6 +966,7 @@
         {
             "period_kind": "day",
             "award_key": "best_trap_kills",
+            "image": "/api/images/awards/best_trap_kills.svg",
             "display_name": "Most Trap kills today",
             "entity_type": "player",
             "value_expression": "kills_trap",
@@ -955,6 +977,7 @@
         {
             "period_kind": "day",
             "award_key": "best_turret_kills",
+            "image": "/api/images/awards/best_turret_kills.svg",
             "display_name": "Most Turret kills today",
             "entity_type": "player",
             "value_expression": "kills_turret",

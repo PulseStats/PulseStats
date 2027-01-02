@@ -187,8 +187,10 @@ export function AwardMark({
   size?: "sm" | "md" | "lg";
 }) {
   const href = imageSource(src);
+  // a medal of the packs' own set is its own shape: no box around it
+  const medal = Boolean(href && /\/images\/awards\/[\w-]+\.svg$/.test(href));
   return (
-    <span className={`award-mark ${size}`} title={name}>
+    <span className={`award-mark ${size}${medal ? " medallion" : ""}`} title={name}>
       {href ? (
         <img
           src={href}
@@ -196,6 +198,7 @@ export function AwardMark({
           onError={(event) => {
             // swap to the glyph in place: no state, so a list of fifty tiles costs no re-renders
             event.currentTarget.style.display = "none";
+            event.currentTarget.parentElement?.classList.remove("medallion");
             const glyph = event.currentTarget.nextElementSibling as HTMLElement | null;
             if (glyph) glyph.style.display = "";
           }}

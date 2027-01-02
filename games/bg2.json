@@ -488,6 +488,7 @@
         {
             "period_kind": "day",
             "award_key": "best_brownbess_kills",
+            "image": "/api/images/awards/best_brownbess_kills.svg",
             "display_name": "Most Brown Bess kills today",
             "entity_type": "player",
             "value_expression": "kills_brownbess",
@@ -498,6 +499,7 @@
         {
             "period_kind": "day",
             "award_key": "best_brownbess_bayonet_kills",
+            "image": "/api/images/awards/best_brownbess_bayonet_kills.svg",
             "display_name": "Most Brown Bess - Bayonet kills today",
             "entity_type": "player",
             "value_expression": "kills_brownbess_bayonet",
@@ -508,6 +510,7 @@
         {
             "period_kind": "day",
             "award_key": "best_charleville_kills",
+            "image": "/api/images/awards/best_charleville_kills.svg",
             "display_name": "Most Charleville kills today",
             "entity_type": "player",
             "value_expression": "kills_charleville",
@@ -518,6 +521,7 @@
         {
             "period_kind": "day",
             "award_key": "best_charleville_bayonet_kills",
+            "image": "/api/images/awards/best_charleville_bayonet_kills.svg",
             "display_name": "Most Charleville - Bayonet kills today",
             "entity_type": "player",
             "value_expression": "kills_charleville_bayonet",
@@ -528,6 +532,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hirschf_kills",
+            "image": "/api/images/awards/best_hirschf_kills.svg",
             "display_name": "Most Hirschfaenger kills today",
             "entity_type": "player",
             "value_expression": "kills_hirschf",
@@ -538,6 +543,7 @@
         {
             "period_kind": "day",
             "award_key": "best_jaeger_kills",
+            "image": "/api/images/awards/best_jaeger_kills.svg",
             "display_name": "Most Jaeger Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_jaeger",
@@ -548,6 +554,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -558,6 +565,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pennsylvania_kills",
+            "image": "/api/images/awards/best_pennsylvania_kills.svg",
             "display_name": "Most Pennsylvania kills today",
             "entity_type": "player",
             "value_expression": "kills_pennsylvania",
@@ -568,6 +576,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_a_kills",
+            "image": "/api/images/awards/best_pistol_a_kills.svg",
             "display_name": "Most British Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol_a",
@@ -578,6 +587,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_b_kills",
+            "image": "/api/images/awards/best_pistol_b_kills.svg",
             "display_name": "Most American Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol_b",
@@ -588,6 +598,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sabre_a_kills",
+            "image": "/api/images/awards/best_sabre_a_kills.svg",
             "display_name": "Most British Sabre kills today",
             "entity_type": "player",
             "value_expression": "kills_sabre_a",
@@ -598,6 +609,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sabre_b_kills",
+            "image": "/api/images/awards/best_sabre_b_kills.svg",
             "display_name": "Most American Sabre kills today",
             "entity_type": "player",
             "value_expression": "kills_sabre_b",

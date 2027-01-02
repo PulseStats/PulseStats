@@ -4358,12 +4358,17 @@ a + .dot-label {
 .summary-awards {
   columns: 2;
   font-size: 0.85rem;
+  list-style: none;
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
 }
 
 .summary-awards li {
+  align-items: center;
   break-inside: avoid;
+  display: flex;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
 }
 
 /* a list with many stats is wider than a phone: it scrolls in its own box, not the page (on paper it cannot) */
@@ -5877,6 +5882,16 @@ a + .dot-label {
   height: 68px;
   width: 68px;
 }
+
+/* a medal of the packs' set (pulsestats_images/awards): its own frame is drawn in it, and its detail wants the room */
+.award-mark.medallion { background: none; border: 0; border-radius: 0; overflow: visible; }
+.award-mark.medallion img { object-fit: contain; }
+.award-mark.sm.medallion { height: 36px; width: 36px; }
+.award-mark.md.medallion { height: 54px; width: 54px; }
+.award-mark.lg.medallion { filter: drop-shadow(0 10px 14px rgb(0 0 0 / 35%)); height: 96px; width: 96px; }
+.ceremony-award:has(.medallion) { flex-direction: column; }
+.ceremony-award .award-mark.medallion { filter: drop-shadow(0 10px 14px rgb(0 0 0 / 35%)); height: 92px; width: 92px; }
+.award-given-head .award-mark.medallion { height: 48px; width: 48px; }
 
 /* the rank and the figure at the end of a profile's trophy tile */
 .award-tile-end {
@@ -10053,8 +10068,8 @@ td .message-preview {
 .now-window h2 a { color: var(--text); }
 .now-window-foot { align-items: center; display: flex; gap: var(--space-3); justify-content: space-between; }
 .now-leader { align-items: center; display: inline-flex; gap: var(--space-2); min-width: 0; }
-.now-leader > span:last-child { display: grid; line-height: 1.25; min-width: 0; }
-.now-leader > span:last-child > span { color: var(--text-muted); font-size: var(--fs-xs); }
+.now-leader > span:not(.thumb, .award-mark) { display: grid; line-height: 1.25; min-width: 0; }
+.now-leader > span:not(.thumb, .award-mark) > span { color: var(--text-muted); font-size: var(--fs-xs); }
 .now-map .now-leader { margin-top: var(--space-4); }
 .page-head ~ .play-tiles { margin-bottom: var(--space-4); }
 .played-day { margin-bottom: var(--space-6); }

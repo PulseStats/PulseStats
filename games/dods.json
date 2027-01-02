@@ -1218,6 +1218,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_point_captured",
+            "image": "/api/images/awards/best_action_point_captured.svg",
             "display_name": "Top Captured an area today",
             "entity_type": "player",
             "value_expression": "action_point_captured",
@@ -1228,6 +1229,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_team_point_captured",
+            "image": "/api/images/awards/best_team_action_team_point_captured.svg",
             "display_name": "Top Team captured an area today",
             "entity_type": "team",
             "value_expression": "action_team_point_captured",
@@ -1238,6 +1240,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_capture_blocked",
+            "image": "/api/images/awards/best_action_capture_blocked.svg",
             "display_name": "Top Blocked a capture today",
             "entity_type": "player",
             "value_expression": "action_capture_blocked",
@@ -1248,6 +1251,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_bomb_planted",
+            "image": "/api/images/awards/best_action_bomb_planted.svg",
             "display_name": "Top Planted a bomb today",
             "entity_type": "player",
             "value_expression": "action_bomb_planted",
@@ -1258,6 +1262,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_team_bomb_planted",
+            "image": "/api/images/awards/best_team_action_team_bomb_planted.svg",
             "display_name": "Top Team planted a bomb today",
             "entity_type": "team",
             "value_expression": "action_team_bomb_planted",
@@ -1268,6 +1273,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_bomb_defused",
+            "image": "/api/images/awards/best_action_bomb_defused.svg",
             "display_name": "Top Defused a bomb today",
             "entity_type": "player",
             "value_expression": "action_bomb_defused",
@@ -1278,6 +1284,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_team_bomb_defused",
+            "image": "/api/images/awards/best_team_action_team_bomb_defused.svg",
             "display_name": "Top Team defused a bomb today",
             "entity_type": "team",
             "value_expression": "action_team_bomb_defused",
@@ -1288,6 +1295,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_planter",
+            "image": "/api/images/awards/best_action_killed_planter.svg",
             "display_name": "Top Killed a bomb planter today",
             "entity_type": "player",
             "value_expression": "action_killed_planter",
@@ -1298,6 +1306,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_defuser",
+            "image": "/api/images/awards/best_action_killed_defuser.svg",
             "display_name": "Top Killed a bomb defuser today",
             "entity_type": "player",
             "value_expression": "action_killed_defuser",
@@ -1308,6 +1317,7 @@
         {
             "period_kind": "day",
             "award_key": "best_garand_kills",
+            "image": "/api/images/awards/best_garand_kills.svg",
             "display_name": "Most M1 Garand Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_garand",
@@ -1318,6 +1328,7 @@
         {
             "period_kind": "day",
             "award_key": "best_thompson_kills",
+            "image": "/api/images/awards/best_thompson_kills.svg",
             "display_name": "Most Thompson Submachine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_thompson",
@@ -1328,6 +1339,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bar_kills",
+            "image": "/api/images/awards/best_bar_kills.svg",
             "display_name": "Most BAR Browning Automatic Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_bar",
@@ -1338,6 +1350,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spring_kills",
+            "image": "/api/images/awards/best_spring_kills.svg",
             "display_name": "Most Springfield Rifle with Scope kills today",
             "entity_type": "player",
             "value_expression": "kills_spring",
@@ -1348,6 +1361,7 @@
         {
             "period_kind": "day",
             "award_key": "best_30cal_kills",
+            "image": "/api/images/awards/best_30cal_kills.svg",
             "display_name": "Most .30 Caliber Machine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_30cal",
@@ -1358,6 +1372,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bazooka_kills",
+            "image": "/api/images/awards/best_bazooka_kills.svg",
             "display_name": "Most Bazooka kills today",
             "entity_type": "player",
             "value_expression": "kills_bazooka",
@@ -1368,6 +1383,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m1carbine_kills",
+            "image": "/api/images/awards/best_m1carbine_kills.svg",
             "display_name": "Most M1 Carbine kills today",
             "entity_type": "player",
             "value_expression": "kills_m1carbine",
@@ -1378,6 +1394,7 @@
         {
             "period_kind": "day",
             "award_key": "best_colt_kills",
+            "image": "/api/images/awards/best_colt_kills.svg",
             "display_name": "Most Colt .45 model 1911 kills today",
             "entity_type": "player",
             "value_expression": "kills_colt",
@@ -1388,6 +1405,7 @@
         {
             "period_kind": "day",
             "award_key": "best_amerknife_kills",
+            "image": "/api/images/awards/best_amerknife_kills.svg",
             "display_name": "Most U.S. Issue Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_amerknife",
@@ -1398,6 +1416,7 @@
         {
             "period_kind": "day",
             "award_key": "best_frag_us_kills",
+            "image": "/api/images/awards/best_frag_us_kills.svg",
             "display_name": "Most U.S. Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_frag_us",
@@ -1408,6 +1427,7 @@
         {
             "period_kind": "day",
             "award_key": "best_riflegren_us_kills",
+            "image": "/api/images/awards/best_riflegren_us_kills.svg",
             "display_name": "Most US Rifle Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_riflegren_us",
@@ -1418,6 +1438,7 @@
         {
             "period_kind": "day",
             "award_key": "best_k98_kills",
+            "image": "/api/images/awards/best_k98_kills.svg",
             "display_name": "Most Mauser Kar 98k kills today",
             "entity_type": "player",
             "value_expression": "kills_k98",
@@ -1428,6 +1449,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp40_kills",
+            "image": "/api/images/awards/best_mp40_kills.svg",
             "display_name": "Most MP40 Machine Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_mp40",
@@ -1438,6 +1460,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp44_kills",
+            "image": "/api/images/awards/best_mp44_kills.svg",
             "display_name": "Most MP44 Assault Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_mp44",
@@ -1448,6 +1471,7 @@
         {
             "period_kind": "day",
             "award_key": "best_k98_scoped_kills",
+            "image": "/api/images/awards/best_k98_scoped_kills.svg",
             "display_name": "Most Mauser Karbiner k98 Sniper Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_k98_scoped",
@@ -1458,6 +1482,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mg42_kills",
+            "image": "/api/images/awards/best_mg42_kills.svg",
             "display_name": "Most MG42 Machine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_mg42",
@@ -1468,6 +1493,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pschreck_kills",
+            "image": "/api/images/awards/best_pschreck_kills.svg",
             "display_name": "Most Panzerschreck kills today",
             "entity_type": "player",
             "value_expression": "kills_pschreck",
@@ -1478,6 +1504,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p38_kills",
+            "image": "/api/images/awards/best_p38_kills.svg",
             "display_name": "Most Pistol 38 kills today",
             "entity_type": "player",
             "value_expression": "kills_p38",
@@ -1488,6 +1515,7 @@
         {
             "period_kind": "day",
             "award_key": "best_c96_kills",
+            "image": "/api/images/awards/best_c96_kills.svg",
             "display_name": "Most Pistol c96 kills today",
             "entity_type": "player",
             "value_expression": "kills_c96",
@@ -1498,6 +1526,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spade_kills",
+            "image": "/api/images/awards/best_spade_kills.svg",
             "display_name": "Most Spade Entrenchment Tool kills today",
             "entity_type": "player",
             "value_expression": "kills_spade",
@@ -1508,6 +1537,7 @@
         {
             "period_kind": "day",
             "award_key": "best_frag_ger_kills",
+            "image": "/api/images/awards/best_frag_ger_kills.svg",
             "display_name": "Most German Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_frag_ger",
@@ -1518,6 +1548,7 @@
         {
             "period_kind": "day",
             "award_key": "best_riflegren_ger_kills",
+            "image": "/api/images/awards/best_riflegren_ger_kills.svg",
             "display_name": "Most German Rifle Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_riflegren_ger",
@@ -1528,6 +1559,7 @@
         {
             "period_kind": "day",
             "award_key": "best_punch_kills",
+            "image": "/api/images/awards/best_punch_kills.svg",
             "display_name": "Most Butt Stock Hit kills today",
             "entity_type": "player",
             "value_expression": "kills_punch",

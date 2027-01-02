@@ -3144,6 +3144,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_flag_picked_up",
+            "image": "/api/images/awards/best_action_flag_picked_up.svg",
             "display_name": "Top Picked up the flag today",
             "entity_type": "player",
             "value_expression": "action_flag_picked_up",
@@ -3154,6 +3155,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_flag_captured",
+            "image": "/api/images/awards/best_action_flag_captured.svg",
             "display_name": "Top Captured the flag today",
             "entity_type": "player",
             "value_expression": "action_flag_captured",
@@ -3164,6 +3166,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_flag_defended",
+            "image": "/api/images/awards/best_action_flag_defended.svg",
             "display_name": "Top Defended the flag today",
             "entity_type": "player",
             "value_expression": "action_flag_defended",
@@ -3174,6 +3177,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_flag_dropped",
+            "image": "/api/images/awards/best_action_flag_dropped.svg",
             "display_name": "Top Dropped the flag today",
             "entity_type": "player",
             "value_expression": "action_flag_dropped",
@@ -3184,6 +3188,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_point_captured",
+            "image": "/api/images/awards/best_action_point_captured.svg",
             "display_name": "Top Captured a point today",
             "entity_type": "player",
             "value_expression": "action_point_captured",
@@ -3194,6 +3199,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_capture_blocked",
+            "image": "/api/images/awards/best_action_capture_blocked.svg",
             "display_name": "Top Blocked a capture today",
             "entity_type": "player",
             "value_expression": "action_capture_blocked",
@@ -3204,6 +3210,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_team_point_captured",
+            "image": "/api/images/awards/best_team_action_team_point_captured.svg",
             "display_name": "Top Team captured a point today",
             "entity_type": "team",
             "value_expression": "action_team_point_captured",
@@ -3214,6 +3221,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_built_sentrygun",
+            "image": "/api/images/awards/best_action_built_sentrygun.svg",
             "display_name": "Top Built a sentry gun today",
             "entity_type": "player",
             "value_expression": "action_built_sentrygun",
@@ -3224,6 +3232,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_built_minisentry",
+            "image": "/api/images/awards/best_action_built_minisentry.svg",
             "display_name": "Top Built a mini sentry today",
             "entity_type": "player",
             "value_expression": "action_built_minisentry",
@@ -3234,6 +3243,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_built_dispenser",
+            "image": "/api/images/awards/best_action_built_dispenser.svg",
             "display_name": "Top Built a dispenser today",
             "entity_type": "player",
             "value_expression": "action_built_dispenser",
@@ -3244,6 +3254,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_built_teleporter",
+            "image": "/api/images/awards/best_action_built_teleporter.svg",
             "display_name": "Top Built a teleporter today",
             "entity_type": "player",
             "value_expression": "action_built_teleporter",
@@ -3254,6 +3265,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_sapper_placed",
+            "image": "/api/images/awards/best_action_sapper_placed.svg",
             "display_name": "Top Placed a sapper today",
             "entity_type": "player",
             "value_expression": "action_sapper_placed",
@@ -3264,6 +3276,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_sentrygun",
+            "image": "/api/images/awards/best_action_destroyed_sentrygun.svg",
             "display_name": "Top Destroyed a sentry gun today",
             "entity_type": "player",
             "value_expression": "action_destroyed_sentrygun",
@@ -3274,6 +3287,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_minisentry",
+            "image": "/api/images/awards/best_action_destroyed_minisentry.svg",
             "display_name": "Top Destroyed a mini sentry today",
             "entity_type": "player",
             "value_expression": "action_destroyed_minisentry",
@@ -3284,6 +3298,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_dispenser",
+            "image": "/api/images/awards/best_action_destroyed_dispenser.svg",
             "display_name": "Top Destroyed a dispenser today",
             "entity_type": "player",
             "value_expression": "action_destroyed_dispenser",
@@ -3294,6 +3309,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_destroyed_teleporter",
+            "image": "/api/images/awards/best_action_destroyed_teleporter.svg",
             "display_name": "Top Destroyed a teleporter today",
             "entity_type": "player",
             "value_expression": "action_destroyed_teleporter",
@@ -3304,6 +3320,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_sapper_removed",
+            "image": "/api/images/awards/best_action_sapper_removed.svg",
             "display_name": "Top Removed a sapper today",
             "entity_type": "player",
             "value_expression": "action_sapper_removed",
@@ -3314,6 +3331,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_assist",
+            "image": "/api/images/awards/best_action_kill_assist.svg",
             "display_name": "Top Kill assist today",
             "entity_type": "player",
             "value_expression": "action_kill_assist",
@@ -3324,6 +3342,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_assist_medic",
+            "image": "/api/images/awards/best_action_kill_assist_medic.svg",
             "display_name": "Top Kill assist as a medic today",
             "entity_type": "player",
             "value_expression": "action_kill_assist_medic",
@@ -3334,6 +3353,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_charge_deployed",
+            "image": "/api/images/awards/best_action_charge_deployed.svg",
             "display_name": "Top Deployed an ubercharge today",
             "entity_type": "player",
             "value_expression": "action_charge_deployed",
@@ -3344,6 +3364,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_backstab",
+            "image": "/api/images/awards/best_action_backstab.svg",
             "display_name": "Top Backstab today",
             "entity_type": "player",
             "value_expression": "action_backstab",
@@ -3354,6 +3375,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_first_blood",
+            "image": "/api/images/awards/best_action_first_blood.svg",
             "display_name": "Top First blood today",
             "entity_type": "player",
             "value_expression": "action_first_blood",
@@ -3364,6 +3386,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_crit_kill",
+            "image": "/api/images/awards/best_action_crit_kill.svg",
             "display_name": "Top Critical kill today",
             "entity_type": "player",
             "value_expression": "action_crit_kill",
@@ -3374,6 +3397,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_killed_charged_medic",
+            "image": "/api/images/awards/best_action_killed_charged_medic.svg",
             "display_name": "Top Killed a charged medic today",
             "entity_type": "player",
             "value_expression": "action_killed_charged_medic",
@@ -3384,6 +3408,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_mvp_1",
+            "image": "/api/images/awards/best_action_mvp_1.svg",
             "display_name": "Top MVP #1 today",
             "entity_type": "player",
             "value_expression": "action_mvp_1",
@@ -3394,6 +3419,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_mvp_2",
+            "image": "/api/images/awards/best_action_mvp_2.svg",
             "display_name": "Top MVP #2 today",
             "entity_type": "player",
             "value_expression": "action_mvp_2",
@@ -3404,6 +3430,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_mvp_3",
+            "image": "/api/images/awards/best_action_mvp_3.svg",
             "display_name": "Top MVP #3 today",
             "entity_type": "player",
             "value_expression": "action_mvp_3",
@@ -3414,6 +3441,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_sandvich_stolen",
+            "image": "/api/images/awards/best_action_sandvich_stolen.svg",
             "display_name": "Top Stole a sandvich today",
             "entity_type": "player",
             "value_expression": "action_sandvich_stolen",
@@ -3424,6 +3452,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_stun",
+            "image": "/api/images/awards/best_action_stun.svg",
             "display_name": "Top Stunned a player today",
             "entity_type": "player",
             "value_expression": "action_stun",
@@ -3434,6 +3463,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_jarate",
+            "image": "/api/images/awards/best_action_jarate.svg",
             "display_name": "Top Jarated a player today",
             "entity_type": "player",
             "value_expression": "action_jarate",
@@ -3444,6 +3474,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_extinguished_teammate",
+            "image": "/api/images/awards/best_action_extinguished_teammate.svg",
             "display_name": "Top Extinguished a teammate today",
             "entity_type": "player",
             "value_expression": "action_extinguished_teammate",
@@ -3454,6 +3485,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_teleporter_used",
+            "image": "/api/images/awards/best_action_teleporter_used.svg",
             "display_name": "Top Teleported a teammate today",
             "entity_type": "player",
             "value_expression": "action_teleporter_used",
@@ -3464,6 +3496,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_defended_medic",
+            "image": "/api/images/awards/best_action_defended_medic.svg",
             "display_name": "Top Defended a medic today",
             "entity_type": "player",
             "value_expression": "action_defended_medic",
@@ -3474,6 +3507,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_buff_deployed",
+            "image": "/api/images/awards/best_action_buff_deployed.svg",
             "display_name": "Top Deployed a banner today",
             "entity_type": "player",
             "value_expression": "action_buff_deployed",
@@ -3484,6 +3518,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_escort_score",
+            "image": "/api/images/awards/best_action_escort_score.svg",
             "display_name": "Top Escorted the cart today",
             "entity_type": "player",
             "value_expression": "action_escort_score",
@@ -3494,6 +3529,7 @@
         {
             "period_kind": "day",
             "award_key": "best_scattergun_kills",
+            "image": "/api/images/awards/best_scattergun_kills.svg",
             "display_name": "Most Scatter Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_scattergun",
@@ -3504,6 +3540,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_scout_kills",
+            "image": "/api/images/awards/best_pistol_scout_kills.svg",
             "display_name": "Most Scout Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol_scout",
@@ -3514,6 +3551,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bat_kills",
+            "image": "/api/images/awards/best_bat_kills.svg",
             "display_name": "Most Bat kills today",
             "entity_type": "player",
             "value_expression": "kills_bat",
@@ -3524,6 +3562,7 @@
         {
             "period_kind": "day",
             "award_key": "best_force_a_nature_kills",
+            "image": "/api/images/awards/best_force_a_nature_kills.svg",
             "display_name": "Most Force-A-Nature kills today",
             "entity_type": "player",
             "value_expression": "kills_force_a_nature",
@@ -3534,6 +3573,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sandman_kills",
+            "image": "/api/images/awards/best_sandman_kills.svg",
             "display_name": "Most The Sandman kills today",
             "entity_type": "player",
             "value_expression": "kills_sandman",
@@ -3544,6 +3584,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tf_projectile_rocket_kills",
+            "image": "/api/images/awards/best_tf_projectile_rocket_kills.svg",
             "display_name": "Most Rocket Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_tf_projectile_rocket",
@@ -3554,6 +3595,7 @@
         {
             "period_kind": "day",
             "award_key": "best_rocketlauncher_directhit_kills",
+            "image": "/api/images/awards/best_rocketlauncher_directhit_kills.svg",
             "display_name": "Most Direct Hit kills today",
             "entity_type": "player",
             "value_expression": "kills_rocketlauncher_directhit",
@@ -3564,6 +3606,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_soldier_kills",
+            "image": "/api/images/awards/best_shotgun_soldier_kills.svg",
             "display_name": "Most Soldier Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun_soldier",
@@ -3574,6 +3617,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shovel_kills",
+            "image": "/api/images/awards/best_shovel_kills.svg",
             "display_name": "Most Shovel kills today",
             "entity_type": "player",
             "value_expression": "kills_shovel",
@@ -3584,6 +3628,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flamethrower_kills",
+            "image": "/api/images/awards/best_flamethrower_kills.svg",
             "display_name": "Most Flamethrower kills today",
             "entity_type": "player",
             "value_expression": "kills_flamethrower",
@@ -3594,6 +3639,7 @@
         {
             "period_kind": "day",
             "award_key": "best_backburner_kills",
+            "image": "/api/images/awards/best_backburner_kills.svg",
             "display_name": "Most Backburner kills today",
             "entity_type": "player",
             "value_expression": "kills_backburner",
@@ -3604,6 +3650,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_pyro_kills",
+            "image": "/api/images/awards/best_shotgun_pyro_kills.svg",
             "display_name": "Most Pyro Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun_pyro",
@@ -3614,6 +3661,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flaregun_kills",
+            "image": "/api/images/awards/best_flaregun_kills.svg",
             "display_name": "Most Flaregun kills today",
             "entity_type": "player",
             "value_expression": "kills_flaregun",
@@ -3624,6 +3672,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fireaxe_kills",
+            "image": "/api/images/awards/best_fireaxe_kills.svg",
             "display_name": "Most Fire Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_fireaxe",
@@ -3634,6 +3683,7 @@
         {
             "period_kind": "day",
             "award_key": "best_axtinguisher_kills",
+            "image": "/api/images/awards/best_axtinguisher_kills.svg",
             "display_name": "Most Axtinguisher kills today",
             "entity_type": "player",
             "value_expression": "kills_axtinguisher",
@@ -3644,6 +3694,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tf_projectile_pipe_kills",
+            "image": "/api/images/awards/best_tf_projectile_pipe_kills.svg",
             "display_name": "Most Grenade Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_tf_projectile_pipe",
@@ -3654,6 +3705,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tf_projectile_pipe_remote_kills",
+            "image": "/api/images/awards/best_tf_projectile_pipe_remote_kills.svg",
             "display_name": "Most Stickybomb Launcher kills today",
             "entity_type": "player",
             "value_expression": "kills_tf_projectile_pipe_remote",
@@ -3664,6 +3716,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bottle_kills",
+            "image": "/api/images/awards/best_bottle_kills.svg",
             "display_name": "Most Bottle kills today",
             "entity_type": "player",
             "value_expression": "kills_bottle",
@@ -3674,6 +3727,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sword_kills",
+            "image": "/api/images/awards/best_sword_kills.svg",
             "display_name": "Most Eyelander kills today",
             "entity_type": "player",
             "value_expression": "kills_sword",
@@ -3684,6 +3738,7 @@
         {
             "period_kind": "day",
             "award_key": "best_minigun_kills",
+            "image": "/api/images/awards/best_minigun_kills.svg",
             "display_name": "Most Minigun (Sasha) kills today",
             "entity_type": "player",
             "value_expression": "kills_minigun",
@@ -3694,6 +3749,7 @@
         {
             "period_kind": "day",
             "award_key": "best_natascha_kills",
+            "image": "/api/images/awards/best_natascha_kills.svg",
             "display_name": "Most Minigun (Natascha) kills today",
             "entity_type": "player",
             "value_expression": "kills_natascha",
@@ -3704,6 +3760,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_hwg_kills",
+            "image": "/api/images/awards/best_shotgun_hwg_kills.svg",
             "display_name": "Most Heavy Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun_hwg",
@@ -3714,6 +3771,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fists_kills",
+            "image": "/api/images/awards/best_fists_kills.svg",
             "display_name": "Most Fists kills today",
             "entity_type": "player",
             "value_expression": "kills_fists",
@@ -3724,6 +3782,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shotgun_primary_kills",
+            "image": "/api/images/awards/best_shotgun_primary_kills.svg",
             "display_name": "Most Engy Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_shotgun_primary",
@@ -3734,6 +3793,7 @@
         {
             "period_kind": "day",
             "award_key": "best_frontier_justice_kills",
+            "image": "/api/images/awards/best_frontier_justice_kills.svg",
             "display_name": "Most Frontier Justice kills today",
             "entity_type": "player",
             "value_expression": "kills_frontier_justice",
@@ -3744,6 +3804,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_kills",
+            "image": "/api/images/awards/best_pistol_kills.svg",
             "display_name": "Most Engy Pistol kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol",
@@ -3754,6 +3815,7 @@
         {
             "period_kind": "day",
             "award_key": "best_wrench_kills",
+            "image": "/api/images/awards/best_wrench_kills.svg",
             "display_name": "Most Wrench kills today",
             "entity_type": "player",
             "value_expression": "kills_wrench",
@@ -3764,6 +3826,7 @@
         {
             "period_kind": "day",
             "award_key": "best_robot_arm_kills",
+            "image": "/api/images/awards/best_robot_arm_kills.svg",
             "display_name": "Most Gunslinger kills today",
             "entity_type": "player",
             "value_expression": "kills_robot_arm",
@@ -3774,6 +3837,7 @@
         {
             "period_kind": "day",
             "award_key": "best_obj_sentrygun_kills",
+            "image": "/api/images/awards/best_obj_sentrygun_kills.svg",
             "display_name": "Most Sentry Gun (Level 1) kills today",
             "entity_type": "player",
             "value_expression": "kills_obj_sentrygun",
@@ -3784,6 +3848,7 @@
         {
             "period_kind": "day",
             "award_key": "best_obj_sentrygun2_kills",
+            "image": "/api/images/awards/best_obj_sentrygun2_kills.svg",
             "display_name": "Most Sentry Gun (Level 2) kills today",
             "entity_type": "player",
             "value_expression": "kills_obj_sentrygun2",
@@ -3794,6 +3859,7 @@
         {
             "period_kind": "day",
             "award_key": "best_obj_sentrygun3_kills",
+            "image": "/api/images/awards/best_obj_sentrygun3_kills.svg",
             "display_name": "Most Sentry Gun (Level 3) kills today",
             "entity_type": "player",
             "value_expression": "kills_obj_sentrygun3",
@@ -3804,6 +3870,7 @@
         {
             "period_kind": "day",
             "award_key": "best_obj_minisentry_kills",
+            "image": "/api/images/awards/best_obj_minisentry_kills.svg",
             "display_name": "Most Sentry Gun (Mini) kills today",
             "entity_type": "player",
             "value_expression": "kills_obj_minisentry",
@@ -3814,6 +3881,7 @@
         {
             "period_kind": "day",
             "award_key": "best_syringegun_medic_kills",
+            "image": "/api/images/awards/best_syringegun_medic_kills.svg",
             "display_name": "Most Syringe Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_syringegun_medic",
@@ -3824,6 +3892,7 @@
         {
             "period_kind": "day",
             "award_key": "best_blutsauger_kills",
+            "image": "/api/images/awards/best_blutsauger_kills.svg",
             "display_name": "Most Blutsauger kills today",
             "entity_type": "player",
             "value_expression": "kills_blutsauger",
@@ -3834,6 +3903,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bonesaw_kills",
+            "image": "/api/images/awards/best_bonesaw_kills.svg",
             "display_name": "Most Bone Saw kills today",
             "entity_type": "player",
             "value_expression": "kills_bonesaw",
@@ -3844,6 +3914,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ubersaw_kills",
+            "image": "/api/images/awards/best_ubersaw_kills.svg",
             "display_name": "Most Ubersaw kills today",
             "entity_type": "player",
             "value_expression": "kills_ubersaw",
@@ -3854,6 +3925,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sniperrifle_kills",
+            "image": "/api/images/awards/best_sniperrifle_kills.svg",
             "display_name": "Most Sniper Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_sniperrifle",
@@ -3864,6 +3936,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tf_projectile_arrow_kills",
+            "image": "/api/images/awards/best_tf_projectile_arrow_kills.svg",
             "display_name": "Most Huntsman kills today",
             "entity_type": "player",
             "value_expression": "kills_tf_projectile_arrow",
@@ -3874,6 +3947,7 @@
         {
             "period_kind": "day",
             "award_key": "best_smg_kills",
+            "image": "/api/images/awards/best_smg_kills.svg",
             "display_name": "Most Submachine Gun kills today",
             "entity_type": "player",
             "value_expression": "kills_smg",
@@ -3884,6 +3958,7 @@
         {
             "period_kind": "day",
             "award_key": "best_club_kills",
+            "image": "/api/images/awards/best_club_kills.svg",
             "display_name": "Most Kukri kills today",
             "entity_type": "player",
             "value_expression": "kills_club",
@@ -3894,6 +3969,7 @@
         {
             "period_kind": "day",
             "award_key": "best_revolver_kills",
+            "image": "/api/images/awards/best_revolver_kills.svg",
             "display_name": "Most Revolver kills today",
             "entity_type": "player",
             "value_expression": "kills_revolver",
@@ -3904,6 +3980,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ambassador_kills",
+            "image": "/api/images/awards/best_ambassador_kills.svg",
             "display_name": "Most Ambassador kills today",
             "entity_type": "player",
             "value_expression": "kills_ambassador",
@@ -3914,6 +3991,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -3924,6 +4002,7 @@
         {
             "period_kind": "day",
             "award_key": "best_telefrag_kills",
+            "image": "/api/images/awards/best_telefrag_kills.svg",
             "display_name": "Most Telefrag kills today",
             "entity_type": "player",
             "value_expression": "kills_telefrag",

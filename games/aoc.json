@@ -896,6 +896,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flamberge_kills",
+            "image": "/api/images/awards/best_flamberge_kills.svg",
             "display_name": "Most Flamberge kills today",
             "entity_type": "player",
             "value_expression": "kills_flamberge",
@@ -906,6 +907,7 @@
         {
             "period_kind": "day",
             "award_key": "best_longsword_kills",
+            "image": "/api/images/awards/best_longsword_kills.svg",
             "display_name": "Most Longsword kills today",
             "entity_type": "player",
             "value_expression": "kills_longsword",
@@ -916,6 +918,7 @@
         {
             "period_kind": "day",
             "award_key": "best_glaive_kills",
+            "image": "/api/images/awards/best_glaive_kills.svg",
             "display_name": "Most Glaive kills today",
             "entity_type": "player",
             "value_expression": "kills_glaive",
@@ -926,6 +929,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dual_daggers_kills",
+            "image": "/api/images/awards/best_dual_daggers_kills.svg",
             "display_name": "Most Dual Daggers kills today",
             "entity_type": "player",
             "value_expression": "kills_dual_daggers",
@@ -936,6 +940,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flamberge_kite_shield_kills",
+            "image": "/api/images/awards/best_flamberge_kite_shield_kills.svg",
             "display_name": "Most Flamberge & Kite Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_flamberge_kite_shield",
@@ -946,6 +951,7 @@
         {
             "period_kind": "day",
             "award_key": "best_chivalry_kills",
+            "image": "/api/images/awards/best_chivalry_kills.svg",
             "display_name": "Most Chivalry kills today",
             "entity_type": "player",
             "value_expression": "kills_chivalry",
@@ -956,6 +962,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shortsword_kills",
+            "image": "/api/images/awards/best_shortsword_kills.svg",
             "display_name": "Most Shortsword kills today",
             "entity_type": "player",
             "value_expression": "kills_shortsword",
@@ -966,6 +973,7 @@
         {
             "period_kind": "day",
             "award_key": "best_warhammer_kills",
+            "image": "/api/images/awards/best_warhammer_kills.svg",
             "display_name": "Most Warhammer kills today",
             "entity_type": "player",
             "value_expression": "kills_warhammer",
@@ -976,6 +984,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mace_kills",
+            "image": "/api/images/awards/best_mace_kills.svg",
             "display_name": "Most Mace kills today",
             "entity_type": "player",
             "value_expression": "kills_mace",
@@ -986,6 +995,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mace_buckler_kills",
+            "image": "/api/images/awards/best_mace_buckler_kills.svg",
             "display_name": "Most Mace & Buckler kills today",
             "entity_type": "player",
             "value_expression": "kills_mace_buckler",
@@ -996,6 +1006,7 @@
         {
             "period_kind": "day",
             "award_key": "best_broadsword_evil_shield_kills",
+            "image": "/api/images/awards/best_broadsword_evil_shield_kills.svg",
             "display_name": "Most Mason Broadsword & Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_broadsword_evil_shield",
@@ -1006,6 +1017,7 @@
         {
             "period_kind": "day",
             "award_key": "best_crossbow_kills",
+            "image": "/api/images/awards/best_crossbow_kills.svg",
             "display_name": "Most Crossbow kills today",
             "entity_type": "player",
             "value_expression": "kills_crossbow",
@@ -1016,6 +1028,7 @@
         {
             "period_kind": "day",
             "award_key": "best_longbow_kills",
+            "image": "/api/images/awards/best_longbow_kills.svg",
             "display_name": "Most Longbow kills today",
             "entity_type": "player",
             "value_expression": "kills_longbow",
@@ -1026,6 +1039,7 @@
         {
             "period_kind": "day",
             "award_key": "best_longsword_kite_shield_kills",
+            "image": "/api/images/awards/best_longsword_kite_shield_kills.svg",
             "display_name": "Most Longsword & Kite Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_longsword_kite_shield",
@@ -1036,6 +1050,7 @@
         {
             "period_kind": "day",
             "award_key": "best_broadsword_good_shield_kills",
+            "image": "/api/images/awards/best_broadsword_good_shield_kills.svg",
             "display_name": "Most Knights Broadsword & Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_broadsword_good_shield",
@@ -1046,6 +1061,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hatchet_kills",
+            "image": "/api/images/awards/best_hatchet_kills.svg",
             "display_name": "Most Hatchet kills today",
             "entity_type": "player",
             "value_expression": "kills_hatchet",
@@ -1056,6 +1072,7 @@
         {
             "period_kind": "day",
             "award_key": "best_double_axe_kills",
+            "image": "/api/images/awards/best_double_axe_kills.svg",
             "display_name": "Most Battle Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_double_axe",
@@ -1066,6 +1083,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flail_evil_shield_kills",
+            "image": "/api/images/awards/best_flail_evil_shield_kills.svg",
             "display_name": "Most Mason Flail & Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_flail_evil_shield",
@@ -1076,6 +1094,7 @@
         {
             "period_kind": "day",
             "award_key": "best_flail_good_shield_kills",
+            "image": "/api/images/awards/best_flail_good_shield_kills.svg",
             "display_name": "Most Knights Flail & Shield kills today",
             "entity_type": "player",
             "value_expression": "kills_flail_good_shield",
@@ -1086,6 +1105,7 @@
         {
             "period_kind": "day",
             "award_key": "best_javelin_kills",
+            "image": "/api/images/awards/best_javelin_kills.svg",
             "display_name": "Most Javelin kills today",
             "entity_type": "player",
             "value_expression": "kills_javelin",
@@ -1096,6 +1116,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spear_buckler_kills",
+            "image": "/api/images/awards/best_spear_buckler_kills.svg",
             "display_name": "Most Spear & Buckler kills today",
             "entity_type": "player",
             "value_expression": "kills_spear_buckler",
@@ -1106,6 +1127,7 @@
         {
             "period_kind": "day",
             "award_key": "best_dagger_kills",
+            "image": "/api/images/awards/best_dagger_kills.svg",
             "display_name": "Most Dagger kills today",
             "entity_type": "player",
             "value_expression": "kills_dagger",
@@ -1116,6 +1138,7 @@
         {
             "period_kind": "day",
             "award_key": "best_broadsword_kills",
+            "image": "/api/images/awards/best_broadsword_kills.svg",
             "display_name": "Most Broadsword kills today",
             "entity_type": "player",
             "value_expression": "kills_broadsword",
@@ -1126,6 +1149,7 @@
         {
             "period_kind": "day",
             "award_key": "best_throwing_knife_kills",
+            "image": "/api/images/awards/best_throwing_knife_kills.svg",
             "display_name": "Most Throwing Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_throwing_knife",
@@ -1136,6 +1160,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spiked_mace_kills",
+            "image": "/api/images/awards/best_spiked_mace_kills.svg",
             "display_name": "Most Spiked Mace kills today",
             "entity_type": "player",
             "value_expression": "kills_spiked_mace",
@@ -1146,6 +1171,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spiked_mace_buckler_kills",
+            "image": "/api/images/awards/best_spiked_mace_buckler_kills.svg",
             "display_name": "Most Spiked Mace & Buckler kills today",
             "entity_type": "player",
             "value_expression": "kills_spiked_mace_buckler",
@@ -1156,6 +1182,7 @@
         {
             "period_kind": "day",
             "award_key": "best_halberd_kills",
+            "image": "/api/images/awards/best_halberd_kills.svg",
             "display_name": "Most Halberd kills today",
             "entity_type": "player",
             "value_expression": "kills_halberd",
@@ -1166,6 +1193,7 @@
         {
             "period_kind": "day",
             "award_key": "best_oil_pot_kills",
+            "image": "/api/images/awards/best_oil_pot_kills.svg",
             "display_name": "Most Oil Pot kills today",
             "entity_type": "player",
             "value_expression": "kills_oil_pot",
@@ -1176,6 +1204,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fists_kills",
+            "image": "/api/images/awards/best_fists_kills.svg",
             "display_name": "Most Fists kills today",
             "entity_type": "player",
             "value_expression": "kills_fists",
@@ -1186,6 +1215,7 @@
         {
             "period_kind": "day",
             "award_key": "best_throwing_axe_kills",
+            "image": "/api/images/awards/best_throwing_axe_kills.svg",
             "display_name": "Most Throwing Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_throwing_axe",

@@ -4012,6 +4012,8 @@ class PeriodAwardWinnerTests(AwardShowcaseBase):
         await self.play_a_map()                                      # leaves the next map's period open
         detail = (await self.web.get("/api/servers/test1/periods/%d" % self.pm.open["map"].id)).json()
         self.assertTrue(detail["is_open"])
+        # the award's own picture as well as the winner's, as a stored award has it
+        self.assertTrue(all("award_image" in pending and "description" in pending for pending in detail["pending_awards"]))
         for pending in detail["pending_awards"]:
             self.assertIn("image", pending)
             self.assertIn("image_fit", pending)

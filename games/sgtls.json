@@ -666,6 +666,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p90_kills",
+            "image": "/api/images/awards/best_p90_kills.svg",
             "display_name": "Most FN Herstal P-90 Red Dot / FN-H P-90RD kills today",
             "entity_type": "player",
             "value_expression": "kills_p90",
@@ -676,6 +677,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pistol_kills",
+            "image": "/api/images/awards/best_pistol_kills.svg",
             "display_name": "Most Beretta M92F-s kills today",
             "entity_type": "player",
             "value_expression": "kills_pistol",
@@ -686,6 +688,7 @@
         {
             "period_kind": "day",
             "award_key": "best_knife_kills",
+            "image": "/api/images/awards/best_knife_kills.svg",
             "display_name": "Most Combat Knife kills today",
             "entity_type": "player",
             "value_expression": "kills_knife",
@@ -696,6 +699,7 @@
         {
             "period_kind": "day",
             "award_key": "best_staff_blast_kills",
+            "image": "/api/images/awards/best_staff_blast_kills.svg",
             "display_name": "Most Staff Weapon kills today",
             "entity_type": "player",
             "value_expression": "kills_staff_blast",
@@ -706,6 +710,7 @@
         {
             "period_kind": "day",
             "award_key": "best_p90d_kills",
+            "image": "/api/images/awards/best_p90d_kills.svg",
             "display_name": "Most FN Herstal P-90 w/ Disruptor kills today",
             "entity_type": "player",
             "value_expression": "kills_p90d",
@@ -716,6 +721,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hdevice_kills",
+            "image": "/api/images/awards/best_hdevice_kills.svg",
             "display_name": "Most Hand Device / Ribbon Device kills today",
             "entity_type": "player",
             "value_expression": "kills_hdevice",
@@ -726,6 +732,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tac_pulse_kills",
+            "image": "/api/images/awards/best_tac_pulse_kills.svg",
             "display_name": "Most Tac (turrent) kills today",
             "entity_type": "player",
             "value_expression": "kills_tac_pulse",
@@ -736,6 +743,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tac_projectile_kills",
+            "image": "/api/images/awards/best_tac_projectile_kills.svg",
             "display_name": "Most Tac (bomb) kills today",
             "entity_type": "player",
             "value_expression": "kills_tac_projectile",
@@ -746,6 +754,7 @@
         {
             "period_kind": "day",
             "award_key": "best_c4_charge_kills",
+            "image": "/api/images/awards/best_c4_charge_kills.svg",
             "display_name": "Most C4 kills today",
             "entity_type": "player",
             "value_expression": "kills_c4_charge",
@@ -756,6 +765,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_projectile_kills",
+            "image": "/api/images/awards/best_grenade_projectile_kills.svg",
             "display_name": "Most M67 Frag Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_projectile",
@@ -766,6 +776,7 @@
         {
             "period_kind": "day",
             "award_key": "best_g36_kills",
+            "image": "/api/images/awards/best_g36_kills.svg",
             "display_name": "Most H&K G-36 kills today",
             "entity_type": "player",
             "value_expression": "kills_g36",
@@ -776,6 +787,7 @@
         {
             "period_kind": "day",
             "award_key": "best_kull_blast_kills",
+            "image": "/api/images/awards/best_kull_blast_kills.svg",
             "display_name": "Most Kull Warrior Staff Device kills today",
             "entity_type": "player",
             "value_expression": "kills_kull_blast",
@@ -786,6 +798,7 @@
         {
             "period_kind": "day",
             "award_key": "best_suicide_bomb_kills",
+            "image": "/api/images/awards/best_suicide_bomb_kills.svg",
             "display_name": "Most Goa'uld Suicide Bomb kills today",
             "entity_type": "player",
             "value_expression": "kills_suicide_bomb",
@@ -796,6 +809,7 @@
         {
             "period_kind": "day",
             "award_key": "best_kullblaster_kills",
+            "image": "/api/images/awards/best_kullblaster_kills.svg",
             "display_name": "Most Kull Warrior Staff Device (blast) kills today",
             "entity_type": "player",
             "value_expression": "kills_kullblaster",
@@ -806,6 +820,7 @@
         {
             "period_kind": "day",
             "award_key": "best_staff_kills",
+            "image": "/api/images/awards/best_staff_kills.svg",
             "display_name": "Most Staff Weapon Melee kills today",
             "entity_type": "player",
             "value_expression": "kills_staff",
@@ -816,6 +831,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zat_blast_kills",
+            "image": "/api/images/awards/best_zat_blast_kills.svg",
             "display_name": "Most Zat kills today",
             "entity_type": "player",
             "value_expression": "kills_zat_blast",
@@ -826,6 +842,7 @@
         {
             "period_kind": "day",
             "award_key": "best_awp_kills",
+            "image": "/api/images/awards/best_awp_kills.svg",
             "display_name": "Most AWP Rifle kills today",
             "entity_type": "player",
             "value_expression": "kills_awp",
@@ -836,6 +853,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_kills",
+            "image": "/api/images/awards/best_grenade_kills.svg",
             "display_name": "Most M67 Frag Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade",
@@ -846,6 +864,7 @@
         {
             "period_kind": "day",
             "award_key": "best_zat_kills",
+            "image": "/api/images/awards/best_zat_kills.svg",
             "display_name": "Most Zat (splash) kills today",
             "entity_type": "player",
             "value_expression": "kills_zat",
@@ -856,6 +875,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tac_kills",
+            "image": "/api/images/awards/best_tac_kills.svg",
             "display_name": "Most Tac (splash) kills today",
             "entity_type": "player",
             "value_expression": "kills_tac",

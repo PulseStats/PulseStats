@@ -2281,6 +2281,7 @@
         {
             "period_kind": "map",
             "award_key": "best_killer",
+            "image": "/api/images/awards/best_killer.svg",
             "display_name": "Best killer",
             "entity_type": "player",
             "value_expression": "kills",
@@ -2289,6 +2290,7 @@
         {
             "period_kind": "day",
             "award_key": "player_of_the_day",
+            "image": "/api/images/awards/player_of_the_day.svg",
             "display_name": "Player of the day",
             "entity_type": "player",
             "value_expression": "kills + headshots",
@@ -2297,6 +2299,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_killer",
+            "image": "/api/images/awards/weekly_killer.svg",
             "display_name": "Killer of the week",
             "entity_type": "player",
             "value_expression": "kills",
@@ -2305,6 +2308,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_climber",
+            "image": "/api/images/awards/weekly_climber.svg",
             "display_name": "Most skill gained this week",
             "entity_type": "player",
             "value_expression": "skill"
@@ -2312,6 +2316,7 @@
         {
             "period_kind": "day",
             "award_key": "most_killer",
+            "image": "/api/images/awards/most_killer.svg",
             "display_name": "Most kills today",
             "entity_type": "player",
             "value_expression": "kills",
@@ -2322,6 +2327,7 @@
         {
             "period_kind": "day",
             "award_key": "most_deaths",
+            "image": "/api/images/awards/most_deaths.svg",
             "display_name": "Most deaths today",
             "entity_type": "player",
             "value_expression": "deaths",
@@ -2332,6 +2338,7 @@
         {
             "period_kind": "day",
             "award_key": "best_headshots",
+            "image": "/api/images/awards/best_headshots.svg",
             "display_name": "Most headshots today",
             "entity_type": "player",
             "value_expression": "headshots",
@@ -2342,6 +2349,7 @@
         {
             "period_kind": "day",
             "award_key": "most_suicides",
+            "image": "/api/images/awards/most_suicides.svg",
             "display_name": "Most suicides today",
             "entity_type": "player",
             "value_expression": "suicides",
@@ -2352,6 +2360,7 @@
         {
             "period_kind": "day",
             "award_key": "most_teamkills",
+            "image": "/api/images/awards/most_teamkills.svg",
             "display_name": "Most team kills today",
             "entity_type": "player",
             "value_expression": "teamkills",
@@ -2362,6 +2371,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_points",
+            "image": "/api/images/awards/best_team_points.svg",
             "display_name": "Most team points today",
             "entity_type": "team",
             "value_expression": "team_points",
@@ -2372,6 +2382,7 @@
         {
             "period_kind": "day",
             "award_key": "best_team_action_round_win",
+            "image": "/api/images/awards/best_team_action_round_win.svg",
             "display_name": "Most rounds won today",
             "entity_type": "team",
             "value_expression": "action_round_win",
@@ -2382,6 +2393,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_headshot",
+            "image": "/api/images/awards/best_action_headshot.svg",
             "display_name": "Top Headshot today",
             "entity_type": "player",
             "value_expression": "action_headshot",
@@ -2392,6 +2404,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_2",
+            "image": "/api/images/awards/best_action_kill_streak_2.svg",
             "display_name": "Top Double Kill (2 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_2",
@@ -2402,6 +2415,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_3",
+            "image": "/api/images/awards/best_action_kill_streak_3.svg",
             "display_name": "Top Triple Kill (3 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_3",
@@ -2412,6 +2426,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_4",
+            "image": "/api/images/awards/best_action_kill_streak_4.svg",
             "display_name": "Top Domination (4 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_4",
@@ -2422,6 +2437,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_5",
+            "image": "/api/images/awards/best_action_kill_streak_5.svg",
             "display_name": "Top Rampage (5 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_5",
@@ -2432,6 +2448,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_6",
+            "image": "/api/images/awards/best_action_kill_streak_6.svg",
             "display_name": "Top Mega Kill (6 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_6",
@@ -2442,6 +2459,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_7",
+            "image": "/api/images/awards/best_action_kill_streak_7.svg",
             "display_name": "Top Ownage (7 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_7",
@@ -2452,6 +2470,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_8",
+            "image": "/api/images/awards/best_action_kill_streak_8.svg",
             "display_name": "Top Ultra Kill (8 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_8",
@@ -2462,6 +2481,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_9",
+            "image": "/api/images/awards/best_action_kill_streak_9.svg",
             "display_name": "Top Killing Spree (9 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_9",
@@ -2472,6 +2492,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_10",
+            "image": "/api/images/awards/best_action_kill_streak_10.svg",
             "display_name": "Top Monster Kill (10 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_10",
@@ -2482,6 +2503,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_11",
+            "image": "/api/images/awards/best_action_kill_streak_11.svg",
             "display_name": "Top Unstoppable (11 kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_11",
@@ -2492,6 +2514,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_kill_streak_12",
+            "image": "/api/images/awards/best_action_kill_streak_12.svg",
             "display_name": "Top God Like (12+ kills) today",
             "entity_type": "player",
             "value_expression": "action_kill_streak_12",
@@ -2502,6 +2525,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_domination",
+            "image": "/api/images/awards/best_action_domination.svg",
             "display_name": "Top Domination today",
             "entity_type": "player",
             "value_expression": "action_domination",
@@ -2512,6 +2536,7 @@
         {
             "period_kind": "day",
             "award_key": "best_action_revenge",
+            "image": "/api/images/awards/best_action_revenge.svg",
             "display_name": "Top Revenge today",
             "entity_type": "player",
             "value_expression": "action_revenge",
@@ -2522,6 +2547,7 @@
         {
             "period_kind": "round",
             "award_key": "best_round_mvp",
+            "image": "/api/images/awards/best_round_mvp.svg",
             "display_name": "Round MVP",
             "entity_type": "player",
             "value_expression": "kills + headshots",
@@ -2531,6 +2557,7 @@
         {
             "period_kind": "day",
             "award_key": "map_of_the_day",
+            "image": "/api/images/awards/map_of_the_day.svg",
             "display_name": "Map of the day",
             "description": "The map that was played the most times today. Ranks the maps themselves, not the players on them.",
             "entity_type": "map",
@@ -2541,6 +2568,7 @@
         {
             "period_kind": "week",
             "award_key": "map_of_the_week",
+            "image": "/api/images/awards/map_of_the_week.svg",
             "display_name": "Map of the week",
             "description": "The map that was played the most times this week.",
             "entity_type": "map",
@@ -2551,6 +2579,7 @@
         {
             "period_kind": "day",
             "award_key": "map_most_rounds",
+            "image": "/api/images/awards/map_most_rounds.svg",
             "display_name": "Most rounds today",
             "description": "The map the most rounds were played on today: a map played twice for a full hour beats one played four times and voted off.",
             "entity_type": "map",
@@ -2561,6 +2590,7 @@
         {
             "period_kind": "day",
             "award_key": "most_playtime",
+            "image": "/api/images/awards/most_playtime.svg",
             "display_name": "Most time played today",
             "description": "Whoever spent the most time playing today (not AFK, not spectating). A session counts when it ends, so somebody still playing is counted on the day they leave.",
             "entity_type": "player",
@@ -2571,6 +2601,7 @@
         {
             "period_kind": "week",
             "award_key": "weekly_playtime",
+            "image": "/api/images/awards/weekly_playtime.svg",
             "display_name": "Most time played this week",
             "description": "Whoever spent the most time playing this week (not AFK, not spectating).",
             "entity_type": "player",

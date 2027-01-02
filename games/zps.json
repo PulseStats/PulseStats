@@ -994,6 +994,7 @@
         {
             "period_kind": "day",
             "award_key": "best_arms_kills",
+            "image": "/api/images/awards/best_arms_kills.svg",
             "display_name": "Most Zombie kills today",
             "entity_type": "player",
             "value_expression": "kills_arms",
@@ -1004,6 +1005,7 @@
         {
             "period_kind": "day",
             "award_key": "best_carrierarms_kills",
+            "image": "/api/images/awards/best_carrierarms_kills.svg",
             "display_name": "Most Carrier kills today",
             "entity_type": "player",
             "value_expression": "kills_carrierarms",
@@ -1014,6 +1016,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ak47_kills",
+            "image": "/api/images/awards/best_ak47_kills.svg",
             "display_name": "Most AK-47 kills today",
             "entity_type": "player",
             "value_expression": "kills_ak47",
@@ -1024,6 +1027,7 @@
         {
             "period_kind": "day",
             "award_key": "best_mp5_kills",
+            "image": "/api/images/awards/best_mp5_kills.svg",
             "display_name": "Most MP5 kills today",
             "entity_type": "player",
             "value_expression": "kills_mp5",
@@ -1034,6 +1038,7 @@
         {
             "period_kind": "day",
             "award_key": "best_revolver_kills",
+            "image": "/api/images/awards/best_revolver_kills.svg",
             "display_name": "Most Revolver kills today",
             "entity_type": "player",
             "value_expression": "kills_revolver",
@@ -1044,6 +1049,7 @@
         {
             "period_kind": "day",
             "award_key": "best_glock_kills",
+            "image": "/api/images/awards/best_glock_kills.svg",
             "display_name": "Most Glock 17 kills today",
             "entity_type": "player",
             "value_expression": "kills_glock",
@@ -1054,6 +1060,7 @@
         {
             "period_kind": "day",
             "award_key": "best_glock18c_kills",
+            "image": "/api/images/awards/best_glock18c_kills.svg",
             "display_name": "Most Glock 18c kills today",
             "entity_type": "player",
             "value_expression": "kills_glock18c",
@@ -1064,6 +1071,7 @@
         {
             "period_kind": "day",
             "award_key": "best_ppk_kills",
+            "image": "/api/images/awards/best_ppk_kills.svg",
             "display_name": "Most Walther PPK kills today",
             "entity_type": "player",
             "value_expression": "kills_ppk",
@@ -1074,6 +1082,7 @@
         {
             "period_kind": "day",
             "award_key": "best_usp_kills",
+            "image": "/api/images/awards/best_usp_kills.svg",
             "display_name": "Most Heckler & Kock USP kills today",
             "entity_type": "player",
             "value_expression": "kills_usp",
@@ -1084,6 +1093,7 @@
         {
             "period_kind": "day",
             "award_key": "best_870_kills",
+            "image": "/api/images/awards/best_870_kills.svg",
             "display_name": "Most Remington 870 kills today",
             "entity_type": "player",
             "value_expression": "kills_870",
@@ -1094,6 +1104,7 @@
         {
             "period_kind": "day",
             "award_key": "best_supershorty_kills",
+            "image": "/api/images/awards/best_supershorty_kills.svg",
             "display_name": "Most Mossberg Super Shorty kills today",
             "entity_type": "player",
             "value_expression": "kills_supershorty",
@@ -1104,6 +1115,7 @@
         {
             "period_kind": "day",
             "award_key": "best_grenade_frag_kills",
+            "image": "/api/images/awards/best_grenade_frag_kills.svg",
             "display_name": "Most Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_grenade_frag",
@@ -1114,6 +1126,7 @@
         {
             "period_kind": "day",
             "award_key": "best_sledgehammer_kills",
+            "image": "/api/images/awards/best_sledgehammer_kills.svg",
             "display_name": "Most Sledgehammer kills today",
             "entity_type": "player",
             "value_expression": "kills_sledgehammer",
@@ -1124,6 +1137,7 @@
         {
             "period_kind": "day",
             "award_key": "best_crowbar_kills",
+            "image": "/api/images/awards/best_crowbar_kills.svg",
             "display_name": "Most Crowbar kills today",
             "entity_type": "player",
             "value_expression": "kills_crowbar",
@@ -1134,6 +1148,7 @@
         {
             "period_kind": "day",
             "award_key": "best_chair_kills",
+            "image": "/api/images/awards/best_chair_kills.svg",
             "display_name": "Most Chair kills today",
             "entity_type": "player",
             "value_expression": "kills_chair",
@@ -1144,6 +1159,7 @@
         {
             "period_kind": "day",
             "award_key": "best_keyboard_kills",
+            "image": "/api/images/awards/best_keyboard_kills.svg",
             "display_name": "Most Keyboard kills today",
             "entity_type": "player",
             "value_expression": "kills_keyboard",
@@ -1154,6 +1170,7 @@
         {
             "period_kind": "day",
             "award_key": "best_plank_kills",
+            "image": "/api/images/awards/best_plank_kills.svg",
             "display_name": "Most Wooden Plank kills today",
             "entity_type": "player",
             "value_expression": "kills_plank",
@@ -1164,6 +1181,7 @@
         {
             "period_kind": "day",
             "award_key": "best_shovel_kills",
+            "image": "/api/images/awards/best_shovel_kills.svg",
             "display_name": "Most Shovel kills today",
             "entity_type": "player",
             "value_expression": "kills_shovel",
@@ -1174,6 +1192,7 @@
         {
             "period_kind": "day",
             "award_key": "best_golf_kills",
+            "image": "/api/images/awards/best_golf_kills.svg",
             "display_name": "Most Golf Club kills today",
             "entity_type": "player",
             "value_expression": "kills_golf",
@@ -1184,6 +1203,7 @@
         {
             "period_kind": "day",
             "award_key": "best_machete_kills",
+            "image": "/api/images/awards/best_machete_kills.svg",
             "display_name": "Most Machete kills today",
             "entity_type": "player",
             "value_expression": "kills_machete",
@@ -1194,6 +1214,7 @@
         {
             "period_kind": "day",
             "award_key": "best_fryingpan_kills",
+            "image": "/api/images/awards/best_fryingpan_kills.svg",
             "display_name": "Most Frying Pan kills today",
             "entity_type": "player",
             "value_expression": "kills_fryingpan",
@@ -1204,6 +1225,7 @@
         {
             "period_kind": "day",
             "award_key": "best_spanner_kills",
+            "image": "/api/images/awards/best_spanner_kills.svg",
             "display_name": "Most Wrench kills today",
             "entity_type": "player",
             "value_expression": "kills_spanner",
@@ -1214,6 +1236,7 @@
         {
             "period_kind": "day",
             "award_key": "best_axe_kills",
+            "image": "/api/images/awards/best_axe_kills.svg",
             "display_name": "Most Axe kills today",
             "entity_type": "player",
             "value_expression": "kills_axe",
@@ -1224,6 +1247,7 @@
         {
             "period_kind": "day",
             "award_key": "best_tireiron_kills",
+            "image": "/api/images/awards/best_tireiron_kills.svg",
             "display_name": "Most Tire Iron kills today",
             "entity_type": "player",
             "value_expression": "kills_tireiron",
@@ -1234,6 +1258,7 @@
         {
             "period_kind": "day",
             "award_key": "best_hammer_kills",
+            "image": "/api/images/awards/best_hammer_kills.svg",
             "display_name": "Most Hammer kills today",
             "entity_type": "player",
             "value_expression": "kills_hammer",
@@ -1244,6 +1269,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pot_kills",
+            "image": "/api/images/awards/best_pot_kills.svg",
             "display_name": "Most Pot kills today",
             "entity_type": "player",
             "value_expression": "kills_pot",
@@ -1254,6 +1280,7 @@
         {
             "period_kind": "day",
             "award_key": "best_physics_kills",
+            "image": "/api/images/awards/best_physics_kills.svg",
             "display_name": "Most Physics kills today",
             "entity_type": "player",
             "value_expression": "kills_physics",
@@ -1264,6 +1291,7 @@
         {
             "period_kind": "day",
             "award_key": "best_torque_kills",
+            "image": "/api/images/awards/best_torque_kills.svg",
             "display_name": "Most Torque kills today",
             "entity_type": "player",
             "value_expression": "kills_torque",
@@ -1274,6 +1302,7 @@
         {
             "period_kind": "day",
             "award_key": "best_winchester_kills",
+            "image": "/api/images/awards/best_winchester_kills.svg",
             "display_name": "Most Winchester Double Barreled Shotgun kills today",
             "entity_type": "player",
             "value_expression": "kills_winchester",
@@ -1284,6 +1313,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bat_aluminum_kills",
+            "image": "/api/images/awards/best_bat_aluminum_kills.svg",
             "display_name": "Most Bat (Aluminum) kills today",
             "entity_type": "player",
             "value_expression": "kills_bat_aluminum",
@@ -1294,6 +1324,7 @@
         {
             "period_kind": "day",
             "award_key": "best_bat_wood_kills",
+            "image": "/api/images/awards/best_bat_wood_kills.svg",
             "display_name": "Most Bat (Wood) kills today",
             "entity_type": "player",
             "value_expression": "kills_bat_wood",
@@ -1304,6 +1335,7 @@
         {
             "period_kind": "day",
             "award_key": "best_m4_kills",
+            "image": "/api/images/awards/best_m4_kills.svg",
             "display_name": "Most M4 kills today",
             "entity_type": "player",
             "value_expression": "kills_m4",
@@ -1314,6 +1346,7 @@
         {
             "period_kind": "day",
             "award_key": "best_pipe_kills",
+            "image": "/api/images/awards/best_pipe_kills.svg",
             "display_name": "Most Pipe kills today",
             "entity_type": "player",
             "value_expression": "kills_pipe",
@@ -1324,6 +1357,7 @@
         {
             "period_kind": "day",
             "award_key": "best_slam_kills",
+            "image": "/api/images/awards/best_slam_kills.svg",
             "display_name": "Most IED kills today",
             "entity_type": "player",
             "value_expression": "kills_slam",
