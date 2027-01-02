@@ -1695,6 +1695,28 @@
         },
         {
             "entity_type": "map",
+            "info_key": "fixed_cooldown",
+            "display_name": "Fixed cooldown (maps)",
+            "description": "The cooldown it is given each time it is played, in maps. It does not go down: what is left now is Cooldown (maps). From Mapchooser Extended's config (pulsestats_mce).",
+            "value_config": {
+                "section": "nomination",
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "map",
+            "info_key": "fixed_cooldown_time",
+            "display_name": "Fixed cooldown (time)",
+            "description": "The cooldown it is given each time it is played, in time, on a server that gives maps one. It does not go down: when it ends is Cooldown ends. From Mapchooser Extended's config (pulsestats_mce).",
+            "value_config": {
+                "section": "nomination",
+                "type": "duration",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "map",
             "info_key": "cooldown_maps",
             "display_name": "Cooldown (maps)",
             "description": "Maps to play before it can come back. From Mapchooser Extended (pulsestats_mce).",

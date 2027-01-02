@@ -156,6 +156,29 @@ class RankingColumnsTests(WebBase):
         self.assertEqual((await order("players", (A, B), sort_info="badge"))[0], [B, A])
         self.assertEqual((await order("players", (A, B), sort_info="badge", order="asc"))[0], [A, B])
 
+    async def test_a_type_ranks_by_how_many_players_prefer_each_one(self):
+        from unittest import mock
+
+        from pulsestats.api.web.favourites import FavouriteHolders
+        weapons = self.server.entity_manager.get_entity_type(code="weapon")
+        for name in ("w_a", "w_b", "w_c"):
+            await self.server.entity_manager.declare_entity(weapons, name, {})
+        await self.server.flush()
+        holders = [FavouriteHolders("weapon", "Favourite weapon", "weapon", {"w_b": [1, 2, 3], "w_c": [4]})]
+        with mock.patch("pulsestats.api.web.favourites.favourite_holders", mock.AsyncMock(return_value=holders)):
+            for tab in ("entities", "leaderboard"):
+                with self.subTest(tab=tab):
+                    url = f"/api/servers/test1/entity-types/weapon/{tab}"
+                    payload = (await self.web.get(url, sort_favourite="weapon", limit=200)).json()
+                    self.assertEqual(payload["sorted_by_favourite"], "weapon")
+                    names = [row["target_name"] for row in payload["items"]]
+                    self.assertEqual(names[:2], ["w_b", "w_c"])
+                    self.assertIn("w_a", names)                                       # nobody's favourite, last
+                    worst = (await self.web.get(url, sort_favourite="weapon", order="asc", limit=200)).json()["items"]
+                    self.assertEqual([row["target_name"] for row in worst][-2:], ["w_c", "w_b"])
+                    self.assertEqual((await self.web.get(url, sort_favourite="nope")).status, 400)
+            self.assertEqual((await self.web.get("/api/servers/test1/entity-types/map/entities", sort_favourite="weapon")).status, 400)
+
     async def test_a_reader_cannot_add_a_hidden_stat(self):
         self.server.entity_manager.player_entity_type.stats["suicides"].is_hidden = True
         self.assertNotIn("stat:suicides", keys((await self.web.get(PLAYERS, columns="suicides")).json()))

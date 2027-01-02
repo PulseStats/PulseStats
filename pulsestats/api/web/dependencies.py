@@ -213,6 +213,11 @@ SORT_INFO = Query(None, max_length=64, description="Rank by this info instead of
                                                    "place on the ladder; the ones without it come last")
 
 
+SORT_FAVOURITE = Query(None, max_length=64, description="Rank by how many players have each one as their favourite: the "
+                                                        "favourite's name (`group` of GET .../players/favourites: weapon, "
+                                                        "map), one that is about this type")
+
+
 def sortable_info(entity_type: Any, info_key: str | None, include_hidden: bool) -> Any:
     """The info ?sort_info= names, None without one; a hidden one is none of the viewer's."""
     if not info_key:

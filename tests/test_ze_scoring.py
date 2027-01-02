@@ -840,13 +840,15 @@ class ScoringTests(ZeServer):
             {"entity_type": "map", "entities": [{"target_name": "ze_test", "display_name": "Test", "infos": {
                 "description": "A test", "tier": "3", "min_players": 30, "max_players": 0,
                 "nominate_hours": "22:00 - 09:30", "nominate_only": "VIP", "max_extends": 3, "extend_minutes": 15,
-                "cooldown_maps": 20, "available_at": 0}}]},
+                "cooldown_maps": 20, "available_at": 0, "fixed_cooldown": 60, "fixed_cooldown_time": 18000}}]},
         ):
             reply = await self.client.request({"method": "push", "push": {"type": "entity", **push}})
             self.assertTrue(reply["success"], reply)
             self.assertEqual([one for one in reply["data"]["results"] if "error" in one], [])
         self.assertEqual(self.entity("map", "ze_test").display_name, "Test")
         self.assertEqual(self.entity("map", "ze_test").get_info_value("tier"), "3")
+        self.assertEqual([self.entity("map", "ze_test").get_info_value(key)
+                          for key in ("fixed_cooldown", "fixed_cooldown_time", "cooldown_maps")], [60, 18000, 20])
 
 
 

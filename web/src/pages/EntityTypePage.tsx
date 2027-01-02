@@ -18,6 +18,7 @@ import type {
   InfoColumn,
   EntityTypeDetail,
   EntityTypeSummary,
+  FavouriteHolders,
   InfoDefinition,
   LeaderboardRow,
   ListedStat,
@@ -92,6 +93,8 @@ const PLAYERS_COUNT_SORT = "players_count";
 
 /** The sort key of the info a type of groups is ranked by (what a badge needs, `ranked_by_info`). */
 const INFO_SORT = "info:";
+/** The sort key of a "Favourite of" column: ranked by how many players prefer each one (`?sort_favourite=`). */
+const FAVOURITE_SORT = "favourite:";
 
 /** The tooltip of a combined value: how it was put together, and what it is per player when it is a sum. */
 function combinedTitle(combined: CombinedStat | undefined): string | undefined {
@@ -230,7 +233,9 @@ export default function EntityTypePage() {
   const [choosingExtra, toggleExtra, extraDrawn] = useExtraPanel();
   // ranked by one of its infos (a map's cooldown), which a stat then is not
   const infoSort = params.get("sort_info") ?? "";
-  const stat = infoSort ? "" : (params.get("stat") ?? "");
+  // ...or by how many players have each one as their favourite
+  const favouriteSort = infoSort ? "" : (params.get("sort_favourite") ?? "");
+  const stat = infoSort || favouriteSort ? "" : (params.get("stat") ?? "");
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
   const playersStat = params.get("players_stat") ?? "";
   // countries only: ranked by how many players are from each, the Players column's own sort (#269)
@@ -318,6 +323,7 @@ export default function EntityTypePage() {
       stat: StatDefinition;
       /** the info it is ranked by instead of the stat (?sort_info=) */
       sorted_by_info?: string | null;
+      sorted_by_favourite?: string | null;
       stats?: StatColumn[];
       infos?: InfoColumn[];
       columns?: ColumnRef[];
@@ -332,6 +338,7 @@ export default function EntityTypePage() {
       order: filters.order,
       columns: extra,
       sort_info: infoSort || undefined,
+      sort_favourite: favouriteSort || undefined,
       // the search and the filters of the Entities tab; what they find keeps its place in the whole ranking
       search: debounced || undefined,
       min_value: stat ? filters.minValue || undefined : undefined,
@@ -361,6 +368,7 @@ export default function EntityTypePage() {
       /** ...or by how many players each has, or by a number of its own (a badge's `needed`): the type's default. */
       sorted_by_players_count?: boolean;
       sorted_by_info?: string | null;
+      sorted_by_favourite?: string | null;
       /** The period the listing is narrowed to with `?period=` (#273), null without one. */
       period?: Period | null;
     }
@@ -374,6 +382,7 @@ export default function EntityTypePage() {
       players_how: playersHow || undefined,
       columns: extra,
       sort_info: infoSort || undefined,
+      sort_favourite: favouriteSort || undefined,
       order: filters.order,
       min_value: stat ? filters.minValue || undefined : undefined,
       max_value: stat ? filters.maxValue || undefined : undefined,
@@ -437,7 +446,13 @@ export default function EntityTypePage() {
 
   /** Rank by an info - a map's cooldown, a badge's need - instead of by a stat. */
   function setInfoSort(key: string) {
-    setUrl({ stat: "", players_stat: "", by_players_count: "", players_how: "", sort_info: key, around: "" });
+    setUrl({ stat: "", players_stat: "", by_players_count: "", players_how: "", sort_favourite: "", sort_info: key, around: "" });
+    setOffset(0);
+  }
+
+  /** Rank by how many players have each one as their favourite. */
+  function setFavouriteSort(group: string) {
+    setUrl({ stat: "", players_stat: "", by_players_count: "", players_how: "", sort_info: "", sort_favourite: group, around: "" });
     setOffset(0);
   }
 
@@ -452,6 +467,7 @@ export default function EntityTypePage() {
       // a group's member column is its average or its total: clicking it ranks by that figure
       players_how: nextPlayersHow,
       sort_info: "",
+      sort_favourite: "",
     });
     setOffset(0);
   }
@@ -638,7 +654,17 @@ export default function EntityTypePage() {
   const favouriteHeads: Column[] = favouriteHolders.map((holders) => ({
     label: `${favouriteLabel(holders)} of`,
     align: "right",
+    sort: `${FAVOURITE_SORT}${holders.group}`,
   }));
+  const favouriteRankedList = Boolean(entities.data?.sorted_by_favourite) && !isCountry;
+  const rankedFavourite = favouriteHolders.find((holders) => holders.group === ranking.data?.sorted_by_favourite);
+  const preferring = (holders: FavouriteHolders, targetName: string) =>
+    holders.entities.find((entity) => entity.target_name === targetName)?.players ?? 0;
+  /** A row of the table with its "Favourite of" cells: last, or right after the name while it is ranked by one. */
+  const withFavourites = <T,>(plan: { kind: string; key: string }[], cells: T[], favourites: T[], ranked: boolean): T[] => {
+    const at = ranked ? plan.findIndex((column) => column.kind === "builtin" && column.key === "name") + 1 : cells.length;
+    return [...cells.slice(0, at), ...favourites, ...cells.slice(at)];
+  };
   const favouriteCells = (targetName: string) =>
     favouriteHolders.map((holders) => (
       <td key={`favourite-${holders.group}`} className="numeric">
@@ -841,7 +867,9 @@ export default function EntityTypePage() {
    * mark on "First seen" while the page was ordered by something else entirely.
    */
   const sortState: SortState = {
-    by: rankedInfo
+    by: entities.data?.sorted_by_favourite
+      ? `${FAVOURITE_SORT}${entities.data.sorted_by_favourite}`
+      : rankedInfo
       ? `${INFO_SORT}${rankedInfo.info_key}`
       : rankedByCount
       ? PLAYERS_COUNT_SORT
@@ -854,6 +882,7 @@ export default function EntityTypePage() {
     onSort: (by, desc) => {
       if (by === PLAYERS_COUNT_SORT) setStat("", "", true);
       else if (by?.startsWith(INFO_SORT)) setInfoSort(by.slice(INFO_SORT.length));
+      else if (by?.startsWith(FAVOURITE_SORT)) setFavouriteSort(by.slice(FAVOURITE_SORT.length));
       else if (by?.startsWith(PLAYERS_SORT)) {
         // "players.avg:kills" / "players.total:kills" from a group's member columns, "players.kills" otherwise
         const [how, key] = by.slice(PLAYERS_SORT.length).split(":");
@@ -871,12 +900,15 @@ export default function EntityTypePage() {
    * lowest first (`?order=asc`). A computed stat (a KPD) ranks too: the API computes it for every candidate.
    */
   const rankingSort: SortState = {
-    by: ranking.data?.sorted_by_info
+    by: ranking.data?.sorted_by_favourite
+      ? `${FAVOURITE_SORT}${ranking.data.sorted_by_favourite}`
+      : ranking.data?.sorted_by_info
       ? `${INFO_SORT}${ranking.data.sorted_by_info}`
       : (ranking.data?.stat.stat_key ?? (stat || null)),
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
       if (by?.startsWith(INFO_SORT)) setInfoSort(by.slice(INFO_SORT.length));
+      else if (by?.startsWith(FAVOURITE_SORT)) setFavouriteSort(by.slice(FAVOURITE_SORT.length));
       else setStat(by ?? "");
       setFilters({ ...filters, order: desc ? "desc" : "asc" });
       setOffset(0);
@@ -1058,8 +1090,14 @@ export default function EntityTypePage() {
           <SearchPicker
             className="input-filter"
             ariaLabel={tab === "ranking" ? "Rank by which stat" : "Sort by which stat"}
-            value={infoSort ? `${INFO_SORT}${infoSort}` : stat}
-            onChange={(next) => (next.startsWith(INFO_SORT) ? setInfoSort(next.slice(INFO_SORT.length)) : setStat(next))}
+            value={infoSort ? `${INFO_SORT}${infoSort}` : favouriteSort ? `${FAVOURITE_SORT}${favouriteSort}` : stat}
+            onChange={(next) =>
+              next.startsWith(INFO_SORT)
+                ? setInfoSort(next.slice(INFO_SORT.length))
+                : next.startsWith(FAVOURITE_SORT)
+                  ? setFavouriteSort(next.slice(FAVOURITE_SORT.length))
+                  : setStat(next)
+            }
             emptyLabel={
               tab === "ranking"
                 ? (part ? part.main_stat : detail.default_leaderboard_stat)
@@ -1068,6 +1106,12 @@ export default function EntityTypePage() {
                 : "Newest first"
             }
             options={[
+              ...favouriteHolders.map((holders) => ({
+                value: `${FAVOURITE_SORT}${holders.group}`,
+                label: `${favouriteLabel(holders)} of the most players`,
+                key: "",
+                group: "Favourites",
+              })),
               ...statOptions(sortable, "Stats"),
               ...infoOptions(detail.infos, "Infos").map((one) => ({ ...one, key: one.value, value: `${INFO_SORT}${one.value}` })),
             ]}
@@ -1225,6 +1269,7 @@ export default function EntityTypePage() {
             title={
               ranking.data
                 ? `Top by ${
+                    (rankedFavourite && "how many players prefer it") ??
                     (ranking.data.infos ?? []).find((info) => info.info_key === ranking.data!.sorted_by_info)?.display_name ??
                     ranking.data.stat.display_name
                   }`
@@ -1256,8 +1301,14 @@ export default function EntityTypePage() {
                       fit: detail.image_fit,
                       value: (
                         <>
-                          {formatTypedValue(row.value, ranking.data?.stat.type)}{" "}
-                          <span className="muted">{ranking.data?.stat.display_name}</span>
+                          {rankedFavourite
+                            ? preferring(rankedFavourite, row.target_name).toLocaleString()
+                            : formatTypedValue(row.value, ranking.data?.stat.type)}{" "}
+                          <span className="muted">
+                            {rankedFavourite
+                              ? preferring(rankedFavourite, row.target_name) === 1 ? "player" : "players"
+                              : ranking.data?.stat.display_name}
+                          </span>
                         </>
                       ),
                     }))}
@@ -1267,7 +1318,7 @@ export default function EntityTypePage() {
                   // every column in the admin's order (Columns), or the defaults: the rank, the name, the ranked
                   // stat, the other main stats, the infos the pack put in the ranking (#274), last seen. Every
                   // stat column (the ranked one too) ranks by itself when its header is clicked, computed or not.
-                  columns={[...rankingPlan.map((column) => ({
+                  columns={withFavourites(rankingPlan, rankingPlan.map((column): Column => ({
                     label:
                       column.kind === "stat"
                         ? column.stat.display_name
@@ -1300,13 +1351,13 @@ export default function EntityTypePage() {
                           : column.kind === "info"
                             ? `${INFO_SORT}${column.key}`
                             : undefined,
-                  })), ...favouriteHeads]}
+                  })), favouriteHeads, Boolean(rankedFavourite))}
                   sort={rankingSort}
                   empty={(ranking.data?.items ?? []).length === 0}
                 >
                   {(ranking.data?.items ?? []).map((row) => (
                     <tr key={row.target_name}>
-                      {rankingPlan.map((ordered) => withBar((() => {
+                      {withFavourites(rankingPlan, rankingPlan.map((ordered) => withBar((() => {
                         if (ordered.kind === "builtin") {
                           switch (ordered.key) {
                             case "rank":
@@ -1401,8 +1452,7 @@ export default function EntityTypePage() {
                             )}
                           </td>
                         );
-                      })(), rankingBars[columnKey(ordered)], row.bars?.[columnKey(ordered)]))}
-                      {favouriteCells(row.target_name)}
+                      })(), rankingBars[columnKey(ordered)], row.bars?.[columnKey(ordered)])), favouriteCells(row.target_name), Boolean(rankedFavourite))}
                     </tr>
                   ))}
                 </Table>
@@ -1554,8 +1604,8 @@ export default function EntityTypePage() {
                     // it), the main stats, the infos, first seen and last change. A country's own columns (#152,
                     // #162) come before the dates, and the admin's badge and actions close the row.
                     columns={[
-                      ...entityHeads,
-                      ...favouriteHeads,
+                      // a group's block is several heads: nothing is a favourite of a group, so they stay last there
+                      ...withFavourites(entityPlan, entityHeads, favouriteHeads, favouriteRankedList),
                       // the "in memory" badge: a schema author's column (#224)
                       ...(schemaEditor ? [{ label: "" }] : []),
                       ...(rowActions ? [{ label: "" }] : []),
@@ -1569,7 +1619,7 @@ export default function EntityTypePage() {
                         id={`entity-row-${row.id}`}
                         className={around && String(row.id) === around ? "row-target" : undefined}
                       >
-                        {entityPlan.map((ordered) => withBar((() => {
+                        {withFavourites(entityPlan, entityPlan.map((ordered) => withBar((() => {
                           if (ordered.kind === "group") {
                             return [
                               ...(isCountry
@@ -1703,8 +1753,7 @@ export default function EntityTypePage() {
                             </td>
                           );
                         })(), ordered.kind === "group" ? undefined : entityBars[columnKey(ordered)],
-                          ordered.kind === "group" ? undefined : row.bars?.[columnKey(ordered)]))}
-                        {favouriteCells(row.target_name)}
+                          ordered.kind === "group" ? undefined : row.bars?.[columnKey(ordered)])), favouriteCells(row.target_name), favouriteRankedList)}
                         {schemaEditor && <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>}
                         {rowActions && (
                           <td className="shrink">

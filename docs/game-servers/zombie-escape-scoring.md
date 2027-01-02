@@ -192,6 +192,10 @@ decides what a round win pays.
 **Only for** contains `Leader` (or `VIP`, `Admin`), **Only for** is empty (the maps anybody may nominate), **Players
 needed** is at most 30, **Tier** is Extreme. The search is in the address, so it is a link to share.
 
+**The cooldown, twice.** **Fixed cooldown (maps)** and **Fixed cooldown (time)** are the one a map is given each time it is
+played: its own `Cooldown` and `CooldownTime` in `mapchooser_extended.cfg`, or `mce_exclude` and `mce_exclude_time`, as
+`mce_cooldown_mode` uses them. They do not go down. **Cooldown (maps)** and **Cooldown ends** are what is left of it now.
+
 **MG maps do not count.** While one is played every stat is paused, playtime included, and every round start says so.
 It is the config key `PauseStatsWhen` (`scope.type == 'map' and scope.infos.category == 'MG'`): empty it to count them,
 with the fixed win points of the Nemesis maps, or write `scope.infos.category in ['MG', 'Knife']` to pause more.

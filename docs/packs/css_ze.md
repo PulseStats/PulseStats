@@ -1406,6 +1406,8 @@ What is known about a player, a map or a team, next to what is counted.
 | Maps | Most players | `max_players` | Players above which it cannot be nominated. 0: any. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Hours | `nominate_hours` | The server time it can be nominated at. Empty: always. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Only for | `nominate_only` | Who can nominate it: VIP, Leader, Admin. Empty: everybody. From Mapchooser Extended (pulsestats_mce). |
+| Maps | Fixed cooldown (maps) | `fixed_cooldown` | The cooldown it is given each time it is played, in maps. It does not go down: what is left now is Cooldown (maps). From Mapchooser Extended's config (pulsestats_mce). |
+| Maps | Fixed cooldown (time) | `fixed_cooldown_time` | The cooldown it is given each time it is played, in time, on a server that gives maps one. It does not go down: when it ends is Cooldown ends. From Mapchooser Extended's config (pulsestats_mce). |
 | Maps | Cooldown (maps) | `cooldown_maps` | Maps to play before it can come back. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Cooldown ends | `available_at` | When its cooldown ends, on a server that gives maps one in time. From Mapchooser Extended (pulsestats_mce). |
 | Maps | Extends | `max_extends` | How many times it can be extended. From Mapchooser Extended (pulsestats_mce). |

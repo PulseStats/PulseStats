@@ -27,6 +27,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import WebContext
+from pulsestats.api.web.favourites import FavouriteHolders
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.Constants import HIDDEN_PLAYER_NAME, ValueType
 from pulsestats.entity.info.info import EntityInfoDefinition
@@ -424,8 +425,12 @@ async def _formula_order(context: WebContext, repository: WebRepository, entity_
                          descending: bool) -> list[int]:
     """
     Every entity of the type ranked by a derived stat, made again every FORMULA_ORDER_SECONDS (refreshed_async) - or by
-    an info, which has no order of its own in SQL either (info_order).
+    an info, which has no order of its own in SQL either (info_order), or by how many players have each one as their
+    favourite (a favourites.FavouriteHolders).
     """
+    if isinstance(definition, FavouriteHolders):
+        rows = await context.run(repository.entities_of_type, entity_type.id)
+        return _formula_orders({int(row["id"]): len(definition.players.get(row["target_name"], ())) for row in rows})[descending]
     if isinstance(definition, str):
         return await playtime_order(context, repository, entity_type, definition, descending)
     if isinstance(definition, EntityInfoDefinition):
@@ -466,7 +471,8 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     One page of a listing ranked by a derived stat, and how many it has: the best KPD first (or last), in the order
     a stored stat gets from SQL. `listing` is list_players or list_entities with the filters of the request. Each
     row gets its `value`, computed now: like a stored stat's, it can be ahead of the position. `definition` may be an
-    info too (?sort_info=), or "playtime" / "active_playtime" (?sort=): its rows have no `value`.
+    info too (?sort_info=), a favourite (?sort_favourite=), or "playtime" / "active_playtime" (?sort=): its rows have
+    no `value`.
     """
     order = await _formula_order(context, repository, entity_type, definition, descending)
     found, total = await context.run(listing, ids_only=True)
@@ -474,7 +480,7 @@ async def page_by_formula(context: WebContext, repository: WebRepository, entity
     if not page:
         return [], total
     rows, _ = await context.run(listing, limit=len(page), offset=0, entity_ids=page)
-    if not isinstance(definition, (EntityInfoDefinition, str)):
+    if not isinstance(definition, (EntityInfoDefinition, FavouriteHolders, str)):
         values = await derived_values(context, repository, entity_type, definition, rows)
         for row in rows:
             row["value"] = values[int(row["id"])]
