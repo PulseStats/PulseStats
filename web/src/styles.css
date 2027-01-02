@@ -10437,45 +10437,19 @@ td .message-preview {
 }
 .match-page .match-title-row { justify-content: space-between; }
 
-/* an award: its winner first and large, the others a line each */
-.match-awards {
-  display: grid;
-  gap: var(--space-5) var(--space-6);
-  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+/* the trophy cards of the Awards page, and the winner's row lit */
+.match-awards { padding: 0; }
+.match-awards .award-given { transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
+.match-awards .award-given:hover {
+  border-color: color-mix(in srgb, var(--gold) 60%, var(--border));
+  box-shadow: 0 14px 30px -16px color-mix(in srgb, var(--gold) 70%, transparent);
+  transform: translateY(-3px);
 }
-.match-award { border-top: 2px solid var(--gold); min-width: 0; padding-top: var(--space-3); }
-.match-award h3 {
-  align-items: center;
-  color: var(--text-muted);
-  display: flex;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3);
+.match-awards .award-given-winners li:first-child {
+  background: linear-gradient(to right, color-mix(in srgb, var(--gold) 16%, transparent), transparent 75%);
 }
-.match-award-first {
-  align-items: center;
-  display: flex;
-  font-size: 1.15rem;
-  font-weight: 650;
-  gap: var(--space-3);
-}
-.match-award-first > .truncate { flex: 1; }
-.match-award-first strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
-.match-award ol {
-  color: var(--text-muted);
-  display: grid;
-  font-size: var(--fs-sm);
-  gap: var(--space-1);
-  list-style: none;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-}
-.match-award li { display: flex; gap: var(--space-2); }
-.match-award li > .truncate { flex: 1; }
-.match-award li > :first-child { min-width: 1rem; }
-.match-award li a { color: inherit; }
-.match-award li > :last-child { font-variant-numeric: tabular-nums; }
+.match-awards .award-given-winners li:first-child a,
+.match-awards .award-given-winners li:first-child .award-given-value { font-weight: 700; }
 
 /* the scoreboard: a wash behind each row, as far as it is from the best of what it is sorted by */
 .scoreboard tbody tr {
@@ -10486,7 +10460,7 @@ td .message-preview {
     color-mix(in srgb, var(--accent) 7%, transparent)
   ) !important;
   background-repeat: no-repeat !important;
-  background-size: calc(var(--share, 0) * 100%) 100% !important;
+  background-size: calc(var(--share, 0) * var(--grow, 1) * 100%) 100% !important;
 }
 .scoreboard tbody td { border-bottom-color: color-mix(in srgb, var(--border) 55%, transparent); }
 .scoreboard tbody .cell-main a,
@@ -10683,6 +10657,105 @@ td .message-preview {
   .play-tile img { transition: none; }
   .play-tile:hover img { transform: none; }
 }
+
+/* ---- how the period pages move: the scene is set once as it opens, the three best step up last to first, and what
+   is a length (a round, a bar, a row's wash) grows to it. Afterwards only what is live, or under the pointer, moves. */
+@property --grow {
+  inherits: true;
+  initial-value: 1;
+  syntax: "<number>";
+}
+@property --lean-x { inherits: true; initial-value: 0; syntax: "<number>"; }
+@property --lean-y { inherits: true; initial-value: 0; syntax: "<number>"; }
+@media (prefers-reduced-motion: no-preference) {
+  .match { transition: --lean-x 0.35s ease-out, --lean-y 0.35s ease-out; }
+  .match-backdrop { transform: translate(calc(var(--lean-x) * -22px), calc(var(--lean-y) * -14px)) scale(1.04); }
+  .match:not(.collage) .match-backdrop img { animation: match-drift 22s ease-in-out infinite alternate; }
+  .match.collage .match-backdrop img { animation: match-strip 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .match.collage .match-backdrop img:nth-child(2) { animation-delay: 0.09s; }
+  .match.collage .match-backdrop img:nth-child(3) { animation-delay: 0.18s; }
+  .match.collage .match-backdrop img:nth-child(4) { animation-delay: 0.27s; }
+  .match.collage .match-backdrop img:nth-child(5) { animation-delay: 0.36s; }
+  .match-picture {
+    animation: match-picture 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    transform: perspective(900px) rotateY(calc(var(--lean-x) * 11deg)) rotateX(calc(var(--lean-y) * -9deg));
+  }
+  .match-winners li { animation: match-step-up 0.65s cubic-bezier(0.2, 1.25, 0.35, 1) backwards; }
+  .match-winners .place-3 { animation-delay: 0.25s; }
+  .match-winners .place-2 { animation-delay: 0.45s; }
+  .match-winners .place-1 { animation-delay: 0.7s; }
+  .place-1 .match-face .thumb { animation: match-glow 1.6s ease-out 1.1s backwards; }
+  .place-1 .match-face .thumb::after {
+    animation: match-shine 0.9s ease-in-out 1.25s backwards;
+    background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 55%) 50%, transparent 65%);
+    content: "";
+    inset: 0;
+    position: absolute;
+    transform: translateX(110%);
+  }
+  .place-1 .match-face .medal { animation: match-crown 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 1.15s backwards; }
+  .match-rounds li {
+    animation: match-reveal 0.45s ease-out backwards;
+    animation-delay: calc(0.3s + min(var(--at, 0), 15) * 0.06s);
+  }
+  .match-rounds a { transition: background-color 0.15s ease; }
+  .match-rounds a.live { animation: match-live 1.8s ease-in-out infinite; }
+  .match .badge.online::before {
+    animation: match-dot 1.5s ease-out infinite;
+    background: var(--online);
+    border-radius: 50%;
+    content: "";
+    display: inline-block;
+    height: 0.45rem;
+    margin-right: 0.35rem;
+    width: 0.45rem;
+  }
+  .scoreboard tbody tr {
+    animation: match-wash 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(min(var(--at, 0), 12) * 0.04s);
+    transition: background-size 0.4s ease;
+  }
+  .stat-ranking-bar i {
+    animation: match-grow 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--at, 0) * 0.03s);
+    transform-origin: left;
+  }
+  .play-tile { transition: box-shadow 0.25s ease, transform 0.25s ease; }
+  .play-tile:hover,
+  .play-tile:focus-visible {
+    box-shadow: 0 18px 34px -16px rgb(0 0 0 / 75%), 0 0 0 2px var(--accent);
+    transform: translateY(-4px);
+  }
+  .play-tile.live { animation: match-ring 2s ease-in-out infinite; }
+  /* a day's maps come up as the page is scrolled to them, where the browser can tie the two together */
+  @supports (animation-timeline: view()) {
+    .play-tiles li {
+      animation: match-rise linear both;
+      animation-range: entry 0% entry 55%;
+      animation-timeline: view();
+    }
+  }
+}
+@keyframes match-drift {
+  from { transform: scale(1.18) translate(-1.5%, -1%); }
+  to { transform: scale(1.34) translate(2.5%, 2%); }
+}
+@keyframes match-strip { from { opacity: 0; transform: translateY(40%); } }
+@keyframes match-picture { from { opacity: 0; transform: perspective(900px) translateX(-28px) rotateY(24deg); } }
+@keyframes match-step-up { from { opacity: 0; transform: translateY(46px) scale(0.8); } }
+@keyframes match-glow {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 85%, transparent); }
+  60% { box-shadow: 0 0 0 26px transparent, 0 0 44px 6px color-mix(in srgb, var(--gold) 45%, transparent); }
+}
+@keyframes match-shine { from { transform: translateX(-110%); } }
+@keyframes match-crown { from { opacity: 0; transform: translate(-50%, -2.2rem) rotate(-25deg) scale(1.6); } }
+@keyframes match-grow { from { transform: scaleX(0); } }
+@keyframes match-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes match-wash { from { --grow: 0; } }
+@keyframes match-rise { from { opacity: 0.25; transform: translateY(26px) scale(0.96); } }
+@keyframes match-live { 50% { box-shadow: inset 0 3px 0 color-mix(in srgb, var(--online) 35%, transparent); } }
+@keyframes match-ring { 50% { box-shadow: 0 0 0 2px var(--online), 0 0 24px 2px color-mix(in srgb, var(--online) 55%, transparent); } }
+@keyframes match-dot { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--online) 75%, transparent); } to { box-shadow: 0 0 0 0.5rem transparent; } }
 
 /* every time a player played a map, under their total there (components/Breakdowns.tsx) */
 .play-row td {

@@ -2,20 +2,20 @@
  * One period - a map being played, a day, a week - read the way a match ends: who won it, then the scoreboard.
  *
  * The top is one scene: the map's picture, when it was played, the three best standing beside it and its rounds along
- * the bottom (a day's scene is the maps it was made of). Then the awards by their winners' faces, everybody on the
+ * the bottom (a day's scene is the maps it was made of). Then the awards, everybody on the
  * scoreboard, and every stat one at a time: a list to pick from and who did the most of it. Two types can have a stat
  * of the same key (the kills of players and of weapons), so the list is of one type.
  *
  * An open period follows the game: it is read again every 30 seconds, and its awards are the ones it WOULD give.
  */
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { AwardGiven, EntityTypeSummary, Page, Period, PeriodDetail, PeriodScoreboard } from "../api/types";
+import type { EntityTypeSummary, Page, Period, PeriodDetail, PeriodScoreboard } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { AwardMark, Medal, groupGivenAwards } from "../components/Awards";
+import { AwardGivenCard, Medal, groupGivenAwards } from "../components/Awards";
 import { awardLogHref } from "../components/AwardSearch";
 import { PeriodTiles, clock, secondsOf } from "../components/PeriodTiles";
 import {
@@ -179,9 +179,9 @@ export default function PeriodPage() {
             </h2>
             {!data.is_open && <Link to={awardLogHref(serverRef, { period_id: data.id })}>Open in the awards log</Link>}
           </div>
-          <div className="match-awards">
+          <div className="award-given-grid match-awards">
             {given.map((entry) => (
-              <AwardWon key={entry.award_key} given={entry} serverRef={serverRef} />
+              <AwardGivenCard key={entry.award_key} given={entry} serverRef={serverRef} />
             ))}
           </div>
         </section>
@@ -216,8 +216,19 @@ function Scene({
     : [...new Set(plays.map((one) => one.scope?.image).filter((one): one is string => Boolean(one)))].slice(0, SCENE_PICTURES);
   const facts = [many(period.players_count, "player"), rounds.length > 0 ? many(rounds.length, "round") : "",
     plays.length > 0 ? many(plays.length, "map") : "", awards > 0 ? many(awards, "award") : ""].filter(Boolean);
+  // the picture leans and the colours behind it move with the pointer (a mouse's: a finger is scrolling)
+  const lean = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== "mouse") return;
+    const box = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--lean-x", String((event.clientX - box.left) / box.width - 0.5));
+    event.currentTarget.style.setProperty("--lean-y", String((event.clientY - box.top) / box.height - 0.5));
+  };
+  const straighten = (event: PointerEvent<HTMLElement>) => {
+    event.currentTarget.style.removeProperty("--lean-x");
+    event.currentTarget.style.removeProperty("--lean-y");
+  };
   return (
-    <header className={name ? "match" : "match collage"}>
+    <header className={name ? "match" : "match collage"} onPointerMove={lean} onPointerLeave={straighten}>
       <div className="match-backdrop" aria-hidden="true">
         {pictures.map((one) => (
           <SoftImage key={one} src={one} />
@@ -260,7 +271,7 @@ function Scene({
       {rounds.length > 0 && (
         <ol className="match-rounds" aria-label="Its rounds">
           {rounds.map((one, index) => (
-            <li key={one.id} style={{ flexGrow: Math.max(1, secondsOf(one)) }}>
+            <li key={one.id} style={{ flexGrow: Math.max(1, secondsOf(one)), "--at": index } as CSSProperties}>
               <Link
                 className={one.is_open ? "live" : undefined}
                 to={`/servers/${serverRef}/periods/${one.id}`}
@@ -361,36 +372,32 @@ function Winners({ scores, serverRef }: { scores: PeriodScoreboard | null; serve
   );
 }
 
-/** One award: its winner's face, and who came after. */
-function AwardWon({ given, serverRef }: { given: AwardGiven; serverRef: string }) {
-  const [first, ...others] = given.winners;
-  if (!first) return null;
-  const nameOf = (one: typeof first) => one.name ?? one.target_name ?? "—";
-  return (
-    <article className="match-award">
-      <h3 title={given.description ?? undefined}>
-        <AwardMark src={given.image} name={given.display_name} size="sm" />
-        {given.display_name}
-      </h3>
-      <div className="match-award-first">
-        <Thumb src={first.image} name={nameOf(first)} size="md" rounded={first.entity_type === "player"}
-          fit={first.image_fit === "cover" ? "cover" : "contain"} />
-        <Name href={hrefOf(serverRef, first.entity_type, first.target_name)}>{nameOf(first)}</Name>
-        <strong>{formatTypedValue(first.value, first.value_type)}</strong>
-      </div>
-      {others.length > 0 && (
-        <ol start={2}>
-          {others.map((one) => (
-            <li key={`${one.rank}-${one.target_name}`}>
-              <span>{one.rank}</span>
-              <Name href={hrefOf(serverRef, one.entity_type, one.target_name)}>{nameOf(one)}</Name>
-              <span>{formatTypedValue(one.value, one.value_type)}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </article>
-  );
+/**
+ * Rows that slide to their new place when the table is sorted by something else, or the game moves somebody up: each
+ * one starts from where it was. `ordered` is what their order comes from. Returns the ref of the row of that key.
+ */
+function useMovingRows(ordered: unknown) {
+  const rows = useRef(new Map<string, HTMLTableRowElement>());
+  const places = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const next = new Map<string, number>();
+    for (const [key, row] of rows.current) {
+      const top = row.offsetTop;
+      const before = places.current.get(key);
+      next.set(key, top);
+      if (still || before === undefined || before === top || typeof row.animate !== "function") continue;
+      row.animate([{ transform: `translateY(${before - top}px)` }, { transform: "none" }], {
+        duration: 420,
+        easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      });
+    }
+    places.current = next;
+  }, [ordered]);
+  return (key: string) => (row: HTMLTableRowElement | null) => {
+    if (row) rows.current.set(key, row);
+    else rows.current.delete(key);
+  };
 }
 
 /** Everybody who was there by what they gained; the best of each column stands out. */
@@ -409,6 +416,7 @@ function Scoreboard({ period, first, serverRef }: { period: PeriodDetail; first:
   useEffect(() => {
     if (answer) setShown(answer);
   }, [answer]);
+  const rowsMoved = useMovingRows(shown);
   if (sorted.error && !shown) return <ErrorBox error={sorted.error} onRetry={sorted.reload} />;
   if (!shown || shown.columns.length === 0) return null;
   const by = shown.sort ?? "";
@@ -437,8 +445,9 @@ function Scoreboard({ period, first, serverRef }: { period: PeriodDetail; first:
         {rows.map((row, index) => (
           <tr
             key={row.target_name}
+            ref={rowsMoved(row.target_name)}
             // how far from the best of what it is sorted by, washed behind the row
-            style={{ "--share": top > 0 ? Math.max(0, row.values[by] ?? 0) / top : 0 } as CSSProperties}
+            style={{ "--share": top > 0 ? Math.max(0, row.values[by] ?? 0) / top : 0, "--at": index } as CSSProperties}
           >
             <td className="numeric scoreboard-place">{ranked ? index + 1 : shown.total - index}</td>
             <td>
@@ -561,7 +570,7 @@ function StatRanking({ board, period, serverRef }: { board: Board; period: Perio
       {error && <ErrorBox error={error} onRetry={reload} />}
       <ol>
         {(all ? rows : rows.slice(0, BOARD_ROWS)).map((row, index) => (
-          <li key={row.entity_id}>
+          <li key={row.entity_id} style={{ "--at": Math.min(index, BOARD_ROWS) } as CSSProperties}>
             <span className="stat-ranking-place">{index + 1}</span>
             <Thumb
               src={row.image}
