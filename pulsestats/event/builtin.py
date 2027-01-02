@@ -165,6 +165,9 @@ BUILTIN_EVENTS += [
             **_PERIOD_END_FIELDS,
             "period_participants": {"type": "int", "default": 0},  # entities with a stat change
             "period_players": {"type": "int", "default": 0},       # players who played in it
+            # whether it counts as played: false when MinPlayers was never reached while it was open, as for the stats of
+            # the event that opened it (PeriodManager.count_waiting: a map's "times played")
+            "period_counted": {"type": "bool", "default": True},
             "period_awards": {"type": "int", "default": 0},        # award ranks given (one award_given each)
             "period_replaced": {"type": "bool", "default": False}, # closed by the next open event (its close event was missed)
             "period_offline": {"type": "bool", "default": False},  # closed because its server went offline

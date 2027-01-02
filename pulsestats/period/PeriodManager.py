@@ -1185,6 +1185,7 @@ class PeriodManager:
         await events.fire_builtin("period_end", {
             **fields, "period_participants": data["participants"], "period_players": data["players"],
             "period_awards": len(awards), "period_replaced": data["replaced"], "period_offline": data["offline"],
+            "period_counted": period.uncounted is None,
         }, ended_at)
         definitions = {d.award_key: d for d in self.applicable_awards(period)}
         for award_key, entity_id, rank, value in awards:

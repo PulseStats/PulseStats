@@ -346,7 +346,8 @@ Each one carries its period in flat fields, with the same names in all three:
   `period_parent_id` / `period_parent_kind` (the super period, `0` / `""` without one), `period_scope` /
   `period_scope_type` (the scope entity, `ze_mako_reactor` / `map`), `period_started_at` (unix time);
 - `period_end` and `award_given`: `period_ended_at`, `period_duration` (seconds);
-- `period_end`: `period_participants`, `period_players`, `period_awards` (ranks given), `period_replaced` (closed by
+- `period_end`: `period_participants`, `period_players`, `period_awards` (ranks given), `period_counted` (false when
+  `MinPlayers` was never reached while it was open: a map that is not one more *Times played*), `period_replaced` (closed by
   the next open event because its close event was missed), `period_offline` (closed because the server went offline);
 - `award_given`: `award_key`, `award_name`, `award_entity_type`, `award_target` (the winner's target name),
   `award_rank` (`1` = the winner), `award_value`.

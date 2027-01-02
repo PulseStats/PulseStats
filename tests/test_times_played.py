@@ -140,3 +140,19 @@ class TimePlayedTests(BreakdownBase):
         self.assertEqual(self.stat("map", "ze_a", "time_played"), 2400)
         self.assertEqual(self.stat("map", "ze_b", "time_played"), 50)
         self.assertEqual(self.stat("server", self.server.short_name, "map_time_played"), 2450)
+
+    async def test_it_counts_the_sessions_times_played_counts(self):
+        """MinPlayers never reached: nothing. Reached late: the whole session, as it is one more "times played"."""
+        self.repo.server_config.setdefault(1, {})["MinPlayers"] = 4
+        self.server.config.set_overrides(self.repo.server_config[1])
+        await self.play("ze_a", 1800)
+        self.assertFalse(self.stat("map", "ze_a", "played"))
+        self.assertFalse(self.stat("map", "ze_a", "time_played"))
+        self.assertFalse(self.stat("server", self.server.short_name, "map_time_played"))
+
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        started = self.server.period_manager.open["map"].started_at
+        await self.c.connect_player("76561198000000099", "Dave", userid=14)
+        await self.server.period_manager.close_period("map", started + timedelta(seconds=600))
+        self.assertEqual(self.stat("map", "ze_a", "played"), 1)
+        self.assertEqual(self.stat("map", "ze_a", "time_played"), 600)

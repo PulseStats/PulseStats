@@ -617,7 +617,7 @@ In **bold**, the ones players and things can be ranked by.
 | Stat | Key | What it counts |
 |---|---|---|
 | **Times played** | `played` | Ranks the maps (!getstats map): map_start has exactly one 'map' role |
-| **Time played** | `time_played` | How long this map was on: the length of each of its sessions (its map period), added when it ends by the server's map_time_played |
+| **Time played** | `time_played` | How long this map was on, its sessions (map periods) added up as each one ends. Like Times played, a session that never had MinPlayers is not counted. Added by the server's map_time_played |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
 | **Rounds** | `rounds` | Counter scoped to this map entity. |
 
