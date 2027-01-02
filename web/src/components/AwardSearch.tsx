@@ -18,7 +18,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { serverPath } from "../api/client";
+import { serverPath, type Query } from "../api/client";
 import type { Award, AwardsPage } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
@@ -251,9 +251,21 @@ export function PlayerAwards({ serverRef, targetName }: { serverRef: string; tar
   });
 
   return (
-    <Card
-      title={`Awards (${total.toLocaleString()}${filtered ? " found" : ""})`}
-      action={
+    <div className="cabinet">
+      <MedalCase
+        serverRef={serverRef}
+        total={total}
+        query={{
+          entity_type: "player",
+          target: targetName,
+          award_key: url.award || undefined,
+          period_kind: url.award_kind || undefined,
+          since: dayMoment(url.won_since),
+          until: dayMoment(url.won_until, true),
+        }}
+        label={filtered ? "found by this search" : total === 1 ? "award" : "awards"}
+      />
+      <div className="toolbar">
         <Tabs
           value={view}
           onChange={setView}
@@ -264,9 +276,6 @@ export function PlayerAwards({ serverRef, targetName }: { serverRef: string; tar
           label="How to group their awards"
           asSwitch
         />
-      }
-    >
-      <div className="toolbar">
         <select
           className="input input-filter"
           aria-label="Award"
@@ -338,12 +347,16 @@ export function PlayerAwards({ serverRef, targetName }: { serverRef: string; tar
         <Empty>{filtered ? "No award of theirs matches this search." : "They have not won anything yet."}</Empty>
       ) : (
         <>
-          <MedalTally awards={items} total={total} />
           {/* "By award" is the default because it answers the question a profile is read for: what they are
               good at. Under a heading per kind of period, finest first: a map's trophy is not a week's. */}
           {sections.map((section) => (
-            <section key={section.kind ?? "none"} className="award-period-section">
-              {sections.length > 1 && <AwardPeriodHead label={section.label} count={section.items.length} />}
+            <section key={section.kind ?? "none"}>
+              {sections.length > 1 && (
+                <div className="match-title-row">
+                  <h2 className="match-title">{section.label}</h2>
+                  <span className="muted">{section.items.length.toLocaleString()}</span>
+                </div>
+              )}
               {view === "kind" ? (
                 <AwardsByKind awards={section.items} serverRef={serverRef} />
               ) : (
@@ -359,6 +372,50 @@ export function PlayerAwards({ serverRef, targetName }: { serverRef: string; tar
           />
         </>
       )}
-    </Card>
+    </div>
+  );
+}
+
+/**
+ * How many golds, silvers and bronzes, as the medals themselves. The page of the log under it is only a page, so each
+ * is counted by the log: the same search, one placing at a time.
+ */
+function MedalCase({
+  serverRef,
+  query,
+  total,
+  label,
+}: {
+  serverRef: string;
+  query: Query;
+  total: number;
+  label: string;
+}) {
+  const path = serverPath(serverRef, "/awards");
+  const gold = useApi<AwardsPage>(path, { ...query, rank: 1, limit: 1 });
+  const silver = useApi<AwardsPage>(path, { ...query, rank: 2, limit: 1 });
+  const bronze = useApi<AwardsPage>(path, { ...query, rank: 3, limit: 1 });
+  const medals = [
+    { name: "silver", label: "2nd place", count: silver.data?.total },
+    { name: "gold", label: "1st place", count: gold.data?.total },
+    { name: "bronze", label: "3rd place", count: bronze.data?.total },
+  ];
+  if (total === 0) return null;
+  return (
+    <section className="match laurels medal-case" aria-label="Their medals">
+      <ul>
+        {medals.map((medal) => (
+          <li key={medal.name} className={`coin ${medal.name}${medal.count === 0 ? " none" : ""}`}>
+            <span>
+              <strong>{medal.count === undefined ? "" : medal.count.toLocaleString()}</strong>
+            </span>
+            {medal.label}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <strong>{total.toLocaleString()}</strong> {label}
+      </p>
+    </section>
   );
 }

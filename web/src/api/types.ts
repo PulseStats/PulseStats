@@ -491,6 +491,8 @@ export interface EntityDetail {
   main_stat?: string | null;
   /** The tiles its page leads with, in order: an admin's choice (data.overview_tiles, #545) or the defaults. */
   tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
+  /** The kinds of period about one of its type (a map's maps, its rounds), the widest first. */
+  scope_kinds?: { kind: string; display_name: string }[];
   /** The rankings it links to ("Most FN P90 kills", data.links): each is a tab of its page. */
   links?: EntityLinkSummary[];
   /** Every ranking its type gives it, with whether this entity hides it (`data.hidden_links`): the editor's list. */
@@ -1501,6 +1503,8 @@ export interface AwardPeriodEntry {
   scope_target_name: string | null;
   scope_name: string | null;
   scope_entity_type: string | null;
+  /** ...and its picture. */
+  scope?: PeriodScope | null;
   /** Placings, not awards: five awards with a podium of three each is fifteen. */
   awards_count: number;
   awards: AwardGiven[];

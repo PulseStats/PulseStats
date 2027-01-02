@@ -31,6 +31,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
+import ScopePeriods from "../components/ScopePeriods";
 import DailyStats from "../components/DailyStats";
 import EntityLinks, { EntityLinkRanking } from "../components/EntityLinks";
 import { LinksDialog, readLinks } from "../components/LinksEditor";
@@ -591,6 +592,11 @@ export default function EntityPage() {
               <div className="stats-row">
                 {mainStats.map((stat) => drawTile({ kind: "stat", key: stat.stat_key }))}
               </div>
+            )}
+
+            {/* every time it was played, for what periods are about: a map */}
+            {(data.scope_kinds ?? []).length > 0 && (
+              <ScopePeriods key={targetName} serverRef={serverRef} targetName={targetName} kinds={data.scope_kinds!} />
             )}
 
             {/* how many players have it as their favourite: the AK-47's, a map's */}

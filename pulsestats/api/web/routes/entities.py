@@ -1107,6 +1107,13 @@ async def get_entity(
     payload["breakdown"] = (None if not entity_type.keeps_breakdown
                             else {"period": entity_type.breakdown_period,
                                   **({"events": True} if entity_type.breakdown_events else {})})
+    # the kinds of period that are about one of its type (a map's maps, then its rounds), the widest first: its page
+    # lists its own, GET .../periods?kind=&scope=
+    periods = server.period_manager
+    payload["scope_kinds"] = [
+        {"kind": one.kind, "display_name": one.display_name}
+        for one in sorted(periods.types.values(), key=lambda one: (-(one.level or 0), one.kind))
+        if one.is_active and periods.scope_type_code(one) == entity_type.code]
     # the tiles its page leads with: the admin's choice (data.overview_tiles, #545) or the defaults
     payload["tiles"] = ser.overview_tiles(entity_type, "entity", include_hidden)
     # the rankings it links to, each a tab of its page ("Most P90 kills", entity/links.py): .../links/{key} ranks one

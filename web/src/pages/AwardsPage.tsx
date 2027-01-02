@@ -39,7 +39,7 @@
  * Filters live in the URL. An award log is something people link to each other ("look, you were second"), and
  * a filtered view that cannot be linked is a view nobody shares.
  */
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
@@ -50,6 +50,7 @@ import type {
   AwardPeriodsPayload,
   AwardLeadersPage,
   AwardShowcase,
+  AwardWinner,
   AwardsPage as AwardsPayload,
   EntityTypeSummary,
   Page,
@@ -57,22 +58,19 @@ import type {
 } from "../api/types";
 import AwardDefinitionEditor from "../components/AwardDefinitionEditor";
 import PeriodFilter from "../components/PeriodFilter";
-import Podium from "../components/Podium";
+import Lineup, { Confetti } from "../components/Lineup";
 import { SearchPicker } from "../components/SearchPicker";
 import { ImageInput } from "../components/ImageInput";
 import {
   AwardKindSection,
   AwardMark,
-  AwardPastLine,
-  AwardPeriodHead,
-  AwardGivenCard,
   Medal,
   groupAwardsByPeriod,
 } from "../components/Awards";
 import { awardLogHref, winnerHref as winnerPath } from "../components/AwardSearch";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
-import { IconAwards, IconChevronDown, IconImage } from "../components/icons";
+import { IconImage } from "../components/icons";
 import {
   AdvancedSearch,
   Badge,
@@ -84,6 +82,7 @@ import {
   Modal,
   Pager,
   SearchInput,
+  SoftImage,
   Spinner,
   Table,
   Tabs,
@@ -91,7 +90,7 @@ import {
   errorText,
   formatAgo,
   formatDate,
-  formatValue,
+  formatTypedValue,
   useToast,
 } from "../components/ui";
 
@@ -323,6 +322,7 @@ export default function AwardsPage() {
   const kindName = (kind: string) =>
     ((options?.period_kinds ?? []).find((entry) => entry.kind === kind)?.display_name ?? kind).toLowerCase();
 
+  const mostPlacings = Math.max(1, ...(leaders.data?.items ?? []).map((leader) => leader.podiums));
   /** Where a winner's page is. An award is not always won by a player — a pack can rank maps or bosses. */
   const winnerHref = (target: string | null, type: string | null): string | null => winnerPath(serverRef, target, type);
 
@@ -627,8 +627,6 @@ export default function AwardsPage() {
                   kind={chosen}
                   limit={periodChoice}
                   perScope={perScope}
-                  defaultOpen
-                  bare
                   preloaded={chosen.kind === periods.data?.kind ? periods.data?.items : undefined}
                 />
               </div>
@@ -646,17 +644,43 @@ export default function AwardsPage() {
         ) : (
           <div className="award-sections">
             {wallSections.map((section, index) => {
+              const won = section.items.filter((entry) => entry.winners.length > 0);
+              const unwon = section.items.filter((entry) => entry.winners.length === 0);
               const cards = (
-                <div className="award-wall">
-                  {section.items.map((entry) => (
-                    <AwardCard
-                      key={entry.award_key}
-                      entry={entry}
-                      serverRef={serverRef}
-                      onEdit={() => setEditing(entry)}
-                    />
-                  ))}
-                </div>
+                <>
+                  {won.length > 0 && (
+                    <div className="award-wall">
+                      {won.map((entry) => (
+                        <AwardCard
+                          key={entry.award_key}
+                          entry={entry}
+                          serverRef={serverRef}
+                          onEdit={() => setEditing(entry)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {/* an award nobody has won is there to be won: its name is all there is to say of it */}
+                  {unwon.length > 0 && (
+                    <div className="award-unwon">
+                      <span className="muted">Nobody has won {unwon.length === 1 ? "this one" : "these"} yet</span>
+                      <ul>
+                        {unwon.map((entry) => (
+                          <li key={entry.award_key}>
+                            <AwardMark src={entry.image} name={entry.display_name} size="sm" />
+                            <Link
+                              to={`/servers/${serverRef}/awards/${encodeURIComponent(entry.award_key)}`}
+                              title={entry.description ?? undefined}
+                            >
+                              {entry.display_name}
+                            </Link>
+                            <EditAward entry={entry} onEdit={() => setEditing(entry)} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
               );
               // one kind of period, nothing to choose between: no heading on screen and nothing to collapse (the
               // cards' titles are h3, so a screen reader still gets the level between them and the page's h1)
@@ -672,7 +696,7 @@ export default function AwardsPage() {
                   key={section.kind ?? "none"}
                   label={section.label}
                   count={section.items.length}
-                  defaultOpen={index === 0}
+                  defaultOpen={index === 0 || won.length > 0}
                   level={2}
                 >
                   {cards}
@@ -754,7 +778,7 @@ export default function AwardsPage() {
                               )}
                             </span>
                           </td>
-                          <td className="numeric">{formatValue(award.value)}</td>
+                          <td className="numeric">{formatTypedValue(award.value, award.value_type)}</td>
                           <td className="muted">
                             {award.period_id ? (
                               <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>
@@ -785,6 +809,31 @@ export default function AwardsPage() {
         </Card>
       )}
 
+      {/* the three with the most medals, on a scene of their own over the table of everybody */}
+      {tab === "leaders" && offset === 0 && (leaders.data?.items ?? []).length > 0 && (
+        <section className="match laurels" aria-label="The three with the most medals">
+          <Confetti />
+          <Lineup
+            label="The three with the most medals"
+            entries={(leaders.data?.items ?? []).slice(0, 3).map((leader) => ({
+              key: String(leader.entity_id),
+              place: leader.position,
+              name: leader.name ?? leader.target_name ?? "?",
+              image: leader.image,
+              href: winnerHref(leader.target_name, leader.entity_type),
+              rounded: leader.entity_type === "player",
+              fit: leader.image_fit,
+              value: (
+                <span className="podium-medals">
+                  <span title={`${leader.golds} gold`}><Medal rank={1} /> {leader.golds}</span>
+                  <span title={`${leader.silvers} silver`}><Medal rank={2} /> {leader.silvers}</span>
+                  <span title={`${leader.bronzes} bronze`}><Medal rank={3} /> {leader.bronzes}</span>
+                </span>
+              ),
+            }))}
+          />
+        </section>
+      )}
       {tab === "leaders" && (
         <Card bodyClassName="flush">
           {leaders.error ? (
@@ -809,29 +858,6 @@ export default function AwardsPage() {
               {/* A medal table: golds first, then silvers, then bronzes - the order the Olympics read it in, and the
                   one that makes "won it twice" beat "placed in it five times". Each row ends in the log narrowed
                   to that winner and to the same search, which is where the medals were counted from. */}
-              {offset === 0 && (
-                <Podium
-                  className="podium-in-card"
-                  label="The three with the most medals"
-                  entries={(leaders.data?.items ?? []).slice(0, 3).map((leader) => ({
-                    key: String(leader.entity_id),
-                    place: leader.position,
-                    name: leader.name ?? leader.target_name ?? "?",
-                    image: leader.image,
-                    href: winnerHref(leader.target_name, leader.entity_type),
-                    rounded: leader.entity_type === "player",
-                    fit: leader.image_fit,
-                    value: (
-                      <span className="podium-medals">
-                        <span title={`${leader.golds} gold`}><Medal rank={1} /> {leader.golds}</span>
-                        <span title={`${leader.silvers} silver`}><Medal rank={2} /> {leader.silvers}</span>
-                        <span title={`${leader.bronzes} bronze`}><Medal rank={3} /> {leader.bronzes}</span>
-                      </span>
-                    ),
-                    extra: `${leader.podiums.toLocaleString()} placing${leader.podiums === 1 ? "" : "s"}`,
-                  }))}
-                />
-              )}
               <Table
                 align={["right", undefined, "right", "right", "right", "right", undefined, undefined]}
                 head={[
@@ -873,7 +899,15 @@ export default function AwardsPage() {
                       </td>
                       <td className="numeric">{leader.silvers.toLocaleString()}</td>
                       <td className="numeric">{leader.bronzes.toLocaleString()}</td>
-                      <td className="numeric muted">{leader.podiums.toLocaleString()}</td>
+                      <td className="numeric muted">
+                        {leader.podiums.toLocaleString()}
+                        {/* how many of each, next to whoever has placed the most */}
+                        <span className="medal-bar" aria-hidden="true" style={{ "--share": leader.podiums / mostPlacings } as CSSProperties}>
+                          <i className="gold" style={{ flexGrow: leader.golds }} />
+                          <i className="silver" style={{ flexGrow: leader.silvers }} />
+                          <i className="bronze" style={{ flexGrow: leader.bronzes }} />
+                        </span>
+                      </td>
                       <td className="muted nowrap" title={formatDate(leader.last_won)}>
                         {formatAgo(leader.last_won)}
                       </td>
@@ -940,294 +974,134 @@ export default function AwardsPage() {
 }
 
 /**
- * One kind of period, and the periods of it that gave awards — the periods tab's own section.
- *
- * The finest kind opens with the page and arrives with it (the first request answers for it); every other kind
- * is a heading until somebody opens it, and then asks for its own periods. A server with four kinds of period
- * is four headings and one open list, not four screens.
+ * One kind of period, and the periods of it that gave awards: the last one as its ceremony, the ones before it with
+ * who won what. The finest kind arrives with the page (the first request answers for it); another asks for its own.
  */
 function AwardPeriodKind({
   serverRef,
   kind,
   limit,
   perScope,
-  defaultOpen,
   preloaded,
-  bare = false,
 }: {
   serverRef: string;
-  /** No heading of its own: the page's tabs already say which kind this is. */
-  bare?: boolean;
   kind: PeriodKind;
   limit: number;
   /** Read the last period of each scope — each map — instead of the last periods. */
   perScope: boolean;
-  defaultOpen: boolean;
   /** The periods the page already has for this kind, when it is the one the first request answered for. */
   preloaded?: AwardPeriodEntry[];
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   const lazy = useApi<AwardPeriodsPayload>(
-    open && !preloaded ? serverPath(serverRef, "/awards/periods") : null,
+    preloaded ? null : serverPath(serverRef, "/awards/periods"),
     { kind: kind.kind, limit, latest_per_scope: perScope || undefined },
   );
   const items = preloaded ?? lazy.data?.items;
-  const newest = items?.[0];
-
+  if (lazy.error) return <ErrorBox error={lazy.error} onRetry={lazy.reload} />;
+  if (!items) return <Spinner />;
+  if (items.length === 0) return <Empty>{`No ${kind.display_name.toLowerCase()} has given an award yet.`}</Empty>;
   return (
-    <section className="award-kind-section">
-      {bare ? (
-        <h2 className="visually-hidden">{kind.display_name}</h2>
-      ) : (
-        <AwardPeriodHead
-          label={kind.display_name}
-          count={items?.length}
-          meta={newest ? `last ${formatAgo(newest.ended_at)}` : undefined}
-          open={open}
-          onToggle={() => setOpen(!open)}
-          level={2}
-        />
-      )}
-      {open &&
-        (lazy.error ? (
-          <ErrorBox error={lazy.error} onRetry={lazy.reload} />
-        ) : !items ? (
-          <Spinner />
-        ) : items.length === 0 ? (
-          <Empty>{`No ${kind.display_name.toLowerCase()} has given an award yet.`}</Empty>
-        ) : (
-          <>
-            {/* the newest period of the finest kind - the map that just ended - is the stage: its first award as a
-                podium, the others beside it. The rest are rows that say who won before they are opened. */}
-            {defaultOpen && <AwardStage entry={items[0]} kind={kind} serverRef={serverRef} />}
-            {items.length > (defaultOpen ? 1 : 0) && (
-              <ul className="award-period-list">
-                {items.slice(defaultOpen ? 1 : 0).map((entry, index) => (
-                  <AwardPeriodRow
-                    key={entry.period_id}
-                    entry={entry}
-                    serverRef={serverRef}
-                    // a kind opened by hand: its newest period opens with it
-                    defaultOpen={!defaultOpen && index === 0}
-                  />
-                ))}
-              </ul>
-            )}
-          </>
-        ))}
-    </section>
-  );
-}
-
-/**
- * One period: what it was, and — once opened — every award it gave with its podium.
- *
- * The header is the period, not an award: the map it was played on, how much it handed out, and when it ended.
- * That is the line somebody scans ("ze_bathroom, two hours ago"), and the trophies are what they came for once
- * they have found it.
- */
-function AwardPeriodRow({
-  entry,
-  serverRef,
-  defaultOpen,
-}: {
-  entry: AwardPeriodEntry;
-  serverRef: string;
-  defaultOpen: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const label = entry.scope_name ?? entry.scope_target_name ?? formatDate(entry.ended_at);
-  const scopeHref =
-    entry.scope_entity_type && entry.scope_target_name
-      ? `/servers/${serverRef}/types/${encodeURIComponent(entry.scope_entity_type)}/${encodeURIComponent(
-          entry.scope_target_name,
-        )}`
-      : null;
-
-  return (
-    <li className="award-period">
-      <button
-        type="button"
-        className="award-period-row"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <IconChevronDown className={open ? "chevron open" : "chevron"} />
-        <span className="award-period-scope truncate">{label}</span>
-        <span className="muted award-period-count">
-          {entry.awards.length.toLocaleString()} award{entry.awards.length === 1 ? "" : "s"}
-        </span>
-        <span className="spacer" />
-        {/* who won it, before it is opened: the winner of each award, their pictures in a row */}
-        <WinnerFaces entry={entry} />
-        <span className="muted nowrap" title={formatDate(entry.ended_at)}>
-          {formatAgo(entry.ended_at)}
-        </span>
-      </button>
-
-      {open && (
-        <div className="award-period-body">
-          <div className="award-given-grid">
-            {entry.awards.map((given) => (
-              <AwardGivenCard key={given.award_key} given={given} serverRef={serverRef} />
+    <>
+      <AwardStage key={items[0].period_id} entry={items[0]} kind={kind} serverRef={serverRef} />
+      {items.length > 1 && (
+        <section>
+          <h2 className="match-title">{perScope ? "The others, the last time each was played" : "Before that"}</h2>
+          <ul className="award-nights">
+            {items.slice(1).map((entry) => (
+              <AwardNight key={entry.period_id} entry={entry} serverRef={serverRef} />
             ))}
-          </div>
-          <div className="row award-period-links">
-            <Link className="button quiet small" to={`/servers/${serverRef}/periods/${entry.period_id}`}>
-              The whole period
-            </Link>
-            {scopeHref && (
-              <Link className="button quiet small" to={scopeHref}>
-                {label}
-              </Link>
-            )}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
-    </li>
+    </>
   );
 }
 
 
-/**
- * One award's card: its picture, who holds it, the runners-up, and the periods before this one.
- *
- * The past periods are the point of the redesign. A wall of current holders is a snapshot that answers a
- * question nobody asked twice; "LowParty, then Jerry, then Mr. Dolly" in three short lines is the thing people
- * actually scroll an award for, and it costs no extra request — the showcase carries it.
- */
-function AwardCard({
-  entry,
-  serverRef,
-  onEdit,
-}: {
-  entry: AwardShowcase;
-  serverRef: string;
-  onEdit: () => void;
-}) {
-  const [winner, ...runnersUp] = entry.winners;
-  const href = (target: string | null, type: string | null): string | null => {
-    const code = type ?? entry.entity_type;
-    if (target === null) return null;
-    if (code === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
-    // without a type there is no page to link to: the name alone beats a link that 404s
-    return code ? `/servers/${serverRef}/types/${encodeURIComponent(code)}/${encodeURIComponent(target)}` : null;
-  };
-  // the current period is already drawn above as the holder: the strip is what came *before* it
-  const past = entry.history.slice(1);
-
+/** The button that changes an award's picture and name, for who may. */
+function EditAward({ entry, onEdit }: { entry: AwardShowcase; onEdit: () => void }) {
+  if (!entry.defined) return <Badge tone="warn">retired</Badge>;
   return (
-    <article className={`award-card${winner ? "" : " vacant"}`}>
+    <>
+      {!entry.is_active && <Badge>inactive</Badge>}
+      <Can permission="definitions.manage">
+        <button
+          type="button"
+          className="button quiet small"
+          aria-label={`Change the picture of ${entry.display_name}`}
+          onClick={onEdit}
+        >
+          <IconImage />
+        </button>
+      </Can>
+    </>
+  );
+}
+
+/**
+ * One award: who holds it standing between the two behind them, and who had it before. "LowParty, then Jerry, then
+ * Mr. Dolly" is what people scroll an award for, and the showcase carries it: no request of its own.
+ */
+function AwardCard({ entry, serverRef, onEdit }: { entry: AwardShowcase; serverRef: string; onEdit: () => void }) {
+  // without a type of its own a winner is one of the award's
+  const typed = (winner: AwardWinner) => ({ ...winner, entity_type: winner.entity_type ?? entry.entity_type });
+  // the current period is already drawn above as the holder: the strip is what came *before* it
+  const past = entry.history.slice(1).filter((group) => group.winners.length > 0);
+  return (
+    <article className="award-card">
       <header className="award-card-head">
         <AwardMark src={entry.image} name={entry.display_name} size="md" />
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div>
           <h3 className="truncate" title={entry.description ?? entry.display_name}>
             {/* the card is a snapshot; the trophy's own page is whose it is and every time it was given */}
-            <Link to={`/servers/${serverRef}/awards/${encodeURIComponent(entry.award_key)}`}>
-              {entry.display_name}
-            </Link>
+            <Link to={`/servers/${serverRef}/awards/${encodeURIComponent(entry.award_key)}`}>{entry.display_name}</Link>
           </h3>
           <p className="muted flush">
-            {entry.period_kind ?? "—"}
-            {entry.scope_target ? ` · ${entry.scope_target}` : ""}
-            {entry.times_awarded > 0 && ` · given ${entry.times_awarded.toLocaleString()}×`}
+            {entry.period?.id ? (
+              <Link to={`/servers/${serverRef}/periods/${entry.period.id}`}>
+                {entry.period.scope_target_name ?? entry.period.kind}, {formatAgo(entry.period.ended_at)}
+              </Link>
+            ) : (
+              (entry.scope_target ?? entry.period_kind)
+            )}
           </p>
         </div>
-        <div className="row nowrap" style={{ alignItems: "flex-start" }}>
-          {!entry.defined && <Badge tone="warn">retired</Badge>}
-          {entry.defined && !entry.is_active && <Badge>inactive</Badge>}
-          {entry.defined && (
-            <Can permission="definitions.manage">
-              <button
-                type="button"
-                className="button quiet small"
-                aria-label={`Change the picture of ${entry.display_name}`}
-                onClick={onEdit}
-              >
-                <IconImage />
-              </button>
-            </Can>
-          )}
-        </div>
+        <EditAward entry={entry} onEdit={onEdit} />
       </header>
-
-      {winner ? (
-        <>
-          <div className="award-winner">
-            <Medal rank={winner.rank} />
-            <Thumb
-              src={winner.image}
-              name={winner.name ?? winner.target_name ?? "?"}
-              size="md"
-              rounded={(winner.entity_type ?? entry.entity_type) === "player"}
-            />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div className="award-winner-name truncate">
-                {href(winner.target_name, winner.entity_type) ? (
-                  <Link to={href(winner.target_name, winner.entity_type)!}>{winner.name ?? winner.target_name}</Link>
+      <Lineup
+        small
+        label={`Who holds ${entry.display_name}`}
+        entries={entry.winners.map(typed).map((winner) => ({
+          key: `${winner.rank}-${winner.target_name}`,
+          place: winner.rank,
+          name: winner.name ?? winner.target_name ?? "?",
+          image: winner.image,
+          href: winnerPath(serverRef, winner.target_name, winner.entity_type),
+          rounded: winner.entity_type === "player",
+          value: formatTypedValue(winner.value, winner.value_type),
+        }))}
+      />
+      {past.length > 0 && (
+        <ul className="award-before" aria-label="Who had it before">
+          {past.map((group) => {
+            const first = typed(group.winners[0]);
+            return (
+              <li key={group.period_id ?? group.ended_at}>
+                <Thumb src={first.image} name={first.name ?? first.target_name ?? "?"} size="xs" rounded={first.entity_type === "player"} />
+                <WinnerName winner={first} serverRef={serverRef} />
+                <span className="spacer" />
+                {group.period_id ? (
+                  <Link className="muted truncate" to={`/servers/${serverRef}/periods/${group.period_id}`}>
+                    {group.scope_target_name ?? formatAgo(group.ended_at)}
+                  </Link>
                 ) : (
-                  (winner.name ?? "—")
+                  <span className="muted truncate">{group.scope_target_name ?? formatAgo(group.ended_at)}</span>
                 )}
-              </div>
-              <div className="award-winner-label muted">holds it</div>
-            </div>
-            <div className="award-winner-value">{formatValue(winner.value)}</div>
-          </div>
-
-          {runnersUp.length > 0 && (
-            <ul className="award-runners">
-              {runnersUp.map((runner) => (
-                <li key={runner.rank}>
-                  <Medal rank={runner.rank} />
-                  <span className="truncate" style={{ flex: 1 }}>
-                    {href(runner.target_name, runner.entity_type) ? (
-                      <Link to={href(runner.target_name, runner.entity_type)!}>
-                        {runner.name ?? runner.target_name}
-                      </Link>
-                    ) : (
-                      (runner.name ?? "—")
-                    )}
-                  </span>
-                  <span className="award-runner-value">{formatValue(runner.value)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {past.length > 0 && (
-            <div className="award-history">
-              <span className="side-label">Before that</span>
-              <ul className="award-past-list">
-                {past.map((group) => (
-                  <AwardPastLine
-                    key={group.period_id ?? group.ended_at}
-                    scope={group.scope_target_name}
-                    endedAt={group.ended_at}
-                    winners={group.winners}
-                    periodId={group.period_id}
-                    serverRef={serverRef}
-                    href={(entrant) => href(entrant.target_name, entrant.entity_type)}
-                  />
-                ))}
-              </ul>
-            </div>
-          )}
-        </>
-      ) : (
-        <p className="muted award-vacant">
-          <IconAwards /> Nobody has won this yet.
-        </p>
+              </li>
+            );
+          })}
+        </ul>
       )}
-
-      <footer className="award-card-foot muted">
-        {entry.period?.id ? (
-          <Link to={`/servers/${serverRef}/periods/${entry.period.id}`}>
-            {entry.period.scope_target_name ?? entry.period.kind} · {formatAgo(entry.period.ended_at)}
-          </Link>
-        ) : (
-          "—"
-        )}
-      </footer>
     </article>
   );
 }
@@ -1374,101 +1248,135 @@ function AwardPresentationDialog({
 
 
 
-/** The winners of a period's awards (each award's first place, each winner once) as a row of overlapping pictures. */
-function WinnerFaces({ entry }: { entry: AwardPeriodEntry }) {
-  const seen = new Map<string, { name: string; image: string | null; rounded: boolean; awards: string[] }>();
-  for (const given of entry.awards) {
-    const first = given.winners.find((winner) => winner.rank === 1);
-    if (!first) continue;
-    const key = first.target_name ?? first.name ?? "?";
-    const known = seen.get(key);
-    if (known) known.awards.push(given.display_name);
-    else seen.set(key, {
-      name: first.name ?? first.target_name ?? "?",
-      image: first.image,
-      rounded: first.entity_type === "player",
-      awards: [given.display_name],
-    });
-  }
-  const faces = [...seen.values()];
-  if (faces.length === 0) return null;
-  return (
-    <span className="winner-faces" aria-label={faces.map((face) => `${face.name}: ${face.awards.join(", ")}`).join("; ")}>
-      {faces.slice(0, 5).map((face) => (
-        <span key={face.name} title={`${face.name} won ${face.awards.join(", ")}`}>
-          <Thumb src={face.image} name={face.name} size="xs" rounded={face.rounded} />
-        </span>
-      ))}
-      {faces.length > 5 && <span className="winner-faces-more">+{faces.length - 5}</span>}
-    </span>
+/** What a period was called by: the map it was, or the day it ended. */
+const nameOfPeriod = (entry: AwardPeriodEntry) =>
+  entry.scope_name ?? entry.scope_target_name ?? new Date(entry.started_at ?? entry.ended_at ?? 0).toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+
+/** A winner, as the awards draw everybody: their picture, and their name as the way to them. */
+function WinnerName({ winner, serverRef }: { winner: AwardWinner; serverRef: string }) {
+  const href = winnerPath(serverRef, winner.target_name, winner.entity_type);
+  const name = winner.name ?? winner.target_name ?? "—";
+  return href ? (
+    <Link className="truncate" to={href} title={name}>
+      {name}
+    </Link>
+  ) : (
+    <span className="truncate">{name}</span>
   );
 }
 
 /**
- * The period that just ended, on a stage: what it was (the map, when it ended), its first award as a podium and
- * every other award it gave beside it. It is what somebody opening the awards after a map came to see.
+ * The period that just ended, as its ceremony: the map's own scene, and the winner of every award it gave in a row,
+ * each with who came after them. It is what somebody opening the awards after a map came to see.
  */
 function AwardStage({ entry, kind, serverRef }: { entry: AwardPeriodEntry; kind: PeriodKind; serverRef: string }) {
-  const label = entry.scope_name ?? entry.scope_target_name ?? formatDate(entry.ended_at);
-  const scopeHref =
-    entry.scope_entity_type && entry.scope_target_name
-      ? `/servers/${serverRef}/types/${encodeURIComponent(entry.scope_entity_type)}/${encodeURIComponent(entry.scope_target_name)}`
-      : null;
-  const [lead, ...rest] = entry.awards;
+  const label = nameOfPeriod(entry);
   return (
-    <section className="award-stage" aria-label={`The last ${kind.display_name.toLowerCase()}: ${label}`}>
-      <header className="award-stage-head">
-        <div className="award-stage-title-block">
-          <h3 className="award-stage-title truncate" title={label}>
-            {scopeHref ? <Link to={scopeHref}>{label}</Link> : label}
-          </h3>
-          <p className="muted flush">
-            The last {kind.display_name.toLowerCase()}, ended <span title={formatDate(entry.ended_at)}>{formatAgo(entry.ended_at)}</span>
-            {" - "}
-            {entry.awards.length.toLocaleString()} award{entry.awards.length === 1 ? "" : "s"} given
+    <section className="match ceremony" aria-label={`The last ${kind.display_name.toLowerCase()}: ${label}`}>
+      <div className="match-backdrop" aria-hidden="true">
+        <SoftImage src={entry.scope?.image} />
+      </div>
+      {entry.awards.length > 0 && <Confetti />}
+      <header className="ceremony-head">
+        <SoftImage className="match-picture" src={entry.scope?.image} />
+        <div className="match-text">
+          <p className="match-kind">The last {kind.display_name.toLowerCase()}</p>
+          <h2>
+            <Link to={`/servers/${serverRef}/periods/${entry.period_id}`}>{label}</Link>
+          </h2>
+          <p className="match-when" title={formatDate(entry.ended_at)}>
+            Ended {formatAgo(entry.ended_at)}
           </p>
         </div>
-        <Link className="button ghost small" to={`/servers/${serverRef}/periods/${entry.period_id}`}>
-          Everything it counted
-        </Link>
       </header>
-      {lead ? (
-        <div className={`award-stage-body${rest.length === 0 ? " single" : ""}`}>
-          <figure className="award-stage-lead">
-            <figcaption className="award-stage-caption">
-              <AwardMark src={lead.image} name={lead.display_name} size="md" />
-              <span>
-                <Link className="award-stage-award" to={`/servers/${serverRef}/awards/${encodeURIComponent(lead.award_key)}`}>
-                  {lead.display_name}
+      {entry.awards.length > 0 ? (
+        <ol className="ceremony-awards">
+          {entry.awards.map((given, index) => {
+            const [first, ...others] = given.winners;
+            if (!first) return null;
+            return (
+              <li key={given.award_key} style={{ "--at": index } as CSSProperties}>
+                <Link
+                  className="ceremony-award"
+                  to={`/servers/${serverRef}/awards/${encodeURIComponent(given.award_key)}`}
+                  title={given.description ?? undefined}
+                >
+                  <AwardMark src={given.image} name={given.display_name} size="sm" />
+                  <span>{given.display_name}</span>
                 </Link>
-                {lead.description && <span className="muted award-stage-desc">{lead.description}</span>}
-              </span>
-            </figcaption>
-            <Podium
-              label={`${lead.display_name}: the top three`}
-              entries={lead.winners.slice(0, 3).map((winner) => ({
-                key: `${winner.rank}-${winner.target_name}`,
-                place: winner.rank,
-                name: winner.name ?? winner.target_name ?? "?",
-                image: winner.image,
-                href: winnerPath(serverRef, winner.target_name, winner.entity_type),
-                rounded: winner.entity_type === "player",
-                fit: winner.image_fit,
-                value: formatValue(winner.value),
-              }))}
-            />
-          </figure>
-          {rest.length > 0 && (
-            <div className="award-stage-rest">
-              {rest.map((given) => (
-                <AwardGivenCard key={given.award_key} given={given} serverRef={serverRef} />
-              ))}
-            </div>
-          )}
-        </div>
+                <span className="match-face">
+                  <Thumb
+                    src={first.image}
+                    name={first.name ?? first.target_name ?? "?"}
+                    size="lg"
+                    rounded={first.entity_type === "player"}
+                    fit={first.entity_type === "player" ? undefined : "cover"}
+                  />
+                  <Medal rank={1} />
+                </span>
+                <span className="ceremony-winner">
+                  <WinnerName winner={first} serverRef={serverRef} />
+                </span>
+                <strong>{formatTypedValue(first.value, first.value_type)}</strong>
+                {others.length > 0 && (
+                  <ul>
+                    {others.slice(0, 2).map((one) => (
+                      <li key={`${one.rank}-${one.target_name}`}>
+                        <span>{one.rank}</span>
+                        <WinnerName winner={one} serverRef={serverRef} />
+                        <span>{formatTypedValue(one.value, one.value_type)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ol>
       ) : (
-        <Empty>Nobody met an award's condition in this one.</Empty>
+        <p className="ceremony-none">Nobody met an award's condition in this one.</p>
       )}
     </section>
+  );
+}
+
+/** A period before that: its picture, and who won each award of it. */
+function AwardNight({ entry, serverRef }: { entry: AwardPeriodEntry; serverRef: string }) {
+  return (
+    <li className="award-night">
+      <Link className="play-tile" to={`/servers/${serverRef}/periods/${entry.period_id}`}>
+        <SoftImage src={entry.scope?.image} />
+        <span className="play-tile-text">
+          <strong className="truncate">{nameOfPeriod(entry)}</strong>
+          <span title={formatDate(entry.ended_at)}>{formatAgo(entry.ended_at)}</span>
+        </span>
+      </Link>
+      <ul>
+        {entry.awards.map((given) => {
+          const first = given.winners[0];
+          return (
+            first && (
+              <li key={given.award_key}>
+                <Thumb
+                  src={first.image}
+                  name={first.name ?? first.target_name ?? "?"}
+                  size="sm"
+                  rounded={first.entity_type === "player"}
+                />
+                <span>
+                  <WinnerName winner={first} serverRef={serverRef} />
+                  <span className="truncate">{given.display_name}</span>
+                </span>
+                <strong>{formatTypedValue(first.value, first.value_type)}</strong>
+              </li>
+            )
+          );
+        })}
+      </ul>
+    </li>
   );
 }

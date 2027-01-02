@@ -15,8 +15,9 @@ import { serverPath } from "../api/client";
 import type { EntityTypeSummary, Page, Period, PeriodDetail, PeriodScoreboard } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { AwardGivenCard, Medal, groupGivenAwards } from "../components/Awards";
+import { AwardGivenCard, groupGivenAwards } from "../components/Awards";
 import { awardLogHref } from "../components/AwardSearch";
+import Lineup from "../components/Lineup";
 import { PeriodTiles, clock, secondsOf } from "../components/PeriodTiles";
 import {
   Badge,
@@ -353,22 +354,23 @@ function Winners({ scores, serverRef }: { scores: PeriodScoreboard | null; serve
   const by = scores?.columns.find((column) => column.stat_key === scores.sort);
   const best = (scores?.items ?? []).slice(0, 3).filter((row) => by && (row.values[by.stat_key] ?? 0) > 0);
   if (!by || best.length === 0) return null;
-  const places = [1, 0, 2].filter((index) => index < best.length);
   return (
-    <ol className="match-winners" aria-label={`The best by ${by.display_name}`}>
-      {places.map((index) => (
-        <li key={best[index].target_name} className={`place-${index + 1}`}>
-          <span className="match-face">
-            <Thumb src={best[index].image} name={best[index].name} size="lg" rounded />
-            <Medal rank={index + 1} />
-          </span>
-          <Name href={hrefOf(serverRef, "player", best[index].target_name)}>{best[index].name}</Name>
-          <span className="match-score">
-            {formatTypedValue(best[index].values[by.stat_key], by.type)} <span>{by.display_name.toLowerCase()}</span>
-          </span>
-        </li>
-      ))}
-    </ol>
+    <Lineup
+      label={`The best by ${by.display_name}`}
+      entries={best.map((row, index) => ({
+        key: row.target_name,
+        place: index + 1,
+        name: row.name,
+        image: row.image,
+        href: hrefOf(serverRef, "player", row.target_name),
+        rounded: true,
+        value: (
+          <>
+            {formatTypedValue(row.values[by.stat_key], by.type)} <span>{by.display_name.toLowerCase()}</span>
+          </>
+        ),
+      }))}
+    />
   );
 }
 
