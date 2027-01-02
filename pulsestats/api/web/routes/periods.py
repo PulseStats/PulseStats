@@ -56,7 +56,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import AwardDefinitionBody, AwardPresentationBody, PeriodTypeBody
-from pulsestats.Constants import HIDDEN_PLAYER_NAME
+from pulsestats.Constants import HIDDEN_PLAYER_NAME, SERVER_ENTITY_TYPE
 from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import utcnow
@@ -153,7 +153,8 @@ async def list_period_scopes(
 async def get_period(
     period_id: int,
     stat: str | None = Query(None, description="Only this stat's counters"),
-    entity_type: str | None = Query(None, description="Only the counters of entities of this type"),
+    entity_type: str | None = Query(None, description="Only the counters of entities of this type. Without it, "
+                                                     "every type but the server itself"),
     counters: bool = Query(True, description="false: no counters, only the period and its awards (a running "
                                              "period's card on the periods page)"),
     context: WebContext = Depends(get_context),
@@ -167,6 +168,7 @@ async def get_period(
 
     What the viewer may not see elsewhere is not here either: a hidden stat needs `hidden.view`, and a type that is
     hidden or staff only has no counter and no award on it. Asking for one answers like one that does not exist.
+    The server's own stats are only here when asked for (`?entity_type=server`): they are one row each, the server.
     Without `players.view_sensitive`, a player who hid their rank or their profile is in no counter, as on the
     leaderboards, and an award they won keeps its place without naming them (ser.without_hidden_winners).
     """
@@ -183,10 +185,12 @@ async def get_period(
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     definitions = [definition for type_object in server.entity_manager.entity_types.values()
                    for definition in type_object.stats.values()]
-    # every type that has this stat key (kills of players AND of weapons), unless ?entity_type= narrows it
+    # every type that has this stat key (kills of players AND of weapons), unless ?entity_type= narrows it. Not the
+    # server: it is no entry of a ranking of who gained what
     shown = [definition.id for definition in definitions
              if definition.entity_type not in unseen and (include_hidden or not definition.is_hidden)
-             and (type_filter is None or definition.entity_type.id == type_filter)
+             and (definition.entity_type.code != SERVER_ENTITY_TYPE if type_filter is None
+                  else definition.entity_type.id == type_filter)
              and (not stat or definition.stat_key == stat)]
     if stat and not shown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No stat '{stat}' on this server")
@@ -210,6 +214,7 @@ async def get_period(
         payload["is_open"] = True
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
+        payload["active_seconds"] = manager.active_seconds(open_period)
         payload["awards"] = []
         titles = {award.award_key: award.display_name for award in manager.applicable_awards(open_period)}
         value_types = {award.award_key: award.value_type for award in manager.applicable_awards(open_period)}
@@ -265,12 +270,14 @@ def _type_code(server: Any, type_id: Any) -> str | None:
     return entity_type.code if entity_type is not None else None
 
 
-def _stat_key(server: Any, stat_id: Any) -> str | None:
+def _stat_fields(server: Any, stat_id: Any) -> dict[str, Any]:
+    """What a counter says of its stat: its key, the type it is a stat of by name, and how its value reads."""
     for entity_type in server.entity_manager.entity_types.values():
         definition = entity_type.get_stat_by_id(int(stat_id))
         if definition is not None:
-            return definition.stat_key
-    return None
+            return {"stat_key": definition.stat_key, "entity_type_name": entity_type.display_name or entity_type.code,
+                    "value_type": definition.stat_type.value}
+    return {"stat_key": None, "entity_type_name": None, "value_type": None}
 
 
 def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
@@ -293,7 +300,7 @@ def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
         "name": row.get("current_name") or data.get("display_name") or target_name,
         "image": ser.entity_image(data, entity_type, target_name) if entity_type is not None else None,
         "image_fit": ser.entity_image_fit(entity_type),
-        "stat_key": _stat_key(server, row["stat_id"]),
+        **_stat_fields(server, row["stat_id"]),
         "value": row["value"],
         "start_value": row.get("start_value"),
         "end_value": row.get("end_value"),
@@ -326,7 +333,6 @@ def _live_counters(server: Any, period: Any, stat_ids: Collection[int] | None,
         if entity_id in without or (wanted is not None and stat_id not in wanted):
             continue
         type_code, target_name = period.meta.get(entity_id, (None, None))
-        stat_key = _stat_key(server, stat_id)
         before, after = (period.values.get((entity_id, stat_id)) or [None, None])[:2]
         # the picture too, not only the name: the leaderboards draw one beside every row (#213)
         name, image, image_fit = _live_winner(server, type_code, entity_id, target_name, stored)
@@ -337,7 +343,7 @@ def _live_counters(server: Any, period: Any, stat_ids: Collection[int] | None,
             "name": name,
             "image": image,
             "image_fit": image_fit,
-            "stat_key": stat_key,
+            **_stat_fields(server, stat_id),
             "value": value,
             "start_value": before,
             "end_value": after,

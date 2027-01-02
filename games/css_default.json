@@ -41,10 +41,12 @@
             "data": {
                 "favourites": {"wins": {"group": "wins", "display_name": "Most team wins"}},
                 "sections": {"combat": {"name": "Combat", "order": 10}, "teams": {"name": "Teams", "order": 40}, "objectives": {"name": "Objectives", "order": 50}},
+                "ranking_columns": ["@rank", "@image", "@name", "played", "time_played", "rounds", "ct_wins", "ts_wins", "@last_seen"],
                 "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "ts_wins", "kills", "headshots", "bombs_planted", "bombs_defused"],
                 "_comment_ranking_bars": "each map's share of what the whole server counted: its times played against the server's maps started, its rounds, kills... against the server's own. Green from 10% of it, red under 3%",
                 "ranking_bars": {
                     "played": {"mode": "ratio", "max": "server.stats.map_started", "high": 10, "low": 3},
+                    "time_played": {"mode": "ratio", "max": "server.stats.map_time_played", "high": 10, "low": 3},
                     "rounds": {"mode": "ratio", "max": "server.stats.rounds", "high": 10, "low": 3},
                     "ct_wins": {"mode": "ratio", "max": "server.stats.ct_wins", "high": 10, "low": 3},
                     "ts_wins": {"mode": "ratio", "max": "server.stats.ts_wins", "high": 10, "low": 3},
@@ -1541,6 +1543,40 @@
                 "events": {
                     "map_start": {
                         "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "time_played",
+            "display_name": "Time played",
+            "is_leaderboard": true,
+            "description": "How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played",
+            "value_config": {
+                "section": "general",
+                "type": "duration",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "map_time_played",
+            "display_name": "Time played on the maps",
+            "description": "The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event)",
+            "value_config": {
+                "period_tracked": true,
+                "section": "general",
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "period_end": {
+                        "increment": [
+                            {
+                                "if": "event.period_kind == 'map' and event.period_active_seconds > 0",
+                                "then": "event.period_active_seconds if entity_manager.set_entity_stat('map', event.period_scope, 'time_played', 'increment', event.period_active_seconds) else 0"
+                            }
+                        ]
                     }
                 }
             }

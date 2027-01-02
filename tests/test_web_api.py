@@ -4056,6 +4056,29 @@ class PeriodAwardWinnerTests(AwardShowcaseBase):
         self.assert_faces(detail["counters"])
         self.assert_faces(detail["pending_awards"])
 
+    async def test_the_counters_say_which_type_they_are_of_and_leave_the_server_out(self):
+        """Two types with a stat of the same key are told apart, and the server is no row of a ranking of its own."""
+        counted = {"type": "int", "initial": 0, "period_tracked": True,
+                   "events": {"player_death": {"role": "srv", "increment": 1}}}
+        await self.server.apply_schema_bundle({"stats": [
+            {"entity_type": "server", "stat_key": key, "display_name": key, "value_config": counted}
+            for key in ("kills", "server_only")]})
+        period_id = await self.play_a_map()
+        url = f"/api/servers/test1/periods/{period_id}"
+        for closed in (False, True):
+            if closed:
+                await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+            counters = (await self.web.get(url)).json()["counters"]
+            self.assertTrue(counters)
+            self.assertNotIn("server", {row["entity_type"] for row in counters})
+            for row in counters:
+                entity_type = self.server.entity_manager.get_entity_type(code=row["entity_type"])
+                self.assertEqual(row["entity_type_name"], entity_type.display_name)
+                self.assertEqual(row["value_type"], entity_type.stats[row["stat_key"]].stat_type.value)
+            self.assertEqual((await self.web.get(url, stat="server_only")).status, 400)
+            asked = (await self.web.get(url, entity_type="server")).json()["counters"]
+            self.assertEqual({row["stat_key"] for row in asked}, {"kills", "server_only"})
+
     async def _leave_and_forget(self, unique_id):
         """A player leaves the map that is still being played, and the flush drops them from the cache."""
         await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",

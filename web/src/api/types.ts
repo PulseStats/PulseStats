@@ -1400,6 +1400,8 @@ export interface Period {
   ended_at: string | null;
   is_open: boolean;
   duration_seconds: number | null;
+  /** How long its players were playing in it, together; null where it is not counted (only a map's is). */
+  active_seconds?: number | null;
   players_count: number;
   awards_count: number;
   aborted: boolean;
@@ -1630,6 +1632,10 @@ export interface PeriodDetail extends Period {
     target_name: string | null;
     name: string | null;
     stat_key: string | null;
+    /** The name of the type the stat is of: two types can have a stat of the same key. */
+    entity_type_name?: string | null;
+    /** The type of the stat (a duration), to format its value. */
+    value_type?: string | null;
     /** What it GAINED in the period: the sum of the changes. */
     value: number;
     /** Where it stood before the first change and after the last one. Null for a stat with no stored value. */
