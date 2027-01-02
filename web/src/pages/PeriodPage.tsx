@@ -131,13 +131,6 @@ export default function PeriodPage() {
       <div className="stats-row">
         <Stat label="Players" value={data.players_count} />
         <Stat label="Duration" value={formatDuration(data.duration_seconds)} />
-        {data.active_seconds != null && (
-          <Stat
-            label="Time played"
-            value={formatDuration(data.active_seconds)}
-            hint="All its players together, not AFK and not spectating"
-          />
-        )}
         <Stat label="Counters" value={data.counters.length.toLocaleString()} />
         <Stat label="Awards" value={(data.awards?.length ?? data.pending_awards?.length ?? 0).toLocaleString()} />
       </div>

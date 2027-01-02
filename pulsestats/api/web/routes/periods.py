@@ -214,7 +214,6 @@ async def get_period(
         payload["is_open"] = True
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
-        payload["active_seconds"] = manager.active_seconds(open_period)
         payload["awards"] = []
         titles = {award.award_key: award.display_name for award in manager.applicable_awards(open_period)}
         value_types = {award.award_key: award.value_type for award in manager.applicable_awards(open_period)}

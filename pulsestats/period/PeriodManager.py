@@ -637,10 +637,6 @@ class PeriodManager:
                     period.active[session.player.id] += gained
                     period.dirty_players.add(session.player.id)
 
-    def active_seconds(self, period: Period) -> int | None:
-        """The seconds its players were playing in it, all of them together; None for a kind they are not counted in."""
-        return int(sum(period.active.values())) if self.breakdown_type_id(period) is not None else None
-
     def is_closing(self, period: Period) -> bool:
         """True while the close of `period` failed to be written and waits for tick() to retry it."""
         return any(waiting is period for waiting, _end, _replaced in self._closing)
@@ -1119,9 +1115,6 @@ class PeriodManager:
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
                 "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
                 "replaced": replaced, "offline": period.offline}
-        active = self.active_seconds(period)
-        if active is not None:
-            data["active_seconds"] = active
         if period.paused:
             data["paused"] = True                 # only when it was: the rows of every other period stay as they were
         if period.uncounted is not None:
@@ -1192,7 +1185,6 @@ class PeriodManager:
         await events.fire_builtin("period_end", {
             **fields, "period_participants": data["participants"], "period_players": data["players"],
             "period_awards": len(awards), "period_replaced": data["replaced"], "period_offline": data["offline"],
-            "period_active_seconds": data.get("active_seconds", 0),
         }, ended_at)
         definitions = {d.award_key: d for d in self.applicable_awards(period)}
         for award_key, entity_id, rank, value in awards:

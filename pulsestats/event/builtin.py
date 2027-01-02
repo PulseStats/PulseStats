@@ -165,9 +165,6 @@ BUILTIN_EVENTS += [
             **_PERIOD_END_FIELDS,
             "period_participants": {"type": "int", "default": 0},  # entities with a stat change
             "period_players": {"type": "int", "default": 0},       # players who played in it
-            # how long its players were playing in it, together: not AFK, not spectating. 0 for a kind no breakdown
-            # is kept of (EntityType.breakdown_period): only the map's is counted in the shipped packs
-            "period_active_seconds": {"type": "int", "default": 0},
             "period_awards": {"type": "int", "default": 0},        # award ranks given (one award_given each)
             "period_replaced": {"type": "bool", "default": False}, # closed by the next open event (its close event was missed)
             "period_offline": {"type": "bool", "default": False},  # closed because its server went offline
