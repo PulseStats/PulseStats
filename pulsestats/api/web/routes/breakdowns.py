@@ -4,6 +4,7 @@ api/web/routes/breakdowns.py
 A player's stats on each map, and a map's players: the two sides of a breakdown (EntityType.breakdown_period).
 
     GET /api/servers/{ref}/players/{target}/breakdowns/{code}    one player, one row per map they played
+    GET .../players/{target}/breakdowns/{code}/{scope}/periods   one of those maps, every time the player played it
     GET /api/servers/{ref}/entities/{code}/{target}/players      one map, its players ranked by any column
 
 A breakdown is the closed periods' totals plus the periods still open (Repository.breakdown_*), so the map being
@@ -130,6 +131,27 @@ def _favourite_of(server: Any, scope_type: Any, rows: dict[int, dict[str, Any]])
     return breakdown.favourite(scope_type, rows, spec, player_type)
 
 
+async def _player_id(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer, target_name: str) -> int:
+    """The entity id of a player whose profile this viewer may read; a 404 for anybody else."""
+    row = await context.run(repository.get_entity_row, server.entity_manager.player_entity_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+    return int(row["id"])
+
+
+async def _scope_id(context: WebContext, server: Any, scope_type: Any, target_name: str) -> int:
+    scope = scope_type.get_entity_by_targetname(target_name)
+    if scope is not None:
+        return scope.id
+    found = await context.run(context.repository.find_entity, scope_type.id, target_name)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {scope_type.code} '{target_name}' on {server.short_name}")
+    return int(found)
+
+
 @router.get("/{server_ref}/players/{target_name}/breakdowns/{code}")
 async def player_breakdown(
     target_name: str,
@@ -145,16 +167,10 @@ async def player_breakdown(
     """
     scope_type = _scope_type(server, code, viewer)
     player_type = server.entity_manager.player_entity_type
-    row = await context.run(repository.get_entity_row, player_type.id, target_name)
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
-    profile = await context.run(repository.get_player, int(row["id"]))
-    if profile and profile["hide_profile"] and not _sensitive(viewer):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
-
+    player_id = await _player_id(context, repository, server, viewer, target_name)
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     presence, stats = await context.run(breakdown.read_player, context.repository, server.id, scope_type.id,
-                                        scope_type.breakdown_period, int(row["id"]), utcnow())
+                                        scope_type.breakdown_period, player_id, utcnow())
     rows = breakdown.describe(player_type, presence, stats, include_hidden=include_hidden)
     counts = breakdown.has_counts(scope_type)
     columns = breakdown.stat_columns(player_type, include_hidden, counts)
@@ -173,6 +189,48 @@ async def player_breakdown(
         "items": items,
         "favourite": ser.describe_favourites([_favourite_of(server, scope_type, rows)], server.entity_manager)[0],
     }
+
+
+@router.get("/{server_ref}/players/{target_name}/breakdowns/{code}/{scope}/periods")
+async def player_scope_periods(
+    target_name: str,
+    code: str,
+    scope: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    _periods: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    Every time one player played one entity of `code` (a map), the last one first: the period, how long they were
+    playing in it (null: not known) and what they gained, in the columns of their breakdown - a derived stat worked
+    out over that one period. Only the periods whose details are still kept (PeriodCleanupTimeDays): the totals of the
+    breakdown count the older ones too.
+    """
+    scope_type = _scope_type(server, code, viewer)
+    if scope_type.breakdown_period is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"The breakdown of '{code}' is not kept by period")
+    player_id = await _player_id(context, repository, server, viewer, target_name)
+    scope_id = await _scope_id(context, server, scope_type, scope)
+    rows, total = await context.run(repository.player_scope_periods, server.id, scope_type.breakdown_period, scope_id,
+                                    player_id, paging.limit, paging.offset)
+    stats = await context.run(repository.entity_period_stats, player_id, [int(row["id"]) for row in rows])
+    now = utcnow()
+    described = breakdown.describe(
+        server.entity_manager.player_entity_type,
+        [{"period_id": int(row["id"]), "periods": 0 if row["data"].get("uncounted") else 1,
+          "seconds": row["active_seconds"]} for row in rows],
+        stats, key="period_id", include_hidden=viewer.can(perms.PERM_HIDDEN_VIEW))
+    return ser.page([{
+        "id": int(row["id"]),
+        "started_at": ser.iso(row["started_at"]),
+        "ended_at": ser.iso(row["ended_at"]),
+        "is_open": row["ended_at"] is None,
+        "duration_seconds": max(0, int(((row["ended_at"] or now) - row["started_at"]).total_seconds())),
+        "values": described[int(row["id"])]["values"],
+    } for row in rows], total, paging.limit, paging.offset)
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}/players")
@@ -196,14 +254,7 @@ async def scope_players(
         if not viewer.can(permission):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED if not viewer.is_authenticated
                                 else status.HTTP_403_FORBIDDEN, f"This needs '{permission}'")
-    scope = scope_type.get_entity_by_targetname(target_name)
-    if scope is None:
-        found = await context.run(context.repository.find_entity, scope_type.id, target_name)
-        if found is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
-        scope_id = int(found)
-    else:
-        scope_id = scope.id
+    scope_id = await _scope_id(context, server, scope_type, target_name)
 
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)

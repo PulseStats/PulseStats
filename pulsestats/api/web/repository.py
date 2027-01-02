@@ -2131,13 +2131,17 @@ class WebRepository:
         return row
 
     def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
-                     type_id: int | None = None, exclude_hidden_players: bool = False) -> list[dict[str, Any]]:
+                     type_id: int | None = None, exclude_hidden_players: bool = False,
+                     per_stat: int | None = None) -> list[dict[str, Any]]:
         """
         The counters of a closed period, biggest first. The filters are in the SQL, before the LIMIT: filtering
         the top `limit` rows afterwards would leave a small type (maps) out behind the players' counters.
 
         `entity_data` is the entity's `data`, where its picture lives (a player's Steam avatar): the period page
         draws it beside every counter (#213).
+
+        `per_stat`: the best of each stat instead of the biggest of all, where a damage stat leaves no room for the
+        others. Each row then says how many entities moved its stat and what they came to (`stat_count`, `stat_total`).
         """
         conditions, params = ["ps.period_id = %s"], [period_id]
         if stat_ids:
@@ -2147,18 +2151,56 @@ class WebRepository:
             conditions.append("e.type_id = %s")
             params.append(type_id)
         where = " AND ".join(conditions)
-        rows = self.db.fetch_all(
-            f"SELECT ps.entity_id, ps.stat_id, ps.value, ps.start_value, ps.end_value, e.target_name, "
-            f"e.type_id, e.data AS entity_data, p.current_name "
-            f"FROM pulsestats_period_stats ps JOIN pulsestats_entities e ON e.id = ps.entity_id "
-            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE {where} {_RANK_VISIBILITY if exclude_hidden_players else ''}ORDER BY ps.value DESC LIMIT %s",
-            (*params, int(limit)),
-        )
+        source = (f"FROM pulsestats_period_stats ps JOIN pulsestats_entities e ON e.id = ps.entity_id "
+                  f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+                  f"WHERE {where} {_RANK_VISIBILITY if exclude_hidden_players else ''}")
+        columns = ("ps.entity_id, ps.stat_id, ps.value, ps.start_value, ps.end_value, e.target_name, "
+                   "e.type_id, e.data AS entity_data, p.current_name")
+        if per_stat is None:
+            rows = self.db.fetch_all(f"SELECT {columns} {source}ORDER BY ps.value DESC LIMIT %s", (*params, int(limit)))
+        else:
+            # ranked by the ids alone, and joined to the names and the JSON afterwards: a week is every player x stat
+            rows = self.db.fetch_all(
+                f"SELECT {columns}, best.stat_count, best.stat_total FROM ("
+                f"  SELECT ps.period_id, ps.entity_id, ps.stat_id, "
+                f"  ROW_NUMBER() OVER (PARTITION BY ps.stat_id ORDER BY ps.value DESC, ps.entity_id) AS place, "
+                f"  COUNT(*) OVER (PARTITION BY ps.stat_id) AS stat_count, "
+                f"  SUM(ps.value) OVER (PARTITION BY ps.stat_id) AS stat_total {source}"
+                f") best JOIN pulsestats_period_stats ps ON ps.period_id = best.period_id "
+                f"AND ps.entity_id = best.entity_id AND ps.stat_id = best.stat_id "
+                f"JOIN pulsestats_entities e ON e.id = ps.entity_id LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+                f"WHERE best.place <= %s ORDER BY ps.value DESC, ps.entity_id", (*params, int(per_stat)))
         for row in rows:
             row["start_value"] = json_loads_maybe(row["start_value"])
             row["end_value"] = json_loads_maybe(row["end_value"])
         return rows
+
+    def period_active_seconds(self, period_id: int, player_ids: Collection[int]) -> dict[int, int]:
+        """player id -> the seconds they were playing in that period; not in it, one whose seconds are not known."""
+        if not player_ids:
+            return {}
+        return {int(row["player_id"]): int(row["active_seconds"]) for row in self.db.fetch_all(
+            f"SELECT player_id, active_seconds FROM pulsestats_period_players WHERE period_id = %s "
+            f"AND active_seconds IS NOT NULL AND player_id IN ({_placeholders(player_ids)})",
+            (int(period_id), *(int(one) for one in player_ids)))}
+
+    def player_scope_periods(self, server_id: int, kind: str, scope_entity_id: int, player_id: int, limit: int = 10,
+                             offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of the periods of `kind` about one entity (every time a map was played) that a player was in, newest
+        first, with `active_seconds`, how long they were playing in it (NULL: not known). Only the ones whose
+        details are still kept (PeriodCleanupTimeDays).
+        """
+        source = ("FROM pulsestats_period_players pp JOIN pulsestats_periods p ON p.id = pp.period_id "
+                  "WHERE pp.player_id = %s AND p.scope_entity_id = %s AND p.server_id = %s AND p.kind = %s")
+        params = (int(player_id), int(scope_entity_id), int(server_id), kind)
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS total {source}", params)
+        rows = self.db.fetch_all(f"SELECT p.id, p.started_at, p.ended_at, p.data, pp.active_seconds {source} "
+                                 f"ORDER BY p.started_at DESC, p.id DESC LIMIT %s OFFSET %s",
+                                 (*params, int(limit), int(offset)))
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {}) or {}
+        return rows, int(total["total"]) if total else 0
 
     def period_awards(self, period_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(

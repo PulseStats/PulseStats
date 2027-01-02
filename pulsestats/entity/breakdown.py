@@ -101,7 +101,9 @@ def stat_columns(player_type: EntityType, include_hidden: bool = False, counts: 
         # has a breakdown with fifty columns, and the ones it ranks players by are the ones worth seeing first
         column = {"stat_key": definition.stat_key, "display_name": definition.display_name,
                   "type": definition.stat_type.value, "is_main": definition.is_main,
-                  "is_leaderboard": definition.is_leaderboard, "is_derived": definition.is_derived}
+                  "is_leaderboard": definition.is_leaderboard, "is_derived": definition.is_derived,
+                  # not one of a kind per weapon: the ones a table opens on
+                  "is_headline": (definition.is_main or definition.is_leaderboard) and definition.category is None}
         (derived if definition.is_derived else columns).append(column)
     return columns + derived
 

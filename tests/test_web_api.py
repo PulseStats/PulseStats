@@ -4079,6 +4079,49 @@ class PeriodAwardWinnerTests(AwardShowcaseBase):
             asked = (await self.web.get(url, entity_type="server")).json()["counters"]
             self.assertEqual({row["stat_key"] for row in asked}, {"kills", "server_only"})
 
+    async def test_the_best_of_each_stat_leaves_room_for_every_stat(self):
+        period_id = await self.play_a_map()
+        url = f"/api/servers/test1/periods/{period_id}"
+        for closed in (False, True):
+            if closed:
+                await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+            whole = (await self.web.get(url)).json()["counters"]
+            best = (await self.web.get(url, per_stat=1)).json()["counters"]
+            key = lambda row: (row["entity_type"], row["stat_key"])  # noqa: E731
+            self.assertEqual(sorted(map(key, best)), sorted({key(row) for row in whole}))
+            for row in best:
+                values = [one["value"] for one in whole if key(one) == key(row)]
+                self.assertEqual((row["value"], row["stat_count"], row["stat_total"]),
+                                 (max(values), len(values), sum(values)))
+
+    async def test_the_scoreboard_has_everybody_who_played(self):
+        period_id = await self.play_a_map()
+        url = f"/api/servers/test1/periods/{period_id}"
+        for closed in (False, True):
+            if closed:
+                await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+            board = (await self.web.get(f"{url}/scoreboard", sort="kills")).json()
+            self.assertEqual([row["target_name"] for row in board["items"]], [A, B, C])
+            self.assertEqual([row["values"]["kills"] for row in board["items"]], [2, 1, 0])
+            self.assertEqual((board["total"], board["best"]["kills"], board["sort"]), (3, 2, "kills"))
+            worst = (await self.web.get(f"{url}/scoreboard", sort="kills", order="asc")).json()
+            self.assertEqual(worst["items"][0]["target_name"], C)
+            detail = (await self.web.get(url)).json()
+            self.assertEqual((detail["scope"]["entity_type"], detail["scope"]["name"]), ("map", "ze_a"))
+        self.assertEqual((await self.web.get(f"{url}/scoreboard", sort="nope")).status, 400)
+        self.assertEqual((await self.web.get("/api/servers/test1/periods/99999/scoreboard")).status, 404)
+
+    async def test_the_scoreboard_leaves_out_who_hid_their_rank(self):
+        period_id = await self.play_a_map()
+        alice = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        alice.hide_rank = True
+        self.repo.players[alice.id]["hide_rank"] = True
+        url = f"/api/servers/test1/periods/{period_id}/scoreboard"
+        for closed in (False, True):
+            if closed:
+                await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+            self.assertNotIn(A, [row["target_name"] for row in (await self.web.get(url)).json()["items"]])
+
     async def _leave_and_forget(self, unique_id):
         """A player leaves the map that is still being played, and the flush drops them from the cache."""
         await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",

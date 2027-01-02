@@ -358,7 +358,7 @@ class PeriodManager:
     def _load_period(self, row: dict[str, Any]) -> Period:
         period = Period(row["id"], row["kind"], row["started_at"], row["scope_entity_id"], row["scope_target"], row.get("parent_id"))
         if period.scope_entity_id is not None:
-            period.scope_type = self._scope_type(self.types[row["kind"]])
+            period.scope_type = self.scope_type_code(self.types[row["kind"]])
         for c in self.repository.load_period_counters(row["id"]):
             key = (c["entity_id"], c["stat_id"])
             period.counters[key] = float(c["value"])
@@ -376,7 +376,7 @@ class PeriodManager:
         period.data_saved = period.open_data()
         return period
 
-    def _scope_type(self, ptype: PeriodType) -> str | None:
+    def scope_type_code(self, ptype: PeriodType) -> str | None:
         """The entity type of a type's scope role, read from its open event (for a period resumed after a restart)."""
         event = self.server.event_manager.get_event_by_name(ptype.open_event) if ptype.open_event else None
         role = event.roles.get(ptype.scope_role) if event is not None and ptype.scope_role else None
@@ -1391,7 +1391,7 @@ class PeriodManager:
         server, ptype = self.server.entity, self.types.get(kind)
         info = server.type.infos.get("current_map") if server is not None else None
         entity_type = info.value_entity_type if info is not None else None
-        if ptype is None or entity_type is None or entity_type.code != self._scope_type(ptype):
+        if ptype is None or entity_type is None or entity_type.code != self.scope_type_code(ptype):
             return None
         name = server.get_info_value("current_map")
         return await self.server.entity_manager.get_or_create_entity(entity_type, str(name)) if name else None

@@ -258,7 +258,7 @@ async def main() -> int:
     sessions = db.fetch_all("SELECT disconnected_at, session_seconds FROM pulsestats_player_sessions WHERE server_id = %s", (srv,))
     check("two closed sessions", len(sessions) == 2 and all(s["disconnected_at"] is not None for s in sessions), sessions)
     check("session seconds stored", all("total" in json.loads(s["session_seconds"]) for s in sessions if s["session_seconds"]))
-    period = db.fetch_one("SELECT id, ended_at, data FROM pulsestats_periods WHERE server_id = %s AND kind = 'map'", (srv,))
+    period = db.fetch_one("SELECT id, scope_entity_id, ended_at, data FROM pulsestats_periods WHERE server_id = %s AND kind = 'map'", (srv,))
     check("map period closed", period is not None and period["ended_at"] is not None, period)
     awards = {(r["award_key"], r["rank_position"]): (r["target_name"], r["value"]) for r in db.fetch_all(
         "SELECT a.award_key, a.rank_position, e.target_name, a.value FROM pulsestats_awards a JOIN pulsestats_entities e ON e.id = a.entity_id WHERE a.period_id = %s",
@@ -377,6 +377,14 @@ async def main() -> int:
           {int(row["id"]) for row in everybody} == {alice, bob} and everybody_total == 2
           and {int(row["id"]) for row in unchanged} == {alice, bob} - {int(row["id"]) for row in moved if row["value"]}
           and moved_total <= 2, (moved, everybody, unchanged))
+    whole = web.period_stats(period["id"])
+    best = web.period_stats(period["id"], per_stat=1)
+    check("the best of each stat, with how many moved it",
+          sorted(row["stat_id"] for row in best) == sorted({row["stat_id"] for row in whole})
+          and all(int(row["stat_count"]) == sum(one["stat_id"] == row["stat_id"] for one in whole) for row in best), best)
+    here, here_total = web.player_scope_periods(srv, "map", period["scope_entity_id"], alice, 5)
+    check("every time a player played a map", here_total >= 1 and period["id"] in {row["id"] for row in here}
+          and set(web.period_active_seconds(period["id"], [alice, bob])) <= {alice, bob}, here)
     visit = repo.open_player_session(srv, alice, span["started_at"])
     repo.close_player_session(visit, span["ended_at"], {"total": 60}, {"kills": {"gained": 3, "total": 3}})
     kept = next(row for row in web.player_sessions(alice, 100) if int(row["id"]) == visit)
