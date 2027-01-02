@@ -4111,6 +4111,17 @@ class PeriodAwardWinnerTests(AwardShowcaseBase):
         self.assertEqual((await self.web.get(f"{url}/scoreboard", sort="nope")).status, 400)
         self.assertEqual((await self.web.get("/api/servers/test1/periods/99999/scoreboard")).status, 404)
 
+    async def test_a_map_says_which_periods_are_about_it_and_an_awards_period_has_its_picture(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        about = (await self.web.get("/api/servers/test1/entities/map/ze_a")).json()["scope_kinds"]
+        self.assertEqual([one["kind"] for one in about], ["map"])                     # not the day it was played on
+        listed = (await self.web.get("/api/servers/test1/periods", kind="map", scope="ze_a")).json()
+        self.assertEqual({row["scope_target_name"] for row in listed["items"]}, {"ze_a"})
+        self.assertEqual((await self.web.get(f"/api/servers/test1/entities/player/{A}")).json()["scope_kinds"], [])
+        given = (await self.web.get("/api/servers/test1/awards/periods", kind="map")).json()["items"][0]
+        self.assertEqual((given["scope"]["entity_type"], given["scope"]["target_name"]), ("map", "ze_a"))
+
     async def test_the_scoreboard_leaves_out_who_hid_their_rank(self):
         period_id = await self.play_a_map()
         alice = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)

@@ -14,7 +14,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import type { Award, AwardGiven, AwardWinner, ImageFit, PeriodKind } from "../api/types";
+import type { Award, AwardGiven, ImageFit, PeriodKind } from "../api/types";
 import { IconChevronDown, IconCrown, IconTrophy } from "./icons";
 import { Thumb, formatAgo, formatTypedValue, imageSource } from "./ui";
 
@@ -282,33 +282,31 @@ export function AwardsByKind({ awards, serverRef }: { awards: Award[]; serverRef
       {ordered.map(([key, won]) => {
         const best = won.reduce((lowest, award) => (award.rank < lowest.rank ? award : lowest), won[0]);
         return (
-          <article key={key} className="award-kind">
-            <AwardMark src={best.award_image} name={best.display_name} size="md" />
-            <div className="award-kind-body">
-              <div className="award-kind-name truncate" title={best.description ?? best.display_name}>
-                {best.display_name}
-              </div>
-              <div className="muted award-kind-meta">
-                won {won.length.toLocaleString()}× · best <Medal rank={best.rank} />
-                {" · last "}
-                {won[0].period_id ? (
-                  <Link to={`/servers/${serverRef}/periods/${won[0].period_id}`}>
-                    {formatAgo(won[0].period_ended_at)}
-                  </Link>
-                ) : (
-                  formatAgo(won[0].period_ended_at)
-                )}
-              </div>
-            </div>
+          <article key={key} className={`award-kind rank-${best.rank <= 3 ? best.rank : "other"}`}>
+            <AwardMark src={best.award_image} name={best.display_name} size="lg" />
+            <strong className="award-kind-times">{won.length.toLocaleString()}×</strong>
+            <h3 className="award-kind-name" title={best.description ?? undefined}>
+              <Link to={`/servers/${serverRef}/awards/${encodeURIComponent(key)}`}>{best.display_name}</Link>
+            </h3>
             {/* one medal per win, newest first: the shape of somebody's record in a single line */}
             <ul className="award-kind-medals">
-              {won.slice(0, 8).map((award, index) => (
-                <li key={`${award.period_id ?? index}`} title={`${formatTypedValue(award.value, award.value_type)} · ${formatAgo(award.period_ended_at)}`}>
-                  <Medal rank={award.rank} />
-                </li>
-              ))}
-              {won.length > 8 && <li className="muted award-kind-more">+{won.length - 8}</li>}
+              {won.slice(0, 10).map((award, index) => {
+                const said = `${formatTypedValue(award.value, award.value_type)}, ${award.period_scope_target_name ?? award.period_kind ?? "a period"}, ${formatAgo(award.period_ended_at)}`;
+                return (
+                  <li key={`${award.period_id ?? index}`} title={said}>
+                    {award.period_id ? (
+                      <Link to={`/servers/${serverRef}/periods/${award.period_id}`} aria-label={said}>
+                        <Medal rank={award.rank} />
+                      </Link>
+                    ) : (
+                      <Medal rank={award.rank} />
+                    )}
+                  </li>
+                );
+              })}
+              {won.length > 10 && <li className="muted">+{won.length - 10}</li>}
             </ul>
+            <p className="muted award-kind-meta">Last won {formatAgo(won[0].period_ended_at)}</p>
           </article>
         );
       })}
@@ -341,58 +339,6 @@ export function MedalTally({ awards, total }: { awards: Award[]; total?: number 
         <span className="muted medal-tally-note">of {total.toLocaleString()} in total</span>
       )}
     </div>
-  );
-}
-
-/**
- * The winners of one past period, as a single compact line: the map it was on, then the podium.
- *
- * This is what makes the trophy wall worth scrolling. "Who holds it" says nothing about whether the same name
- * keeps winning, which is the thing anyone actually reads an award for; a handful of these under the current
- * holder says it without a chart and without another request.
- */
-export function AwardPastLine({
-  scope,
-  endedAt,
-  winners,
-  periodId,
-  serverRef,
-  href,
-}: {
-  scope: string | null;
-  endedAt: string | null;
-  winners: AwardWinner[];
-  periodId: number | null;
-  serverRef: string;
-  href: (winner: AwardWinner) => string | null;
-}) {
-  return (
-    <li className="award-past">
-      <span className="award-past-when muted truncate" title={endedAt ?? undefined}>
-        {periodId ? (
-          <Link to={`/servers/${serverRef}/periods/${periodId}`}>{scope ?? formatAgo(endedAt)}</Link>
-        ) : (
-          (scope ?? formatAgo(endedAt))
-        )}
-      </span>
-      <span className="award-past-winners">
-        {winners.slice(0, 3).map((winner) => {
-          const target = href(winner);
-          return (
-            <span key={winner.rank} className="award-past-winner">
-              <Medal rank={winner.rank} />
-              {target ? (
-                <Link to={target} className="truncate">
-                  {winner.name ?? winner.target_name}
-                </Link>
-              ) : (
-                <span className="truncate">{winner.name ?? "—"}</span>
-              )}
-            </span>
-          );
-        })}
-      </span>
-    </li>
   );
 }
 

@@ -949,6 +949,8 @@ async def _periods_given(context: WebContext, server: Any, viewer: Viewer, repos
             "scope_target_name": period.get("scope_target_name"),
             "scope_name": (scope_data.get("display_name") or period.get("scope_target_name")),
             "scope_entity_type": _type_code(server, period.get("scope_type_id")),
+            # ...and its picture, to draw it with
+            "scope": _scope_of(server, viewer, period["kind"], period.get("scope_target_name")),
             "awards_count": int(period.get("awards_count") or 0),
             "awards": list(awards.values()),
         })
