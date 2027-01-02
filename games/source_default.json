@@ -62,6 +62,7 @@
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
                 "sections": {"combat": {"name": "Combat", "order": 10}},
+                "ranking_columns": ["@rank", "@image", "@name", "played", "time_played", "rounds", "kills", "suicides", "@last_seen"],
                 "overview_tiles": ["@rank", "played", "rounds", "kills", "headshots"],
                 "_comment_links": "links on a map rank its own players, by what they did on it: its breakdown's columns (periods: times played, seconds: time played, or a player stat the periods keep)",
                 "links": [
@@ -1250,6 +1251,40 @@
                 "events": {
                     "map_start": {
                         "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "time_played",
+            "display_name": "Time played",
+            "is_leaderboard": true,
+            "description": "How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played",
+            "value_config": {
+                "section": "general",
+                "type": "duration",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "map_time_played",
+            "display_name": "Time played on the maps",
+            "description": "The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event)",
+            "value_config": {
+                "period_tracked": true,
+                "section": "general",
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "period_end": {
+                        "increment": [
+                            {
+                                "if": "event.period_kind == 'map' and event.period_active_seconds > 0",
+                                "then": "event.period_active_seconds if entity_manager.set_entity_stat('map', event.period_scope, 'time_played', 'increment', event.period_active_seconds) else 0"
+                            }
+                        ]
                     }
                 }
             }

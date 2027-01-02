@@ -11,7 +11,7 @@ Zombie Panic! Source: the Source games' pack (source_default.json) plus the game
 | Pack | `games/zps.json` |
 | Built on | [`source_default.json`](source_default.md): this page has everything of it too |
 | Teams | Survivors, Undead |
-| Holds | 98 stats, 29 events, 22 formulas, 65 awards |
+| Holds | 100 stats, 29 events, 22 formulas, 65 awards |
 
 Also read: [Supported games](../game-servers/games.md): what the plugin sends for Zombie Panic! Source.
 
@@ -536,13 +536,14 @@ In **bold**, the ones players and things can be ranked by.
 |---|---|---|
 | **Kills with this weapon** | `kills` | No role needed: the event has exactly one 'weapon' role. A suicide or a death with no attacker is nobody's kill |
 
-### Maps (10)
+### Maps (11)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
 | **Times played** | `played` | Ranks the maps (!getstats map): map_start has exactly one 'map' role |
+| **Time played** | `time_played` | How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
 | **Rounds** | `rounds` | Counter scoped to this map entity. |
 
@@ -563,12 +564,13 @@ In **bold**, the ones players and things can be ranked by.
 | **Survivors wins** | `survivor_wins` | Rounds won by this team on this map. |
 | **Undead wins** | `undead_wins` | Rounds won by this team on this map. |
 
-### Servers (12)
+### Servers (13)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
+| Time played on the maps | `map_time_played` | The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event) |
 | Rounds played | `rounds_played` | +1 on Round end, when `event.duration == 0 or event.duration >= config.MinRoundSeconds`. |
 | Rounds | `rounds` | Server-wide cumulative counter. |
 

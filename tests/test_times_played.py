@@ -4,6 +4,7 @@ The breakdown of its players (the times each of them played it) counts the same 
 """
 from tests.test_breakdowns import BreakdownBase
 from tests.test_integration import A, B, C
+from tests.packs import load_pack
 
 
 class TimesPlayedTests(BreakdownBase):
@@ -113,3 +114,35 @@ class TimesPlayedTests(BreakdownBase):
         await self.c.connect_player(A, "Alice", userid=11)
         await self.end_map()
         self.assertEqual(self.presence("ze_a", A)["periods"], 1)
+
+
+class TimePlayedTests(BreakdownBase):
+    """A map's "time played" (css_default): its players' active seconds, added every time the map ends."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        pack = load_pack("css_default.json")
+        wanted = {("map", "time_played"), ("server", "map_time_played")}
+        await self.server.apply_schema_bundle({"stats": [
+            stat for stat in pack["stats"] if (stat["entity_type"], stat["stat_key"]) in wanted]})
+
+    async def play(self, name, **seconds):
+        await self.c.push_events({"name": "map_start", "data": {"map": name}})
+        period = self.server.period_manager.open["map"]
+        for player, active in seconds.items():
+            period.active[self.entity_id("player", {"alice": A, "bob": B}[player])] = float(active)
+        await self.end_map(name)
+        return period.id
+
+    async def test_every_session_of_a_map_adds_its_players_active_time(self):
+        first = await self.play("ze_a", alice=600, bob=300)
+        await self.play("ze_b", alice=50)
+        await self.play("ze_a", alice=100)
+        self.assertEqual(self.stat("map", "ze_a", "time_played"), 1000)
+        self.assertEqual(self.stat("map", "ze_b", "time_played"), 50)
+        self.assertEqual(self.stat("server", self.server.short_name, "map_time_played"), 1050)
+        self.assertEqual(self.repo.periods[first]["data"]["active_seconds"], 900)
+
+    async def test_a_map_nobody_played_adds_nothing(self):
+        await self.play("ze_a")
+        self.assertFalse(self.stat("map", "ze_a", "time_played"))

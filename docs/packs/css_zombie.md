@@ -11,7 +11,7 @@ Counter-Strike: Source zombie-mod pack (zombiereloaded): infections, super-infec
 | Pack | `games/css_zombie.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 108 stats, 17 events, 54 formulas, 10 awards |
+| Holds | 110 stats, 17 events, 54 formulas, 10 awards |
 
 Also read: [Zombie mods: how points are given](formulas.md#zombie-mods).
 
@@ -518,15 +518,40 @@ In **bold**, the ones players and things can be ranked by.
 | Left-Leg Hits | `left_leg_hits` | + the hits of Human damaged a zombie, when `hitgroup.target_name == '6'`. |
 | Right-Leg Hits | `right_leg_hits` | + the hits of Human damaged a zombie, when `hitgroup.target_name == '7'`. |
 
-### Maps (5)
+### Maps (6)
 
 | Stat | Key | What it counts |
 |---|---|---|
+| **Time played** | `time_played` | How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played |
 | **Rounds the humans won** | `human_wins` | Counted rounds the humans won on this map. |
 | **Rounds the zombies won** | `zombie_wins` | Counted rounds the zombies won on this map. |
 | Humans win (%) | `human_win_rate` | DERIVED: the share of this map's rounds the humans won. |
 | **Times played** | `played` | +1 on Map started. |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
+
+### Servers (7)
+
+*General*
+
+| Stat | Key | What it counts |
+|---|---|---|
+| Time played on the maps | `map_time_played` | The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event) |
+| Map sessions played | `sessions_played` | How many times a map was started on this server |
+| Rounds played | `rounds_played` | +1 on Round end, when `event.duration == 0 or event.duration >= config.MinRoundSeconds`. |
+| Rounds counted for the players | `rounds_counted` | At round_end, ONE loop over the online players gives everybody on a side (humans or zombies) a rounds_played - what their survive_rate is out of. Not for a round shorter than MinRoundSeconds. |
+
+*Combat*
+
+| Stat | Key | What it counts |
+|---|---|---|
+| Total defending damage | `damage_total` | Every player's player_hurt damage, added up for the server |
+
+*Teams*
+
+| Stat | Key | What it counts |
+|---|---|---|
+| Round wins given | `round_winners` | Round wins given at round_end: ONE loop over the online players gives everyone alive on the winning side their human_wins or zombie_wins, instead of one event per winner. Winner 'none', dead or on the other side: nothing. |
+| Solo, duo and trio wins given | `small_team_winners` | Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their &lt;side&gt;\_solo/duo/trio_wins. |
 
 ### Teams (2)
 
@@ -541,29 +566,6 @@ In **bold**, the ones players and things can be ranked by.
 |---|---|---|
 | **Zombies killed with this weapon** | `kills` | +1 on Player death, when `attacker and attacker.target_name != victim.target_name`. |
 | **Defending damage** | `damage` | Damage dealt to zombies with this weapon: what the weapons are ranked by. |
-
-### Servers (6)
-
-*Combat*
-
-| Stat | Key | What it counts |
-|---|---|---|
-| Total defending damage | `damage_total` | Every player's player_hurt damage, added up for the server |
-
-*General*
-
-| Stat | Key | What it counts |
-|---|---|---|
-| Map sessions played | `sessions_played` | How many times a map was started on this server |
-| Rounds played | `rounds_played` | +1 on Round end, when `event.duration == 0 or event.duration >= config.MinRoundSeconds`. |
-| Rounds counted for the players | `rounds_counted` | At round_end, ONE loop over the online players gives everybody on a side (humans or zombies) a rounds_played - what their survive_rate is out of. Not for a round shorter than MinRoundSeconds. |
-
-*Teams*
-
-| Stat | Key | What it counts |
-|---|---|---|
-| Round wins given | `round_winners` | Round wins given at round_end: ONE loop over the online players gives everyone alive on the winning side their human_wins or zombie_wins, instead of one event per winner. Winner 'none', dead or on the other side: nothing. |
-| Solo, duo and trio wins given | `small_team_winners` | Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their &lt;side&gt;\_solo/duo/trio_wins. |
 
 ### Hit Groups (1)
 

@@ -11,7 +11,7 @@ Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-in
 | Pack | `games/css_ze.json` |
 | Built on | [`css_default.json`](css_default.md): this page has everything of it too |
 | Teams | Zombies, Humans |
-| Holds | 157 stats, 28 events, 131 formulas, 18 awards |
+| Holds | 159 stats, 28 events, 131 formulas, 18 awards |
 
 Also read: [Zombie Escape](../game-servers/zombie-escape.md) and [how its points are given](../game-servers/zombie-escape-scoring.md).
 
@@ -1203,19 +1203,13 @@ In **bold**, the ones players and things can be ranked by.
 | Left-Leg Hits | `left_leg_hits` | + the hits of Human damaged a zombie, when `hitgroup.target_name == '6'`. |
 | Right-Leg Hits | `right_leg_hits` | + the hits of Human damaged a zombie, when `hitgroup.target_name == '7'`. |
 
-### Weapons (2)
-
-| Stat | Key | What it counts |
-|---|---|---|
-| **Zombies killed with this weapon** | `kills` | +1 on Player death, when `attacker and attacker.target_name != victim.target_name`. |
-| **Defending damage** | `damage` | Damage dealt to zombies with this weapon: what the weapons are ranked by. |
-
-### Maps (13)
+### Maps (14)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
+| **Time played** | `time_played` | How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played |
 | **Times played** | `played` | +1 on Map started. |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
 | **Rounds the humans won** | `human_wins` | Counted rounds the humans won on this map. |
@@ -1245,12 +1239,13 @@ In **bold**, the ones players and things can be ranked by.
 | **Points multiplier** | `worth` | The part of the points a win on this map pays, by how often it is played next to the maps of its category (css_zescape.map_multiplier): 0.1 is 10%. Worked out when the map starts and kept until it ends. |
 | Popularity rank | `popularity_rank` | Among the maps of its category: 1 is the one played the most times, 0 a map played for the first time. Worked out when the map starts. |
 
-### Servers (14)
+### Servers (15)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
+| Time played on the maps | `map_time_played` | The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event) |
 | Maps nominated | `nominations` | Every nomination, all maps together. |
 | Map sessions played | `sessions_played` | How many times a map was started on this server |
 | Rounds played | `rounds_played` | +1 on Round end, when `event.duration == 0 or event.duration >= config.MinRoundSeconds`. |
@@ -1280,6 +1275,13 @@ In **bold**, the ones players and things can be ranked by.
 | Bosses killed | `bosses_killed` | +1 on Boss defeated. |
 | Boss wipes | `boss_wipes` | +1 on Boss wiped the humans. |
 | Total boss damage | `boss_damage_total` | + the damage of Boss damaged. |
+
+### Weapons (2)
+
+| Stat | Key | What it counts |
+|---|---|---|
+| **Zombies killed with this weapon** | `kills` | +1 on Player death, when `attacker and attacker.target_name != victim.target_name`. |
+| **Defending damage** | `damage` | Damage dealt to zombies with this weapon: what the weapons are ranked by. |
 
 ### Bosses (15)
 

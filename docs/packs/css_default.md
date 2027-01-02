@@ -10,7 +10,7 @@ Counter-Strike: Source defaults. Player action rewards increment the main player
 | Plugins | `pulsestats_core` + `pulsestats_css` |
 | Pack | `games/css_default.json` |
 | Teams | Counter-Terrorist, Terrorist |
-| Holds | 159 stats, 47 events, 45 formulas, 81 awards |
+| Holds | 161 stats, 47 events, 45 formulas, 81 awards |
 
 Also read: [How stats work](../guides/how-stats-work.md).
 
@@ -717,13 +717,14 @@ In **bold**, the ones players and things can be ranked by.
 |---|---|---|
 | **Kills with this weapon** | `kills` | No role needed: the event has exactly one 'weapon' role. A suicide or a death with no attacker is nobody's kill |
 
-### Maps (14)
+### Maps (15)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
 | **Times played** | `played` | Ranks the maps (!getstats map): map_start has exactly one 'map' role |
+| **Time played** | `time_played` | How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
 | **Rounds** | `rounds` | Counter scoped to this map entity. |
 
@@ -753,12 +754,13 @@ In **bold**, the ones players and things can be ranked by.
 | **Bombs planted** | `bombs_planted` | Counter scoped to this map entity. |
 | **Bombs defused** | `bombs_defused` | Counter scoped to this map entity. |
 
-### Servers (22)
+### Servers (23)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
+| Time played on the maps | `map_time_played` | The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event) |
 | Rounds played | `rounds_played` | +1 on Round end, when `event.duration == 0 or event.duration >= config.MinRoundSeconds`. |
 | Rounds | `rounds` | Server-wide cumulative counter. |
 

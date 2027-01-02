@@ -9,7 +9,7 @@ Source games: what every one of them shares - players, weapons, maps, teams, cou
 | Game | Any other Source game or mod |
 | Plugins | `pulsestats_core` + `pulsestats_source` |
 | Pack | `games/source_default.json` |
-| Holds | 58 stats, 29 events, 22 formulas, 31 awards |
+| Holds | 60 stats, 29 events, 22 formulas, 31 awards |
 
 Also read: [Supported games](../game-servers/games.md): what the plugin sends for Any other Source game or mod.
 
@@ -488,13 +488,14 @@ In **bold**, the ones players and things can be ranked by.
 |---|---|---|
 | **Kills with this weapon** | `kills` | No role needed: the event has exactly one 'weapon' role. A suicide or a death with no attacker is nobody's kill |
 
-### Maps (8)
+### Maps (9)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
 | **Times played** | `played` | Ranks the maps (!getstats map): map_start has exactly one 'map' role |
+| **Time played** | `time_played` | How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played |
 | Last played | `last_played` | When this map was last on, so a nomination menu can show the ones nobody has played lately |
 | **Rounds** | `rounds` | Counter scoped to this map entity. |
 
@@ -508,12 +509,13 @@ In **bold**, the ones players and things can be ranked by.
 | **Shots** | `shots` | Counter scoped to this map entity. |
 | **Hits** | `hits` | Counter scoped to this map entity. |
 
-### Servers (10)
+### Servers (11)
 
 *General*
 
 | Stat | Key | What it counts |
 |---|---|---|
+| Time played on the maps | `map_time_played` | The time played on every map together. Its rule gives each map its own time_played when the map's period closes (the BUILT-IN period_end event) |
 | Rounds played | `rounds_played` | +1 on Round end, when `event.duration == 0 or event.duration >= config.MinRoundSeconds`. |
 | Rounds | `rounds` | Server-wide cumulative counter. |
 

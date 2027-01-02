@@ -1709,7 +1709,7 @@ class ZombieEscapeTests(unittest.TestCase):
                         self.assertEqual({k: their_sections.get(k) for k in ours_sections}, ours_sections)
                         for one in (mine, other):
                             one["data"] = {k: v for k, v in (one.get("data") or {}).items()
-                                           if k not in ("overview_tiles", "ranking_bars", "_comment_ranking_bars",
+                                           if k not in ("overview_tiles", "ranking_columns", "ranking_bars", "_comment_ranking_bars",
                                                         "links", "_comment_links", "sections", "_comment_breakdown")}
                         # the escape pack's favourite map counts the nominations too, which the zombie pack has none of
                         if key(definition) == "player":

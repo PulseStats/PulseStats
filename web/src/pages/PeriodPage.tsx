@@ -31,14 +31,16 @@ import {
   Thumb,
   formatDate,
   formatDuration,
-  formatValue,
+  formatTypedValue,
 } from "../components/ui";
 
 export default function PeriodPage() {
   const { serverRef = "", periodId = "" } = useParams();
+  // "<entity type>:<stat key>": two types can have a stat of the same key (the kills of players and of weapons)
   const [stat, setStat] = useState("");
   const { data, error, loading, reload } = useApi<PeriodDetail>(serverPath(serverRef, `/periods/${periodId}`), {
-    stat: stat || undefined,
+    entity_type: stat.slice(0, stat.indexOf(":")) || undefined,
+    stat: stat.slice(stat.indexOf(":") + 1) || undefined,
   });
   // the server's logs (its chat): each one can be opened at what was said during this period (#273)
   const { can } = useAuth();
@@ -51,28 +53,35 @@ export default function PeriodPage() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Empty />;
 
-  const statKeys = Array.from(new Set(data.counters.map((row) => row.stat_key).filter(Boolean) as string[])).sort();
-
   // An open period has no stored awards yet, only what it WOULD give; a closed one has the real ones. Either
   // way the page wants them per award rather than per placing (groupGivenAwards).
   const given = groupGivenAwards(data.is_open ? (data.pending_awards ?? []) : (data.awards ?? []));
 
-  // The counters as one small leaderboard per stat: who gained the most of it here, biggest first. The share
+  // The counters as one small leaderboard per stat of a type: who gained the most of it here, biggest first. The share
   // is of the group's own top row, so the bar reads as "how close is everybody else to the best" - a share of
   // the total would make every bar tiny on a stat fifty players moved.
-  const perStat = statKeys
-    .map((key) => {
-      const rows = data.counters
-        .filter((row) => row.stat_key === key)
-        .slice()
-        .sort((a, b) => b.value - a.value);
-      const top = rows.length > 0 ? Math.abs(rows[0].value) : 0;
-      return { key, rows, top, total: rows.reduce((sum, row) => sum + row.value, 0) };
+  const byStat = new Map<string, PeriodDetail["counters"]>();
+  for (const row of data.counters) {
+    if (!row.stat_key) continue;
+    const id = `${row.entity_type ?? ""}:${row.stat_key}`;
+    byStat.set(id, [...(byStat.get(id) ?? []), row]);
+  }
+  const perStat = [...byStat.entries()]
+    .map(([id, found]) => {
+      const rows = found.sort((a, b) => b.value - a.value);
+      return {
+        id,
+        key: rows[0].stat_key ?? "",
+        typeName: rows[0].entity_type_name ?? rows[0].entity_type ?? "",
+        valueType: rows[0].value_type,
+        rows,
+        top: Math.abs(rows[0].value),
+        total: rows.reduce((sum, row) => sum + row.value, 0),
+      };
     })
-    .filter((group) => group.rows.length > 0)
     // the stat the most entities moved leads: that is where the period's activity was
-    .sort((a, b) => b.rows.length - a.rows.length || a.key.localeCompare(b.key));
-  const shown = stat ? perStat.filter((group) => group.key === stat) : perStat;
+    .sort((a, b) => b.rows.length - a.rows.length || a.id.localeCompare(b.id));
+  const shown = stat ? perStat.filter((group) => group.id === stat) : perStat;
   const TOP_ROWS = 5;         // a card shows the leaders; the filter above it opens one stat in full
 
   return (
@@ -122,6 +131,13 @@ export default function PeriodPage() {
       <div className="stats-row">
         <Stat label="Players" value={data.players_count} />
         <Stat label="Duration" value={formatDuration(data.duration_seconds)} />
+        {data.active_seconds != null && (
+          <Stat
+            label="Time played"
+            value={formatDuration(data.active_seconds)}
+            hint="All its players together, not AFK and not spectating"
+          />
+        )}
         <Stat label="Counters" value={data.counters.length.toLocaleString()} />
         <Stat label="Awards" value={(data.awards?.length ?? data.pending_awards?.length ?? 0).toLocaleString()} />
       </div>
@@ -172,7 +188,9 @@ export default function PeriodPage() {
             value={stat}
             onChange={setStat}
             emptyLabel="All stats"
-            options={statKeys.map((key) => ({ value: key, label: key }))}
+            options={[...perStat]
+              .sort((a, b) => a.typeName.localeCompare(b.typeName) || a.key.localeCompare(b.key))
+              .map((group) => ({ value: group.id, label: group.key, key: "", group: group.typeName }))}
           />
         }
         bodyClassName={shown.length > 0 ? "flush" : ""}
@@ -185,19 +203,20 @@ export default function PeriodPage() {
               // the filter opens one stat, so there it is the whole list rather than the leaders
               const rows = stat ? group.rows : group.rows.slice(0, TOP_ROWS);
               return (
-                <article key={group.key} className="period-stat">
+                <article key={group.id} className="period-stat">
                   <header className="period-stat-head">
                     <code className="period-stat-key truncate" title={group.key}>
                       {group.key}
                     </code>
+                    <span className="muted truncate">{group.typeName}</span>
                     <span className="spacer" />
                     <span className="period-stat-total" title="Everything every entity gained of it here">
-                      {formatValue(group.total)}
+                      {formatTypedValue(group.total, group.valueType)}
                     </span>
                   </header>
                   <ol className="period-stat-rows">
                     {rows.map((row) => (
-                      <li key={`${row.entity_id}-${group.key}`}>
+                      <li key={row.entity_id}>
                         {/* the entity's own picture - a player's Steam avatar - as everywhere else, not
                             initials for everybody (#213) */}
                         <Thumb
@@ -222,7 +241,7 @@ export default function PeriodPage() {
                           <span className="truncate">{row.name ?? "—"}</span>
                         )}
                         <span className="spacer" />
-                        <span className="period-stat-value">{formatValue(row.value)}</span>
+                        <span className="period-stat-value">{formatTypedValue(row.value, group.valueType)}</span>
                         {/* the bar is relative to this stat's own leader: a share of the sum would be a
                             sliver on a stat fifty players moved */}
                         <span
@@ -235,7 +254,7 @@ export default function PeriodPage() {
                   </ol>
                   {!stat && group.rows.length > rows.length && (
                     <footer className="period-stat-foot">
-                      <button type="button" className="button quiet small" onClick={() => setStat(group.key)}>
+                      <button type="button" className="button quiet small" onClick={() => setStat(group.id)}>
                         {group.rows.length - rows.length} more
                       </button>
                     </footer>
