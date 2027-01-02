@@ -1373,7 +1373,8 @@ class MemoryWebRepository:
                 "data": period.get("data") or {}}
 
     def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
-                     type_id: int | None = None, exclude_hidden_players: bool = False) -> list[dict]:
+                     type_id: int | None = None, exclude_hidden_players: bool = False,
+                     per_stat: int | None = None) -> list[dict]:
         names = self._entity_ids()
         rows = []
         for (pid, entity_id, sid), value in self.repository.period_stats.items():
@@ -1390,7 +1391,30 @@ class MemoryWebRepository:
                          "entity_data": self._data_of(entity_id),
                          "current_name": (self.repository.players.get(entity_id) or {}).get("current_name")})
         rows.sort(key=lambda row: row["value"], reverse=True)
-        return rows[:limit]
+        if per_stat is None:
+            return rows[:limit]
+        by_stat: dict[int, list[dict]] = {}
+        for row in rows:
+            by_stat.setdefault(row["stat_id"], []).append(row)
+        return [{**row, "stat_count": len(by_stat[row["stat_id"]]),
+                 "stat_total": sum(one["value"] for one in by_stat[row["stat_id"]])}
+                for row in rows if any(row is one for one in by_stat[row["stat_id"]][:per_stat])]
+
+    def period_active_seconds(self, period_id: int, player_ids: Collection[int]) -> dict[int, int]:
+        return {player: seconds for (pid, player), seconds in self.repository.period_active.items()
+                if pid == period_id and player in player_ids and seconds is not None}
+
+    def player_scope_periods(self, server_id: int, kind: str, scope_entity_id: int, player_id: int, limit: int = 10,
+                             offset: int = 0) -> tuple[list[dict], int]:
+        rows = [{"id": period["id"], "started_at": period["started_at"], "ended_at": period["ended_at"],
+                 "data": period.get("data") or {},
+                 "active_seconds": self.repository.period_active.get((period["id"], player_id))}
+                for period in self.repository.periods.values()
+                if period["server_id"] == server_id and period["kind"] == kind
+                and period["scope_entity_id"] == scope_entity_id
+                and (period["id"], player_id) in self.repository.period_players]
+        rows.sort(key=lambda row: (row["started_at"], row["id"]), reverse=True)
+        return rows[offset:offset + limit], len(rows)
 
     def _awards_not_of(self, type_ids: Any) -> list[tuple]:
         """The awards without the ones entities of those types won (repository._not_won_by)."""

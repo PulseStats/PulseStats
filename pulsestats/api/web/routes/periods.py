@@ -73,6 +73,9 @@ MAX_AWARD_PERIODS = 25
 # question is "every winner ever", which is the log with a `?winner=` on it.
 MAX_AWARD_HOLDERS = 50
 
+# How many stats a period's scoreboard has a column for: more than these do not fit beside the names.
+SCOREBOARD_COLUMNS = 6
+
 # How long what is counted over every award of a server is reused (the log's total, the medal table, the maps to
 # filter by, how often each award was given): public pages, and awards are kept forever. The log's rows and the wall's
 # podiums are read anew.
@@ -105,7 +108,8 @@ async def list_periods(
     rows, total = await context.run(repository.list_periods, server.id, kind, state == "closed", paging.limit,
                                     paging.offset, state == "open", since, until, parent_id, roots,
                                     scope or None)
-    items = [ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)) for row in rows]
+    items = [{**ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)),
+              "scope": _scope_of(server, viewer, row["kind"], row.get("scope_target_name"))} for row in rows]
     # widest first (a week before a day before a map), which is the order the panel nests them in
     def widest_first(period_type: Any) -> tuple:
         return period_type.level is None, -(period_type.level or 0), period_type.kind
@@ -155,6 +159,10 @@ async def get_period(
     stat: str | None = Query(None, description="Only this stat's counters"),
     entity_type: str | None = Query(None, description="Only the counters of entities of this type. Without it, "
                                                      "every type but the server itself"),
+    per_stat: int | None = Query(None, ge=1, le=50, description="The best of each stat, this many, instead of the "
+                                                                "500 biggest counters of all. Each one says how many "
+                                                                "moved its stat (stat_count) and what they came to "
+                                                                "together (stat_total)"),
     counters: bool = Query(True, description="false: no counters, only the period and its awards (a running "
                                              "period's card on the periods page)"),
     context: WebContext = Depends(get_context),
@@ -178,6 +186,10 @@ async def get_period(
     manager = server.period_manager
     period_type = manager.types.get(row["kind"])
     payload = ser.period_row(row, getattr(period_type, "display_name", None))
+    payload["scope"] = _scope_of(server, viewer, row["kind"], row.get("scope_target_name"))
+    parent = await context.run(repository.get_period, int(row["parent_id"])) if row.get("parent_id") else None
+    payload["parent"] = None if parent is None else ser.period_row(
+        parent, getattr(manager.types.get(parent["kind"]), "display_name", None))
 
     open_period = next((period for period in manager.open.values() if period.id == period_id), None)
     type_filter = _asked_type(server, entity_type, viewer).id if entity_type is not None else None
@@ -210,7 +222,8 @@ async def get_period(
                           + [entity_id for _, entity_id, _, _ in computed]),
         )
         unnamed = _hidden_players(server, open_period, stored) if private else set()
-        payload["counters"] = _live_counters(server, open_period, stat_filter, stored, unnamed) if counters else []
+        payload["counters"] = (_live_counters(server, open_period, stat_filter, stored, unnamed, per_stat)
+                               if counters else [])
         payload["is_open"] = True
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
@@ -231,7 +244,8 @@ async def get_period(
                             "image": image, "image_fit": image_fit})
         payload["pending_awards"] = pending
     else:
-        rows = (await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter, private)
+        rows = (await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter, private,
+                                  per_stat)
                 if counters and (stat_filter is None or stat_filter) else [])
         payload["counters"] = [_counter_row(server, counter) for counter in rows]
         awards = _seen_awards(await context.run(repository.period_awards, period_id), unseen, private)
@@ -244,6 +258,125 @@ async def get_period(
         payload["awards"] = [ser.award_row({**award, "period_id": period_id}, definitions, types_by_id)
                              for award in awards]
     return payload
+
+
+@router.get("/{server_ref}/periods/{period_id}/scoreboard")
+async def period_scoreboard(
+    period_id: int,
+    sort: str | None = Query(None, max_length=64, description="The column it is ranked by: the stat the server ranks "
+                                                              "players by, unless another one is named"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+    limit: int = Query(100, ge=1, le=200),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Everybody who played in a period, by what they gained in it: a row per player, a column per stat players are
+    ranked by. `seconds` is how long they were playing, where that is counted (a map). `best` is the most of each
+    column among the rows. A player who hid their rank or their profile is in it only for `players.view_sensitive`.
+    """
+    row = await context.run(repository.get_period, period_id)
+    if row is None or int(row["server_id"]) != server.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such period on this server")
+    player_type = server.entity_manager.player_entity_type
+    chosen, others = _scoreboard_columns(server, viewer)
+    columns = [*chosen, *others]
+    by = next((one for one in columns if one.stat_key == sort), None) if sort else (columns[0] if columns else None)
+    if sort and by is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{sort}' is not a column of the scoreboard")
+    if by is None:
+        return {"columns": [], "items": [], "total": 0, "sort": None, "order": order, "best": {}}
+    private = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+    period = next((one for one in server.period_manager.open.values() if one.id == period_id), None)
+    if period is not None:
+        known = {player_id: player_type.get_entity_by_id(player_id) for player_id in period.players}
+        stored = await context.run(repository.entity_rows_by_ids, [one for one, player in known.items() if player is None])
+        people = []
+        for player_id, player in known.items():
+            kept = stored.get(player_id) or {}
+            hidden = (player.hide_rank or player.hide_profile) if player else (kept.get("hide_rank") or kept.get("hide_profile"))
+            target_name = player.target_name if player else kept.get("target_name")
+            if target_name is None or (private and hidden):
+                continue
+            people.append({"id": player_id, "target_name": target_name,
+                           "current_name": player.display_name if player else kept.get("current_name"),
+                           "data": player.data if player else kept.get("data")})
+        people.sort(key=lambda one: (period.counters.get((one["id"], by.id), 0.0) * (-1 if order == "desc" else 1), one["id"]))
+        total, people = len(people), people[:limit]
+        gains = {one["id"]: {column.id: period.counters[(one["id"], column.id)] for column in columns
+                             if (one["id"], column.id) in period.counters} for one in people}
+        seconds: Mapping[int, float] = period.active
+    else:
+        people, total = await context.run(repository.period_ranking, [period_id], by.id, player_type.id, limit, 0,
+                                          private, who="all", descending=order == "desc")
+        ids = [int(one["id"]) for one in people]
+        gains = await context.run(repository.period_gains_for, [period_id], ids, [column.id for column in columns])
+        seconds = await context.run(repository.period_active_seconds, period_id, ids)
+    # the columns the players' ranking has, then what else they are ranked by, of what anybody did here
+    moved = {stat_id for gained in gains.values() for stat_id, value in gained.items() if value}
+    columns = [*chosen, *(one for one in others if one.id in moved or one is by)][:SCOREBOARD_COLUMNS]
+    if by not in columns:
+        columns[-1] = by
+    items = []
+    for one in people:
+        played = seconds.get(int(one["id"]))
+        items.append({
+            "target_name": one["target_name"],
+            "name": one.get("current_name") or one["target_name"],
+            "image": ser.entity_image(one.get("data"), player_type, one["target_name"]),
+            "seconds": None if played is None else int(played),
+            "values": {column.stat_key: (gains.get(int(one["id"])) or {}).get(column.id, 0) for column in columns},
+        })
+    return {
+        "columns": [{"stat_key": column.stat_key, "display_name": column.display_name,
+                     "type": column.stat_type.value} for column in columns],
+        "items": items, "total": total, "sort": by.stat_key, "order": order,
+        "best": {column.stat_key: max((item["values"][column.stat_key] for item in items), default=0)
+                 for column in columns},
+    }
+
+
+def _scoreboard_columns(server: Any, viewer: Viewer) -> tuple[list[Any], list[Any]]:
+    """
+    The player stats a scoreboard can have, of the ones that add up over a period: the columns of the players' ranking
+    (data.ranking_columns, or its defaults), and the others players are ranked by, for what room is left.
+    """
+    player_type = server.entity_manager.player_entity_type
+    if not can_see_type(server, player_type, viewer):
+        return [], []
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+
+    def counted(one: Any) -> bool:
+        return (not one.is_derived and one.stat_type.is_cumulative and not one.counts_whole_visits
+                and one.category is None and server.period_manager.tracks(one))
+
+    chosen = [one for one in ser.listing_columns(player_type, server, include_hidden, table="players")[0] if counted(one)]
+    others = [one for one in ser.main_stat_definitions(player_type, server, include_hidden, limit=40)
+              if counted(one) and one not in chosen]
+    return chosen[:SCOREBOARD_COLUMNS], others
+
+
+def _scope_of(server: Any, viewer: Viewer, kind: str, target_name: str | None) -> dict[str, Any] | None:
+    """
+    What a period was about, to draw it: the map, by its name and its picture. `entity_type` is None, so there is no
+    link, when the viewer does not see that type: the name of a period's map is public, its page is not.
+    """
+    manager = server.period_manager
+    period_type = manager.types.get(kind)
+    code = manager.scope_type_code(period_type) if period_type is not None and target_name else None
+    entity_type = server.entity_manager.get_entity_type(code=code) if code else None
+    if entity_type is None:
+        return None
+    entity = entity_type.get_entity_by_targetname(target_name)
+    return {
+        "entity_type": entity_type.code if can_see_type(server, entity_type, viewer) else None,
+        "target_name": target_name,
+        "name": entity.display_name if entity is not None else target_name,
+        "image": ser.entity_image(entity.data if entity is not None else None, entity_type, target_name),
+        "image_fit": ser.entity_image_fit(entity_type),
+    }
 
 
 def _asked_type(server: Any, code: str, viewer: Viewer) -> Any:
@@ -274,9 +407,12 @@ def _stat_fields(server: Any, stat_id: Any) -> dict[str, Any]:
     for entity_type in server.entity_manager.entity_types.values():
         definition = entity_type.get_stat_by_id(int(stat_id))
         if definition is not None:
-            return {"stat_key": definition.stat_key, "entity_type_name": entity_type.display_name or entity_type.code,
-                    "value_type": definition.stat_type.value}
-    return {"stat_key": None, "entity_type_name": None, "value_type": None}
+            return {"stat_key": definition.stat_key, "stat_name": definition.display_name,
+                    "entity_type_name": entity_type.display_name or entity_type.code,
+                    "value_type": definition.stat_type.value,
+                    # what the type is ranked by, and not one of a kind per weapon: what a page shows first
+                    "is_headline": (definition.is_main or definition.is_leaderboard) and definition.category is None}
+    return {"stat_key": None, "stat_name": None, "entity_type_name": None, "value_type": None, "is_headline": False}
 
 
 def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
@@ -300,6 +436,7 @@ def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
         "image": ser.entity_image(data, entity_type, target_name) if entity_type is not None else None,
         "image_fit": ser.entity_image_fit(entity_type),
         **_stat_fields(server, row["stat_id"]),
+        **({"stat_count": int(row["stat_count"]), "stat_total": row["stat_total"]} if "stat_count" in row else {}),
         "value": row["value"],
         "start_value": row.get("start_value"),
         "end_value": row.get("end_value"),
@@ -321,16 +458,27 @@ def _hidden_players(server: Any, period: Any, stored: Mapping[int, Mapping[str, 
 
 def _live_counters(server: Any, period: Any, stat_ids: Collection[int] | None,
                    stored: Mapping[int, Mapping[str, Any]] | None = None,
-                   without: Collection[int] = ()) -> list[dict[str, Any]]:
+                   without: Collection[int] = (), per_stat: int | None = None) -> list[dict[str, Any]]:
     """
     The counters of an open period for those stats (None: all), straight from the Period object in memory, without
-    those of the entities in `without`.
+    those of the entities in `without`. `per_stat`: the best of each stat, as WebRepository.period_stats().
     """
     items = []
     wanted = None if stat_ids is None else set(stat_ids)
-    for (entity_id, stat_id), value in period.counters.items():
-        if entity_id in without or (wanted is not None and stat_id not in wanted):
-            continue
+    found = [(key, value) for key, value in period.counters.items()
+             if key[0] not in without and (wanted is None or key[1] in wanted)]
+    of_stat: dict[int, list[float]] = {}                 # stat id -> how many moved it, what they came to
+    if per_stat is not None:
+        found.sort(key=lambda one: (-one[1], one[0][0]))
+        kept = []
+        for (entity_id, stat_id), value in found:
+            counted = of_stat.setdefault(stat_id, [0, 0.0])
+            counted[0] += 1
+            counted[1] += value
+            if counted[0] <= per_stat:
+                kept.append(((entity_id, stat_id), value))
+        found = kept
+    for (entity_id, stat_id), value in found:
         type_code, target_name = period.meta.get(entity_id, (None, None))
         before, after = (period.values.get((entity_id, stat_id)) or [None, None])[:2]
         # the picture too, not only the name: the leaderboards draw one beside every row (#213)
@@ -343,12 +491,13 @@ def _live_counters(server: Any, period: Any, stat_ids: Collection[int] | None,
             "image": image,
             "image_fit": image_fit,
             **_stat_fields(server, stat_id),
+            **({"stat_count": of_stat[stat_id][0], "stat_total": of_stat[stat_id][1]} if per_stat is not None else {}),
             "value": value,
             "start_value": before,
             "end_value": after,
         })
     items.sort(key=lambda item: item["value"], reverse=True)
-    return items[:500]
+    return items if per_stat is not None else items[:500]
 
 
 def _live_winner(server: Any, type_code: str | None, entity_id: int, target_name: str | None,

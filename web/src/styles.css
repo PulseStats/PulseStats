@@ -10229,3 +10229,178 @@ td .message-preview {
   padding: var(--space-2) 0 0;
 }
 .group-best-behind a { color: inherit; }
+
+/* ---- a period's page (pages/PeriodPage.tsx): the map it was, what ran inside it, its scoreboard, every stat ---- */
+.period-hero .banner {
+  max-height: none;
+  min-height: 250px;
+}
+.period-hero .banner:not(.has-image) { min-height: 0; }
+.period-hero .banner-body {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  justify-content: space-between;
+  padding: var(--space-5);
+}
+.period-hero-text {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.period-hero-text p { margin: 0; }
+.period-hero-text h1 {
+  font-size: clamp(1.75rem, 1.1rem + 2.6vw, 3rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: var(--space-1) 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+.period-hero-text h1 a { color: inherit; }
+.period-hero-kind {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+.period-hero-text .period-hero-actions { margin-top: var(--space-4); }
+.period-hero .has-image .button {
+  background: rgb(4 6 10 / 55%);
+  border-color: rgb(255 255 255 / 28%);
+  color: var(--banner-text);
+}
+.period-hero .has-image .badge {
+  background: rgb(4 6 10 / 65%);
+  color: var(--banner-text);
+}
+.period-hero .has-image p a { text-decoration: underline; }
+.period-hero-facts {
+  display: flex;
+  gap: var(--space-5);
+  margin: 0;
+}
+.period-hero-facts dt { font-size: var(--fs-sm); }
+.period-hero-facts dd {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.2;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.period-plays {
+  display: grid;
+  gap: var(--space-4) var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.period-plays a {
+  color: inherit;
+  display: block;
+  text-decoration: none;
+}
+.period-play-picture {
+  align-items: flex-end;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-raised);
+  border-radius: var(--radius-xs);
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+.period-play-picture img {
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  position: absolute;
+  width: 100%;
+}
+.period-play-picture strong {
+  font-size: var(--fs-sm);
+  padding: var(--space-4) var(--space-2) var(--space-2);
+  position: relative;
+  width: 100%;
+}
+.period-play-picture img + strong {
+  background: var(--banner-shade);
+  color: var(--banner-text);
+}
+.period-plays.plain .period-play-picture {
+  aspect-ratio: auto;
+  background: none;
+}
+.period-plays.plain .period-play-picture strong { padding: 0; }
+.period-plays a:hover strong { text-decoration: underline; }
+/* how long it was on, next to the longest one */
+.period-play-length {
+  background: var(--border);
+  border-radius: var(--radius-pill);
+  display: block;
+  height: 3px;
+  margin: var(--space-2) 0 var(--space-1);
+  overflow: hidden;
+}
+.period-play-length i {
+  background: var(--accent);
+  display: block;
+  height: 100%;
+  transform: scaleX(var(--share, 0));
+  transform-origin: left;
+}
+.period-play-facts {
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+
+.scoreboard .scoreboard-place { width: 3.5rem; }
+.scoreboard td.scoreboard-best {
+  color: color-mix(in srgb, var(--gold) 80%, var(--text));
+  font-weight: 700;
+}
+.period-more {
+  align-items: center;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.period-boards { display: grid; gap: var(--space-4); }
+.period-boards .tabs { justify-self: start; margin: 0; }
+.period-boards .period-stat-grid { padding: 0; }
+.period-stat-head .period-stat-key {
+  flex: 1;
+  margin: 0;
+}
+.period-boards-more { justify-self: center; }
+.period-stat-place {
+  font-variant-numeric: tabular-nums;
+  min-width: 1.75rem;
+  text-align: right;
+}
+.period-board-open { display: grid; gap: var(--space-3); }
+.period-board-open-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.period-board-open-head h3 { margin: 0; }
+
+/* every time a player played a map, under their total there (components/Breakdowns.tsx) */
+.play-row td {
+  background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
+  font-size: var(--fs-sm);
+}
+.play-row td:first-child { padding-left: 2.9rem; }
+.play-row td:empty:first-child + td { padding-left: 2.4rem; }
+
+@media (max-width: 640px) {
+  .period-hero .banner-body { padding: var(--space-4); }
+  .period-hero-facts { width: 100%; }
+}

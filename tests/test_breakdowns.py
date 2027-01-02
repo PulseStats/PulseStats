@@ -263,6 +263,29 @@ class BreakdownWebTests(BreakdownBase):
         self.assertNotIn("kills", rows["ze_b"]["values"])                # nothing gained there
         self.assertEqual(payload["favourite"]["target_name"], "ze_a")
 
+    async def test_a_map_opens_to_every_time_the_player_played_it(self):
+        url = f"/api/servers/test1/players/{A}/breakdowns/map/ze_a/periods"
+        payload = (await self.web.get(url)).json()
+        self.assertEqual(payload["total"], 2)
+        latest, first = payload["items"]
+        self.assertGreater(latest["id"], first["id"])                                # the last one first
+        self.assertEqual((first["values"]["kills"], first["values"]["periods"]), (2, 1))
+        self.assertEqual((latest["values"].get("kills", 0), latest["values"]["deaths"]), (0, 1))
+        self.assertFalse(latest["is_open"])
+        self.assertEqual([one["id"] for one in (await self.web.get(url, limit=1, offset=1)).json()["items"]], [first["id"]])
+        await self.play_a_map("ze_a", kills=((A, C),))                                # the one being played
+        await self.server.flush()
+        live = (await self.web.get(url)).json()["items"][0]
+        self.assertTrue(live["is_open"])
+        self.assertEqual(live["values"]["kills"], 1)
+
+    async def test_those_periods_are_refused_as_the_table_is(self):
+        base = f"/api/servers/test1/players/{A}/breakdowns"
+        self.assertEqual((await self.web.get(f"{base}/map/nowhere/periods")).status, 404)
+        self.assertEqual((await self.web.get(f"{base}/weapon/ak47/periods")).status, 404)
+        self.repo.players[self.entity_id("player", A)]["hide_profile"] = True
+        self.assertEqual((await self.web.get(f"{base}/map/ze_a/periods")).status, 404)
+
     async def test_a_maps_players_are_ranked_by_any_column(self):
         response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="kills")
         self.assertEqual(response.status, 200, response.text)

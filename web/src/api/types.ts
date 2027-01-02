@@ -604,6 +604,8 @@ export interface BreakdownType {
 
 /** A column of a breakdown: its own `periods` (times played) and `seconds` (time played), then every stat that adds up. */
 export interface BreakdownColumn {
+  /** Ranked by, and not one of a kind per weapon. */
+  is_headline?: boolean;
   stat_key: string;
   display_name: string;
   type: string;
@@ -1405,6 +1407,47 @@ export interface Period {
   aborted: boolean;
   /** How many sub-periods it has: what tells the page there is something to expand. */
   children_count?: number;
+  /** What it was about (a map), to draw it; null for a day or a week. */
+  scope?: PeriodScope | null;
+}
+
+export interface PeriodScope {
+  /** Null when its page is not for this viewer: no link then. */
+  entity_type: string | null;
+  target_name: string;
+  name: string;
+  image: string | null;
+  image_fit?: ImageFit;
+}
+
+/** Everybody who played in a period, by what they gained in it: GET /periods/{id}/scoreboard. */
+export interface PeriodScoreboard {
+  columns: { stat_key: string; display_name: string; type: string }[];
+  items: {
+    target_name: string;
+    name: string;
+    image: string | null;
+    /** How long they were playing; null where that is not counted. */
+    seconds: number | null;
+    values: Record<string, number>;
+  }[];
+  total: number;
+  sort: string | null;
+  order: "asc" | "desc";
+  /** The most of each column among the rows. */
+  best: Record<string, number>;
+}
+
+/** One time a player played a map: GET /players/{id}/breakdowns/{type}/{name}/periods. */
+export interface PlayerScopePeriod {
+  id: number;
+  started_at: string;
+  ended_at: string | null;
+  is_open: boolean;
+  /** How long the map was on. */
+  duration_seconds: number;
+  /** In the columns of the breakdown; `seconds` is null when it is not known. */
+  values: Record<string, number | null>;
 }
 
 /** One award's current holders: the podium of the last period that gave it (`/awards/showcase`). */
@@ -1624,12 +1667,20 @@ export interface AwardShowcase {
 }
 
 export interface PeriodDetail extends Period {
+  /** The period it ran inside (the day of a map). */
+  parent?: Period | null;
   counters: {
     entity_id: number;
     entity_type: string | null;
     target_name: string | null;
     name: string | null;
     stat_key: string | null;
+    stat_name?: string | null;
+    /** One of the stats its type is ranked by, and not one of a kind per weapon. */
+    is_headline?: boolean;
+    /** With `per_stat`: how many moved this stat, and what they came to together. */
+    stat_count?: number;
+    stat_total?: number;
     /** The name of the type the stat is of: two types can have a stat of the same key. */
     entity_type_name?: string | null;
     /** The type of the stat (a duration), to format its value. */
