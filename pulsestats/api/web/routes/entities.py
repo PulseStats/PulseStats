@@ -36,6 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import bars, listings, serializers as ser
+from pulsestats.api.web.favourites import sortable_favourite
 from pulsestats.core.Repository import RankingRules
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
@@ -51,6 +52,7 @@ from pulsestats.api.web.dependencies import (
     get_viewer,
     require,
     restricted_allowed,
+    SORT_FAVOURITE,
     SORT_INFO,
     sortable_info,
     unseen_types,
@@ -388,6 +390,7 @@ async def list_entities(
                                                     "found by a search, #272). Answers that page's offset"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     sort_info: str | None = SORT_INFO,
+    sort_favourite: str | None = SORT_FAVOURITE,
     extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -533,8 +536,16 @@ async def list_entities(
     if by_info_key is not None:
         if stat or players_stat or by_players_count:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rank by ?sort_info= alone, not with a stat as well")
+        if sort_favourite:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rank by ?sort_info= or by ?sort_favourite=, not both")
         derived_sort = by_info_key                 # an order worked out apart from the listing, as a formula's is
         extra = [*extra, ("info", by_info_key.info_key)]
+
+    by_favourite = await sortable_favourite(context, server, entity_type, sort_favourite, viewer)
+    if by_favourite is not None:
+        if stat or players_stat or by_players_count:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rank by ?sort_favourite= alone, not with a stat as well")
+        derived_sort = by_favourite
 
     hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     # A country counts no stat of its own, so what there is to rank it by is its players: how many are from it
@@ -670,6 +681,7 @@ async def list_entities(
         payload["sorted_by_info"] = info_sort.info_key if info_sort is not None else None
     if by_info_key is not None:
         payload["sorted_by_info"] = by_info_key.info_key
+    payload["sorted_by_favourite"] = by_favourite.group if by_favourite is not None else None
     # the bars an admin drew in the table (data.ranking_bars), a group's member columns' too
     payload["bars"] = await bars.attach_bars(context, repository, server, entity_type, columns, rows, items)
     return payload
@@ -770,6 +782,7 @@ async def leaderboard(
     created_before: Annotated[datetime | None, NAIVE_UTC,
                               Query(description="Only the ones first seen at or before this moment")] = None,
     sort_info: str | None = SORT_INFO,
+    sort_favourite: str | None = SORT_FAVOURITE,
     extra: list[tuple[str, str]] = Depends(extra_columns),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -818,12 +831,17 @@ async def leaderboard(
                                      created_since, created_before)
     places: dict[int, int] = {}
     by_info_key = sortable_info(entity_type, sort_info, _hidden_allowed(viewer))
-    ordered_by = by_info_key or definition
+    by_favourite = await sortable_favourite(context, server, entity_type, sort_favourite, viewer)
+    if by_info_key is not None and by_favourite is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rank by ?sort_info= or by ?sort_favourite=, not both")
+    # an order of its own, apart from the stat: an info's, or how many players prefer each one
+    apart = by_info_key or by_favourite
+    ordered_by = apart or definition
     if by_info_key is not None:
         extra = [*extra, ("info", by_info_key.info_key)]
         if min_value is not None or max_value is not None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "min_value and max_value narrow a stat, not ?sort_info=")
-    if definition.is_derived or by_info_key is not None:
+    if definition.is_derived or apart is not None:
         if min_value is not None or max_value is not None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{definition.stat_key}' is computed from other stats: it has no stored value to narrow by")
@@ -907,12 +925,13 @@ async def leaderboard(
     for item in items:
         ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
         item["trend"] = ranked_stat["trend"] if ranked_stat else None
-        if by_info_key is not None:
+        if apart is not None:
             item["value"] = ranked_stat["value"] if ranked_stat else None    # not what the rows were read by
         item["stats"] = [value for value in item["stats"] if value["stat_key"] != definition.stat_key]
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["stat"] = ser.stat_definition(definition)
     payload["sorted_by_info"] = by_info_key.info_key if by_info_key is not None else None
+    payload["sorted_by_favourite"] = by_favourite.group if by_favourite is not None else None
     payload["stats"] = listings.stat_columns(others)
     payload["infos"] = ser.info_columns(ranked_infos)
     payload["columns"] = columns
@@ -965,7 +984,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 # argument is spelled out, a Query() default is not a value outside of a request
                 payload = await leaderboard(code=entity_type.code, stat=None, subtype=None,
                                             # the server's best player is a person: not a bot topping the ranking
-                                            bots="without" if entity_type.is_player else "with", trend_days=7, extra=(), sort_info=None,
+                                            bots="without" if entity_type.is_player else "with", trend_days=7, extra=(), sort_info=None, sort_favourite=None,
                                             order="desc", search=None, info_filter=None, min_value=None, max_value=None, created_since=None, created_before=None,
                                             context=context, server=server, viewer=viewer, repository=repository,
                                             paging=first)
@@ -981,7 +1000,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                     text=None, text_match="contains", min_value=None, max_value=None, created_since=None,
                     created_before=None, players_stat=None, by_players_count=False, players_how=None,
                     subtype=None, period=None,
-                    around=None, trend_days=7, extra=(), sort_info=None, context=context, server=server, viewer=viewer,
+                    around=None, trend_days=7, extra=(), sort_info=None, sort_favourite=None, context=context, server=server, viewer=viewer,
                     repository=repository, paging=first)
                 row = (payload.get("items") or [None])[0]
                 if row is not None and payload.get("sorted_by_players_count"):
@@ -1326,7 +1345,7 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
                                       info_value=target, info_filter=None, order=spec.order, text=None, text_match="contains",
                                       min_value=None, max_value=None, created_since=None, created_before=None,
                                       players_stat=None, by_players_count=False, players_how=None, subtype=None,
-                                      period=None, around=None, trend_days=7, extra=(), sort_info=None, context=context, server=server,
+                                      period=None, around=None, trend_days=7, extra=(), sort_info=None, sort_favourite=None, context=context, server=server,
                                       viewer=viewer, repository=repository, paging=ask)
         for index, item in enumerate(payload["items"], start=offset + 1):
             item["position"] = index
@@ -1335,7 +1354,7 @@ async def _link_rows(context: WebContext, server: Any, viewer: Viewer, repositor
     else:
         # the route itself, every argument spelled out: a Query() default is not a value outside a request
         payload = await leaderboard(code=link.entity_type.code, stat=link.stat_key, subtype=None,
-                                    bots="without" if link.entity_type.is_player else "with", trend_days=7, extra=(), sort_info=None,
+                                    bots="without" if link.entity_type.is_player else "with", trend_days=7, extra=(), sort_info=None, sort_favourite=None,
                                     order=spec.order, search=None, info_filter=None, min_value=None, max_value=None, created_since=None, created_before=None,
                                     context=context, server=server, viewer=viewer,
                                     repository=repository, paging=ask)

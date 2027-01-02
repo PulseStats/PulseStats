@@ -16,6 +16,9 @@ import functools
 from dataclasses import dataclass, field
 from typing import Any
 
+from fastapi import HTTPException, status
+
+from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.context import WebContext
 from pulsestats.entity import breakdown
 from pulsestats.utils.common import utcnow
@@ -64,6 +67,20 @@ def _breakdown_favourites(server: Any, repository: Any) -> list[tuple[FavouriteH
         found.append((FavouriteHolders(spec.key, spec.display_name, scope_type.code),
                       functools.partial(repository.favourites_by_breakdown, server.id, scope_type.breakdown_period,
                                         scope_type.id, utcnow(), score, multiply)))
+    return found
+
+
+async def sortable_favourite(context: WebContext, server: Any, entity_type: Any, group: str | None,
+                             viewer: Any) -> FavouriteHolders | None:
+    """The favourite ?sort_favourite= ranks a type by, None without one: a 400 when none of that name is about it."""
+    if not group:
+        return None
+    if not viewer.can(perms.PERM_PLAYERS_VIEW):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"?sort_favourite= needs '{perms.PERM_PLAYERS_VIEW}'")
+    found = next((one for one in await favourite_holders(context, server)
+                  if one.group == group and one.entity_type == entity_type.code), None)
+    if found is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{group}' is not a favourite about '{entity_type.code}'")
     return found
 
 

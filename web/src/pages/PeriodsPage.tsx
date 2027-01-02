@@ -1,9 +1,9 @@
 /**
- * Periods: the windows a server counted stats in, nested the way the game pack nests them.
+ * Periods: what was played on a server, day by day, as the maps' pictures; what is being played leads.
  *
- * A pack gives each kind a `level` — a week is wider than a day, which is wider than a map — so a flat list of
+ * Every kind of window the pack counts in is there too, nested (`?kind=nested`). A pack gives each kind a `level` — a week is wider than a day, which is wider than a map — so a flat list of
  * every period newest-first mixes four kinds into one stream and says nothing about which map belonged to which
- * day. This page starts at the widest kind and lets each row open to show the periods that ran inside it, one
+ * day. That view starts at the widest kind and lets each row open to show the periods that ran inside it, one
  * level at a time. A level is only fetched when somebody opens it (`?parent_id=`), so a week with four hundred
  * maps under it costs nothing until it is asked for.
  *
@@ -19,7 +19,9 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { OpenPeriod, Page, Period, PeriodDetail, PeriodTypeDefinition } from "../api/types";
-import { Medal, groupGivenAwards } from "../components/Awards";
+import { groupGivenAwards } from "../components/Awards";
+import { dayName } from "../components/GainsTable";
+import { PeriodTiles, secondsOf } from "../components/PeriodTiles";
 import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import PeriodTypeEditor from "../components/PeriodTypeEditor";
@@ -33,14 +35,16 @@ import {
   Empty,
   ErrorBox,
   Field,
+  LiveDuration,
   Pager,
+  SoftImage,
   Spinner,
   Table,
   Tabs,
   Thumb,
   formatDate,
   formatDuration,
-  formatValue,
+  formatTypedValue,
   useConfirm,
   useToast,
 } from "../components/ui";
@@ -75,6 +79,9 @@ function asMoment(value: string): string | undefined {
 }
 
 /** `scope`: what the periods were about, by name - every time ze_mako was played, rather than one of those times. */
+/** The value of `kind` that lists every kind as a tree, the widest first. */
+const NESTED = "nested";
+
 const PERIODS_SEARCH = { kind: "", scope: "", state: "any", since: "", until: "" };
 
 export default function PeriodsPage() {
@@ -84,6 +91,8 @@ export default function PeriodsPage() {
   // the search is in the URL, so a link carries it (#271)
   const [url, setUrl] = useUrlState(PERIODS_SEARCH);
   const kind = url.kind;
+  // "": what was played, day by day; "nested": the tree of every kind; else the periods of one kind
+  const nested = kind === NESTED;
   const state = (["open", "closed"].includes(url.state) ? url.state : "any") as "any" | "open" | "closed";
   const { since, until } = url;
   const setState = (value: "any" | "open" | "closed") => setUrl({ state: value });
@@ -94,10 +103,10 @@ export default function PeriodsPage() {
   const toast = useToast();
 
   const { data, error, loading, reload } = useApi<PeriodsPayload>(serverPath(serverRef, "/periods"), {
-    kind: kind || undefined,
+    kind: kind && !nested ? kind : undefined,
     // nested: only the periods that are inside no other, so the tree starts at its top instead of listing
     // every week, day and map at once and then again under each other
-    roots: kind ? undefined : true,
+    roots: kind && !nested ? undefined : true,
     scope: url.scope || undefined,
     state,
     since: asMoment(since),
@@ -111,7 +120,14 @@ export default function PeriodsPage() {
   const activeFilters = [state === "any" ? "" : state, since, until].filter(Boolean).length;
   const kinds = data?.kinds ?? [];
   // the kind a map is searched in: the one chosen when it is about something, else the first that is (map)
-  const scopeKind = kinds.find((item) => item.kind === kind && item.scope_role) ?? (kind ? undefined : kinds.find((item) => item.scope_role));
+  const scopeKind = kinds.find((item) => item.kind === kind && item.scope_role) ?? (kind && !nested ? undefined : kinds.find((item) => item.scope_role));
+  // the maps, as pictures by day: what this page opens on, and what one map's own list is
+  const gallery = Boolean(scopeKind) && !nested;
+  const played = useApi<PeriodsPayload>(
+    view === "history" && gallery && !kind ? serverPath(serverRef, "/periods") : null,
+    { kind: scopeKind?.kind, state, since: asMoment(since), until: asMoment(until), limit: 50, offset },
+  );
+  const listed = kind || !gallery ? { data, error, loading, reload } : played;
   const scopes = useApi<{ items: { target_name: string; periods: number; last_started_at: string | null }[] }>(
     view === "history" && scopeKind ? serverPath(serverRef, "/periods/scopes") : null,
     { kind: scopeKind?.kind },
@@ -139,24 +155,26 @@ export default function PeriodsPage() {
     }
   }
 
+  const tabs = (
+    <Tabs
+      value={view}
+      onChange={(next) => setParams(next === "history" ? {} : { view: next }, { replace: true })}
+      options={VIEWS}
+      label="What to show"
+      idPrefix="periods"
+    />
+  );
+
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Periods</h1>
-          <p>Every window {serverRef} counted stats in, widest first — open one to see what ran inside it.</p>
+          <p>What was played on {serverRef}, and everything that was counted while it was.</p>
         </div>
       </header>
 
-      <div className="toolbar">
-        <Tabs
-          value={view}
-          onChange={(next) => setParams(next === "history" ? {} : { view: next }, { replace: true })}
-          options={VIEWS}
-          label="What to show"
-          idPrefix="periods"
-        />
-      </div>
+      {view === "types" && <div className="toolbar">{tabs}</div>}
 
       {confirmDialog}
 
@@ -179,6 +197,7 @@ export default function PeriodsPage() {
       {view === "history" && (
       <>
       <div className="toolbar">
+        {tabs}
         <select
           className="input input-filter"
           aria-label="Period kind"
@@ -188,7 +207,8 @@ export default function PeriodsPage() {
             setOffset(0);
           }}
         >
-          <option value="">Nested, widest first</option>
+          <option value="">{scopeKind ? `Every ${scopeKind.display_name.toLowerCase()}, day by day` : "Everything, widest first"}</option>
+          {(scopeKind || nested) && <option value={NESTED}>Everything, widest first</option>}
           {kinds.map((item) => (
             <option key={item.kind} value={item.kind}>
               Only {item.display_name.toLowerCase()}
@@ -285,39 +305,62 @@ export default function PeriodsPage() {
         </Card>
       )}
 
-      {/* The open periods are the live ones, so they lead and they are not a table row: a card each says
-          what it is about, how long it has been running and what it has counted, which is what somebody
-          opening this page is checking (#168). */}
-      {(data?.open ?? []).length > 0 && (
-        <Card title="Running now" bodyClassName="flush">
-          <div className="period-open-grid">
-            {(data?.open ?? []).map((period) => (
-              <OpenPeriodCard key={period.id} period={period} serverRef={serverRef} onClose={() => close(period.kind)} />
+      {/* what is going on right now leads: the map being played as its picture, the day and the week beside it */}
+      {!url.scope && state !== "closed" && (data?.open ?? []).length > 0 && (
+        <section className="now" aria-label="Running now">
+          {(data?.open ?? []).filter((period) => period.kind === (scopeKind ?? kinds.find((item) => item.scope_role))?.kind).map((period) => (
+            <LiveNow key={period.id} period={period} serverRef={serverRef} onClose={() => close(period.kind)} />
+          ))}
+          <div className="now-windows">
+            {(data?.open ?? []).filter((period) => !period.scope_target_name).map((period) => (
+              <LiveWindow key={period.id} period={period} serverRef={serverRef} onClose={() => close(period.kind)} />
             ))}
           </div>
-        </Card>
+        </section>
       )}
 
-      <Card title={kind ? kinds.find((item) => item.kind === kind)?.display_name ?? "History" : "History"} bodyClassName="flush">
-        {error ? (
-          <ErrorBox error={error} onRetry={reload} />
-        ) : loading && !data ? (
-          <Spinner />
-        ) : (
-          <>
-            <Table
-              head={["Period", "Started", "Duration", "Players", "Awards"]}
-              align={[undefined, undefined, "right", "right", "right"]}
-              empty={(data?.items ?? []).length === 0}
-            >
-              {(data?.items ?? []).map((period) => (
-                <PeriodRow key={period.id} period={period} serverRef={serverRef} depth={0} nested={!kind} />
-              ))}
-            </Table>
-            <Pager total={data?.total ?? 0} limit={data?.limit ?? 50} offset={offset} onChange={setOffset} />
-          </>
-        )}
-      </Card>
+      {listed.error ? (
+        <ErrorBox error={listed.error} onRetry={listed.reload} />
+      ) : listed.loading && !listed.data ? (
+        <Spinner />
+      ) : gallery && url.scope ? (
+        <>
+          {/* one map: every time it was played, by its day rather than by its name and picture again and again */}
+          <PeriodTiles periods={listed.data?.items ?? []} serverRef={serverRef} nameOf={(one) => dayName(one.started_at)} />
+          <Pager total={listed.data?.total ?? 0} limit={listed.data?.limit ?? 50} offset={offset} onChange={setOffset} />
+        </>
+      ) : gallery ? (
+        <>
+          {(listed.data?.items ?? []).length === 0 && <Empty>Nothing was played here yet.</Empty>}
+          {byDay((listed.data?.items ?? []).filter((period) => !period.is_open || state === "open")).map((group) => (
+            <section key={group.key} className="played-day">
+              <div className="match-title-row">
+                <h2 className="match-title">{group.name}</h2>
+                <span className="muted">
+                  {group.periods.length === 1 ? "1 map" : `${group.periods.length} maps`}, {formatDuration(group.seconds)}
+                </span>
+                <span className="spacer" />
+                {group.parent !== null && <Link to={`/servers/${serverRef}/periods/${group.parent}`}>The whole day</Link>}
+              </div>
+              <PeriodTiles periods={group.periods} serverRef={serverRef} />
+            </section>
+          ))}
+          <Pager total={listed.data?.total ?? 0} limit={listed.data?.limit ?? 50} offset={offset} onChange={setOffset} />
+        </>
+      ) : (
+        <Card title={nested || !kind ? "Everything" : (kinds.find((item) => item.kind === kind)?.display_name ?? "History")} bodyClassName="flush">
+          <Table
+            head={["Period", "Started", "Duration", "Players", "Awards"]}
+            align={[undefined, undefined, "right", "right", "right"]}
+            empty={(data?.items ?? []).length === 0}
+          >
+            {(data?.items ?? []).map((period) => (
+              <PeriodRow key={period.id} period={period} serverRef={serverRef} depth={0} nested={!kind || nested} />
+            ))}
+          </Table>
+          <Pager total={data?.total ?? 0} limit={data?.limit ?? 50} offset={offset} onChange={setOffset} />
+        </Card>
+      )}
       </>
       )}
     </>
@@ -416,92 +459,133 @@ function PeriodRow({
 }
 
 
-/**
- * One running period: what it is about, how far through it is - a day or a week is a window of days, so its bar
- * fills towards its end; a map runs until the map ends, so it says for how long - and who would win its first award
- * if it closed now, from the live counters (`?counters=false`: only the period and those awards).
- */
-function OpenPeriodCard({ period, serverRef, onClose }: { period: OpenPeriod; serverRef: string; onClose: () => void }) {
-  const detail = useApi<PeriodDetail>(serverPath(serverRef, `/periods/${period.id}`), { counters: false }, { refreshMs: 30000 });
-  const started = Date.parse(period.started_at);
-  const elapsed = Number.isNaN(started) ? 0 : Math.max(0, (Date.now() - started) / 1000);
-  const length = period.interval_days ? period.interval_days * 86400 : null;
-  const done = length ? Math.min(1, elapsed / length) : null;
-  const leading = groupGivenAwards(detail.data?.pending_awards ?? [])[0];
+/** The maps of each day, the last day first: what the page lists, and the day's own page to open. */
+function byDay(periods: Period[]) {
+  const days = new Map<string, Period[]>();
+  for (const period of periods) {
+    const key = new Date(period.started_at).toDateString();
+    days.set(key, [...(days.get(key) ?? []), period]);
+  }
+  return [...days.entries()].map(([key, found]) => {
+    const parents = new Set(found.map((one) => one.parent_id ?? null));
+    return {
+      key,
+      name: dayName(found[0].started_at),
+      periods: found,
+      seconds: found.reduce((sum, one) => sum + secondsOf(one), 0),
+      // a day here can be two of the server's, whose day ends at its own midnight: no link to only one of them
+      parent: parents.size === 1 ? [...parents][0] : null,
+    };
+  });
+}
+
+/** Who would win the first award of an open period if it ended now, from its live counters. */
+function useLeader(period: OpenPeriod, serverRef: string) {
+  const detail = useApi<PeriodDetail>(
+    serverPath(serverRef, `/periods/${period.id}`),
+    { counters: false },
+    { refreshMs: 30000 },
+  );
+  const award = groupGivenAwards(detail.data?.pending_awards ?? [])[0];
+  return { scope: detail.data?.scope, award, first: award?.winners[0] };
+}
+
+function Leader({ award, first }: Pick<ReturnType<typeof useLeader>, "award" | "first">) {
+  if (!award || !first) return null;
   return (
-    <article className="period-open">
-      <header className="period-open-head">
-        <span className="dot online" aria-hidden="true" />
-        <Link to={`/servers/${serverRef}/periods/${period.id}`} className="period-open-name truncate">
-          {period.scope_target_name ?? period.display_name}
-        </Link>
-        <span className="spacer" />
-        {period.scope_target_name && <span className="badge neutral">{period.display_name}</span>}
-      </header>
-      <div className="period-open-time">
-        {done !== null ? (
-          <>
-            <span
-              className="period-progress"
-              role="progressbar"
-              aria-label={`How far through this ${period.display_name.toLowerCase()} is`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(done * 100)}
-            >
-              <span style={{ width: `${(done * 100).toFixed(1)}%` }} />
-            </span>
-            <span className="muted period-open-when">
-              {formatDuration(Math.round(elapsed))} in, ends in {formatDuration(Math.max(0, Math.round(length! - elapsed)))}
-            </span>
-          </>
-        ) : (
-          <span className="muted period-open-when" title={formatDate(period.started_at)}>
-            Running for {formatDuration(Math.round(elapsed))}
-          </span>
-        )}
+    <span className="now-leader">
+      <Thumb src={first.image} name={first.name ?? first.target_name ?? "?"} size="sm" rounded={first.entity_type === "player"} />
+      <span>
+        <strong className="truncate">{first.name ?? first.target_name ?? "—"}</strong>
+        <span>
+          {award.display_name}, {formatTypedValue(first.value, first.value_type)}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+function CloseNow({ onClose }: { onClose: () => void }) {
+  return (
+    <Can permission="periods.manage">
+      <button type="button" className="button ghost small" onClick={onClose}>
+        Close now
+      </button>
+    </Can>
+  );
+}
+
+/** The map being played, as its picture. */
+function LiveNow({ period, serverRef, onClose }: { period: OpenPeriod; serverRef: string; onClose: () => void }) {
+  const { scope, award, first } = useLeader(period, serverRef);
+  return (
+    <article className="match now-map">
+      <div className="match-backdrop" aria-hidden="true">
+        <SoftImage src={scope?.image} />
       </div>
-      <dl className="period-open-figures">
-        <div>
-          <dt>Players</dt>
-          <dd>{period.players_count.toLocaleString()}</dd>
+      <div className="match-body">
+        <SoftImage className="match-picture" src={scope?.image} />
+        <div className="match-text">
+          <p className="match-kind">
+            {period.display_name}
+            <Badge tone="online">Live</Badge>
+          </p>
+          <h2>
+            <Link to={`/servers/${serverRef}/periods/${period.id}`}>{scope?.name ?? period.scope_target_name}</Link>
+          </h2>
+          <p className="match-facts">
+            <strong>
+              <LiveDuration seconds={secondsSince(period.started_at)} live withSeconds={false} />
+            </strong>
+            <span>
+              {period.players_count.toLocaleString()} {period.players_count === 1 ? "player" : "players"}
+            </span>
+          </p>
+          <Leader award={award} first={first} />
         </div>
-        <div>
-          <dt>Counters</dt>
-          <dd>{period.counters_count.toLocaleString()}</dd>
-        </div>
-      </dl>
-      {leading && leading.winners.length > 0 && (
-        <section className="period-open-leaders" aria-label={`${leading.display_name} if it closed now`}>
-          <h3 className="period-open-leaders-title">
-            {leading.display_name} <span className="muted">if it closed now</span>
-          </h3>
-          <ol>
-            {leading.winners.slice(0, 3).map((winner) => (
-              <li key={`${winner.rank}-${winner.target_name}`}>
-                <Medal rank={winner.rank} />
-                <Thumb src={winner.image} name={winner.name ?? winner.target_name ?? "?"} size="xs" rounded={winner.entity_type === "player"} />
-                {winner.target_name && winner.entity_type === "player" ? (
-                  <Link className="truncate" to={`/servers/${serverRef}/players/${encodeURIComponent(winner.target_name)}`}>
-                    {winner.name ?? winner.target_name}
-                  </Link>
-                ) : (
-                  <span className="truncate">{winner.name ?? winner.target_name ?? "—"}</span>
-                )}
-                <span className="spacer" />
-                <span className="period-open-value">{formatValue(winner.value)}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-      <Can permission="periods.manage">
-        <footer className="period-open-foot">
-          <button type="button" className="button quiet small" onClick={onClose}>
-            Close now
-          </button>
-        </footer>
-      </Can>
+      </div>
+      <CloseNow onClose={onClose} />
     </article>
   );
 }
+
+/** A day or a week that is going on: how far through it is, and who leads it. */
+function LiveWindow({ period, serverRef, onClose }: { period: OpenPeriod; serverRef: string; onClose: () => void }) {
+  const { award, first } = useLeader(period, serverRef);
+  const elapsed = secondsSince(period.started_at);
+  const length = period.interval_days ? period.interval_days * 86400 : null;
+  const done = length ? Math.min(1, elapsed / length) : null;
+  return (
+    <article className="now-window">
+      <header>
+        <h2>
+          <Link to={`/servers/${serverRef}/periods/${period.id}`}>{period.display_name}</Link>
+        </h2>
+        <span className="muted" title={`Started ${formatDate(period.started_at)}`}>
+          {length && elapsed < length ? `ends in ${formatDuration(Math.round(length - elapsed))}` : `for ${formatDuration(Math.round(elapsed))}`}
+        </span>
+      </header>
+      {done !== null && (
+        <span
+          className="period-progress"
+          role="progressbar"
+          aria-label={`How far through this ${period.display_name.toLowerCase()} is`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(done * 100)}
+        >
+          <span style={{ width: `${(done * 100).toFixed(1)}%` }} />
+        </span>
+      )}
+      <div className="now-window-foot">
+        <Leader award={award} first={first} />
+        <CloseNow onClose={onClose} />
+      </div>
+    </article>
+  );
+}
+
+const secondsSince = (when: string) => {
+  const from = Date.parse(when);
+  return Number.isNaN(from) ? 0 : Math.max(0, (Date.now() - from) / 1000);
+};

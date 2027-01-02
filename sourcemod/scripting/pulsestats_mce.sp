@@ -73,6 +73,7 @@ public Plugin myinfo =
 
 ConVar g_cvMaps;
 ConVar g_cvNames;
+KeyValues g_kvConfig;                     // mapchooser_extended.cfg while the maps are sent: each map's own cooldown
 ArrayList g_aMaps;                        // the maps still to send
 Handle g_hTimer;
 char g_sNominated[MAXPLAYERS + 1][PLATFORM_MAX_PATH];     // what each player has nominated on this map
@@ -110,6 +111,7 @@ public void OnMapEnd()
 {
 	g_hTimer = null;                      // TIMER_FLAG_NO_MAPCHANGE closes it
 	g_aMaps.Clear();
+	delete g_kvConfig;
 }
 
 // ==================================================================================================
@@ -252,6 +254,7 @@ public void PulseStats_OnStart(int server_id)
 void Restart()
 {
 	delete g_hTimer;
+	delete g_kvConfig;
 	g_aMaps.Clear();
 	g_hTimer = CreateTimer(START_DELAY, Timer_Start, _, TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -284,9 +287,80 @@ public Action Timer_Start(Handle timer)
 	if (g_aMaps.FindString(sMap) == -1)
 		g_aMaps.PushString(sMap);
 
+	ReadConfig();
 	SendTiers();
 	g_hTimer = CreateTimer(SECONDS_BETWEEN, Timer_SendMaps, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 	return Plugin_Stop;
+}
+
+/**
+ * Mapchooser Extended's config: no native tells the cooldown a map is given, only what is left of it. Read again on every
+ * map, as Mapchooser Extended does.
+ */
+void ReadConfig()
+{
+	delete g_kvConfig;
+	char sPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, sPath, sizeof(sPath), "configs/mapchooser_extended.cfg");
+	g_kvConfig = new KeyValues("mapchooser_extended");
+	if (!FileExists(sPath) || !g_kvConfig.ImportFromFile(sPath))
+		delete g_kvConfig;
+}
+
+/**
+ * The cooldown a map is given each time it is played, in maps and in seconds: its own Cooldown and CooldownTime in the
+ * config, else mce_exclude and mce_exclude_time (the time only for a map the config has, as in Mapchooser Extended).
+ * What mce_cooldown_mode does not use is 0.
+ */
+void GetFixedCooldown(const char[] sMap, int &iMaps, int &iSeconds)
+{
+	ConVar cvMaps = FindConVar("mce_exclude"), cvTime = FindConVar("mce_exclude_time"), cvMode = FindConVar("mce_cooldown_mode");
+	iMaps = cvMaps != null ? cvMaps.IntValue : 0;
+	iSeconds = 0;
+	if (g_kvConfig != null)
+	{
+		g_kvConfig.Rewind();
+		if (g_kvConfig.JumpToKey(sMap))
+		{
+			iMaps = g_kvConfig.GetNum("Cooldown", iMaps);
+			char sTime[32];
+			g_kvConfig.GetString("CooldownTime", sTime, sizeof(sTime));
+			if (!sTime[0] && cvTime != null)
+				cvTime.GetString(sTime, sizeof(sTime));
+			iSeconds = TimeToSeconds(sTime);
+		}
+	}
+
+	switch (cvMode != null ? cvMode.IntValue : 0)
+	{
+		case 1: iSeconds = 0;             // maps only
+		case 2: iMaps = 0;                // time only
+		case 3:                           // the time when it has one, else the maps
+		{
+			if (iSeconds > 0)
+				iMaps = 0;
+		}
+	}
+}
+
+/** Mapchooser Extended's times: "90" is minutes, "5h" hours, "1h30" both. Anything else ends it. */
+int TimeToSeconds(const char[] sTime)
+{
+	int iSeconds, iAt;
+	while (sTime[iAt])
+	{
+		int iValue, iRead = StringToIntEx(sTime[iAt], iValue);
+		if (iRead == 0)
+			break;
+		iAt += iRead;
+		if (sTime[iAt] == 'h')
+		{
+			iValue *= 60;
+			iAt++;
+		}
+		iSeconds += iValue * 60;
+	}
+	return iSeconds;
 }
 
 /** The tiers before the maps: a map's `tier` can only name one the daemon has. */
@@ -329,6 +403,7 @@ public Action Timer_SendMaps(Handle timer)
 
 	if (g_aMaps.Length > 0)
 		return Plugin_Continue;
+	delete g_kvConfig;
 	g_hTimer = null;
 	return Plugin_Stop;
 }
@@ -389,6 +464,12 @@ PulseStatsJson MapEntity(const char[] sMap)
 
 	infos.SetInt("max_extends", GetMapMaxExtends(sMap));
 	infos.SetInt("extend_minutes", GetMapExtendTime(sMap));
+
+	// the cooldown it is given each time it is played, whatever is left of it now
+	int iCooldown, iCooldownTime;
+	GetFixedCooldown(sMap, iCooldown, iCooldownTime);
+	infos.SetInt("fixed_cooldown", iCooldown);
+	infos.SetInt("fixed_cooldown_time", iCooldownTime);
 
 	// what is left of the cooldown now: the other maps' move without them being played, so only while all are sent
 	if (g_cvMaps.IntValue == 2)
