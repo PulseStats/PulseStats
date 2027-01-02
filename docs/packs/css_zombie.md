@@ -522,7 +522,7 @@ In **bold**, the ones players and things can be ranked by.
 
 | Stat | Key | What it counts |
 |---|---|---|
-| **Time played** | `time_played` | How long this map was played: the active seconds of all its players together (not AFK, not spectating), added each time the map ends by the server's map_time_played |
+| **Time played** | `time_played` | How long this map was on: the length of each of its sessions (its map period), added when it ends by the server's map_time_played |
 | **Rounds the humans won** | `human_wins` | Counted rounds the humans won on this map. |
 | **Rounds the zombies won** | `zombie_wins` | Counted rounds the zombies won on this map. |
 | Humans win (%) | `human_win_rate` | DERIVED: the share of this map's rounds the humans won. |

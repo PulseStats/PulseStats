@@ -1647,8 +1647,6 @@ def period_row(row: Mapping[str, Any], display_name: str | None = None) -> dict[
         "ended_at": iso(row.get("ended_at")),
         "is_open": row.get("ended_at") is None,
         "duration_seconds": data.get("duration_seconds"),
-        # how long its players were playing in it, together (a map); null where it is not counted
-        "active_seconds": data.get("active_seconds"),
         "players_count": int(row.get("players_count") or data.get("players") or 0),
         "awards_count": int(row.get("awards_count") or 0),
         # how many sub-periods it has (the maps of a day, the days of a week): the panel only fetches them when

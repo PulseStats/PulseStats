@@ -1400,8 +1400,6 @@ export interface Period {
   ended_at: string | null;
   is_open: boolean;
   duration_seconds: number | null;
-  /** How long its players were playing in it, together; null where it is not counted (only a map's is). */
-  active_seconds?: number | null;
   players_count: number;
   awards_count: number;
   aborted: boolean;
